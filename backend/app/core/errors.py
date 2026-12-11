@@ -1,0 +1,109 @@
+import logging
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from app.core.request_context import get_request_info
+
+log = logging.getLogger(__name__)
+
+
+class ProblemError(Exception):
+    status: int = 500
+    type_: str = "internal-error"
+    title: str = "Something went wrong"
+
+    def __init__(
+        self,
+        detail: str | None = None,
+        *,
+        title: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(detail or self.title)
+        self.detail = detail
+        if title is not None:
+            self.title = title
+        self.headers = headers or {}
+
+
+class BadRequest(ProblemError):
+    status, type_, title = 400, "bad-request", "Bad request"
+
+
+class Unauthorized(ProblemError):
+    status, type_, title = 401, "session-expired", "Your session has expired"
+
+
+class Forbidden(ProblemError):
+    status, type_, title = 403, "forbidden", "You don't have permission"
+
+
+class CsrfFailed(ProblemError):
+    status, type_, title = 403, "csrf-failed", "Security check failed"
+
+
+class MfaSetupRequired(ProblemError):
+    status, type_, title = 403, "mfa-setup-required", "Set up two-factor sign-in to continue"
+
+
+class NotFound(ProblemError):
+    status, type_, title = 404, "not-found", "Not found"
+
+
+class Conflict(ProblemError):
+    status, type_, title = 409, "conflict", "Conflict"
+
+
+class RateLimited(ProblemError):
+    status, type_, title = 429, "rate-limited", "Too many requests"
+
+
+class ServiceUnavailable(ProblemError):
+    status, type_, title = 503, "service-unavailable", "Service unavailable"
+
+
+def problem_response(
+    status: int,
+    type_: str,
+    title: str,
+    detail: str | None = None,
+    headers: dict[str, str] | None = None,
+    extra: dict[str, object] | None = None,
+) -> JSONResponse:
+    info = get_request_info()
+    body: dict[str, object] = {
+        "type": type_,
+        "title": title,
+        "status": status,
+        "detail": detail,
+        "request_id": info.request_id if info else None,
+    }
+    if extra:
+        body.update(extra)
+    return JSONResponse(
+        body, status_code=status, headers=headers, media_type="application/problem+json"
+    )
+
+
+_HTTP_TYPES = {404: ("not-found", "Not found"), 405: ("method-not-allowed", "Method not allowed")}
+
+
+def register_error_handlers(app: FastAPI) -> None:
+    @app.exception_handler(ProblemError)
+    async def _problem(_: Request, exc: ProblemError) -> JSONResponse:
+        return problem_response(exc.status, exc.type_, exc.title, exc.detail, exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+        return problem_response(
+            422, "validation-error", "Invalid request", extra={"errors": errors}
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
+        type_, title = _HTTP_TYPES.get(exc.status_code, ("http-error", "Request failed"))
+        return problem_response(exc.status_code, type_, title)
