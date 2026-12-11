@@ -1,0 +1,96 @@
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+
+import psycopg
+import pytest
+from alembic import command
+from alembic.config import Config
+from asgi_lifespan import LifespanManager
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from psycopg import sql
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from testcontainers.postgres import PostgresContainer
+from testcontainers.redis import RedisContainer
+
+from app.core.config import Settings
+from app.main import create_app
+
+BACKEND = Path(__file__).resolve().parents[1]
+MIGRATOR_PASSWORD = "migrator_test"
+APP_USER_PASSWORD = "app_user_test"
+
+
+def _pg_url(pg: PostgresContainer, user: str, password: str, scheme: str) -> str:
+    host, port = pg.get_container_host_ip(), pg.get_exposed_port(5432)
+    return f"{scheme}://{user}:{password}@{host}:{port}/pp"
+
+
+@pytest.fixture(scope="session")
+def pg_container() -> Iterator[PostgresContainer]:
+    with PostgresContainer(
+        "postgres:16-alpine", username="app_migrator", password=MIGRATOR_PASSWORD, dbname="pp"
+    ) as pg:
+        yield pg
+
+
+@pytest.fixture(scope="session")
+def migrated_db(pg_container: PostgresContainer) -> dict[str, str]:
+    migrator = _pg_url(pg_container, "app_migrator", MIGRATOR_PASSWORD, "postgresql+asyncpg")
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    cfg.set_main_option("script_location", str(BACKEND / "migrations"))
+    cfg.set_main_option("sqlalchemy.url", migrator)
+    command.upgrade(cfg, "head")
+    plain = _pg_url(pg_container, "app_migrator", MIGRATOR_PASSWORD, "postgresql")
+    with psycopg.connect(plain, autocommit=True) as conn:
+        conn.execute(
+            sql.SQL("ALTER ROLE app_user WITH LOGIN PASSWORD {}").format(
+                sql.Literal(APP_USER_PASSWORD)
+            )
+        )
+    return {
+        "migrator": migrator,
+        "app": _pg_url(pg_container, "app_user", APP_USER_PASSWORD, "postgresql+asyncpg"),
+    }
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> Iterator[str]:
+    with RedisContainer("redis:7-alpine") as r:
+        yield f"redis://{r.get_container_host_ip()}:{r.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture
+def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
+    return Settings(
+        env="local",
+        database_url=migrated_db["app"],
+        migrator_database_url=migrated_db["migrator"],
+        redis_url=redis_url,
+        cookie_secure=False,
+        app_base_url="http://test",
+        cognito_user_pool_id="eu-west-2_test",
+        cognito_client_id="test-client",
+        cognito_domain="https://auth.test",
+    )
+
+
+@pytest.fixture
+def app(settings: Settings) -> FastAPI:
+    return create_app(settings)
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
+    async with LifespanManager(app) as manager:
+        async with AsyncClient(
+            transport=ASGITransport(app=manager.app), base_url="http://test"
+        ) as c:
+            yield c
+
+
+@pytest.fixture
+async def migrator_engine(migrated_db: dict[str, str]) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(migrated_db["migrator"])
+    yield engine
+    await engine.dispose()
