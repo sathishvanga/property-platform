@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+node_modules/
+dist/
+cdk.out/
+playwright-report/
+test-results/

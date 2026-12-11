@@ -1,0 +1,61 @@
+from functools import lru_cache
+from typing import Self
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="PP_", env_file=".env", extra="ignore")
+
+    env: str = "local"
+    database_url: str = "postgresql+asyncpg://app_user:app_user_local_password@localhost:5432/pp"
+    migrator_database_url: str = (
+        "postgresql+asyncpg://app_migrator:app_migrator_local@localhost:5432/pp"
+    )
+    redis_url: str = "redis://localhost:6379/0"
+    app_base_url: str = "http://localhost:5173"
+
+    cognito_region: str = "eu-west-2"
+    cognito_user_pool_id: str = ""
+    cognito_client_id: str = ""
+    cognito_domain: str = ""  # e.g. https://pp-dev.auth.eu-west-2.amazoncognito.com
+
+    cookie_secure: bool = True
+    session_idle_seconds: int = Field(28800, ge=300, le=86400)
+    session_absolute_seconds: int = Field(43200, ge=600, le=86400)
+
+    db_pool_size: int = Field(5, ge=1, le=50)
+    db_max_overflow: int = Field(5, ge=0, le=50)
+    log_level: str = "INFO"
+
+    @model_validator(mode="after")
+    def _require_cognito_outside_local(self) -> Self:
+        if self.env != "local":
+            missing = [
+                name
+                for name in ("cognito_user_pool_id", "cognito_client_id", "cognito_domain")
+                if not getattr(self, name)
+            ]
+            if missing:
+                raise ValueError(f"missing settings for env={self.env}: {', '.join(missing)}")
+        return self
+
+    @property
+    def cookie_name(self) -> str:
+        return "__Host-session" if self.cookie_secure else "session"
+
+    @property
+    def callback_url(self) -> str:
+        return f"{self.app_base_url}/api/v1/auth/callback"
+
+    @property
+    def cognito_issuer(self) -> str:
+        return (
+            f"https://cognito-idp.{self.cognito_region}.amazonaws.com/{self.cognito_user_pool_id}"
+        )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
