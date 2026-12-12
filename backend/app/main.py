@@ -22,6 +22,8 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
+from app.tenancies.resolver import TenancyResolver
+from app.tenancies.router import router as tenancies_router
 
 AUTH_PATH_PREFIX = "/api/v1/auth"
 
@@ -91,4 +93,6 @@ def create_app(
     # One block per module: include its router(s) and register its per-record resolver.
     app.include_router(properties_router)
     register_resolver("property", PropertyResolver())
+    app.include_router(tenancies_router)
+    register_resolver("tenancy", TenancyResolver())
     return app

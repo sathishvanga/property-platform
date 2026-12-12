@@ -1,0 +1,110 @@
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from app.auth.deps import Ctx, require
+from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
+from app.core.ratelimit import rate_limit
+from app.properties.schemas import TenancyStatus
+from app.tenancies import service
+from app.tenancies.schemas import (
+    TenancyEndIn,
+    TenancyIn,
+    TenancyListItem,
+    TenancyOut,
+    TenancyUpdate,
+    TenantsIn,
+)
+
+router = APIRouter(prefix="/api/v1/tenancies", tags=["tenancies"])
+# Activation may send Cognito invites to tenants without an account.
+_invite_limit = Depends(rate_limit("invite", "rate_limit_invite_per_minute"))
+
+
+@router.get("", response_model=Page[TenancyListItem])
+async def list_tenancies(
+    property_id: UUID | None = None,
+    status: TenancyStatus | None = None,
+    limit: int = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    ctx: Ctx = Depends(require("tenancies.view")),
+) -> Page[TenancyListItem]:
+    return await service.list_tenancies(
+        ctx, property_id=property_id, status=status, limit=clamp_limit(limit), cursor=cursor
+    )
+
+
+@router.post("", response_model=TenancyOut, status_code=201)
+async def create_tenancy(
+    body: TenancyIn, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    tenancy_id = await service.create_draft_tenancy(
+        ctx,
+        property_id=body.property_id,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        rent_pence=body.rent_pence,
+        rent_frequency=body.rent_frequency,
+        notice_period_days=body.notice_period_days,
+        tenants=service.specs_from(body.tenants),
+    )
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.get("/{tenancy_id}", response_model=TenancyOut)
+async def get_tenancy(
+    tenancy_id: UUID, ctx: Ctx = Depends(require("tenancies.view"))
+) -> TenancyOut:
+    return await service.get_tenancy_detail(ctx, tenancy_id)
+
+
+@router.patch("/{tenancy_id}", response_model=TenancyOut)
+async def update_tenancy(
+    tenancy_id: UUID, body: TenancyUpdate, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.update_tenancy(ctx, tenancy_id, body)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.put("/{tenancy_id}/tenants", response_model=TenancyOut)
+async def set_tenants(
+    tenancy_id: UUID, body: TenantsIn, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.set_tenants(ctx, tenancy_id, service.specs_from(body.tenants))
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/{tenancy_id}/activate", response_model=TenancyOut, dependencies=[_invite_limit])
+async def activate_tenancy(
+    tenancy_id: UUID, request: Request, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    result = await service.activate(ctx, request.app.state.idp, tenancy_id)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    await service.remove_public_objects(request.app.state.media, result.public_keys)
+    return out
+
+
+@router.post("/{tenancy_id}/end", response_model=TenancyOut)
+async def end_tenancy(
+    tenancy_id: UUID, body: TenancyEndIn, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.end(ctx, tenancy_id, body)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.delete("/{tenancy_id}", status_code=204)
+async def delete_tenancy(
+    tenancy_id: UUID, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> Response:
+    await service.delete_draft(ctx, tenancy_id)
+    await ctx.db.commit()
+    return Response(status_code=204)
