@@ -73,7 +73,9 @@ async def set_app_user_password(engine: AsyncEngine, password: str) -> None:
 def export_openapi(path: Path) -> None:
     from app.main import create_app
 
-    spec = create_app(Settings()).openapi()
+    # The schema does not depend on the environment; the docs routes (off outside local) are
+    # not involved because the schema is built from the app object.
+    spec = create_app(Settings(env="local")).openapi()
     path.write_text(json.dumps(spec, indent=2, sort_keys=True) + "\n")
 
 

@@ -60,11 +60,13 @@ def create_app(
             await app.state.redis.aclose()
             await app.state.engine.dispose()
 
+    docs_enabled = settings.env == "local"  # no public API schema outside local development
     app = FastAPI(
         title="Property Platform API",
         version="0.1.0",
-        docs_url="/api/docs",
-        openapi_url="/api/openapi.json",
+        docs_url="/api/docs" if docs_enabled else None,
+        redoc_url="/api/redoc" if docs_enabled else None,
+        openapi_url="/api/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
         telemetry=TELEMETRY_CONFIG,
     )
