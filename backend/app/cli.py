@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 
 from app.access import repository as repo
 from app.access.service import identity_matches_email
+from app.access.slugs import unique_agency_slug
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
@@ -44,8 +45,8 @@ async def seed_agency(
         await set_db_scope(session, agency_id=agency_id)
         if existing is None:
             await session.execute(
-                text("INSERT INTO agencies (id, name) VALUES (:id, :n)"),
-                {"id": agency_id, "n": name},
+                text("INSERT INTO agencies (id, name, slug) VALUES (:id, :n, :s)"),
+                {"id": agency_id, "n": name, "s": await unique_agency_slug(session, name)},
             )
         user = await repo.find_or_create_user(
             session,

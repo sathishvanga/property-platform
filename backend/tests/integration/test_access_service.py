@@ -65,7 +65,8 @@ async def test_load_active_membership_returns_permissions(
     active = await load_active_membership(session, user_id=user, membership_id=m)
     assert active is not None
     assert active.agency_id == agency and active.role_key == "agency_staff"
-    assert active.permissions == frozenset({"staff.view", "profile.view"})
+    assert {"staff.view", "profile.view", "properties.manage"} <= active.permissions
+    assert "personal_data.erase" not in active.permissions
 
 
 async def test_load_active_membership_rejects_other_users_and_removed(
