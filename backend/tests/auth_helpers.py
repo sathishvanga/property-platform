@@ -1,13 +1,17 @@
 import secrets
 import time
+import uuid
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth.sessions import SessionData, SessionStore
+from tests.factories import create_agency, create_membership, create_user
+from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito
 
 
@@ -57,3 +61,30 @@ async def me(client: AsyncClient) -> dict[str, Any]:
     assert r.status_code == 200, r.text
     body: dict[str, Any] = r.json()
     return body
+
+
+async def login_with_role(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    engine: AsyncEngine,
+    role: str,
+    agency_id: UUID | None = None,
+) -> dict[str, Any]:
+    sub, email = f"sub-{uuid.uuid4()}", f"{role}-{uuid.uuid4().hex[:8]}@example.test"
+    agency = agency_id or await create_agency(engine)
+    user = await create_user(engine, sub=sub, email=email)
+    membership = await create_membership(engine, agency, user, role)
+    if role in ("agency_admin", "agency_staff"):
+        idp.totp_subs.add(sub)
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.status_code == 302, r.text
+    csrf = (await me(client))["csrf_token"]
+    return {
+        "agency": agency,
+        "user": user,
+        "membership": membership,
+        "sub": sub,
+        "email": email,
+        "csrf": csrf,
+    }

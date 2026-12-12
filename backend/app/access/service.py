@@ -1,13 +1,25 @@
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
 from app.access.models import MembershipStatus
+from app.access.repository import ADMIN_FLOOR_PERMISSION
+from app.auth.idp import IdentityProvider
 from app.core.db import set_db_scope
+from app.core.errors import Conflict, NotFound, ServiceUnavailable
 from app.core.request_context import get_request_info
+
+if TYPE_CHECKING:
+    from app.auth.deps import Ctx
+
+log = logging.getLogger(__name__)
 
 # Roles that must have TOTP enrolled (spec MFA rule); not an authorization gate.
 ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff"})
@@ -75,4 +87,92 @@ async def audit(
         target_id=target_id,
         request_id=info.request_id if info else None,
         metadata=metadata,
+    )
+
+
+@asynccontextmanager
+async def _idp_errors() -> AsyncIterator[None]:
+    try:
+        yield
+    except (ClientError, BotoCoreError) as exc:
+        # Provider text can contain addresses; log the type only.
+        log.warning("identity provider call failed", extra={"error_type": type(exc).__name__})
+        raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
+
+
+async def _membership_in_agency(ctx: "Ctx", membership_id: UUID) -> repo.MembershipRow:
+    m = await repo.get_membership(ctx.db, membership_id)
+    # RLS also shows the caller's own memberships in other agencies; never act on those here.
+    if m is None or m.agency_id != ctx.agency_id or m.status == MembershipStatus.removed:
+        raise NotFound("member not found")
+    return m
+
+
+async def invite_member(
+    ctx: "Ctx", idp: IdentityProvider, *, email: str, full_name: str, role_key: str
+) -> repo.MemberRow:
+    email = email.strip().lower()
+    async with _idp_errors():
+        created = await idp.create_user(email, full_name)
+    user = await repo.upsert_user(ctx.db, sub=created.sub, email=email, full_name=full_name)
+    m = await repo.upsert_membership(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        user_id=user.id,
+        role_key=role_key,
+        invited_by=ctx.user_id,
+    )
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="member.invite",
+        outcome="allowed",
+        target_type="membership",
+        target_id=str(m.id),
+        metadata={"role": role_key, "existing_identity": created.existed},
+    )
+    member = await repo.get_member(ctx.db, m.id)
+    if member is None:  # pragma: no cover - row was just written in this transaction
+        raise RuntimeError("member not visible after invite")
+    return member
+
+
+async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) -> None:
+    m = await _membership_in_agency(ctx, membership_id)
+    if m.status != MembershipStatus.pending:
+        raise Conflict("only pending invitations can be resent")
+    user = await repo.get_user(ctx.db, m.user_id)
+    if user is None:  # pragma: no cover - FK guarantees the user exists
+        raise NotFound("member not found")
+    async with _idp_errors():
+        await idp.resend_invite(user.email)
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="member.resend_invite",
+        outcome="allowed",
+        target_type="membership",
+        target_id=str(m.id),
+    )
+
+
+async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
+    m = await _membership_in_agency(ctx, membership_id)
+    if (
+        m.status == MembershipStatus.active
+        and ADMIN_FLOOR_PERMISSION in await repo.permissions_for_role(ctx.db, m.role_key)
+        and await repo.count_active_admins(ctx.db, ctx.agency_id) <= 1
+    ):
+        raise Conflict("an agency must keep at least one active admin")
+    await repo.set_membership_status(ctx.db, m.id, MembershipStatus.removed)
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="member.remove",
+        outcome="allowed",
+        target_type="membership",
+        target_id=str(m.id),
     )
