@@ -1676,6 +1676,14 @@
             "title": "Erase Blockers",
             "type": "array"
           },
+          "erase_confirm_with": {
+            "enum": [
+              "full_name",
+              "email"
+            ],
+            "title": "Erase Confirm With",
+            "type": "string"
+          },
           "erased": {
             "title": "Erased",
             "type": "boolean"
@@ -1725,7 +1733,8 @@
           "tenancies",
           "applications",
           "can_erase",
-          "erase_blockers"
+          "erase_blockers",
+          "erase_confirm_with"
         ],
         "title": "PersonOut",
         "type": "object"

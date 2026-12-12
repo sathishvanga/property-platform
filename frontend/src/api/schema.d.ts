@@ -1430,6 +1430,11 @@ export interface components {
             email: string | null;
             /** Erase Blockers */
             erase_blockers: ("active_tenancy" | "open_application" | "other_agency" | "staff_member" | "already_erased")[];
+            /**
+             * Erase Confirm With
+             * @enum {string}
+             */
+            erase_confirm_with: "full_name" | "email";
             /** Erased */
             erased: boolean;
             /** Full Name */
