@@ -5,6 +5,7 @@ from pp_infra.auth import AuthStack
 from pp_infra.cicd import CicdStack
 from pp_infra.config import load_env_config
 from pp_infra.data import DataStack
+from pp_infra.monitoring import MonitoringStack
 from pp_infra.network import NetworkStack
 from pp_infra.registry import RegistryStack
 
@@ -33,7 +34,19 @@ AuthStack(
 )
 data = DataStack(app, f"PpData-{cfg.env}", cfg=cfg, vpc=network.vpc, env=env)
 registry = RegistryStack(app, f"PpRegistry-{cfg.env}", cfg=cfg, env=env)
-AppStack(app, f"PpApp-{cfg.env}", cfg=cfg, vpc=network.vpc, data=data, auth=auth, repo=registry.repo, env=env)
+app_stack = AppStack(
+    app, f"PpApp-{cfg.env}", cfg=cfg, vpc=network.vpc, data=data, auth=auth, repo=registry.repo, env=env
+)
+MonitoringStack(
+    app,
+    f"PpMonitoring-{cfg.env}",
+    cfg=cfg,
+    alb=app_stack.alb,
+    target_group=app_stack.target_group,
+    service=app_stack.service,
+    db=data.db,
+    env=env,
+)
 CicdStack(app, f"PpCicd-{cfg.env}", cfg=cfg, env=env)
 
 app.synth()
