@@ -7,12 +7,13 @@ from uuid import UUID
 
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth.sessions import SessionData, SessionStore
 from tests.factories import create_agency, create_membership, create_user
 from tests.fakes import FakeIdentityProvider
-from tests.oidc_fakes import FakeCognito
+from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 
 async def make_session(
@@ -87,4 +88,56 @@ async def login_with_role(
         "sub": sub,
         "email": email,
         "csrf": csrf,
+    }
+
+
+async def bearer_for_role(
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    engine: AsyncEngine,
+    role: str,
+    agency_id: UUID | None = None,
+    user_id: UUID | None = None,
+) -> dict[str, Any]:
+    """A bearer-token caller with an active membership (TOTP on for staff roles).
+
+    Pass `user_id` to give an existing user (e.g. a property's landlord) a token; that user
+    must have been created with a known sub, so a new user is created when it is omitted."""
+    sub = f"sub-{uuid.uuid4()}"
+    agency = agency_id or await create_agency(engine)
+    membership: UUID | None = None
+    if user_id is None:
+        user = await create_user(engine, sub=sub)
+    else:
+        user = user_id
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)}
+            )
+            sub = (
+                await conn.execute(text("SELECT cognito_sub FROM users WHERE id = :u"), {"u": user})
+            ).scalar_one()
+            membership = (
+                await conn.execute(
+                    text(
+                        "SELECT m.id FROM memberships m JOIN roles r ON r.id = m.role_id "
+                        "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = :r "
+                        "AND m.status = 'active'"
+                    ),
+                    {"a": agency, "u": user, "r": role},
+                )
+            ).scalar_one_or_none()
+    if membership is None:
+        membership = await create_membership(engine, agency, user, role)
+    if role in ("agency_admin", "agency_staff"):
+        idp.totp_subs.add(sub)
+    return {
+        "agency": agency,
+        "user": user,
+        "membership": membership,
+        "sub": sub,
+        "headers": {
+            "Authorization": f"Bearer {issuer.access_token(sub)}",
+            "X-Membership-Id": str(membership),
+        },
     }

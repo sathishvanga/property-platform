@@ -1,0 +1,277 @@
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import Select
+
+from app.access.resources import require_resource, visible_ids
+from app.access.service import audit, invite_member
+from app.auth.deps import Ctx
+from app.auth.idp import IdentityProvider
+from app.core.display import display_email, display_name
+from app.core.errors import BadRequest, Conflict, NotFound
+from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.properties import repository as repo
+from app.properties.repository import PropertyRow, occupancy_expr
+from app.properties.schemas import (
+    LandlordAddIn,
+    LandlordOut,
+    PropertyIn,
+    PropertyListItem,
+    PropertyOut,
+    PropertyUpdate,
+    TenancySummary,
+)
+
+__all__ = ["occupancy_expr", "get_property_for_update"]
+
+KIND = "property"
+
+
+async def _audit(ctx: Ctx, action: str, property_id: UUID, **metadata: object) -> None:
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type="property",
+        target_id=str(property_id),
+        metadata=dict(metadata) or None,
+    )
+
+
+async def get_property_for_update(ctx: Ctx, property_id: UUID) -> PropertyRow:
+    """Lock the property row (SELECT ... FOR UPDATE) after the per-record access check.
+
+    Every write that depends on the property's state (archive, landlords, tenancies, listings)
+    takes this lock first, so concurrent writes to one property are serialised."""
+    await require_resource(ctx, KIND, property_id)
+    row = await repo.get_property(ctx.db, property_id, for_update=True)
+    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+        raise NotFound(f"{KIND} not found")
+    return row
+
+
+def _not_archived(row: PropertyRow) -> None:
+    if row.archived_at is not None:
+        raise Conflict("This property is archived")
+
+
+async def _resolve_landlord(
+    ctx: Ctx, idp: IdentityProvider, body: LandlordAddIn
+) -> tuple[UUID, bool]:
+    """(user_id, invited). Must run before any other write in the request: a refused invite
+    commits its own audit row."""
+    if body.invite is not None:
+        member = await invite_member(
+            ctx,
+            idp,
+            email=str(body.invite.email),
+            full_name=body.invite.full_name,
+            role_key="landlord",
+        )
+        return member.user_id, True
+    if body.user_id is None:  # pragma: no cover - LandlordAddIn requires one of the two
+        raise BadRequest("Give either user_id or invite")
+    status = await repo.landlord_membership_status(
+        ctx.db, agency_id=ctx.agency_id, user_id=body.user_id
+    )
+    if status not in ("active", "pending"):
+        raise BadRequest("Choose a landlord who is a member of your agency")
+    return body.user_id, False
+
+
+async def create_property(ctx: Ctx, idp: IdentityProvider, body: PropertyIn) -> UUID:
+    landlord_id, invited = await _resolve_landlord(ctx, idp, body.landlord)
+    property_id = await repo.insert_property(
+        ctx.db, agency_id=ctx.agency_id, values=body.model_dump(exclude={"landlord"})
+    )
+    await repo.add_landlord(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        property_id=property_id,
+        user_id=landlord_id,
+        is_primary=True,
+        added_by=ctx.user_id,
+    )
+    await _audit(ctx, "property.create", property_id, approval_authority=body.approval_authority)
+    await _audit(
+        ctx,
+        "property.landlord_add",
+        property_id,
+        landlord_user_id=str(landlord_id),
+        invited=invited,
+    )
+    return property_id
+
+
+async def update_property(ctx: Ctx, property_id: UUID, body: PropertyUpdate) -> None:
+    row = await get_property_for_update(ctx, property_id)
+    _not_archived(row)
+    values = body.model_dump(exclude_unset=True)
+    if not values:
+        return
+    await repo.update_property(ctx.db, property_id, values)
+    await _audit(ctx, "property.update", property_id, fields=sorted(values))
+
+
+async def archive_property(ctx: Ctx, property_id: UUID) -> None:
+    row = await get_property_for_update(ctx, property_id)
+    _not_archived(row)
+    if await repo.has_open_tenancy(ctx.db, property_id):
+        raise Conflict("End or cancel the draft or active tenancy before archiving")
+    await repo.archive_property(ctx.db, property_id)
+    await _audit(ctx, "property.archive", property_id)
+
+
+async def set_approval_authority(ctx: Ctx, property_id: UUID, value: str) -> None:
+    """Only a landlord of the property may change who decides its applications."""
+    row = await get_property_for_update(ctx, property_id)
+    if not await repo.is_landlord_of(ctx.db, property_id, ctx.user_id):
+        raise NotFound(f"{KIND} not found")
+    _not_archived(row)
+    if row.approval_authority == value:
+        return
+    await repo.update_property(ctx.db, property_id, {"approval_authority": value})
+    await _audit(
+        ctx,
+        "property.approval_authority",
+        property_id,
+        **{"from": row.approval_authority, "to": value},
+    )
+
+
+async def add_landlord(
+    ctx: Ctx, idp: IdentityProvider, property_id: UUID, body: LandlordAddIn
+) -> None:
+    row = await get_property_for_update(ctx, property_id)
+    _not_archived(row)
+    landlord_id, invited = await _resolve_landlord(ctx, idp, body)
+    added = await repo.add_landlord(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        property_id=property_id,
+        user_id=landlord_id,
+        is_primary=await repo.count_landlords(ctx.db, property_id) == 0,
+        added_by=ctx.user_id,
+    )
+    if not added:
+        raise Conflict("This person is already a landlord of the property")
+    await _audit(
+        ctx,
+        "property.landlord_add",
+        property_id,
+        landlord_user_id=str(landlord_id),
+        invited=invited,
+    )
+
+
+async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
+    _not_archived(await get_property_for_update(ctx, property_id))
+    if not await repo.is_landlord_of(ctx.db, property_id, user_id):
+        raise NotFound("landlord not found")
+    if await repo.count_landlords(ctx.db, property_id) <= 1:
+        raise Conflict("A property must keep at least one landlord")
+    was_primary = await repo.remove_landlord(ctx.db, property_id, user_id)
+    if was_primary:
+        await repo.promote_earliest_landlord(ctx.db, property_id)
+    await _audit(ctx, "property.landlord_remove", property_id, landlord_user_id=str(user_id))
+
+
+async def set_primary_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
+    _not_archived(await get_property_for_update(ctx, property_id))
+    if not await repo.is_landlord_of(ctx.db, property_id, user_id):
+        raise NotFound("landlord not found")
+    await repo.set_primary_landlord(ctx.db, property_id, user_id)
+    await _audit(ctx, "property.landlord_primary", property_id, landlord_user_id=str(user_id))
+
+
+def _landlord_out(ctx: Ctx, row: repo.LandlordRow) -> LandlordOut:
+    # Landlords see their co-landlords' names but not their email addresses.
+    show_email = ctx.has("properties.manage")
+    return LandlordOut(
+        user_id=row.user_id,
+        full_name=display_name(row.full_name, erased=row.erased),
+        email=display_email(row.email, erased=row.erased) if show_email else None,
+        is_primary=row.is_primary,
+        membership_status=row.membership_status or "removed",
+    )
+
+
+async def get_property_detail(ctx: Ctx, property_id: UUID) -> PropertyOut:
+    await require_resource(ctx, KIND, property_id)
+    row = await repo.get_property(ctx.db, property_id)
+    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+        raise NotFound(f"{KIND} not found")
+    landlords = await repo.list_landlords(ctx.db, property_id)
+    current = await repo.get_current_tenancy(ctx.db, property_id)
+    is_landlord = any(landlord.user_id == ctx.user_id for landlord in landlords)
+    return PropertyOut(
+        id=row.id,
+        reference=row.reference,
+        address_line1=row.address_line1,
+        address_line2=row.address_line2,
+        town=row.town,
+        postcode=row.postcode,
+        jurisdiction=row.jurisdiction,
+        property_type=row.property_type,
+        bedrooms=row.bedrooms,
+        bathrooms=row.bathrooms,
+        furnishing=row.furnishing,
+        approval_authority=row.approval_authority,
+        archived_at=row.archived_at,
+        occupancy=await repo.get_occupancy(ctx.db, property_id),
+        current_tenancy=TenancySummary(**current.__dict__) if current else None,
+        landlords=[_landlord_out(ctx, landlord) for landlord in landlords],
+        can_manage=ctx.has("properties.manage"),
+        can_set_approval=ctx.has("properties.set_approval") and is_landlord,
+    )
+
+
+def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
+    if not cursor:
+        return None
+    ts, id_ = decode_cursor(cursor)
+    try:
+        return ts, UUID(id_)
+    except ValueError as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
+async def list_properties(
+    ctx: Ctx,
+    *,
+    q: str | None,
+    occupancy: str | None,
+    archived: bool,
+    limit: int,
+    cursor: str | None,
+) -> Page[PropertyListItem]:
+    visible: Select[tuple[UUID]] | None = visible_ids(ctx, KIND)
+    rows = await repo.list_properties(
+        ctx.db,
+        visible=visible,
+        q=q.strip() if q and q.strip() else None,
+        occupancy=occupancy,
+        archived=archived,
+        limit=limit + 1,
+        after=_cursor(cursor),
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    items = [
+        PropertyListItem(
+            id=r.id,
+            address_line1=r.address_line1,
+            town=r.town,
+            postcode=r.postcode,
+            occupancy=r.occupancy,
+            rent_pence=r.rent_pence,
+            rent_frequency=r.rent_frequency,
+            lead_tenant_name=r.lead_tenant_name,
+            archived_at=r.archived_at,
+        )
+        for r in rows
+    ]
+    return Page[PropertyListItem](items=items, next_cursor=next_cursor)

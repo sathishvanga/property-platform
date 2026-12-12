@@ -6,6 +6,7 @@ import httpx
 from fastapi import FastAPI
 from fastapi.telemetry import TelemetryConfig
 
+from app.access.resources import register_resolver
 from app.access.router import router as access_router
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.auth.oidc import OidcClient
@@ -19,6 +20,8 @@ from app.core.logging import configure_logging
 from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
+from app.properties.resolver import PropertyResolver
+from app.properties.router import router as properties_router
 
 AUTH_PATH_PREFIX = "/api/v1/auth"
 
@@ -85,4 +88,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(access_router)
+    # One block per module: include its router(s) and register its per-record resolver.
+    app.include_router(properties_router)
+    register_resolver("property", PropertyResolver())
     return app
