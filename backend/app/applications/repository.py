@@ -169,6 +169,34 @@ async def get_listing_for_apply(
     return ApplyListingRow(*row) if row else None
 
 
+@dataclass(frozen=True)
+class ApplyUserRow:
+    email: str
+    full_name: str
+    erased: bool
+
+
+async def get_user_for_apply(db: AsyncSession, user_id: UUID) -> ApplyUserRow | None:
+    """Read the applicant FOR SHARE: erasure locks the row FOR UPDATE, so an erasure either
+    commits first (and apply sees `erased`) or waits until the application is visible."""
+    stmt = (
+        select(User.email, User.full_name, User.erased_at.is_not(None))
+        .where(User.id == user_id)
+        .with_for_update(read=True)
+    )
+    row = (await db.execute(stmt)).one_or_none()
+    return ApplyUserRow(str(row[0]), row[1], row[2]) if row else None
+
+
+async def fill_blank_user_name(db: AsyncSession, user_id: UUID, full_name: str) -> None:
+    """Self sign-up collects no name: use the lead's typed name, only when the account has none."""
+    await db.execute(
+        update(User)
+        .where(User.id == user_id, func.btrim(User.full_name) == "")
+        .values(full_name=full_name)
+    )
+
+
 async def has_open_application(db: AsyncSession, listing_id: UUID, user_id: UUID) -> bool:
     stmt = select(
         exists().where(

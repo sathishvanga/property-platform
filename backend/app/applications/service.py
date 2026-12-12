@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access import repository as access_repo
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership
 from app.applications import repository as repo
@@ -24,7 +23,14 @@ from app.applications.schemas import (
 from app.auth.deps import Ctx, UserCtx
 from app.core.db import set_db_scope
 from app.core.display import display_email, display_name
-from app.core.errors import BadRequest, Conflict, Forbidden, NotFound, RateLimited
+from app.core.errors import (
+    BadRequest,
+    Conflict,
+    Forbidden,
+    NotFound,
+    RateLimited,
+    Unauthorized,
+)
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings import repository as listings_repo
 from app.properties import repository as property_repo
@@ -128,10 +134,12 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
         raise Conflict("This listing is not accepting applications")
     if await repo.has_open_application(db, listing.id, user.user_id):
         raise Conflict("You already have an open application for this listing")
-    account = await access_repo.get_user(db, user.user_id)
+    account = await repo.get_user_for_apply(db, user.user_id)
     if account is None:  # pragma: no cover - the session's user always exists
         raise NotFound("user not found")
-    lead_email = str(account.email).lower()
+    if account.erased:
+        raise Unauthorized()
+    lead_email = account.email.lower()
     others = [j.email for j in body.joint_applicants] + [o.email for o in body.occupiers]
     if lead_email in others:
         raise BadRequest("Another person on the application cannot use your email address")
@@ -152,6 +160,8 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     await grant_membership(
         db, agency_id=agency_id, user_id=user.user_id, role_key="applicant", invited_by=None
     )
+    if account.full_name.strip() == "":
+        await repo.fill_blank_user_name(db, user.user_id, body.lead.full_name)
     application_id = await repo.insert_application(
         db,
         {
