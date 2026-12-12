@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { Badge, Button, Dialog, KeyValue, ToastProvider, useToast } from "@/ui";
 
 test("button variants and loading state", () => {
@@ -38,4 +39,69 @@ test("toast shows a message", async () => {
   render(<ToastProvider><ToastButton /></ToastProvider>);
   await userEvent.click(screen.getByText("go"));
   expect(screen.getByRole("status")).toHaveTextContent("Invitation sent");
+});
+
+function DialogHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>trigger</button>
+      <Dialog open={open} title="Confirm" onClose={() => setOpen(false)} actions={<><button>Cancel</button><button>Confirm</button></>}>
+        Body
+      </Dialog>
+    </>
+  );
+}
+
+test("dialog moves focus in, traps Tab, and restores focus on close", async () => {
+  render(<DialogHarness />);
+  const trigger = screen.getByText("trigger");
+  await userEvent.click(trigger);
+  const dialog = screen.getByRole("dialog");
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+
+  screen.getByText("Confirm", { selector: "button" }).focus();
+  await userEvent.tab();
+  expect(screen.getByText("Cancel")).toHaveFocus();
+  await userEvent.tab({ shift: true });
+  expect(screen.getByText("Confirm", { selector: "button" })).toHaveFocus();
+
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(trigger).toHaveFocus();
+});
+
+test("error toast uses role alert", async () => {
+  function ErrButton() {
+    const toast = useToast();
+    return <button onClick={() => toast.show("Boom", "error")}>err</button>;
+  }
+  render(<ToastProvider><ErrButton /></ToastProvider>);
+  await userEvent.click(screen.getByText("err"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Boom");
+});
+
+test("a second toast is not dismissed by the first timer", () => {
+  vi.useFakeTimers();
+  try {
+    function Two() {
+      const toast = useToast();
+      return (
+        <>
+          <button onClick={() => toast.show("first")}>a</button>
+          <button onClick={() => toast.show("second")}>b</button>
+        </>
+      );
+    }
+    render(<ToastProvider><Two /></ToastProvider>);
+    act(() => screen.getByText("a").click());
+    act(() => { vi.advanceTimersByTime(3000); });
+    act(() => screen.getByText("b").click());
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.getByRole("status")).toHaveTextContent("second");
+    act(() => { vi.advanceTimersByTime(3000); });
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
 });
