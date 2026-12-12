@@ -88,12 +88,16 @@ def upgrade() -> None:
     op.execute("ALTER TABLE agencies ADD COLUMN slug text")
     bind = op.get_bind()
     taken: set[str] = set()
+    # agencies has FORCE ROW LEVEL SECURITY and no UPDATE policy for the owner, so on RDS
+    # (owner is neither superuser nor BYPASSRLS) the backfill would match no rows. Lift it.
+    op.execute("ALTER TABLE agencies NO FORCE ROW LEVEL SECURITY")
     rows = bind.execute(sa.text("SELECT id, name FROM agencies ORDER BY created_at, id")).all()
     for agency_id, name in rows:
         bind.execute(
             sa.text("UPDATE agencies SET slug = :s WHERE id = :i"),
             {"s": _unique_slug(name, taken), "i": agency_id},
         )
+    op.execute("ALTER TABLE agencies FORCE ROW LEVEL SECURITY")
     op.execute("ALTER TABLE agencies ALTER COLUMN slug SET NOT NULL")
     op.execute("ALTER TABLE agencies ADD CONSTRAINT agencies_slug_key UNIQUE (slug)")
     op.execute(
