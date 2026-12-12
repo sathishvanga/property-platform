@@ -93,12 +93,33 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
         )
 
         # Data for every downgrade that touches rows: an applicant membership (0004) and a
-        # draft tenancy with one erased invite row (0010).
+        # draft tenancy with two erased invite rows (0010).
         applicant = await create_user(engine, full_name="Applicant Person")
         await create_membership(engine, agency, applicant, "applicant")
         prop = await create_property(engine, agency)
         tenancy = await create_tenancy(engine, agency, prop)
-        await add_tenancy_tenant(engine, agency, tenancy, invite_full_name="", invite_email="")
+        for _ in range(2):
+            await add_tenancy_tenant(engine, agency, tenancy, invite_full_name="", invite_email="")
+
+        async def invites() -> list[str]:
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)}
+                )
+                rows = await conn.execute(
+                    text(
+                        "SELECT invite_email FROM tenancy_tenants WHERE tenancy_id = :t "
+                        "ORDER BY created_at, id"
+                    ),
+                    {"t": tenancy},
+                )
+                return [r[0] for r in rows]
+
+        await asyncio.to_thread(command.downgrade, cfg, "0009")
+        first, second = await invites()
+        assert first == "" and second.startswith("erased+") and second.endswith("@invalid")
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        assert await invites() == ["", ""]
 
         await asyncio.to_thread(command.downgrade, cfg, "0003")
         async with engine.begin() as conn:
