@@ -1,6 +1,8 @@
 from collections.abc import AsyncIterator
+from uuid import UUID
 
 from fastapi import Request
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -35,3 +37,17 @@ async def get_db(request: Request) -> AsyncIterator[AsyncSession]:
         finally:
             if session.in_transaction():
                 await session.rollback()
+
+
+async def set_db_scope(
+    session: AsyncSession, *, agency_id: UUID | None = None, user_id: UUID | None = None
+) -> None:
+    """Transaction-local settings read by the row-level security policies."""
+    if agency_id is not None:
+        await session.execute(
+            text("SELECT set_config('app.agency_id', :v, true)"), {"v": str(agency_id)}
+        )
+    if user_id is not None:
+        await session.execute(
+            text("SELECT set_config('app.user_id', :v, true)"), {"v": str(user_id)}
+        )
