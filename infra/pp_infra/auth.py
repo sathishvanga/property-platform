@@ -44,7 +44,14 @@ class AuthStack(cdk.Stack):
             user_pool_name=f"{name}-users",
             sign_in_aliases=cognito.SignInAliases(email=True),
             sign_in_case_sensitive=False,
-            self_sign_up_enabled=False,
+            # Applicants create their own accounts from the apply page (spec section 4); a self-signed-up
+            # user gets no agency access until the backend grants a membership.
+            self_sign_up_enabled=True,
+            user_verification=cognito.UserVerificationConfig(
+                email_subject="Verify your email for Property Platform",
+                email_body="Your Property Platform verification code is {####}.",
+                email_style=cognito.VerificationEmailStyle.CODE,
+            ),
             auto_verify=cognito.AutoVerifiedAttrs(email=True),
             # A user who changes their own email (required attributes are writable by every
             # app client) keeps the old verified address until the new one is verified.

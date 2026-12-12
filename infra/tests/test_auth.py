@@ -24,7 +24,7 @@ def test_user_pool_policy() -> None:
             "UserPoolName": "pp-dev-users",
             "UsernameAttributes": ["email"],
             "UsernameConfiguration": {"CaseSensitive": False},
-            "AdminCreateUserConfig": Match.object_like({"AllowAdminCreateUserOnly": True}),
+            "AdminCreateUserConfig": Match.object_like({"AllowAdminCreateUserOnly": False}),
             "MfaConfiguration": "OPTIONAL",
             "EnabledMfas": ["SOFTWARE_TOKEN_MFA"],
             "Policies": {
@@ -97,3 +97,35 @@ def test_hosted_ui_css_uses_only_documented_properties() -> None:
     for line in css.splitlines():
         if line.startswith((".inputField-customizable {", ".submitButton-customizable {")):
             assert "border-color" not in line
+
+
+def test_self_sign_up_verifies_email_by_code() -> None:
+    build().has_resource_properties(
+        "AWS::Cognito::UserPool",
+        {
+            "AdminCreateUserConfig": Match.object_like({"AllowAdminCreateUserOnly": False}),
+            "AutoVerifiedAttributes": ["email"],
+            "VerificationMessageTemplate": Match.object_like(
+                {
+                    "DefaultEmailOption": "CONFIRM_WITH_CODE",
+                    "EmailSubject": "Verify your email for Property Platform",
+                    "EmailMessage": Match.string_like_regexp(r"\{####\}"),
+                }
+            ),
+        },
+    )
+
+
+def test_invites_still_work_with_self_sign_up() -> None:
+    build().has_resource_properties(
+        "AWS::Cognito::UserPool",
+        {
+            "AdminCreateUserConfig": Match.object_like(
+                {
+                    "InviteMessageTemplate": Match.object_like(
+                        {"EmailSubject": "You're invited to Property Platform"}
+                    )
+                }
+            )
+        },
+    )
