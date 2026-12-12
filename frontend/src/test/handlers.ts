@@ -6,4 +6,5 @@ export const handlers = [
   ),
   http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/listings", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/applications", () => HttpResponse.json({ items: [], next_cursor: null })),
 ];
