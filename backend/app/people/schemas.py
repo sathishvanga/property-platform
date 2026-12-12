@@ -1,0 +1,47 @@
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.applications.schemas import ApplicationStatus
+from app.properties.schemas import MembershipStatusOut, TenancyStatus
+
+EraseBlocker = Literal[
+    "active_tenancy", "open_application", "other_agency", "staff_member", "already_erased"
+]
+
+
+class PersonMembershipOut(BaseModel):
+    role_key: str
+    status: MembershipStatusOut
+
+
+class PersonTenancyOut(BaseModel):
+    id: UUID
+    property_address: str
+    status: TenancyStatus
+
+
+class PersonApplicationOut(BaseModel):
+    id: UUID
+    property_address: str
+    status: ApplicationStatus
+
+
+class PersonOut(BaseModel):
+    """A person as this agency knows them. Never shows other agencies' data."""
+
+    user_id: UUID
+    full_name: str
+    email: str | None
+    phone: str | None
+    erased: bool
+    memberships: list[PersonMembershipOut]
+    tenancies: list[PersonTenancyOut]
+    applications: list[PersonApplicationOut]
+    can_erase: bool
+    erase_blockers: list[EraseBlocker]
+
+
+class EraseIn(BaseModel):
+    confirm_name: str = Field(min_length=1, max_length=200)

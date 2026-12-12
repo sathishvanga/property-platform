@@ -1,0 +1,143 @@
+"""Person lookups. Every query runs under the caller's agency scope (row-level security), so
+only this agency's rows are seen; other agencies are reached only through the boolean
+`person_other_agency_membership` function."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import exists, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.models import Membership, Permission, Role, User, role_permissions
+from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
+from app.properties.address import property_address_expr
+from app.properties.models import Property, PropertyLandlord
+from app.tenancies.models import Tenancy, TenancyTenant
+
+STAFF_PERMISSION = "people.view"  # held only by agency staff roles
+
+
+@dataclass(frozen=True)
+class UserRecord:
+    id: UUID
+    cognito_sub: str
+    full_name: str
+    email: str
+    phone: str | None
+    erased_at: datetime | None
+
+
+@dataclass(frozen=True)
+class LinkRow:
+    id: UUID
+    property_address: str
+    status: str
+
+
+async def is_known_to_agency(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """Any membership (even removed), application person, tenancy tenant or landlord link."""
+    stmt = select(
+        or_(
+            exists().where(Membership.agency_id == agency_id, Membership.user_id == user_id),
+            exists().where(ApplicationPerson.user_id == user_id),
+            exists().where(TenancyTenant.user_id == user_id),
+            exists().where(PropertyLandlord.user_id == user_id),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def get_user_record(
+    db: AsyncSession, user_id: UUID, *, for_update: bool = False
+) -> UserRecord | None:
+    stmt = select(
+        User.id, User.cognito_sub, User.full_name, User.email, User.phone, User.erased_at
+    ).where(User.id == user_id)
+    if for_update:
+        stmt = stmt.with_for_update(of=User)
+    row = (await db.execute(stmt)).one_or_none()
+    return UserRecord(*row) if row else None
+
+
+async def memberships(db: AsyncSession, agency_id: UUID, user_id: UUID) -> list[tuple[str, str]]:
+    stmt = (
+        select(Role.key, Membership.status)
+        .join(Role, Role.id == Membership.role_id)
+        .where(
+            Membership.agency_id == agency_id,
+            Membership.user_id == user_id,
+            Membership.status != "removed",
+        )
+        .order_by(Role.id)
+    )
+    return [(r[0], r[1]) for r in await db.execute(stmt)]
+
+
+async def tenancies(db: AsyncSession, user_id: UUID) -> list[LinkRow]:
+    stmt = (
+        select(Tenancy.id, property_address_expr(), Tenancy.status)
+        .join(TenancyTenant, TenancyTenant.tenancy_id == Tenancy.id)
+        .join(Property, Property.id == Tenancy.property_id)
+        .where(TenancyTenant.user_id == user_id)
+        .order_by(Tenancy.start_date.desc(), Tenancy.id)
+    )
+    return [LinkRow(*r) for r in await db.execute(stmt)]
+
+
+async def applications(db: AsyncSession, user_id: UUID) -> list[LinkRow]:
+    stmt = (
+        select(Application.id, property_address_expr(), Application.status)
+        .join(ApplicationPerson, ApplicationPerson.application_id == Application.id)
+        .join(Property, Property.id == Application.property_id)
+        .where(ApplicationPerson.user_id == user_id)
+        .order_by(Application.created_at.desc(), Application.id)
+    )
+    return [LinkRow(*r) for r in await db.execute(stmt)]
+
+
+async def has_active_tenancy(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = select(
+        exists().where(
+            TenancyTenant.user_id == user_id,
+            TenancyTenant.tenancy_id == Tenancy.id,
+            Tenancy.status == "active",
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_open_application(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = select(
+        exists().where(
+            ApplicationPerson.user_id == user_id,
+            ApplicationPerson.application_id == Application.id,
+            Application.status.in_(OPEN_APPLICATION_STATUSES),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = text("SELECT person_other_agency_membership(:u)")
+    return bool((await db.execute(stmt, {"u": user_id})).scalar_one())
+
+
+async def is_staff_member(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """An active or pending membership whose role carries a staff-only permission."""
+    stmt = select(
+        exists().where(
+            Membership.agency_id == agency_id,
+            Membership.user_id == user_id,
+            Membership.status.in_(("active", "pending")),
+            role_permissions.c.role_id == Membership.role_id,
+            role_permissions.c.permission_id == Permission.id,
+            Permission.key == STAFF_PERMISSION,
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def led_application_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
+    stmt = select(Application.id).where(Application.lead_user_id == user_id)
+    return list((await db.execute(stmt)).scalars())

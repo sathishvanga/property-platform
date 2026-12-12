@@ -1,0 +1,240 @@
+"""Personal-data erasure (spec 5.5) and the shared application blanking used by retention.
+
+Field list blanked by `erase_person`:
+- users: full_name -> '', phone -> NULL, email -> 'erased+<id>@invalid', erased_at set.
+- application_people rows of the person (by user id or matching email): full_name -> '',
+  email, employment_status, annual_income_pence -> NULL.
+- applications they lead, via `blank_application_personal_data` (all statuses, including
+  withdrawn): every person row as above, message and pets_detail -> NULL, decision_reason ->
+  '' (rejected) or NULL, check notes -> NULL, erased_at set.
+- tenancy invite rows with their email (only drafts have invite rows): invite_full_name and
+  invite_email -> ''. The draft then shows "Erased person" and cannot be activated until the
+  row is replaced.
+- memberships in this agency: removed.
+After the commit the identity-provider user is disabled (retried); a final failure is audited
+as `person.erase.idp_disable` (denied) for `python -m app.cli retry-erasure-disable <user_id>`.
+"""
+
+import asyncio
+import logging
+from uuid import UUID
+
+from botocore.exceptions import BotoCoreError, ClientError
+from sqlalchemy import case, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.models import Membership, User
+from app.access.service import audit
+from app.applications.models import Application, ApplicationCheck, ApplicationPerson
+from app.auth.deps import Ctx
+from app.auth.idp import IdentityProvider
+from app.core.db import set_db_scope
+from app.core.errors import BadRequest, Conflict, NotFound
+from app.people import repository as repo
+from app.tenancies.models import TenancyTenant
+
+log = logging.getLogger(__name__)
+
+# One attempt plus three retries.
+RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.0, 2.0)
+
+# Refusal reasons in words, for the 409 detail shown to the admin.
+BLOCKER_TEXT = {
+    "active_tenancy": "they have an active tenancy",
+    "open_application": "they have an open application",
+    "other_agency": "they have access to another agency",
+    "staff_member": "they are a member of agency staff",
+    "already_erased": "their personal data has already been erased",
+}
+
+
+async def blank_application_personal_data(db: AsyncSession, *, application_ids: list[UUID]) -> None:
+    """Blank the personal fields of these applications and all their people. Needs the agency
+    scope. Ids, statuses and dates stay so the history (and audit trail) still makes sense."""
+    if not application_ids:
+        return
+    people = select(ApplicationPerson.id).where(
+        ApplicationPerson.application_id.in_(application_ids)
+    )
+    await db.execute(
+        update(ApplicationPerson)
+        .where(ApplicationPerson.application_id.in_(application_ids))
+        .values(
+            full_name="",
+            email=None,
+            employment_status=None,
+            annual_income_pence=None,
+            updated_at=func.now(),
+        )
+    )
+    await db.execute(
+        update(ApplicationCheck)
+        .where(ApplicationCheck.application_person_id.in_(people))
+        .values(note=None)
+    )
+    await db.execute(
+        update(Application)
+        .where(Application.id.in_(application_ids))
+        .values(
+            message=None,
+            pets_detail=None,
+            decision_reason=case((Application.status == "rejected", ""), else_=None),
+            erased_at=func.now(),
+            updated_at=func.now(),
+        )
+    )
+
+
+async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
+    if user.erased_at is not None:
+        return ["already_erased"]
+    blockers = []
+    if await repo.has_active_tenancy(ctx.db, user.id):
+        blockers.append("active_tenancy")
+    if await repo.has_open_application(ctx.db, user.id):
+        blockers.append("open_application")
+    if await repo.has_other_agency_membership(ctx.db, user.id):
+        blockers.append("other_agency")
+    if await repo.is_staff_member(ctx.db, ctx.agency_id, user.id):
+        blockers.append("staff_member")
+    return blockers
+
+
+async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
+    """Disable the identity-provider user: one attempt plus retries. True on success."""
+    for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
+        try:
+            await idp.disable_user(sub)
+            return True
+        except (ClientError, BotoCoreError) as exc:
+            log.warning(
+                "identity provider disable failed",
+                extra={"fields": {"attempt": attempt + 1, "error_type": type(exc).__name__}},
+            )
+            if attempt < len(RETRY_DELAYS_SECONDS):
+                await asyncio.sleep(RETRY_DELAYS_SECONDS[attempt])
+    return False
+
+
+async def erase_person(
+    ctx: Ctx, idp: IdentityProvider, *, user_id: UUID, confirm_name: str
+) -> None:
+    """Erase in one transaction (committed here), then disable the identity-provider user.
+    On return the session is scoped to the caller's agency again, ready for reads."""
+    if not await repo.is_known_to_agency(ctx.db, ctx.agency_id, user_id):
+        raise NotFound("person not found")
+    user = await repo.get_user_record(ctx.db, user_id, for_update=True)
+    if user is None:  # pragma: no cover - known to the agency implies the row exists
+        raise NotFound("person not found")
+    blockers = await erase_blockers(ctx, user)
+    if blockers:
+        reasons = "; ".join(BLOCKER_TEXT[b] for b in blockers)
+        raise Conflict(f"This person's data can't be erased: {reasons}")
+    if confirm_name.strip() != user.full_name:
+        raise BadRequest("The name you typed does not match this person's current name")
+
+    email = user.email.lower()
+    led = await repo.led_application_ids(ctx.db, user_id)
+    await blank_application_personal_data(ctx.db, application_ids=led)
+    await ctx.db.execute(
+        update(ApplicationPerson)
+        .where(
+            (ApplicationPerson.user_id == user_id) | (func.lower(ApplicationPerson.email) == email)
+        )
+        .values(
+            full_name="",
+            email=None,
+            employment_status=None,
+            annual_income_pence=None,
+            updated_at=func.now(),
+        )
+    )
+    invites = (
+        await ctx.db.execute(
+            update(TenancyTenant)
+            .where(TenancyTenant.user_id.is_(None), TenancyTenant.invite_email == email)
+            .values(invite_full_name="", invite_email="")
+            .returning(TenancyTenant.id)
+        )
+    ).all()
+    removed = (
+        await ctx.db.execute(
+            update(Membership)
+            .where(
+                Membership.agency_id == ctx.agency_id,
+                Membership.user_id == user_id,
+                Membership.status != "removed",
+            )
+            .values(status="removed", updated_at=func.now())
+            .returning(Membership.id)
+        )
+    ).all()
+    await ctx.db.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(
+            full_name="",
+            phone=None,
+            email=f"erased+{user_id}@invalid",
+            erased_at=func.now(),
+            updated_at=func.now(),
+        )
+    )
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="person.erase",
+        outcome="allowed",
+        target_type="person",
+        target_id=str(user_id),
+        metadata={
+            "applications_erased": len(led),
+            "invites_erased": len(invites),
+            "memberships_removed": len(removed),
+        },
+    )
+    await ctx.db.commit()
+
+    if not await disable_identity(idp, user.cognito_sub):
+        log.error(
+            "erased person's sign-in could not be disabled",
+            extra={"fields": {"user_id": str(user_id)}},
+        )
+        await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="person.erase.idp_disable",
+            outcome="denied",
+            target_type="person",
+            target_id=str(user_id),
+            metadata={"retry": "python -m app.cli retry-erasure-disable"},
+        )
+        await ctx.db.commit()
+    await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
+
+
+class RetryRefused(Exception):
+    """The retry cannot run: unknown or not-erased person, or the provider still fails."""
+
+
+async def retry_erasure_disable(db: AsyncSession, idp: IdentityProvider, user_id: UUID) -> None:
+    """Operator retry of the post-erasure disable. Audited with no agency (it is global)."""
+    user = await repo.get_user_record(db, user_id)
+    if user is None:
+        raise RetryRefused("no such user")
+    if user.erased_at is None:
+        raise RetryRefused("this person has not been erased; nothing to retry")
+    if not await disable_identity(idp, user.cognito_sub):
+        raise RetryRefused("the identity provider still refuses; try again later")
+    await audit(
+        db,
+        agency_id=None,
+        actor_user_id=None,
+        action="person.erase.idp_disable",
+        outcome="allowed",
+        target_type="person",
+        target_id=str(user_id),
+    )
