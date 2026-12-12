@@ -66,21 +66,27 @@ function TeamList({ canInvite, canRemove, myUserId }: { canInvite: boolean; canR
         <Card>
           <ul className="divide-y divide-surface">
             {rows.map((m) => (
-              <li key={m.membership_id} className="flex flex-wrap items-center gap-3 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-navy">{m.full_name || m.email}</p>
-                  <p className="truncate text-xs text-body">{m.email} · {ROLE_LABELS[m.role] ?? m.role}</p>
+              <li key={m.membership_id} className="flex flex-col gap-2 py-3 md:flex-row md:items-center md:gap-3">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-navy md:truncate">{m.full_name || m.email}</p>
+                    <p className="truncate text-xs text-body">{m.email} · {ROLE_LABELS[m.role] ?? m.role}</p>
+                  </div>
+                  <Badge tone={m.status === "active" ? "green" : "amber"}>{m.status === "active" ? "Active" : "Invited"}</Badge>
                 </div>
-                <Badge tone={m.status === "active" ? "green" : "amber"}>{m.status === "active" ? "Active" : "Invited"}</Badge>
-                {canInvite && m.status === "pending" && (
-                  <Button variant="ghost" aria-label={`Resend invite to ${m.full_name}`} loading={resend.isPending && resend.variables === m.membership_id} onClick={() => resend.mutate(m.membership_id)}>
-                    Resend
-                  </Button>
-                )}
-                {canRemove && m.user_id !== myUserId && (
-                  <Button variant="destructive" aria-label={`Remove ${m.full_name}`} onClick={() => setToRemove(m)}>
-                    Remove
-                  </Button>
+                {((canInvite && m.status === "pending") || (canRemove && m.user_id !== myUserId)) && (
+                  <div className="flex shrink-0 justify-end gap-2">
+                    {canInvite && m.status === "pending" && (
+                      <Button variant="ghost" aria-label={`Resend invite to ${m.full_name}`} loading={resend.isPending && resend.variables === m.membership_id} onClick={() => resend.mutate(m.membership_id)}>
+                        Resend
+                      </Button>
+                    )}
+                    {canRemove && m.user_id !== myUserId && (
+                      <Button variant="destructive" aria-label={`Remove ${m.full_name}`} onClick={() => setToRemove(m)}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
                 )}
               </li>
             ))}
