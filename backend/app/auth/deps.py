@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Request
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
@@ -137,8 +138,20 @@ async def current_auth(
 ) -> AuthState:
     header = request.headers.get("authorization", "")
     if header.lower().startswith("bearer "):
-        return await _bearer_auth(request, header[7:].strip(), db)
-    return await _cookie_auth(request, store)
+        auth = await _bearer_auth(request, header[7:].strip(), db)
+    else:
+        auth = await _cookie_auth(request, store)
+    # An erased person must not keep using a session or token issued before the erasure.
+    erased = (
+        await db.execute(
+            text("SELECT erased_at IS NOT NULL FROM users WHERE id = :u"), {"u": auth.user_id}
+        )
+    ).scalar_one_or_none()
+    if erased:
+        if auth.session_id is not None:
+            await store.delete(auth.session_id)
+        raise Unauthorized()
+    return auth
 
 
 async def _require_totp_for_bearer(request: Request, access_token: str) -> None:

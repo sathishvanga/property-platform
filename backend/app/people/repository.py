@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import exists, or_, select, text
+from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Membership, Permission, Role, User, role_permissions
@@ -107,10 +107,14 @@ async def has_active_tenancy(db: AsyncSession, user_id: UUID) -> bool:
     return bool((await db.execute(stmt)).scalar_one())
 
 
-async def has_open_application(db: AsyncSession, user_id: UUID) -> bool:
+async def has_open_application(db: AsyncSession, user_id: UUID, email: str) -> bool:
+    """Same match as the erasure blanking: by user id or by email."""
     stmt = select(
         exists().where(
-            ApplicationPerson.user_id == user_id,
+            or_(
+                ApplicationPerson.user_id == user_id,
+                func.lower(ApplicationPerson.email) == email.lower(),
+            ),
             ApplicationPerson.application_id == Application.id,
             Application.status.in_(OPEN_APPLICATION_STATUSES),
         )

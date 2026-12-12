@@ -19,7 +19,6 @@ import asyncio
 import logging
 from uuid import UUID
 
-from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import case, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -91,7 +90,7 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
     blockers = []
     if await repo.has_active_tenancy(ctx.db, user.id):
         blockers.append("active_tenancy")
-    if await repo.has_open_application(ctx.db, user.id):
+    if await repo.has_open_application(ctx.db, user.id, user.email):
         blockers.append("open_application")
     if await repo.has_other_agency_membership(ctx.db, user.id):
         blockers.append("other_agency")
@@ -106,7 +105,7 @@ async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
         try:
             await idp.disable_user(sub)
             return True
-        except (ClientError, BotoCoreError) as exc:
+        except Exception as exc:  # the erasure is already committed; never let this escape
             log.warning(
                 "identity provider disable failed",
                 extra={"fields": {"attempt": attempt + 1, "error_type": type(exc).__name__}},
@@ -136,18 +135,27 @@ async def erase_person(
     email = user.email.lower()
     led = await repo.led_application_ids(ctx.db, user_id)
     await blank_application_personal_data(ctx.db, application_ids=led)
+    own_rows = (
+        await ctx.db.execute(
+            update(ApplicationPerson)
+            .where(
+                (ApplicationPerson.user_id == user_id)
+                | (func.lower(ApplicationPerson.email) == email)
+            )
+            .values(
+                full_name="",
+                email=None,
+                employment_status=None,
+                annual_income_pence=None,
+                updated_at=func.now(),
+            )
+            .returning(ApplicationPerson.id)
+        )
+    ).all()
     await ctx.db.execute(
-        update(ApplicationPerson)
-        .where(
-            (ApplicationPerson.user_id == user_id) | (func.lower(ApplicationPerson.email) == email)
-        )
-        .values(
-            full_name="",
-            email=None,
-            employment_status=None,
-            annual_income_pence=None,
-            updated_at=func.now(),
-        )
+        update(ApplicationCheck)
+        .where(ApplicationCheck.application_person_id.in_([r[0] for r in own_rows]))
+        .values(note=None)
     )
     invites = (
         await ctx.db.execute(

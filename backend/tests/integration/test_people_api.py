@@ -4,6 +4,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -11,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app import cli
 from app.core.config import Settings
 from app.people import erasure
-from tests.auth_helpers import bearer_for_role
+from tests.auth_helpers import bearer_for_role, make_session
 from tests.factories import (
     add_application_person,
     add_tenancy_tenant,
@@ -19,6 +20,7 @@ from tests.factories import (
     create_agency,
     create_application,
     create_application_check,
+    create_landlord_link,
     create_listing,
     create_membership,
     create_property,
@@ -108,6 +110,17 @@ async def _person(engine: AsyncEngine, agency: UUID) -> dict[str, Any]:
         email=email,
         employment_status="student",
     )
+    await create_application_check(
+        engine, agency, as_joint, "right_to_rent", status="failed", checked_by=someone
+    )
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        await conn.execute(
+            text(
+                "UPDATE application_checks SET note = 'Own note' WHERE application_person_id = :p"
+            ),
+            {"p": as_joint},
+        )
     by_email = await add_application_person(
         engine, agency, other_app, kind="occupier", full_name="A. Grant", email=email.upper()
     )
@@ -123,6 +136,7 @@ async def _person(engine: AsyncEngine, agency: UUID) -> dict[str, Any]:
         "withdrawn": withdrawn,
         "joint": joint,
         "as_joint": as_joint,
+        "someone": someone,
         "by_email": by_email,
         "invite": invite,
         "other_app": other_app,
@@ -279,7 +293,14 @@ async def test_erase_blanks_every_listed_field(
     for _id, message, pets, reason, erased_at, status in apps:
         assert (message, pets) == (None, None) and erased_at is not None
         assert reason == ("" if status == "rejected" else None)
-    assert note is None and tuple(invite) == ("", "")
+    async with migrator_engine.connect() as conn:
+        own_note = (
+            await conn.execute(
+                text("SELECT note FROM application_checks WHERE application_person_id = :p"),
+                {"p": p["as_joint"]},
+            )
+        ).scalar_one()
+    assert note is None and own_note is None and tuple(invite) == ("", "")
     assert set(memberships) == {"removed"}
     assert idp.disabled == [p["sub"]]
     erase = (await audit_rows(migrator_engine, agency, "person.erase"))[-1]
@@ -298,7 +319,14 @@ async def test_erase_blanks_every_listed_field(
 
 @pytest.mark.parametrize(
     "blocker",
-    ["active_tenancy", "open_application", "other_agency", "other_agency_pending", "staff_member"],
+    [
+        "active_tenancy",
+        "open_application",
+        "open_application_email_only",
+        "other_agency",
+        "other_agency_pending",
+        "staff_member",
+    ],
 )
 async def test_erase_refusals(
     client: AsyncClient,
@@ -323,6 +351,27 @@ async def test_erase_refusals(
             status="published",
         )
         await create_application(migrator_engine, agency, listing, user, status="under_review")
+    elif blocker == "open_application_email_only":
+        listing = await create_listing(
+            migrator_engine,
+            agency,
+            await create_property(migrator_engine, agency),
+            status="published",
+        )
+        app_id = await create_application(
+            migrator_engine,
+            agency,
+            listing,
+            await create_user(migrator_engine),
+            status="under_review",
+        )
+        async with migrator_engine.connect() as conn:
+            email = (
+                await conn.execute(text("SELECT email::text FROM users WHERE id = :u"), {"u": user})
+            ).scalar_one()
+        email_only = await add_application_person(
+            migrator_engine, agency, app_id, kind="occupier", full_name="Occ", email=email.upper()
+        )
     elif blocker.startswith("other_agency"):
         status = "pending" if blocker.endswith("pending") else "active"
         await create_membership(
@@ -330,7 +379,13 @@ async def test_erase_refusals(
         )
     elif blocker == "staff_member":
         await create_membership(migrator_engine, agency, user, "agency_staff", status="pending")
-    expected = "other_agency" if blocker.startswith("other_agency") else blocker
+    expected = (
+        "other_agency"
+        if blocker.startswith("other_agency")
+        else "open_application"
+        if blocker.startswith("open_application")
+        else blocker
+    )
     seen = (await client.get(f"/api/v1/people/{user}", headers=admin["headers"])).json()
     assert seen["erase_blockers"] == [expected] and seen["can_erase"] is False
     r = await client.post(
@@ -339,6 +394,15 @@ async def test_erase_refusals(
     assert r.status_code == 409
     assert erasure.BLOCKER_TEXT[expected] in r.json()["detail"]
     assert idp.disabled == []
+    if blocker == "open_application_email_only":
+        async with migrator_engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text("SELECT full_name FROM application_people WHERE id = :i"),
+                    {"i": email_only},
+                )
+            ).scalar_one()
+        assert row == "Occ"
 
 
 async def test_erase_needs_the_exact_current_name_and_only_once(
@@ -494,3 +558,104 @@ async def test_other_agency_function_works_for_a_non_superuser_owner(
             assert (await conn.execute(call, {"u": user})).scalar_one() is False
         finally:
             await trans.rollback()
+
+
+async def test_visibility_through_landlord_link_or_tenancy_tenant_only(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = admin["agency"]
+    prop = await create_property(migrator_engine, agency)
+    landlord = await create_user(migrator_engine)
+    await create_landlord_link(migrator_engine, agency, prop, landlord)
+    tenant = await create_user(migrator_engine)
+    tenancy = await create_tenancy(migrator_engine, agency, prop)
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
+    for user in (landlord, tenant):
+        r = await client.get(f"/api/v1/people/{user}", headers=admin["headers"])
+        assert r.status_code == 200, r.text
+    assert (
+        len(
+            (await client.get(f"/api/v1/people/{tenant}", headers=admin["headers"])).json()[
+                "tenancies"
+            ]
+        )
+        == 1
+    )
+
+
+async def test_other_agency_applications_and_tenancies_are_not_listed(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = admin["agency"]
+    user = await create_user(migrator_engine)
+    await create_membership(migrator_engine, agency, user, "tenant")
+    other = await create_agency(migrator_engine)
+    other_prop = await create_property(migrator_engine, other)
+    other_listing = await create_listing(migrator_engine, other, other_prop, status="published")
+    await create_application(migrator_engine, other, other_listing, user, status="rejected")
+    other_tenancy = await create_tenancy(migrator_engine, other, other_prop)
+    await add_tenancy_tenant(migrator_engine, other, other_tenancy, user_id=user, is_lead=True)
+    body = (await client.get(f"/api/v1/people/{user}", headers=admin["headers"])).json()
+    assert body["applications"] == [] and body["tenancies"] == []
+
+
+async def test_retry_erasure_disable_connects_as_app_user(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings, idp: FakeIdentityProvider
+) -> None:
+    urls: list[str] = []
+    real = cli.create_async_engine
+
+    def spy(url: str, **kw: Any) -> AsyncEngine:
+        urls.append(url)
+        return real(url, **kw)
+
+    monkeypatch.setattr(cli, "create_async_engine", spy)
+    with pytest.raises(erasure.RetryRefused):
+        await cli._run(
+            argparse.Namespace(command="retry-erasure-disable", user_id=uuid4()), settings, idp=idp
+        )
+    assert urls == [settings.database_url] and "retry-erasure-disable" in cli.APP_USER_COMMANDS
+
+
+async def test_unexpected_provider_error_still_returns_the_completed_erasure(
+    client: AsyncClient,
+    admin: dict[str, Any],
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def boom(sub: str) -> None:
+        raise RuntimeError("provider exploded")
+
+    monkeypatch.setattr(idp, "disable_user", boom)
+    p = await _person(migrator_engine, admin["agency"])
+    r = await client.post(
+        f"/api/v1/people/{p['user']}/erase", headers=admin["headers"], json={"confirm_name": NAME}
+    )
+    assert r.status_code == 200 and r.json()["erased"] is True
+    rows = await audit_rows(migrator_engine, admin["agency"], "person.erase.idp_disable")
+    assert [row["outcome"] for row in rows] == ["denied"]
+
+
+async def test_erased_users_existing_sessions_are_cut_off(
+    client: AsyncClient,
+    app: FastAPI,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = (await bearer_for_role(issuer, idp, migrator_engine, "agency_admin"))["agency"]
+    sub = f"sub-{uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    membership = await create_membership(migrator_engine, agency, user, "applicant")
+    sid, _ = await make_session(app, user_id=user, sub=sub, membership_id=membership)
+    bearer = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency, user)
+    client.cookies.set("session", sid)
+    assert (await client.get("/api/v1/auth/me")).status_code == 200
+    assert (await client.get("/api/v1/auth/me", headers=bearer["headers"])).status_code == 200
+    async with migrator_engine.begin() as conn:
+        await conn.execute(text("UPDATE users SET erased_at = now() WHERE id = :u"), {"u": user})
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+    assert await app.state.session_store.get(sid) is None
+    client.cookies.clear()
+    assert (await client.get("/api/v1/auth/me", headers=bearer["headers"])).status_code == 401
