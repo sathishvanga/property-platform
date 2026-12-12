@@ -1,0 +1,95 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/api/client";
+import type { components } from "@/api/schema";
+import { unwrap, type FieldErrors } from "@/api/errors";
+import { isEmail } from "@/lib/validation";
+import { SelectField, TextField } from "@/ui";
+
+type LandlordAddIn = components["schemas"]["LandlordAddIn"];
+
+export type LandlordChoice = { mode: "existing"; userId: string } | { mode: "invite"; fullName: string; email: string };
+export const EMPTY_LANDLORD: LandlordChoice = { mode: "existing", userId: "" };
+
+export function landlordBody(c: LandlordChoice): LandlordAddIn {
+  return c.mode === "existing"
+    ? { user_id: c.userId, invite: null }
+    : { user_id: null, invite: { full_name: c.fullName.trim(), email: c.email.trim() } };
+}
+
+export function validateLandlord(c: LandlordChoice, prefix: string): FieldErrors {
+  const p = prefix ? `${prefix}.` : "";
+  if (c.mode === "existing") return c.userId ? {} : { [`${p}user_id`]: "Choose a landlord" };
+  const errors: FieldErrors = {};
+  if (!c.fullName.trim()) errors[`${p}invite.full_name`] = "Enter the landlord's full name";
+  if (!isEmail(c.email)) errors[`${p}invite.email`] = "Enter a valid email address, like name@example.com";
+  return errors;
+}
+
+export function useAgencyMembers() {
+  return useQuery({
+    queryKey: ["members", "all"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/members", { params: { query: { limit: 100 } } })).items,
+  });
+}
+
+export function LandlordPicker({
+  value, onChange, errors, prefix, excludeUserIds = [],
+}: { value: LandlordChoice; onChange: (c: LandlordChoice) => void; errors: FieldErrors; prefix: string; excludeUserIds?: string[] }) {
+  const members = useAgencyMembers();
+  const p = prefix ? `${prefix}.` : "";
+  const landlords = (members.data ?? []).filter(
+    (m) => m.role === "landlord" && m.status !== "removed" && !excludeUserIds.includes(m.user_id),
+  );
+  const placeholder = members.isPending ? "Loading landlords" : landlords.length > 0 ? "Choose a landlord" : "No landlords yet - invite one instead";
+  return (
+    <fieldset className="space-y-3">
+      <legend className="text-sm font-semibold text-navy">Landlord</legend>
+      <SelectField
+        label="How to add the landlord"
+        name={`${p}mode`}
+        value={value.mode}
+        onChange={(mode) => onChange(mode === "invite" ? { mode: "invite", fullName: "", email: "" } : { mode: "existing", userId: "" })}
+        options={[
+          { value: "existing", label: "Choose an existing landlord" },
+          { value: "invite", label: "Invite a new landlord" },
+        ]}
+      />
+      {value.mode === "existing" ? (
+        <SelectField
+          label="Existing landlord"
+          name={`${p}user_id`}
+          value={value.userId}
+          onChange={(userId) => onChange({ mode: "existing", userId })}
+          options={[{ value: "", label: placeholder }, ...landlords.map((m) => ({ value: m.user_id, label: `${m.full_name} (${m.email})` }))]}
+          error={errors[`${p}user_id`]}
+          required
+        />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          <TextField
+            label="Landlord's full name"
+            name={`${p}invite.full_name`}
+            value={value.fullName}
+            onChange={(fullName) => onChange({ ...value, fullName })}
+            error={errors[`${p}invite.full_name`]}
+            maxLength={200}
+            autoComplete="off"
+            required
+          />
+          <TextField
+            label="Landlord's email"
+            name={`${p}invite.email`}
+            type="email"
+            inputMode="email"
+            value={value.email}
+            onChange={(email) => onChange({ ...value, email })}
+            error={errors[`${p}invite.email`]}
+            hint="They will get an invitation to sign in."
+            autoComplete="off"
+            required
+          />
+        </div>
+      )}
+    </fieldset>
+  );
+}

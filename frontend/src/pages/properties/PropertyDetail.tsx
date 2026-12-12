@@ -6,6 +6,7 @@ import { APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROP
 import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { ApprovalToggle } from "./ApprovalToggle";
+import { PropertyActions } from "./PropertyActions";
 import { LandlordsCard } from "./LandlordsCard";
 import { usePropertyQuery } from "./queries";
 
@@ -57,7 +58,12 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
   const p = query.data;
   return (
     <div className="space-y-4">
-      <PageHeader back="/properties" title={p.address_line1} subtitle={`${p.town} ${p.postcode}`} />
+      <PageHeader
+        back="/properties"
+        title={p.address_line1}
+        subtitle={`${p.town} ${p.postcode}`}
+        actions={p.can_manage ? <PropertyActions property={p} /> : undefined}
+      />
       <div className="flex flex-wrap gap-2">
         <StatusBadge status={p.occupancy} />
         {p.archived_at && <StatusBadge status="archived" />}
