@@ -7,6 +7,7 @@ import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/u
 import { Forbidden } from "../Forbidden";
 import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
+import { TenanciesCard } from "../tenancies/TenanciesCard";
 import { LandlordsCard } from "./LandlordsCard";
 import { usePropertyQuery } from "./queries";
 
@@ -85,6 +86,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         </Card>
         <CurrentTenancyCard property={p} canOpen={can("tenancies.manage")} />
         <LandlordsCard property={p} />
+        {can("tenancies.view") && <TenanciesCard property={p} />}
         {p.can_set_approval && <ApprovalToggle property={p} />}
       </div>
     </div>

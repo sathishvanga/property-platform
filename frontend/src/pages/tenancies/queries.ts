@@ -1,0 +1,32 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@/api/client";
+import { unwrap } from "@/api/errors";
+
+export function useTenancyQuery(tenancyId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["tenancy", tenancyId],
+    enabled: enabled && tenancyId !== "",
+    queryFn: async () =>
+      unwrap(await api.GET("/api/v1/tenancies/{tenancy_id}", { params: { path: { tenancy_id: tenancyId } } })),
+  });
+}
+
+export function useMembers() {
+  return useQuery({
+    queryKey: ["members", "all"],
+    queryFn: async () => unwrap(await api.GET("/api/v1/members", { params: { query: { limit: 100 } } })).items,
+  });
+}
+
+export function termText(t: { start_date: string; end_date?: string | null }, formatDate: (iso: string) => string): string {
+  return `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}`;
+}
+
+export function useRefresh(tenancy: { id: string; property_id: string }) {
+  const queryClient = useQueryClient();
+  return async () => {
+    await queryClient.invalidateQueries({ queryKey: ["tenancy", tenancy.id] });
+    await queryClient.invalidateQueries({ queryKey: ["tenancies"] });
+    await queryClient.invalidateQueries({ queryKey: ["property", tenancy.property_id] });
+  };
+}
