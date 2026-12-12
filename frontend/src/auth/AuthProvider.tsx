@@ -1,0 +1,50 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { api, setCsrfToken, type Me, type Membership } from "@/api/client";
+import { unwrap } from "@/api/errors";
+
+type AuthApi = {
+  me: Me | null;
+  loading: boolean;
+  refresh: () => Promise<void>;
+  activeMembership: Membership | null;
+  role: string | null;
+  can: (permission: string) => boolean;
+};
+
+const AuthContext = createContext<AuthApi | null>(null);
+export const ME_KEY = ["me"] as const;
+
+async function fetchMe(): Promise<Me | null> {
+  const result = await api.GET("/api/v1/auth/me");
+  if (result.response.status === 401) return null;
+  return unwrap(result);
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
+  const query = useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000, retry: false });
+  const me = query.data ?? null;
+
+  useEffect(() => setCsrfToken(me?.csrf_token ?? null), [me?.csrf_token]);
+
+  const value = useMemo<AuthApi>(() => {
+    const activeMembership = me?.memberships.find((m) => m.id === me.active_membership_id) ?? null;
+    return {
+      me,
+      loading: query.isPending,
+      refresh: () => queryClient.invalidateQueries({ queryKey: ME_KEY }),
+      activeMembership,
+      role: activeMembership?.role ?? null,
+      can: (permission) => me?.permissions.includes(permission) ?? false,
+    };
+  }, [me, query.isPending, queryClient]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthApi {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
+  return ctx;
+}

@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import App from "./App";
 
-test("renders the product name", () => {
+test("app boots to the welcome screen when signed out", async () => {
   render(<App />);
-  expect(screen.getByText("Property Platform")).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Log in" })).toBeInTheDocument();
 });
