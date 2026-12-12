@@ -1,6 +1,7 @@
 import aws_cdk as cdk
 
 from pp_infra.auth import AuthStack
+from pp_infra.cicd import CicdStack
 from pp_infra.config import load_env_config
 from pp_infra.network import NetworkStack
 
@@ -15,5 +16,6 @@ auth = AuthStack(app, f"PpAuth-{cfg.env}", name=cfg.prefix, domain_prefix=cfg.co
                  app_base_urls=[f"https://{cfg.web_host}"], env=env)
 AuthStack(app, "PpLocalDevAuth", name="pp-localdev", domain_prefix=f"pp-localdev-{cfg.account}",
           app_base_urls=["http://localhost:5173"], env=env)
+CicdStack(app, f"PpCicd-{cfg.env}", cfg=cfg, env=env)
 
 app.synth()
