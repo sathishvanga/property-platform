@@ -3,7 +3,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 
 from redis.asyncio import Redis
 
@@ -63,7 +63,10 @@ class SessionStore:
         raw = await self._redis.get(_key(session_id))
         if raw is None:
             return None
-        data = SessionData(**json.loads(raw))
+        stored = json.loads(raw)
+        # Ignore unknown keys so an older build can still read sessions a newer one wrote.
+        known = {f.name for f in fields(SessionData)}
+        data = SessionData(**{k: v for k, v in stored.items() if k in known})
         if self._expired(data):
             await self.delete(session_id)
             return None

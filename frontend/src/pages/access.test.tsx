@@ -41,6 +41,7 @@ test("home shows no notice when nothing is new", async () => {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
   renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByRole("heading", { name: /Emma|Good/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: /new role|added to new roles/i })).toBeNull();
   expect(screen.queryByText(/You've been added as/)).toBeNull();
 });
 
@@ -62,6 +63,7 @@ test("a lost active membership shows the access-changed screen and lets the user
   renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByRole("heading", { name: "Your access has changed" })).toBeInTheDocument();
   expect(screen.queryByRole("navigation", { name: "Tabs" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Your access has changed" })).toHaveFocus();
   await userEvent.click(screen.getByRole("button", { name: /Tenant.*Riverside Lettings/ }));
   expect(switched).toEqual({ membership_id: "m-tenant" });
   await vi.waitFor(() => expect(screen.queryByRole("heading", { name: "Your access has changed" })).toBeNull());

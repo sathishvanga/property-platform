@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
@@ -20,6 +21,8 @@ export function AccessChanged() {
     onSuccess: (data) => externalRedirect.go(data.logout_url),
     onError: () => toast.show("Could not log out, please try again", "error"),
   });
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   const memberships = me?.memberships ?? [];
   const logoutButton = (
     <Button variant="secondary" className="w-full" loading={logout.isPending} onClick={() => logout.mutate()}>
@@ -28,7 +31,7 @@ export function AccessChanged() {
   );
   return (
     <div className="mx-auto max-w-md space-y-4 p-6">
-      <h1 className="text-2xl font-bold text-navy">Your access has changed</h1>
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold text-navy outline-none">Your access has changed</h1>
       {memberships.length > 0 ? (
         <>
           <p className="text-sm text-body">The role you were using is no longer available. Choose where to continue.</p>

@@ -52,5 +52,6 @@ async def finish_login(
     )
     # A brand-new user (nothing active before this login) needs no "new role" notice.
     had_active_before = len(result.memberships) > len(result.activated)
-    new_ids = list(result.activated) if had_active_before else []
+    # The membership chosen for this login is already announced by the login itself.
+    new_ids = [i for i in result.activated if i != chosen.id] if had_active_before else []
     return LoginOutcome(result.user.id, chosen, mfa_setup_only, new_ids)

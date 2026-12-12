@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tests.auth_helpers import login_as, me
 from tests.factories import create_agency, create_membership, create_user
 from tests.fakes import FakeIdentityProvider
-from tests.oidc_fakes import FakeCognito
+from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
 
@@ -356,3 +356,56 @@ async def test_removed_active_membership_is_not_returned_or_auto_replaced(
     )
     assert r.status_code == 204
     assert (await me(client))["active_membership_id"] == str(second)
+
+
+async def test_login_chosen_membership_is_not_announced(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    a1, a2 = (
+        await create_agency(migrator_engine, "Alpha"),
+        await create_agency(migrator_engine, "Zulu"),
+    )
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await create_membership(migrator_engine, a2, user, "landlord")
+    chosen = await create_membership(migrator_engine, a1, user, "tenant", status="pending")
+    other = await create_membership(migrator_engine, a2, user, "tenant", status="pending")
+    await login_as(client, cognito, sub=sub, email=email)
+    body = await me(client)
+    assert body["active_membership_id"] == str(chosen)  # sorted by agency name
+    assert [n["id"] for n in body["new_memberships"]] == [str(other)]
+
+
+async def test_notice_dropped_once_its_membership_is_no_longer_active(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    a1, a2 = (
+        await create_agency(migrator_engine, "Alpha"),
+        await create_agency(migrator_engine, "Zulu"),
+    )
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await create_membership(migrator_engine, a1, user, "landlord")
+    new_m = await create_membership(migrator_engine, a2, user, "tenant", status="pending")
+    await login_as(client, cognito, sub=sub, email=email)
+    assert len((await me(client))["new_memberships"]) == 1
+    async with migrator_engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(a2)})
+        await conn.execute(
+            text("UPDATE memberships SET status = 'removed' WHERE id = :i"), {"i": new_m}
+        )
+    assert (await me(client))["new_memberships"] == []
+
+
+async def test_bearer_me_has_no_notices_and_dismiss_is_noop(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    m = await create_membership(migrator_engine, agency, user, "landlord")
+    headers = {"Authorization": f"Bearer {issuer.access_token(sub)}", "X-Membership-Id": str(m)}
+    r = await client.get("/api/v1/auth/me", headers=headers)
+    assert r.status_code == 200 and r.json()["new_memberships"] == []
+    r = await client.post("/api/v1/auth/me/notices/dismiss", headers=headers)
+    assert r.status_code == 204
