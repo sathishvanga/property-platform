@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
@@ -199,3 +200,32 @@ async def add_tenancy_tenant(
                 },
             )
         ).scalar_one()
+
+
+async def audit_rows(
+    engine: AsyncEngine, agency_id: UUID, action: str | None = None
+) -> list[dict[str, Any]]:
+    """Audit rows of one agency, oldest first, as dicts (action, outcome, target_id, metadata)."""
+    async with engine.connect() as conn:
+        await _scoped(conn, agency_id)
+        rows = await conn.execute(
+            text(
+                "SELECT action, outcome, target_type, target_id, metadata, actor_user_id "
+                "FROM audit_log WHERE agency_id = :a AND (CAST(:act AS text) IS NULL "
+                "OR action = :act) ORDER BY id"
+            ),
+            {"a": agency_id, "act": action},
+        )
+        return [dict(r._mapping) for r in rows]
+
+
+async def set_user_erased(engine: AsyncEngine, user_id: UUID) -> None:
+    """Mark a user as erased the way the erasure service will (test shortcut)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE users SET full_name = '', phone = NULL, erased_at = now(), "
+                "email = 'erased+' || id::text || '@invalid' WHERE id = :u"
+            ),
+            {"u": user_id},
+        )

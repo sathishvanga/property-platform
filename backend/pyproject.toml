@@ -65,6 +65,8 @@ ignore_missing_imports = true
 [tool.coverage.run]
 source = ["app"]
 branch = true
+# SQLAlchemy asyncio runs DB calls in greenlets; without this, lines after them look unrun.
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 fail_under = 85
