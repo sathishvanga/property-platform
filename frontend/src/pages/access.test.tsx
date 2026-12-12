@@ -1,0 +1,82 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { externalRedirect } from "@/auth/externalRedirect";
+import { AppRoutes } from "@/routes";
+import { meFixture } from "@/test/fixtures";
+import { renderWithProviders } from "@/test/render";
+import { server } from "@/test/server";
+
+const MEMBERSHIPS = [
+  { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", role: "landlord" },
+  { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", role: "tenant" },
+];
+
+test("home shows a dismissible notice for newly added roles", async () => {
+  let dismissed = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(
+        meFixture("landlord", {
+          memberships: MEMBERSHIPS,
+          active_membership_id: "m-landlord",
+          new_memberships: dismissed ? [] : [{ id: "m-tenant", agency_name: "Riverside Lettings", role: "tenant" }],
+        }),
+      ),
+    ),
+    http.post("*/api/v1/auth/me/notices/dismiss", () => {
+      dismissed = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByText("You've been added as Tenant at Riverside Lettings")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Switch role" })).toHaveAttribute("href", "/profile");
+  await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+  await vi.waitFor(() => expect(screen.queryByText(/You've been added as/)).toBeNull());
+  expect(dismissed).toBe(true);
+});
+
+test("home shows no notice when nothing is new", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByRole("heading", { name: /Emma|Good/ })).toBeInTheDocument();
+  expect(screen.queryByText(/You've been added as/)).toBeNull();
+});
+
+test("a lost active membership shows the access-changed screen and lets the user pick another", async () => {
+  let switched: unknown = null;
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(
+        switched
+          ? meFixture("tenant", { memberships: MEMBERSHIPS, active_membership_id: "m-tenant" })
+          : meFixture("tenant", { memberships: MEMBERSHIPS, active_membership_id: null, permissions: [] }),
+      ),
+    ),
+    http.post("*/api/v1/auth/switch-membership", async ({ request }) => {
+      switched = await request.json();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByRole("heading", { name: "Your access has changed" })).toBeInTheDocument();
+  expect(screen.queryByRole("navigation", { name: "Tabs" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /Tenant.*Riverside Lettings/ }));
+  expect(switched).toEqual({ membership_id: "m-tenant" });
+  await vi.waitFor(() => expect(screen.queryByRole("heading", { name: "Your access has changed" })).toBeNull());
+});
+
+test("with no memberships left the user is told and can log out", async () => {
+  const go = vi.spyOn(externalRedirect, "go").mockImplementation(() => {});
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(meFixture("tenant", { memberships: [], active_membership_id: null, permissions: [] })),
+    ),
+    http.post("*/api/v1/auth/logout", () => HttpResponse.json({ logout_url: "https://auth.test/logout?x=1" })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByText("No access to any agency")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout?x=1"));
+});

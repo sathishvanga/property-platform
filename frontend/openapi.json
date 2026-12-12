@@ -161,6 +161,13 @@
             "title": "Mfa Setup Required",
             "type": "boolean"
           },
+          "new_memberships": {
+            "items": {
+              "$ref": "#/components/schemas/NewMembershipOut"
+            },
+            "title": "New Memberships",
+            "type": "array"
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -178,7 +185,8 @@
           "active_membership_id",
           "permissions",
           "csrf_token",
-          "mfa_setup_required"
+          "mfa_setup_required",
+          "new_memberships"
         ],
         "title": "MeOut",
         "type": "object"
@@ -302,6 +310,30 @@
           "relogin_required"
         ],
         "title": "MfaVerifyOut",
+        "type": "object"
+      },
+      "NewMembershipOut": {
+        "properties": {
+          "agency_name": {
+            "title": "Agency Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "agency_name",
+          "role"
+        ],
+        "title": "NewMembershipOut",
         "type": "object"
       },
       "Page_AuditOut_": {
@@ -680,6 +712,20 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/notices/dismiss": {
+      "post": {
+        "operationId": "dismiss_notices_api_v1_auth_me_notices_dismiss_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dismiss Notices",
         "tags": [
           "auth"
         ]

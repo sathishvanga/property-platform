@@ -1,9 +1,44 @@
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { api } from "@/api/client";
+import { ApiError, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
-import { Card, Hero } from "@/ui";
+import { ROLE_LABELS } from "@/layout/nav";
+import { Button, Card, Hero, useToast } from "@/ui";
 
 function greeting(date = new Date()): string {
   const h = date.getHours();
   return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
+
+function NewAccessNotice() {
+  const { me, refresh } = useAuth();
+  const toast = useToast();
+  const dismiss = useMutation({
+    mutationFn: async () => unwrap(await api.POST("/api/v1/auth/me/notices/dismiss")),
+    onSuccess: () => refresh(),
+    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not dismiss the notice", "error"),
+  });
+  const added = me?.new_memberships ?? [];
+  if (added.length === 0) return null;
+  return (
+    <section aria-label="New access" className="rounded-card border border-primary/30 bg-primary-soft p-4">
+      <h2 className="text-base font-semibold text-navy">{added.length > 1 ? "You've been added to new roles" : "You have a new role"}</h2>
+      <ul className="mt-1 space-y-0.5 text-sm text-body">
+        {added.map((m) => (
+          <li key={m.id}>You've been added as {ROLE_LABELS[m.role] ?? m.role} at {m.agency_name}</li>
+        ))}
+      </ul>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Link to="/profile" className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark">
+          Switch role
+        </Link>
+        <Button variant="ghost" loading={dismiss.isPending} onClick={() => dismiss.mutate()}>
+          Dismiss
+        </Button>
+      </div>
+    </section>
+  );
 }
 
 export function Home() {
@@ -15,6 +50,7 @@ export function Home() {
         <h1 className="text-2xl font-bold text-navy">{greeting()}, {firstName}</h1>
         <p className="text-sm text-body">{activeMembership?.agency_name}</p>
       </div>
+      <NewAccessNotice />
       <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
       <Card title="What you can do now">
         <p className="text-sm text-body">Manage your profile and sign-in security. Agency admins can invite their team, landlords and tenants.</p>
