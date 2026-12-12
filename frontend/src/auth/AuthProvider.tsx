@@ -6,6 +6,8 @@ import { unwrap } from "@/api/errors";
 type AuthApi = {
   me: Me | null;
   loading: boolean;
+  error: boolean;
+  retry: () => void;
   refresh: () => Promise<void>;
   activeMembership: Membership | null;
   role: string | null;
@@ -33,12 +35,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return {
       me,
       loading: query.isPending,
+      error: query.isError,
+      retry: () => void query.refetch(),
       refresh: () => queryClient.invalidateQueries({ queryKey: ME_KEY }),
       activeMembership,
       role: activeMembership?.role ?? null,
       can: (permission) => me?.permissions.includes(permission) ?? false,
     };
-  }, [me, query.isPending, queryClient]);
+  }, [me, query.isPending, query.isError, query.refetch, queryClient]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

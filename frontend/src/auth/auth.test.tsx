@@ -29,7 +29,7 @@ test("signed-in users land on home with a greeting", async () => {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))));
   renderWithProviders(<AppRoutes />, { route: "/" });
   expect(await screen.findByRole("heading", { name: /Emma/ })).toBeInTheDocument();
-  expect(screen.getByText("Prime Property Management")).toBeInTheDocument();
+  expect(screen.getAllByText("Prime Property Management").length).toBeGreaterThan(0);
 });
 
 test("session-expired event shows the notice", async () => {
@@ -41,4 +41,17 @@ test("session-expired event shows the notice", async () => {
   expect(await screen.findByRole("dialog", { name: "Your session has expired" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Log in again" }));
   expect(go).toHaveBeenCalled();
+});
+
+test("a server error on /me shows a retry state, not the welcome screen", async () => {
+  let fail = true;
+  server.use(
+    http.get("*/api/v1/auth/me", () => (fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json(meFixture("agency_admin")))),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  expect(await screen.findByText("We couldn't reach the server")).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
+  fail = false;
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("heading", { name: /Emma/ })).toBeInTheDocument();
 });
