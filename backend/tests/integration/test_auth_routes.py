@@ -46,7 +46,14 @@ async def test_invited_landlord_logs_in_and_membership_activates(
     body = await me(client)
     assert body["user"]["full_name"] == "James Anderson"
     assert [m["role"] for m in body["memberships"]] == ["landlord"]
-    assert body["permissions"] == ["profile.view"]
+    assert body["permissions"] == [
+        "applications.decide",
+        "applications.view",
+        "profile.view",
+        "properties.set_approval",
+        "properties.view",
+        "tenancies.view",
+    ]
     assert body["csrf_token"] and body["mfa_setup_required"] is False
 
 

@@ -157,3 +157,32 @@ def test_cli_main_exits_nonzero_with_stderr_message_on_refusal(
         cli.main()
     assert exc.value.code == 1
     assert "refusing to seed" in capsys.readouterr().err
+
+
+async def test_seed_agency_gives_new_agency_a_unique_slug(migrator_engine: AsyncEngine) -> None:
+    idp = FakeIdentityProvider()
+    suffix = uuid.uuid4().hex[:6]
+    a1, _ = await seed_agency(
+        migrator_engine,
+        idp,
+        name=f"Slug Lettings {suffix}",
+        admin_email=f"a1-{suffix}@example.test",
+        admin_name="A One",
+    )
+    a2, _ = await seed_agency(
+        migrator_engine,
+        idp,
+        name=f"Slug Lettings {suffix}!",
+        admin_email=f"a2-{suffix}@example.test",
+        admin_name="A Two",
+    )
+    async with migrator_engine.connect() as conn:
+        slugs = dict(
+            (
+                await conn.execute(
+                    text("SELECT id, slug FROM agencies WHERE id IN (:a, :b)"), {"a": a1, "b": a2}
+                )
+            ).all()
+        )
+    assert slugs[a1] == f"slug-lettings-{suffix}"
+    assert slugs[a2] == f"slug-lettings-{suffix}-2"

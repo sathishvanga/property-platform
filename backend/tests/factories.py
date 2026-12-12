@@ -5,12 +5,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 
-async def create_agency(engine: AsyncEngine, name: str | None = None) -> UUID:
+async def create_agency(
+    engine: AsyncEngine, name: str | None = None, slug: str | None = None
+) -> UUID:
     async with engine.begin() as conn:
         return (
             await conn.execute(
-                text("INSERT INTO agencies (name) VALUES (:n) RETURNING id"),
-                {"n": name or f"Agency {uuid.uuid4().hex[:6]}"},
+                text("INSERT INTO agencies (name, slug) VALUES (:n, :s) RETURNING id"),
+                {
+                    "n": name or f"Agency {uuid.uuid4().hex[:6]}",
+                    "s": slug or f"agency-{uuid.uuid4().hex[:12]}",
+                },
             )
         ).scalar_one()
 
