@@ -6,6 +6,7 @@ import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { Badge, Button, Card, Dialog, useToast } from "@/ui";
+import { focusPageHeading } from "./focus";
 import { AddLandlordDialog } from "./AddLandlordDialog";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
@@ -45,6 +46,7 @@ export function LandlordsCard({ property }: { property: PropertyOut }) {
     onSuccess: async () => {
       await refresh();
       toast.show("Landlord removed");
+      focusPageHeading();
     },
     onError: (e) => toast.show(errorText(e, "Could not remove the landlord"), "error"),
     onSettled: () => setToRemove(null),
@@ -72,7 +74,7 @@ export function LandlordsCard({ property }: { property: PropertyOut }) {
                 {!l.is_primary && (
                   <Button
                     variant="ghost"
-                    aria-label={`Make ${l.full_name} the primary landlord`}
+                    aria-label={`Make primary landlord: ${l.full_name}`}
                     loading={makePrimary.isPending && makePrimary.variables === l.user_id}
                     onClick={() => makePrimary.mutate(l.user_id)}
                   >

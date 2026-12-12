@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
-import { Button, Dialog, FormError, useToast } from "@/ui";
+import { Button, Dialog, FormError, useFocusFirstError, useToast } from "@/ui";
+import { focusPageHeading } from "./focus";
 import { EMPTY_LANDLORD, LandlordPicker, landlordBody, validateLandlord, type LandlordChoice } from "./LandlordPicker";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
@@ -13,6 +14,9 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
   const toast = useToast();
   const [choice, setChoice] = useState<LandlordChoice>(EMPTY_LANDLORD);
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  useFocusFirstError(formRef, attempt);
 
   const add = useMutation({
     mutationFn: async () =>
@@ -26,8 +30,14 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
       await queryClient.invalidateQueries({ queryKey: ["property", property.id] });
       toast.show("Landlord added");
       close();
+      focusPageHeading();
     },
   });
+
+  // Bump after the server error has rendered, so the invalid field exists when focus moves.
+  useEffect(() => {
+    if (add.error) setAttempt((a) => a + 1);
+  }, [add.error]);
 
   function close() {
     setChoice(EMPTY_LANDLORD);
@@ -41,11 +51,12 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
     const found = validateLandlord(choice, "");
     setClientErrors(found);
     if (Object.keys(found).length === 0) add.mutate();
+    else setAttempt((a) => a + 1);
   };
 
   return (
     <Dialog open={open} title="Add a landlord" onClose={close}>
-      <form noValidate onSubmit={submit} className="space-y-3">
+      <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <LandlordPicker
           value={choice}
           onChange={setChoice}

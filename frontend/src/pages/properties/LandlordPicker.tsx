@@ -6,6 +6,7 @@ import { isEmail } from "@/lib/validation";
 import { SelectField, TextField } from "@/ui";
 
 type LandlordAddIn = components["schemas"]["LandlordAddIn"];
+type MemberOut = components["schemas"]["MemberOut"];
 
 export type LandlordChoice = { mode: "existing"; userId: string } | { mode: "invite"; fullName: string; email: string };
 export const EMPTY_LANDLORD: LandlordChoice = { mode: "existing", userId: "" };
@@ -28,7 +29,16 @@ export function validateLandlord(c: LandlordChoice, prefix: string): FieldErrors
 export function useAgencyMembers() {
   return useQuery({
     queryKey: ["members", "all"],
-    queryFn: async () => unwrap(await api.GET("/api/v1/members", { params: { query: { limit: 100 } } })).items,
+    queryFn: async () => {
+      const all: MemberOut[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: { items: MemberOut[]; next_cursor: string | null } = unwrap(await api.GET("/api/v1/members", { params: { query: { limit: 100, cursor } } }));
+        all.push(...page.items);
+        cursor = page.next_cursor;
+      } while (cursor);
+      return all;
+    },
   });
 }
 
@@ -40,7 +50,7 @@ export function LandlordPicker({
   const landlords = (members.data ?? []).filter(
     (m) => m.role === "landlord" && m.status !== "removed" && !excludeUserIds.includes(m.user_id),
   );
-  const placeholder = members.isPending ? "Loading landlords" : landlords.length > 0 ? "Choose a landlord" : "No landlords yet - invite one instead";
+  const placeholder = members.isPending ? "Loading landlords" : members.isError ? "Landlords unavailable" : landlords.length > 0 ? "Choose a landlord" : "No landlords yet - invite one instead";
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm font-semibold text-navy">Landlord</legend>
@@ -54,6 +64,11 @@ export function LandlordPicker({
           { value: "invite", label: "Invite a new landlord" },
         ]}
       />
+      {members.isError && value.mode === "existing" && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          Could not load your landlords. Try again later, or invite a new landlord instead.
+        </p>
+      )}
       {value.mode === "existing" ? (
         <SelectField
           label="Existing landlord"

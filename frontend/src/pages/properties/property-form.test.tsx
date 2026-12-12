@@ -168,3 +168,23 @@ test("landlords cannot open the create form", async () => {
   renderWithProviders(<AppRoutes />, { route: "/properties/new" });
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
 });
+
+test("server errors on landlord fields show in the create form", async () => {
+  signIn("agency_admin");
+  server.use(
+    http.post("*/api/v1/properties", () =>
+      HttpResponse.json(
+        { type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["body", "landlord", "invite", "email"], msg: "That email belongs to staff" }] },
+        { status: 422 },
+      ),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/new" });
+  await screen.findByRole("heading", { level: 1, name: "Add property" });
+  await fillAddress();
+  await userEvent.selectOptions(screen.getByLabelText("How to add the landlord"), "invite");
+  await userEvent.type(screen.getByLabelText("Landlord's full name"), "Noah Bennett");
+  await userEvent.type(screen.getByLabelText("Landlord's email"), "noah@example.test");
+  await userEvent.click(screen.getByRole("button", { name: "Add property" }));
+  await vi.waitFor(() => expect(screen.getByLabelText("Landlord's email")).toHaveAccessibleDescription(/That email belongs to staff/));
+});

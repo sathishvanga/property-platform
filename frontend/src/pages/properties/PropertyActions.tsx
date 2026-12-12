@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { Button, Dialog, useToast } from "@/ui";
+import { focusPageHeading } from "./focus";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
 
@@ -20,12 +21,14 @@ export function PropertyActions({ property }: { property: PropertyOut }) {
       await queryClient.invalidateQueries({ queryKey: ["property", property.id] });
       setConfirming(false);
       toast.show("Property archived");
+      focusPageHeading();
     },
   });
   const close = () => {
     archive.reset();
     setConfirming(false);
   };
+  if (property.archived_at) return null;
   return (
     <>
       <Link
@@ -34,9 +37,7 @@ export function PropertyActions({ property }: { property: PropertyOut }) {
       >
         Edit
       </Link>
-      {!property.archived_at && (
-        <Button variant="destructive" className="flex-1 md:flex-none" onClick={() => setConfirming(true)}>Archive</Button>
-      )}
+      <Button variant="destructive" className="flex-1 md:flex-none" onClick={() => setConfirming(true)}>Archive</Button>
       <Dialog
         open={confirming}
         title="Archive this property?"
