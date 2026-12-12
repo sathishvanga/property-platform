@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.auth.deps import Ctx, require
 from tests.auth_helpers import make_session
 from tests.factories import create_agency, create_membership, create_user
+from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -172,8 +173,9 @@ async def test_failed_refresh_ends_session(
 
 
 async def test_bearer_token_with_membership_header(
-    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer
+    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
 ) -> None:
+    idp.totp_subs.add(str(admin["sub"]))
     token = issuer.access_token(str(admin["sub"]))
     headers = {"Authorization": f"Bearer {token}", "X-Membership-Id": str(admin["membership"])}
     assert (await c.get("/probe/view", headers=headers)).status_code == 200
@@ -185,3 +187,87 @@ async def test_bearer_token_rejected_when_invalid(c: AsyncClient, issuer: FakeIs
     token = issuer.access_token("s", token_use="id")
     r = await c.get("/probe/view", headers={"Authorization": f"Bearer {token}"})
     assert r.status_code == 401
+
+
+async def test_non_ascii_csrf_header_is_403_not_500(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object]
+) -> None:
+    sid, _ = await make_session(
+        app, user_id=admin["user"], sub=admin["sub"], membership_id=admin["membership"]
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    r = await c.post("/probe/invite", headers={"X-CSRF-Token": "tökén".encode()})
+    assert r.status_code == 403 and r.json()["type"] == "csrf-failed"
+
+
+def _bearer(issuer: FakeIssuer, sub: object, membership: object) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {issuer.access_token(str(sub))}",
+        "X-Membership-Id": str(membership),
+    }
+
+
+def _count_totp_calls(idp: FakeIdentityProvider) -> list[int]:
+    calls = [0]
+    original = idp.totp_enabled
+
+    async def counted(access_token: str) -> bool:
+        calls[0] += 1
+        return await original(access_token)
+
+    idp.totp_enabled = counted  # type: ignore[method-assign]
+    return calls
+
+
+async def test_bearer_elevated_role_without_totp_is_blocked(
+    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer
+) -> None:
+    r = await c.get("/probe/view", headers=_bearer(issuer, admin["sub"], admin["membership"]))
+    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
+
+
+async def test_bearer_elevated_role_with_totp_is_cached(
+    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
+) -> None:
+    idp.totp_subs.add(str(admin["sub"]))
+    calls = _count_totp_calls(idp)
+    headers = _bearer(issuer, admin["sub"], admin["membership"])
+    assert (await c.get("/probe/view", headers=headers)).status_code == 200
+    assert (await c.get("/probe/view", headers=headers)).status_code == 200
+    assert calls[0] == 1
+
+
+async def test_bearer_negative_result_is_not_cached(
+    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
+) -> None:
+    headers = _bearer(issuer, admin["sub"], admin["membership"])
+    assert (await c.get("/probe/view", headers=headers)).status_code == 403
+    idp.totp_subs.add(str(admin["sub"]))
+    assert (await c.get("/probe/view", headers=headers)).status_code == 200
+
+
+async def test_bearer_idp_error_fails_closed_without_aws_text(
+    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
+) -> None:
+    from botocore.exceptions import ClientError
+
+    async def boom(access_token: str) -> bool:
+        raise ClientError({"Error": {"Code": "X", "Message": "secret-aws-text"}}, "GetUser")
+
+    idp.totp_enabled = boom  # type: ignore[method-assign]
+    r = await c.get("/probe/view", headers=_bearer(issuer, admin["sub"], admin["membership"]))
+    assert r.status_code in (401, 403)
+    assert "secret-aws-text" not in r.text
+
+
+async def test_bearer_non_elevated_role_does_not_call_idp(
+    c: AsyncClient, migrator_engine: AsyncEngine, issuer: FakeIssuer, idp: FakeIdentityProvider
+) -> None:
+    agency = await create_agency(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    m = await create_membership(migrator_engine, agency, user, "tenant")
+    calls = _count_totp_calls(idp)
+    r = await c.get("/probe/view", headers=_bearer(issuer, sub, m))
+    assert r.status_code == 403 and r.json()["type"] == "forbidden"
+    assert calls[0] == 0

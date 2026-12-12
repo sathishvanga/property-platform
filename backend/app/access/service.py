@@ -9,6 +9,9 @@ from app.access.models import MembershipStatus
 from app.core.db import set_db_scope
 from app.core.request_context import get_request_info
 
+# Roles that must have TOTP enrolled (spec MFA rule); not an authorization gate.
+ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff"})
+
 
 @dataclass(frozen=True)
 class LoginResult:

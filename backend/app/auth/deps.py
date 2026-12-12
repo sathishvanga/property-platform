@@ -1,3 +1,5 @@
+import hashlib
+import logging
 import secrets
 import time
 import uuid
@@ -9,7 +11,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
-from app.access.service import audit, load_active_membership
+from app.access.service import ELEVATED_ROLES, audit, load_active_membership
 from app.auth.oidc import InvalidToken, OidcClient, OidcError
 from app.auth.sessions import SessionData, SessionStore
 from app.core.db import get_db, set_db_scope
@@ -20,6 +22,9 @@ UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 MEMBERSHIP_HEADER = "X-Membership-Id"
 CSRF_HEADER = "X-CSRF-Token"
 REFRESH_MARGIN_SECONDS = 60
+MFA_CACHE_TTL_SECONDS = 300
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -91,7 +96,7 @@ async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
     if data is None:
         raise Unauthorized()
     if request.method in UNSAFE_METHODS and not secrets.compare_digest(
-        request.headers.get(CSRF_HEADER, ""), data.csrf_token
+        request.headers.get(CSRF_HEADER, "").encode(), data.csrf_token.encode()
     ):
         raise CsrfFailed()
     if data.access_expires_at - REFRESH_MARGIN_SECONDS <= time.time():
@@ -126,8 +131,26 @@ async def current_auth(
     return await _cookie_auth(request, store)
 
 
+async def _require_totp_for_bearer(request: Request, access_token: str) -> None:
+    """Bearer tokens carry no MFA claim, so ask the IdP; cache only a positive answer."""
+    redis = request.app.state.redis
+    key = "mfa:" + hashlib.sha256(access_token.encode()).hexdigest()
+    if await redis.get(key):
+        return
+    try:
+        enabled = await request.app.state.idp.totp_enabled(access_token)
+    except Exception as exc:  # fail closed; never surface provider text
+        log.warning("totp status lookup failed", extra={"error_type": type(exc).__name__})
+        raise Forbidden("could not verify two-factor status") from exc
+    if not enabled:
+        raise MfaSetupRequired()
+    await redis.set(key, "1", ex=MFA_CACHE_TTL_SECONDS)
+
+
 async def get_ctx(
-    auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)
+    request: Request,
+    auth: AuthState = Depends(current_auth),
+    db: AsyncSession = Depends(get_db),
 ) -> Ctx:
     if auth.mfa_setup_only:
         raise MfaSetupRequired()
@@ -138,6 +161,8 @@ async def get_ctx(
     )
     if active is None:
         raise Forbidden("membership is not active")
+    if auth.session is None and active.role_key in ELEVATED_ROLES:
+        await _require_totp_for_bearer(request, auth.access_token)
     await set_db_scope(db, agency_id=active.agency_id, user_id=auth.user_id)
     info = get_request_info()
     if info is not None:
