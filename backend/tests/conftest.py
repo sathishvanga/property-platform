@@ -15,6 +15,8 @@ from testcontainers.redis import RedisContainer
 
 from app.core.config import Settings
 from app.main import create_app
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 BACKEND = Path(__file__).resolve().parents[1]
 MIGRATOR_PASSWORD = "migrator_test"
@@ -76,8 +78,23 @@ def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
 
 
 @pytest.fixture
-def app(settings: Settings) -> FastAPI:
-    return create_app(settings)
+def issuer(settings: Settings) -> FakeIssuer:
+    return FakeIssuer(settings.cognito_issuer, settings.cognito_client_id)
+
+
+@pytest.fixture
+def cognito(issuer: FakeIssuer, settings: Settings) -> FakeCognito:
+    return FakeCognito(issuer, settings.cognito_domain)
+
+
+@pytest.fixture
+def idp() -> FakeIdentityProvider:
+    return FakeIdentityProvider()
+
+
+@pytest.fixture
+def app(settings: Settings, idp: FakeIdentityProvider, cognito: FakeCognito) -> FastAPI:
+    return create_app(settings, idp=idp, http_transport=cognito.transport())
 
 
 @pytest.fixture

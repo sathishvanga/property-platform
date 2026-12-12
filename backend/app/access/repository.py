@@ -255,3 +255,13 @@ async def list_audit(
         params,
     )
     return [AuditRow(*r) for r in rows]
+
+
+async def get_user_by_sub(session: AsyncSession, sub: str) -> UserRow | None:
+    row = (
+        await session.execute(
+            text("SELECT id, cognito_sub, email, full_name FROM users WHERE cognito_sub = :s"),
+            {"s": sub},
+        )
+    ).one_or_none()
+    return UserRow(*row) if row else None

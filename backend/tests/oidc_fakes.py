@@ -1,7 +1,9 @@
 import time
 import uuid
 from typing import Any
+from urllib.parse import parse_qs
 
+import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
@@ -56,3 +58,59 @@ class FakeIssuer:
         }
         claims.update(overrides)
         return self._sign(claims)
+
+
+class FakeCognito:
+    """httpx transport that serves the Cognito JWKS and /oauth2/token endpoints."""
+
+    def __init__(self, issuer: FakeIssuer, domain: str) -> None:
+        self.issuer = issuer
+        self.domain = domain
+        self._codes: dict[str, dict[str, str]] = {}
+        self._refresh: dict[str, str] = {}
+        self.fail_refresh = False
+        self.token_calls = 0
+
+    def authorize(self, *, nonce: str, sub: str, email: str, name: str = "Test User") -> str:
+        code = uuid.uuid4().hex
+        self._codes[code] = {"nonce": nonce, "sub": sub, "email": email, "name": name}
+        return code
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/.well-known/jwks.json"):
+            return httpx.Response(200, json=self.issuer.jwks())
+        if str(request.url) == f"{self.domain}/oauth2/token":
+            self.token_calls += 1
+            form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+            if form["grant_type"] == "authorization_code":
+                c = self._codes.pop(form["code"], None)
+                if c is None:
+                    return httpx.Response(400, json={"error": "invalid_grant"})
+                refresh = uuid.uuid4().hex
+                self._refresh[refresh] = c["sub"]
+                return httpx.Response(
+                    200,
+                    json={
+                        "access_token": self.issuer.access_token(c["sub"]),
+                        "id_token": self.issuer.id_token(
+                            c["sub"], c["email"], c["nonce"], name=c["name"]
+                        ),
+                        "refresh_token": refresh,
+                        "expires_in": 3600,
+                    },
+                )
+            if form["grant_type"] == "refresh_token":
+                sub = self._refresh.get(form["refresh_token"])
+                if self.fail_refresh or sub is None:
+                    return httpx.Response(400, json={"error": "invalid_grant"})
+                return httpx.Response(
+                    200,
+                    json={"access_token": self.issuer.access_token(sub), "expires_in": 3600},
+                )
+        return httpx.Response(404)
+
+    def transport(self) -> httpx.MockTransport:
+        return httpx.MockTransport(self._handle)
+
+    def register_refresh(self, refresh_token: str, sub: str) -> None:
+        self._refresh[refresh_token] = sub

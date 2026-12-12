@@ -1,0 +1,187 @@
+import uuid
+from collections.abc import AsyncIterator
+
+import pytest
+from asgi_lifespan import LifespanManager
+from fastapi import APIRouter, Depends, FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.auth.deps import Ctx, require
+from tests.auth_helpers import make_session
+from tests.factories import create_agency, create_membership, create_user
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+
+probe = APIRouter()
+
+
+@probe.get("/probe/view")
+async def view(ctx: Ctx = Depends(require("staff.view"))) -> dict[str, str]:
+    return {"agency_id": str(ctx.agency_id), "role": ctx.role_key}
+
+
+@probe.post("/probe/invite")
+async def invite(ctx: Ctx = Depends(require("staff.invite"))) -> dict[str, str]:
+    return {"ok": "yes"}
+
+
+@pytest.fixture
+async def c(app: FastAPI) -> AsyncIterator[AsyncClient]:
+    app.include_router(probe)
+    async with LifespanManager(app) as m:
+        async with AsyncClient(
+            transport=ASGITransport(app=m.app), base_url="http://test"
+        ) as client:
+            yield client
+
+
+@pytest.fixture
+async def admin(migrator_engine: AsyncEngine) -> dict[str, object]:
+    agency = await create_agency(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    m = await create_membership(migrator_engine, agency, user, "agency_admin")
+    return {"agency": agency, "user": user, "sub": sub, "membership": m}
+
+
+async def test_no_cookie_is_401(c: AsyncClient) -> None:
+    r = await c.get("/probe/view")
+    assert r.status_code == 401 and r.json()["type"] == "session-expired"
+
+
+async def test_unknown_cookie_is_401(c: AsyncClient) -> None:
+    c.cookies.set("session", "nope")
+    assert (await c.get("/probe/view")).status_code == 401
+
+
+async def test_valid_session_reaches_endpoint(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object]
+) -> None:
+    sid, _ = await make_session(
+        app, user_id=admin["user"], sub=admin["sub"], membership_id=admin["membership"]
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    r = await c.get("/probe/view")
+    assert r.status_code == 200
+    assert r.json() == {"agency_id": str(admin["agency"]), "role": "agency_admin"}
+
+
+async def test_unsafe_method_needs_csrf(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object]
+) -> None:
+    sid, csrf = await make_session(
+        app, user_id=admin["user"], sub=admin["sub"], membership_id=admin["membership"]
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    r = await c.post("/probe/invite")
+    assert r.status_code == 403 and r.json()["type"] == "csrf-failed"
+    r = await c.post("/probe/invite", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200
+
+
+async def test_missing_permission_is_403_and_audited(
+    c: AsyncClient, app: FastAPI, migrator_engine: AsyncEngine
+) -> None:
+    agency = await create_agency(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    m = await create_membership(migrator_engine, agency, user, "tenant")
+    sid, _ = await make_session(app, user_id=user, sub=sub, membership_id=m)
+    c.cookies.set("session", sid)
+    r = await c.get("/probe/view")
+    assert r.status_code == 403 and r.json()["type"] == "forbidden"
+    async with migrator_engine.connect() as conn:
+        outcome = (
+            await conn.execute(
+                text(
+                    "SELECT outcome FROM audit_log WHERE actor_user_id = :u AND action = 'permission.staff.view'"
+                ),
+                {"u": user},
+            )
+        ).scalar_one()
+    assert outcome == "denied"
+
+
+async def test_removed_membership_is_403_on_next_request(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], migrator_engine: AsyncEngine
+) -> None:
+    sid, _ = await make_session(
+        app, user_id=admin["user"], sub=admin["sub"], membership_id=admin["membership"]
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE memberships SET status = 'removed' WHERE id = :m"),
+            {"m": admin["membership"]},
+        )
+    assert (await c.get("/probe/view")).status_code == 403
+
+
+async def test_mfa_setup_only_session_is_blocked(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object]
+) -> None:
+    sid, _ = await make_session(
+        app,
+        user_id=admin["user"],
+        sub=admin["sub"],
+        membership_id=admin["membership"],
+        mfa_setup_only=True,
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    r = await c.get("/probe/view")
+    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
+
+
+async def test_expiring_access_token_is_refreshed(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.register_refresh("rt-1", str(admin["sub"]))
+    sid, _ = await make_session(
+        app,
+        user_id=admin["user"],
+        sub=admin["sub"],
+        membership_id=admin["membership"],
+        refresh_token="rt-1",
+        expires_in=30,
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    assert cognito.token_calls == 1
+    data = await app.state.session_store.get(sid)
+    assert data.access_token != "at"
+
+
+async def test_failed_refresh_ends_session(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.fail_refresh = True
+    sid, _ = await make_session(
+        app,
+        user_id=admin["user"],
+        sub=admin["sub"],
+        membership_id=admin["membership"],
+        expires_in=0,
+    )  # type: ignore[arg-type]
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 401
+    assert await app.state.session_store.get(sid) is None
+
+
+async def test_bearer_token_with_membership_header(
+    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer
+) -> None:
+    token = issuer.access_token(str(admin["sub"]))
+    headers = {"Authorization": f"Bearer {token}", "X-Membership-Id": str(admin["membership"])}
+    assert (await c.get("/probe/view", headers=headers)).status_code == 200
+    # Bearer requests do not need CSRF.
+    assert (await c.post("/probe/invite", headers=headers)).status_code == 200
+
+
+async def test_bearer_token_rejected_when_invalid(c: AsyncClient, issuer: FakeIssuer) -> None:
+    token = issuer.access_token("s", token_use="id")
+    r = await c.get("/probe/view", headers={"Authorization": f"Bearer {token}"})
+    assert r.status_code == 401

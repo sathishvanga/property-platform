@@ -1,0 +1,174 @@
+import secrets
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from uuid import UUID
+
+from fastapi import Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access import repository as repo
+from app.access.service import audit, load_active_membership
+from app.auth.oidc import InvalidToken, OidcClient, OidcError
+from app.auth.sessions import SessionData, SessionStore
+from app.core.db import get_db, set_db_scope
+from app.core.errors import CsrfFailed, Forbidden, MfaSetupRequired, Unauthorized
+from app.core.request_context import get_request_info
+
+UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+MEMBERSHIP_HEADER = "X-Membership-Id"
+CSRF_HEADER = "X-CSRF-Token"
+REFRESH_MARGIN_SECONDS = 60
+
+
+@dataclass
+class AuthState:
+    user_id: UUID
+    cognito_sub: str
+    access_token: str
+    session_id: str | None
+    session: SessionData | None
+    membership_id: UUID | None
+    mfa_setup_only: bool
+
+
+@dataclass
+class Ctx:
+    user_id: UUID
+    agency_id: UUID
+    agency_name: str
+    membership_id: UUID
+    role_key: str
+    permissions: frozenset[str]
+    db: AsyncSession
+    auth: AuthState
+
+    def has(self, permission: str) -> bool:
+        return permission in self.permissions
+
+
+def get_store(request: Request) -> SessionStore:
+    store: SessionStore = request.app.state.session_store
+    return store
+
+
+def _parse_uuid(value: str | None) -> UUID | None:
+    if not value:
+        return None
+    try:
+        return uuid.UUID(value)
+    except ValueError:
+        return None
+
+
+async def _bearer_auth(request: Request, token: str, db: AsyncSession) -> AuthState:
+    oidc: OidcClient = request.app.state.oidc
+    try:
+        claims = await oidc.validate_access_token(token)
+    except InvalidToken as exc:
+        raise Unauthorized() from exc
+    user = await repo.get_user_by_sub(db, str(claims["sub"]))
+    if user is None:
+        raise Forbidden("no account for this identity")
+    return AuthState(
+        user_id=user.id,
+        cognito_sub=user.cognito_sub,
+        access_token=token,
+        session_id=None,
+        session=None,
+        membership_id=_parse_uuid(request.headers.get(MEMBERSHIP_HEADER)),
+        mfa_setup_only=False,
+    )
+
+
+async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
+    settings = request.app.state.settings
+    session_id = request.cookies.get(settings.cookie_name)
+    if not session_id:
+        raise Unauthorized()
+    data = await store.get(session_id)
+    if data is None:
+        raise Unauthorized()
+    if request.method in UNSAFE_METHODS and not secrets.compare_digest(
+        request.headers.get(CSRF_HEADER, ""), data.csrf_token
+    ):
+        raise CsrfFailed()
+    if data.access_expires_at - REFRESH_MARGIN_SECONDS <= time.time():
+        oidc: OidcClient = request.app.state.oidc
+        try:
+            tokens = await oidc.refresh(data.refresh_token)
+        except OidcError as exc:
+            await store.delete(session_id)
+            raise Unauthorized() from exc
+        data.access_token = tokens.access_token
+        data.access_expires_at = time.time() + tokens.expires_in
+    await store.save(session_id, data)
+    return AuthState(
+        user_id=UUID(data.user_id),
+        cognito_sub=data.cognito_sub,
+        access_token=data.access_token,
+        session_id=session_id,
+        session=data,
+        membership_id=_parse_uuid(data.active_membership_id),
+        mfa_setup_only=data.mfa_setup_only,
+    )
+
+
+async def current_auth(
+    request: Request,
+    store: SessionStore = Depends(get_store),
+    db: AsyncSession = Depends(get_db),
+) -> AuthState:
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return await _bearer_auth(request, header[7:].strip(), db)
+    return await _cookie_auth(request, store)
+
+
+async def get_ctx(
+    auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)
+) -> Ctx:
+    if auth.mfa_setup_only:
+        raise MfaSetupRequired()
+    if auth.membership_id is None:
+        raise Forbidden("no active membership selected")
+    active = await load_active_membership(
+        db, user_id=auth.user_id, membership_id=auth.membership_id
+    )
+    if active is None:
+        raise Forbidden("membership is not active")
+    await set_db_scope(db, agency_id=active.agency_id, user_id=auth.user_id)
+    info = get_request_info()
+    if info is not None:
+        info.user_id = str(auth.user_id)
+        info.agency_id = str(active.agency_id)
+    return Ctx(
+        user_id=auth.user_id,
+        agency_id=active.agency_id,
+        agency_name=active.agency_name,
+        membership_id=active.membership_id,
+        role_key=active.role_key,
+        permissions=active.permissions,
+        db=db,
+        auth=auth,
+    )
+
+
+def require(permission: str) -> Callable[..., Awaitable[Ctx]]:
+    async def dependency(ctx: Ctx = Depends(get_ctx)) -> Ctx:
+        if permission not in ctx.permissions:
+            await audit(
+                ctx.db,
+                agency_id=ctx.agency_id,
+                actor_user_id=ctx.user_id,
+                action=f"permission.{permission}",
+                outcome="denied",
+                target_type="permission",
+                target_id=permission,
+            )
+            await ctx.db.commit()
+            raise Forbidden()
+        return ctx
+
+    return dependency
