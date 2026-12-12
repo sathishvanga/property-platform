@@ -226,7 +226,11 @@ async def grant_membership(
     db: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str, invited_by: UUID | None
 ) -> repo.MembershipRow:
     """Give the user an active membership with this role in the agency (idempotent: an existing
-    pending or removed one becomes active). Sets the agency scope; the caller audits."""
+    pending or removed one becomes active; reactivating a removed membership is deliberate, so
+    callers must decide that). Elevated roles are refused: they only become active through
+    invite plus login, where MFA is evaluated. Sets the agency scope; the caller audits."""
+    if role_key in ELEVATED_ROLES:
+        raise ValueError(f"role {role_key} cannot be granted directly")
     await set_db_scope(db, agency_id=agency_id)
     membership_id = await repo.grant_active_membership(
         db, agency_id=agency_id, user_id=user_id, role_key=role_key, invited_by=invited_by

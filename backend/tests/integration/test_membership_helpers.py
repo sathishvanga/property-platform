@@ -94,3 +94,16 @@ async def test_helpers_never_touch_another_agency(
     assert not await remove_role_membership(session, agency_id=a, user_id=user, role_key="tenant")
     await session.commit()
     assert await _status(migrator_engine, b, user, "tenant") == ["active"]
+
+
+@pytest.mark.parametrize("role", ["agency_admin", "agency_staff"])
+async def test_grant_refuses_elevated_roles(
+    session: AsyncSession, migrator_engine: AsyncEngine, role: str
+) -> None:
+    agency, user = await create_agency(migrator_engine), await create_user(migrator_engine)
+    with pytest.raises(ValueError):
+        await grant_membership(
+            session, agency_id=agency, user_id=user, role_key=role, invited_by=None
+        )
+    await session.rollback()
+    assert await _status(migrator_engine, agency, user, role) == []

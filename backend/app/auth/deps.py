@@ -174,6 +174,16 @@ async def get_ctx(
     if auth.mfa_setup_only:
         raise MfaSetupRequired()
     if auth.membership_id is None:
+        await set_db_scope(db, user_id=auth.user_id)
+        await audit(
+            db,
+            agency_id=None,
+            actor_user_id=auth.user_id,
+            action="auth.no_active_membership",
+            outcome="denied",
+            metadata={"reason": "no_active_membership"},
+        )
+        await db.commit()
         raise Forbidden("no active membership selected")
     active = await load_active_membership(
         db, user_id=auth.user_id, membership_id=auth.membership_id
@@ -208,8 +218,9 @@ async def require_user(
 ) -> UserCtx:
     """Any valid session or bearer token, with or without a membership.
 
-    Only for routes that must work for a user-only session (`/auth/me`, `/auth/logout`,
-    `/apply/{slug}`); every agency route uses `require(...)`. The DB scope carries the user
+    A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
+    `/auth/me/notices/dismiss`, `/auth/mfa/setup` and `/auth/mfa/verify` (own account only), and
+    `/apply/{slug}`; every agency route uses `require(...)`. The DB scope carries the user
     only, so row-level security hides all agency-owned rows until the route sets an agency.
     """
     if auth.mfa_setup_only:

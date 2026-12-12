@@ -47,6 +47,12 @@ async def c(app: FastAPI) -> AsyncIterator[AsyncClient]:
             yield client
 
 
+def _with_session(client: AsyncClient, sid: str) -> AsyncClient:
+    client.cookies.clear()
+    client.cookies.set("session", sid)
+    return client
+
+
 def _ids() -> tuple[str, str]:
     return f"sub-{uuid.uuid4()}", f"u-{uuid.uuid4().hex[:10]}@example.test"
 
@@ -165,14 +171,14 @@ async def test_require_user_accepts_user_only_and_member_sessions(
 ) -> None:
     lone = await create_user(migrator_engine)
     sid, _ = await make_session(app, user_id=lone, sub="s1")
-    r = await c.get("/probe/user", cookies={"session": sid})
+    r = await _with_session(c, sid).get("/probe/user")
     assert r.status_code == 200 and r.json() == {"user_id": str(lone)}
 
     agency = await create_agency(migrator_engine)
     member = await create_user(migrator_engine)
     membership = await create_membership(migrator_engine, agency, member, "tenant")
     sid2, _ = await make_session(app, user_id=member, sub="s2", membership_id=membership)
-    assert (await c.get("/probe/user", cookies={"session": sid2})).status_code == 200
+    assert (await _with_session(c, sid2).get("/probe/user")).status_code == 200
 
 
 async def test_require_user_rules(
@@ -181,13 +187,13 @@ async def test_require_user_rules(
     assert (await c.get("/probe/user")).status_code == 401
     user = await create_user(migrator_engine)
     sid, csrf = await make_session(app, user_id=user, sub="s3")
-    no_csrf = await c.post("/probe/user", cookies={"session": sid})
+    no_csrf = await _with_session(c, sid).post("/probe/user")
     assert no_csrf.status_code == 403 and no_csrf.json()["type"] == "csrf-failed"
-    ok = await c.post("/probe/user", cookies={"session": sid}, headers={"X-CSRF-Token": csrf})
+    ok = await _with_session(c, sid).post("/probe/user", headers={"X-CSRF-Token": csrf})
     # The user scope alone shows no agency-owned rows.
     assert ok.status_code == 200 and ok.json()["visible_audit_rows"] == "0"
     mfa_sid, _ = await make_session(app, user_id=user, sub="s3", mfa_setup_only=True)
-    r = await c.get("/probe/user", cookies={"session": mfa_sid})
+    r = await _with_session(c, mfa_sid).get("/probe/user")
     assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
 
 
@@ -280,3 +286,30 @@ async def test_user_only_session_cannot_switch_to_a_membership_it_does_not_hold(
         assert r.status_code == 403
     assert (await me(c))["active_membership_id"] is None
     assert (await c.get("/probe/profile")).status_code == 403
+
+
+async def _denied_reasons(engine: AsyncEngine, user: uuid.UUID) -> list[tuple[str, str | None]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT action, metadata->>'reason' FROM audit_log "
+                "WHERE actor_user_id = :u AND outcome = 'denied' AND agency_id IS NULL "
+                "ORDER BY created_at"
+            ),
+            {"u": user},
+        )
+        return [(a, r) for a, r in rows]
+
+
+async def test_user_only_denials_are_audited(
+    c: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    await _login(c, cognito, sub=sub, email=email)
+    user = await _user_id(migrator_engine, sub)
+    csrf = (await me(c))["csrf_token"]
+    assert (await c.get("/probe/profile")).status_code == 403
+    assert (await _switch(c, csrf, uuid.uuid4())).status_code == 403
+    rows = await _denied_reasons(migrator_engine, user)
+    assert ("auth.no_active_membership", "no_active_membership") in rows
+    assert ("auth.switch_membership", "membership_not_available") in rows

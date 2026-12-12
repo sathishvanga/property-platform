@@ -240,7 +240,9 @@ async def upsert_membership(
 async def grant_active_membership(
     session: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str, invited_by: UUID | None
 ) -> UUID:
-    """Insert or reactivate a membership as active. Needs the agency scope set."""
+    """Insert or reactivate a membership as active. Needs the agency scope set. This also
+    reactivates a removed membership; callers must decide that deliberately. It does not check
+    the role: use access.service.grant_membership, which refuses elevated roles."""
     membership_id: UUID = (
         await session.execute(
             text(

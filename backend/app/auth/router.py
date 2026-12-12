@@ -271,6 +271,16 @@ async def switch_membership(
         db, user_id=auth.user_id, membership_id=body.membership_id
     )
     if active is None:
+        await set_db_scope(db, user_id=auth.user_id)
+        await audit(
+            db,
+            agency_id=None,
+            actor_user_id=auth.user_id,
+            action="auth.switch_membership",
+            outcome="denied",
+            metadata={"reason": "membership_not_available"},
+        )
+        await db.commit()
         raise Forbidden("membership is not available")
     auth.session.active_membership_id = str(active.membership_id)
     await store.save(auth.session_id, auth.session)
