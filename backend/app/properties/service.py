@@ -167,7 +167,7 @@ async def add_landlord(
 
 
 async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
-    await get_property_for_update(ctx, property_id)
+    _not_archived(await get_property_for_update(ctx, property_id))
     if not await repo.is_landlord_of(ctx.db, property_id, user_id):
         raise NotFound("landlord not found")
     if await repo.count_landlords(ctx.db, property_id) <= 1:
@@ -179,7 +179,7 @@ async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
 
 
 async def set_primary_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
-    await get_property_for_update(ctx, property_id)
+    _not_archived(await get_property_for_update(ctx, property_id))
     if not await repo.is_landlord_of(ctx.db, property_id, user_id):
         raise NotFound("landlord not found")
     await repo.set_primary_landlord(ctx.db, property_id, user_id)

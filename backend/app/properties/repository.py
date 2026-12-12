@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import (
     ColumnElement,
     Select,
+    and_,
     case,
     delete,
     exists,
@@ -116,13 +117,19 @@ class LandlordRow:
     created_at: datetime
 
 
+def _covers_today() -> ColumnElement[bool]:
+    return and_(
+        Tenancy.start_date <= func.current_date(),
+        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= func.current_date()),
+    )
+
+
 def occupancy_expr() -> ColumnElement[str]:
     """'occupied' when an active tenancy covers today, else 'vacant'. Correlates to Property."""
     covering = exists().where(
         Tenancy.property_id == Property.id,
         Tenancy.status == "active",
-        Tenancy.start_date <= func.current_date(),
-        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= func.current_date()),
+        _covers_today(),
     )
     return case((covering, literal("occupied")), else_=literal("vacant"))
 
@@ -149,7 +156,7 @@ def _current_tenancy() -> Any:
     return (
         select(Tenancy.id, Tenancy.rent_pence, Tenancy.rent_frequency)
         .where(Tenancy.property_id == Property.id, Tenancy.status == "active")
-        .order_by((Tenancy.start_date <= func.current_date()).desc(), Tenancy.start_date.desc())
+        .order_by(_covers_today().desc(), Tenancy.start_date.desc())
         .limit(1)
         .lateral("cur")
     )
@@ -212,7 +219,7 @@ async def get_current_tenancy(db: AsyncSession, property_id: UUID) -> TenancySum
             lead_tenant_name_expr(Tenancy.id),
         )
         .where(Tenancy.property_id == property_id, Tenancy.status == "active")
-        .order_by((Tenancy.start_date <= func.current_date()).desc(), Tenancy.start_date.desc())
+        .order_by(_covers_today().desc(), Tenancy.start_date.desc())
         .limit(1)
     )
     row = (await db.execute(stmt)).one_or_none()

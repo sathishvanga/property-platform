@@ -129,11 +129,16 @@ async def test_no_landlord_changes_on_archived_property(
     await create_landlord_link(
         migrator_engine, agency, archived, await _landlord(migrator_engine, agency, "A")
     )
+    first = await _landlord(migrator_engine, agency, "A2")
+    await create_landlord_link(migrator_engine, agency, archived, first, is_primary=False)
     other = await _landlord(migrator_engine, agency, "B")
-    r = await client.post(
-        f"/api/v1/properties/{archived}/landlords", headers=staff["h"], json={"user_id": str(other)}
-    )
+    base = f"/api/v1/properties/{archived}/landlords"
+    r = await client.post(base, headers=staff["h"], json={"user_id": str(other)})
     assert r.status_code == 409
+    assert (await client.delete(f"{base}/{first}", headers=staff["h"])).status_code == 409
+    assert (await client.put(f"{base}/{first}/primary", headers=staff["h"])).status_code == 409
+    body = (await client.get(f"/api/v1/properties/{archived}")).json()
+    assert _names(body) == [("A", True), ("A2", False)]
 
 
 async def test_landlord_cannot_manage_landlords(
@@ -202,3 +207,34 @@ async def test_approval_authority_refused_on_archived_property(
         json={"approval_authority": "agency"},
     )
     assert r.status_code == 409
+
+
+@pytest.mark.parametrize("action", ["archive", "remove_landlord", "set_primary"])
+async def test_landlord_cannot_archive_or_change_landlords(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    prop: dict[str, UUID],
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    action: str,
+) -> None:
+    agency = staff["agency"]
+    second = await _landlord(migrator_engine, agency, "Second Owner")
+    await create_landlord_link(migrator_engine, agency, prop["id"], second, is_primary=False)
+    owner = await bearer_for_role(
+        issuer, idp, migrator_engine, "landlord", agency_id=agency, user_id=prop["first"]
+    )
+    base = f"/api/v1/properties/{prop['id']}"
+    if action == "archive":
+        r = await client.post(f"{base}/archive", headers=owner["headers"])
+    elif action == "remove_landlord":
+        r = await client.delete(f"{base}/landlords/{second}", headers=owner["headers"])
+    else:
+        r = await client.put(f"{base}/landlords/{second}/primary", headers=owner["headers"])
+    assert r.status_code == 403
+    denied = await audit_rows(migrator_engine, agency, "permission.properties.manage")
+    assert denied and denied[-1]["outcome"] == "denied"
+    body = (await client.get(base, headers=owner["headers"])).json()
+    assert body["archived_at"] is None
+    assert _names(body) == [("First Owner", True), ("Second Owner", False)]

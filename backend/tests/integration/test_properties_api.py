@@ -394,8 +394,11 @@ async def test_bearer_landlord_resolver_and_denial(
     assert (
         await client.get(f"/api/v1/properties/{prop_a}", headers=a["headers"])
     ).status_code == 200
-    r = await client.post("/api/v1/properties", headers=a["headers"], json=_body({}))
-    assert r.status_code in (403, 422)
+    existing = await _landlord_member(migrator_engine, agency)
+    r = await client.post(
+        "/api/v1/properties", headers=a["headers"], json=_body({"user_id": str(existing)})
+    )
+    assert r.status_code == 403
 
 
 async def test_csrf_required_for_cookie_writes(
