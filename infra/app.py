@@ -7,6 +7,7 @@ from pp_infra.config import load_env_config
 from pp_infra.data import DataStack
 from pp_infra.network import NetworkStack
 from pp_infra.registry import RegistryStack
+from pp_infra.web import EdgeCertStack, WebStack
 
 app = cdk.App()
 cfg = load_env_config()
@@ -33,7 +34,20 @@ AuthStack(
 )
 data = DataStack(app, f"PpData-{cfg.env}", cfg=cfg, vpc=network.vpc, env=env)
 registry = RegistryStack(app, f"PpRegistry-{cfg.env}", cfg=cfg, env=env)
-AppStack(app, f"PpApp-{cfg.env}", cfg=cfg, vpc=network.vpc, data=data, auth=auth, repo=registry.repo, env=env)
+app_stack = AppStack(
+    app, f"PpApp-{cfg.env}", cfg=cfg, vpc=network.vpc, data=data, auth=auth, repo=registry.repo, env=env
+)
+us_east = cdk.Environment(account=cfg.account, region="us-east-1")
+edge = EdgeCertStack(app, f"PpEdgeCert-{cfg.env}", cfg=cfg, env=us_east, cross_region_references=True)
+WebStack(
+    app,
+    f"PpWeb-{cfg.env}",
+    cfg=cfg,
+    cert=edge.cert,
+    origin_secret=app_stack.origin_secret,
+    env=env,
+    cross_region_references=True,
+)
 CicdStack(app, f"PpCicd-{cfg.env}", cfg=cfg, env=env)
 
 app.synth()
