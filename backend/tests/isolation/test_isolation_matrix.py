@@ -247,3 +247,31 @@ async def test_bearer_with_own_other_agency_membership_is_scoped_to_that_agency_
     assert (await client.delete(f"/api/v1/members/{peer_a}", headers=h)).status_code == 404
     audit = (await client.get("/api/v1/audit?limit=100", headers=h)).json()["items"]
     assert str(peer_a) not in {a["target_id"] for a in audit}
+
+
+async def test_invite_by_other_agency_does_not_rename_existing_user(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    other_agency: dict[str, UUID],
+) -> None:
+    sub = f"sub-{uuid4()}"
+    email = f"shared-{uuid4().hex[:8]}@example.com"
+    await create_user(migrator_engine, email=email, sub=sub, full_name="Real Name")
+    idp.users[email] = sub  # same Cognito identity: invite resolves to the existing user
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    r = await client.post(
+        "/api/v1/members/invite",
+        headers={"X-CSRF-Token": admin["csrf"]},
+        json={"email": email, "full_name": "Agency A Chosen Name", "role": "tenant"},
+    )
+    assert r.status_code == 201
+    async with migrator_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text("SELECT full_name, email::text FROM users WHERE cognito_sub = :s"),
+                {"s": sub},
+            )
+        ).one()
+    assert tuple(row) == ("Real Name", email)

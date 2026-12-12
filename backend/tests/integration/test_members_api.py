@@ -1,6 +1,8 @@
+import uuid
+
 import pytest
 from botocore.exceptions import ClientError
-from httpx import AsyncClient
+from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.auth_helpers import login_with_role
@@ -240,3 +242,50 @@ async def test_can_remove_admin_when_another_exists(
     )
     r = await client.delete(f"/api/v1/members/{second}", headers={"X-CSRF-Token": admin["csrf"]})
     assert r.status_code == 204
+
+
+async def _invite(client: AsyncClient, csrf: str, email: str, name: str) -> Response:
+    return await client.post(
+        "/api/v1/members/invite",
+        headers={"X-CSRF-Token": csrf},
+        json={"email": email, "full_name": name, "role": "tenant"},
+    )
+
+
+async def test_invite_new_user_gets_inviter_typed_name(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    r = await _invite(client, admin["csrf"], "fresh@example.com", "Typed Name")
+    assert r.status_code == 201
+    assert r.json()["full_name"] == "Typed Name"
+
+
+async def test_reinvite_after_cognito_user_deleted_relinks_instead_of_500(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    from sqlalchemy import text
+
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    email = f"gone-{uuid.uuid4().hex[:8]}@example.com"
+    old_id = await create_user(
+        migrator_engine, email=email, sub=f"old-{uuid.uuid4()}", full_name="Gone Person"
+    )
+    r = await _invite(client, admin["csrf"], email.upper(), "Other Name")
+    assert r.status_code == 201, r.text
+    async with migrator_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text("SELECT id, cognito_sub, full_name FROM users WHERE email = :e"),
+                {"e": email},
+            )
+        ).one()
+    assert row[0] == old_id
+    assert row[1] == idp.users[email] and not row[1].startswith("old-")
+    assert row[2] == "Gone Person"

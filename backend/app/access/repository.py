@@ -58,21 +58,78 @@ _MEMBERSHIP_SELECT = """
 """
 
 
-async def upsert_user(session: AsyncSession, *, sub: str, email: str, full_name: str) -> UserRow:
+async def find_or_create_user(
+    session: AsyncSession, *, sub: str, email: str, full_name: str
+) -> UserRow:
+    """Resolve the user for a Cognito identity without touching an existing profile.
+
+    Match by sub first. Otherwise, a row with the same email (citext, so case-insensitive)
+    under a different sub is the same person whose Cognito user was recreated: re-link it to
+    the new sub. Only a brand-new person gets a row with the typed name.
+    """
+    user = await get_user_by_sub(session, sub)
+    if user is not None:
+        return user
+    user = await _relink_by_email(session, sub=sub, email=email)
+    if user is not None:
+        return user
+    row = (
+        await session.execute(
+            text(
+                "INSERT INTO users (cognito_sub, email, full_name) VALUES (:sub, :email, :name) "
+                "ON CONFLICT DO NOTHING RETURNING id, cognito_sub, email, full_name"
+            ),
+            {"sub": sub, "email": email, "name": full_name},
+        )
+    ).one_or_none()
+    if row is not None:
+        return UserRow(*row)
+    # Lost a race with a concurrent insert of the same identity.
+    user = await get_user_by_sub(session, sub) or await _relink_by_email(
+        session, sub=sub, email=email
+    )
+    if user is None:  # pragma: no cover - conflicting row vanished mid-transaction
+        raise RuntimeError("user not resolvable after insert conflict")
+    return user
+
+
+async def _relink_by_email(session: AsyncSession, *, sub: str, email: str) -> UserRow | None:
+    row = (
+        await session.execute(
+            text(
+                "UPDATE users SET cognito_sub = :sub, updated_at = now() "
+                "WHERE email = :email RETURNING id, cognito_sub, email, full_name"
+            ),
+            {"sub": sub, "email": email},
+        )
+    ).one_or_none()
+    return UserRow(*row) if row else None
+
+
+async def refresh_profile(
+    session: AsyncSession, user_id: UUID, *, email: str, full_name: str, email_verified: bool
+) -> UserRow:
+    """Apply identity-provider claims to the profile (login only).
+
+    The email changes only when the provider marks it verified and no other user owns it.
+    """
     row = (
         await session.execute(
             text(
                 """
-                INSERT INTO users (cognito_sub, email, full_name) VALUES (:sub, :email, :name)
-                ON CONFLICT (cognito_sub) DO UPDATE SET
-                  email = EXCLUDED.email,
-                  full_name = CASE WHEN EXCLUDED.full_name <> '' THEN EXCLUDED.full_name
-                                   ELSE users.full_name END,
+                UPDATE users SET
+                  full_name = CASE WHEN CAST(:name AS text) <> '' THEN CAST(:name AS text)
+                                   ELSE full_name END,
+                  email = CASE WHEN CAST(:verified AS boolean) AND NOT EXISTS (
+                                 SELECT 1 FROM users o
+                                 WHERE o.email = CAST(:email AS citext) AND o.id <> users.id)
+                               THEN CAST(:email AS citext) ELSE email END,
                   updated_at = now()
+                WHERE id = :id
                 RETURNING id, cognito_sub, email, full_name
                 """
             ),
-            {"sub": sub, "email": email, "name": full_name},
+            {"id": user_id, "name": full_name, "email": email, "verified": email_verified},
         )
     ).one()
     return UserRow(*row)
@@ -112,15 +169,16 @@ async def get_membership(session: AsyncSession, membership_id: UUID) -> Membersh
     return MembershipRow(*row) if row else None
 
 
-async def activate_pending(session: AsyncSession, user_id: UUID) -> int:
-    result = await session.execute(
+async def activate_pending(session: AsyncSession, user_id: UUID) -> list[tuple[UUID, UUID]]:
+    """Activate the user's pending memberships; returns (membership_id, agency_id) pairs."""
+    rows = await session.execute(
         text(
             "UPDATE memberships SET status = 'active', updated_at = now() "
-            "WHERE user_id = :u AND status = 'pending'"
+            "WHERE user_id = :u AND status = 'pending' RETURNING id, agency_id"
         ),
         {"u": user_id},
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return [(r[0], r[1]) for r in rows]
 
 
 async def permissions_for_role(session: AsyncSession, role_key: str) -> frozenset[str]:

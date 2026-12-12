@@ -30,6 +30,7 @@ ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff"})
 class LoginResult:
     user: repo.UserRow
     memberships: list[repo.MembershipRow]
+    activated: list[UUID]
 
 
 @dataclass(frozen=True)
@@ -42,17 +43,34 @@ class ActiveMembership:
 
 
 async def complete_login(
-    session: AsyncSession, *, sub: str, email: str, full_name: str
+    session: AsyncSession, *, sub: str, email: str, full_name: str, email_verified: bool = False
 ) -> LoginResult:
-    user = await repo.upsert_user(session, sub=sub, email=email, full_name=full_name)
+    """The only path that refreshes profile fields from identity-provider claims."""
+    user = await repo.find_or_create_user(session, sub=sub, email=email, full_name=full_name)
+    user = await repo.refresh_profile(
+        session, user.id, email=email, full_name=full_name, email_verified=email_verified
+    )
     await set_db_scope(session, user_id=user.id)
-    await repo.activate_pending(session, user.id)
+    activated = await repo.activate_pending(session, user.id)
+    for membership_id, agency_id in activated:
+        await set_db_scope(session, agency_id=agency_id)
+        await audit(
+            session,
+            agency_id=agency_id,
+            actor_user_id=user.id,
+            action="membership.activate",
+            outcome="allowed",
+            target_type="membership",
+            target_id=str(membership_id),
+        )
     memberships = [
         m
         for m in await repo.list_user_memberships(session, user.id)
         if m.status == MembershipStatus.active
     ]
-    return LoginResult(user=user, memberships=memberships)
+    return LoginResult(
+        user=user, memberships=memberships, activated=[m_id for m_id, _ in activated]
+    )
 
 
 async def load_active_membership(
@@ -129,7 +147,7 @@ async def invite_member(
     email = email.strip().lower()
     async with _idp_errors():
         created = await idp.create_user(email, full_name)
-    user = await repo.upsert_user(ctx.db, sub=created.sub, email=email, full_name=full_name)
+    user = await repo.find_or_create_user(ctx.db, sub=created.sub, email=email, full_name=full_name)
     m = await repo.upsert_membership(
         ctx.db,
         agency_id=ctx.agency_id,

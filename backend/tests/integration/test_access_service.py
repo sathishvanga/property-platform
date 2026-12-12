@@ -127,3 +127,93 @@ async def test_count_active_admins_counts_by_permission_and_status(
     )
     await set_db_scope(session, agency_id=agency)
     assert await repo.count_active_admins(session, agency) == 1
+
+
+async def _user_row(engine: AsyncEngine, email: str) -> dict[str, str]:
+    from sqlalchemy import text
+
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT id::text, cognito_sub, email::text, full_name FROM users "
+                    "WHERE email = :e"
+                ),
+                {"e": email},
+            )
+        ).one()
+    return {"id": row[0], "sub": row[1], "email": row[2], "name": row[3]}
+
+
+async def test_login_relinks_same_email_under_new_sub(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    email = f"relink-{uuid.uuid4().hex[:8]}@example.test"
+    old_id = await create_user(migrator_engine, email=email, sub="old-sub", full_name="Old")
+    new_sub = f"sub-{uuid.uuid4()}"
+    result = await complete_login(
+        session, sub=new_sub, email=email.upper(), full_name="New", email_verified=True
+    )
+    assert result.user.id == old_id and result.user.cognito_sub == new_sub
+
+
+async def test_login_ignores_unverified_email_change(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    sub = f"sub-{uuid.uuid4()}"
+    email = f"keep-{uuid.uuid4().hex[:8]}@example.test"
+    await create_user(migrator_engine, email=email, sub=sub, full_name="Keep")
+    result = await complete_login(
+        session, sub=sub, email="attacker@example.test", full_name="Keep", email_verified=False
+    )
+    assert result.user.email == email
+
+
+async def test_login_accepts_verified_email_change(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    sub = f"sub-{uuid.uuid4()}"
+    await create_user(migrator_engine, email=f"a-{uuid.uuid4().hex[:8]}@example.test", sub=sub)
+    new_email = f"b-{uuid.uuid4().hex[:8]}@example.test"
+    result = await complete_login(
+        session, sub=sub, email=new_email, full_name="N", email_verified=True
+    )
+    assert result.user.email == new_email
+
+
+async def test_complete_login_returns_activated_ids(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    agency = await create_agency(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    email = f"act-{uuid.uuid4().hex[:8]}@example.test"
+    user_id = await create_user(migrator_engine, email=email, sub=sub)
+    m1 = await create_membership(migrator_engine, agency, user_id, "landlord", status="pending")
+    result = await complete_login(session, sub=sub, email=email, full_name="x", email_verified=True)
+    assert result.activated == [m1]
+
+
+async def test_activation_writes_one_audit_row_per_membership_in_its_agency(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    from sqlalchemy import text
+
+    a1, a2 = await create_agency(migrator_engine), await create_agency(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    email = f"aud-{uuid.uuid4().hex[:8]}@example.test"
+    user_id = await create_user(migrator_engine, email=email, sub=sub)
+    m1 = await create_membership(migrator_engine, a1, user_id, "landlord", status="pending")
+    m2 = await create_membership(migrator_engine, a2, user_id, "tenant", status="pending")
+    await complete_login(session, sub=sub, email=email, full_name="x", email_verified=True)
+    seen: dict[str, tuple[object, object]] = {}
+    for agency in (a1, a2):
+        await set_db_scope(session, agency_id=agency)
+        rows = await session.execute(
+            text(
+                "SELECT target_id, agency_id, actor_user_id FROM audit_log "
+                "WHERE action = 'membership.activate' AND agency_id = :a"
+            ),
+            {"a": agency},
+        )
+        seen.update({r[0]: (r[1], r[2]) for r in rows})
+    assert seen == {str(m1): (a1, user_id), str(m2): (a2, user_id)}

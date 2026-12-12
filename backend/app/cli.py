@@ -36,7 +36,7 @@ async def seed_agency(
                 text("INSERT INTO agencies (id, name) VALUES (:id, :n)"),
                 {"id": agency_id, "n": name},
             )
-        user = await repo.upsert_user(
+        user = await repo.find_or_create_user(
             session, sub=created.sub, email=admin_email, full_name=admin_name
         )
         membership = await repo.upsert_membership(

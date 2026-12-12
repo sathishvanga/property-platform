@@ -25,6 +25,7 @@ async def finish_login(
         sub=str(id_claims["sub"]),
         email=str(id_claims["email"]),
         full_name=str(id_claims.get("name", "")),
+        email_verified=id_claims.get("email_verified") in (True, "true"),
     )
     if not result.memberships:
         await audit(
