@@ -1,0 +1,11 @@
+"""Imports every module's ORM models so `Base.metadata` knows every table.
+
+Add one import line per module that defines models.
+"""
+
+from app.access import models as access_models
+from app.access.models import Base
+from app.properties import models as properties_models
+from app.tenancies import models as tenancies_models
+
+__all__ = ["Base", "access_models", "properties_models", "tenancies_models"]
