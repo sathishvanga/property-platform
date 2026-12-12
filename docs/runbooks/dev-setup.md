@@ -201,7 +201,7 @@ the "Build and publish the web app" step of `deploy-dev.yml`, using your own ses
   cd frontend
   npm ci
   npm run build
-  aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html \
+  aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html --exclude "*.map" \
     --cache-control "public,max-age=31536000,immutable"
   aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
   aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
@@ -306,6 +306,11 @@ Then, in a browser (the web app must already be published, step 3f):
   keep serving while the new ones roll out. So every migration must work with both the old and the new code: add tables,
   nullable columns and indexes in one release; remove or rename only in a later release, after no deployed code uses
   them.
+- **New config for migrations or the CLI needs its own earlier deploy.** `scripts/run-migrations.sh` copies the latest
+  existing migrate task definition and only swaps the image, and it runs **before** `cdk deploy`. So a commit that adds
+  an environment variable or secret needed by the migrations or by `app.cli` runs once with the old config. Add such
+  config in an earlier deploy (expand), then use it from code in a later one. If it must ship in a single change, run
+  `cdk deploy PpApp-dev` first and migrate afterwards.
 - **Dev holds synthetic data only.** Never put real tenant or landlord personal data in dev.
 - **Secrets live in Secrets Manager only:** `pp-dev/db/migrator`, `pp-dev/db/app-user`, `pp-dev/origin-verify`. Never
   print secret values or commit them.
