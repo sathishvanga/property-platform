@@ -125,7 +125,7 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     if lead_email in others:
         raise BadRequest("Another person on the application cannot use your email address")
 
-    if await repo.applicant_membership_status(db, agency_id, user.user_id) == "removed":
+    if await repo.applicant_removed_by_staff(db, agency_id, user.user_id):
         await audit(
             db,
             agency_id=agency_id,

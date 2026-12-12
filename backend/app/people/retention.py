@@ -6,6 +6,7 @@ A lead with no remaining (unerased) application in the agency loses their `appli
 membership there; users are never deleted. Idempotent: erased applications are skipped.
 """
 
+import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -17,13 +18,16 @@ from app.applications.models import Application
 from app.core.db import set_db_scope
 from app.people.erasure import blank_application_personal_data
 
+log = logging.getLogger(__name__)
 
-async def _expired(db: AsyncSession, cutoff: datetime) -> list[tuple[UUID, UUID]]:
+
+async def _expired(db: AsyncSession, agency_id: UUID, cutoff: datetime) -> list[tuple[UUID, UUID]]:
     ended_at = case(
         (Application.status == "rejected", Application.decided_at),
         else_=Application.withdrawn_at,
     )
     stmt = select(Application.id, Application.lead_user_id).where(
+        Application.agency_id == agency_id,
         Application.status.in_(("rejected", "withdrawn")),
         Application.erased_at.is_(None),
         ended_at < cutoff,
@@ -31,9 +35,13 @@ async def _expired(db: AsyncSession, cutoff: datetime) -> list[tuple[UUID, UUID]
     return [(r[0], r[1]) for r in await db.execute(stmt)]
 
 
-async def _has_live_application(db: AsyncSession, user_id: UUID) -> bool:
+async def _has_live_application(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
     stmt = select(
-        exists().where(Application.lead_user_id == user_id, Application.erased_at.is_(None))
+        exists().where(
+            Application.agency_id == agency_id,
+            Application.lead_user_id == user_id,
+            Application.erased_at.is_(None),
+        )
     )
     return bool((await db.execute(stmt)).scalar_one())
 
@@ -42,7 +50,7 @@ async def purge_agency(
     db: AsyncSession, agency_id: UUID, *, retention_days: int, now: datetime
 ) -> int:
     await set_db_scope(db, agency_id=agency_id)
-    expired = await _expired(db, now - timedelta(days=retention_days))
+    expired = await _expired(db, agency_id, now - timedelta(days=retention_days))
     if not expired:
         return 0
     await blank_application_personal_data(db, application_ids=[a for a, _ in expired])
@@ -58,9 +66,9 @@ async def purge_agency(
             metadata={"retention_days": retention_days},
         )
     for lead in sorted({lead for _, lead in expired}):
-        if not await _has_live_application(db, lead):
+        if not await _has_live_application(db, agency_id, lead):
             await remove_role_membership(
-                db, agency_id=agency_id, user_id=lead, role_key="applicant"
+                db, agency_id=agency_id, user_id=lead, role_key="applicant", by_retention=True
             )
     return len(expired)
 
@@ -77,7 +85,10 @@ async def purge_applications(
     for agency_id in agencies:
         async with AsyncSession(engine) as db:
             async with db.begin():
-                total += await purge_agency(
+                purged = await purge_agency(
                     db, agency_id, retention_days=retention_days, now=moment
                 )
+        total += purged
+        if purged:
+            log.info("retention purged %d applications for agency %s", purged, agency_id)
     return total

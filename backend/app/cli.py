@@ -167,6 +167,8 @@ def main() -> None:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
     except TimeoutError:
+        if args.command != "purge-applications":
+            raise
         print("error: purge timed out", file=sys.stderr)
         raise SystemExit(1) from None
 

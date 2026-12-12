@@ -287,6 +287,32 @@ async def test_removed_applicant_membership_is_refused_and_stays_removed(
     assert denied["outcome"] == "denied" and "Grant" not in str(denied["metadata"])
 
 
+async def test_retention_removed_applicant_can_apply_again(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "removed")
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE memberships SET removed_by_retention = true WHERE user_id = :u"),
+            {"u": user},
+        )
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "active")]
+    async with migrator_engine.connect() as conn:
+        flag = (
+            await conn.execute(
+                text("SELECT removed_by_retention FROM memberships WHERE user_id = :u"),
+                {"u": user},
+            )
+        ).scalar_one()
+    assert flag is False
+
+
 async def test_pending_applicant_membership_proceeds(
     client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
 ) -> None:
