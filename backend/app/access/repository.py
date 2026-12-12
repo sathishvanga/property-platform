@@ -223,6 +223,7 @@ async def upsert_membership(
                 ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
                   status = CASE WHEN memberships.status = 'removed' THEN 'pending'
                                 ELSE memberships.status END,
+                  removed_by_retention = false,
                   invited_by = EXCLUDED.invited_by,
                   updated_at = now()
                 RETURNING id
@@ -251,6 +252,7 @@ async def grant_active_membership(
                 VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), 'active', :by)
                 ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
                   status = 'active',
+                  removed_by_retention = false,
                   invited_by = COALESCE(memberships.invited_by, EXCLUDED.invited_by),
                   updated_at = now()
                 RETURNING id
@@ -263,18 +265,25 @@ async def grant_active_membership(
 
 
 async def remove_role_membership(
-    session: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str
+    session: AsyncSession,
+    *,
+    agency_id: UUID,
+    user_id: UUID,
+    role_key: str,
+    by_retention: bool = False,
 ) -> UUID | None:
-    """Mark the user's membership with this role as removed; returns its id if one changed."""
+    """Mark the user's membership with this role as removed; returns its id if one changed.
+    by_retention marks a data-retention removal, which does not bar applying again."""
     removed: UUID | None = (
         await session.execute(
             text(
-                "UPDATE memberships SET status = 'removed', updated_at = now() "
+                "UPDATE memberships SET status = 'removed', removed_by_retention = :ret, "
+                "updated_at = now() "
                 "WHERE agency_id = :a AND user_id = :u "
                 "AND role_id = (SELECT id FROM roles WHERE key = :r) AND status <> 'removed' "
                 "RETURNING id"
             ),
-            {"a": agency_id, "u": user_id, "r": role_key},
+            {"a": agency_id, "u": user_id, "r": role_key, "ret": by_retention},
         )
     ).scalar_one_or_none()
     return removed
@@ -282,7 +291,10 @@ async def remove_role_membership(
 
 async def set_membership_status(session: AsyncSession, membership_id: UUID, status: str) -> None:
     await session.execute(
-        text("UPDATE memberships SET status = :s, updated_at = now() WHERE id = :id"),
+        text(
+            "UPDATE memberships SET status = :s, removed_by_retention = false, "
+            "updated_at = now() WHERE id = :id"
+        ),
         {"s": status, "id": membership_id},
     )
 

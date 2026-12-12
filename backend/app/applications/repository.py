@@ -421,3 +421,19 @@ async def applicant_membership_status(
         )
     ).scalar_one_or_none()
     return status
+
+
+async def applicant_removed_by_staff(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """True when the applicant membership was removed other than by data retention (a retention
+    removal does not stop the person applying again)."""
+    banned = (
+        await db.execute(
+            text(
+                "SELECT 1 FROM memberships m JOIN roles r ON r.id = m.role_id "
+                "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = 'applicant' "
+                "AND m.status = 'removed' AND NOT m.removed_by_retention"
+            ),
+            {"a": agency_id, "u": user_id},
+        )
+    ).first()
+    return banned is not None

@@ -242,14 +242,14 @@ async def grant_membership(
 
 
 async def remove_role_membership(
-    db: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str
+    db: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str, by_retention: bool = False
 ) -> bool:
     """Remove the user's membership with this role in the agency. True if one was removed.
     Sets the agency scope; the caller audits. Their next request sees the access-changed
     screen because the membership is no longer active."""
     await set_db_scope(db, agency_id=agency_id)
     removed = await repo.remove_role_membership(
-        db, agency_id=agency_id, user_id=user_id, role_key=role_key
+        db, agency_id=agency_id, user_id=user_id, role_key=role_key, by_retention=by_retention
     )
     return removed is not None
 

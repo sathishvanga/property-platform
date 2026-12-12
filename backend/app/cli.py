@@ -18,6 +18,7 @@ from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.people.erasure import RetryRefused, retry_erasure_disable
+from app.people.retention import purge_applications
 
 
 class SeedRefused(Exception):
@@ -98,7 +99,7 @@ def export_openapi(path: Path) -> None:
 
 
 # Maintenance commands run as the runtime role (subject to row-level security), not the owner.
-APP_USER_COMMANDS = frozenset({"retry-erasure-disable"})
+APP_USER_COMMANDS = frozenset({"retry-erasure-disable", "purge-applications"})
 
 
 async def _run(
@@ -132,6 +133,13 @@ async def _run(
                     AsyncSession(bind=conn), idp or CognitoIdentityProvider(settings), args.user_id
                 )
             print(json.dumps({"user_id": str(args.user_id), "disabled": True}))
+        elif args.command == "purge-applications":
+            # A hung purge must exit non-zero: the scheduler only alarms on stopped tasks.
+            async with asyncio.timeout(settings.purge_timeout_seconds):
+                purged = await purge_applications(
+                    engine, retention_days=settings.application_retention_days
+                )
+            print(json.dumps({"purged": purged}))
     finally:
         await engine.dispose()
 
@@ -146,6 +154,7 @@ def main() -> None:
     sub.add_parser("set-app-user-password")
     retry = sub.add_parser("retry-erasure-disable")
     retry.add_argument("user_id", type=UUID)
+    sub.add_parser("purge-applications")
     exp = sub.add_parser("export-openapi")
     exp.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -156,6 +165,11 @@ def main() -> None:
         asyncio.run(_run(args, get_settings()))
     except (SeedRefused, RetryRefused) as exc:
         print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+    except TimeoutError:
+        if args.command != "purge-applications":
+            raise
+        print("error: purge timed out", file=sys.stderr)
         raise SystemExit(1) from None
 
 

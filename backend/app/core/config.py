@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     media_public_base_url: str = ""  # e.g. https://dev.example.co.uk/media (no trailing /)
     s3_endpoint_url: str | None = None
     application_retention_days: int = Field(180, ge=1, le=3650)
+    purge_timeout_seconds: float = Field(900, gt=0)
     apply_rate_per_hour: int = Field(5, ge=1)
 
     db_pool_size: int = Field(5, ge=1, le=50)
