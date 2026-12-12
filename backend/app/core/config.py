@@ -1,5 +1,7 @@
+import json
 from functools import lru_cache
 from typing import Self
+from urllib.parse import quote
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +16,9 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://app_migrator:app_migrator_local@localhost:5432/pp"
     )
     redis_url: str = "redis://localhost:6379/0"
+    # JSON secrets as injected by ECS; when set they override the matching *_url.
+    database_secret: str = ""
+    migrator_database_secret: str = ""
     app_base_url: str = "http://localhost:5173"
 
     cognito_region: str = "eu-west-2"
@@ -34,6 +39,23 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
     log_level: str = "INFO"
+
+    @model_validator(mode="after")
+    def _urls_from_secrets(self) -> Self:
+        def build(raw: str) -> str:
+            s = json.loads(raw)
+            user = quote(str(s["username"]), safe="")
+            password = quote(str(s["password"]), safe="")
+            return (
+                f"postgresql+asyncpg://{user}:{password}@{s['host']}:{s['port']}/{s['dbname']}"
+                "?ssl=require"
+            )
+
+        if self.database_secret:
+            self.database_url = build(self.database_secret)
+        if self.migrator_database_secret:
+            self.migrator_database_url = build(self.migrator_database_secret)
+        return self
 
     @model_validator(mode="after")
     def _require_cognito_outside_local(self) -> Self:
