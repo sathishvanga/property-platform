@@ -8,15 +8,34 @@ from app.core.errors import RateLimited
 WINDOW_SECONDS = 60
 
 
+def _now() -> float:
+    return time.time()
+
+
+def client_ip(request: Request, hops: int) -> str:
+    """Client address behind `hops` trusted proxies.
+
+    Each trusted proxy appends the address it saw to X-Forwarded-For, so the
+    real client is the hops-th entry from the right; entries further left are
+    client-controlled and never used.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if hops <= 0:
+        return peer
+    hosts = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    return hosts[-hops] if len(hosts) >= hops else peer
+
+
 def rate_limit(bucket: str, setting: str) -> Callable[[Request], Awaitable[None]]:
     async def dependency(request: Request) -> None:
-        limit: int = getattr(request.app.state.settings, setting)
-        ip = request.client.host if request.client else "unknown"
-        key = f"rl:{bucket}:{ip}:{int(time.time() // WINDOW_SECONDS)}"
-        redis = request.app.state.redis
-        count = await redis.incr(key)
-        if count == 1:
-            await redis.expire(key, WINDOW_SECONDS)
+        settings = request.app.state.settings
+        limit: int = getattr(settings, setting)
+        ip = client_ip(request, settings.trusted_proxy_hops)
+        key = f"rl:{bucket}:{ip}:{int(_now() // WINDOW_SECONDS)}"
+        async with request.app.state.redis.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, WINDOW_SECONDS)
+            count, _ = await pipe.execute()
         if count > limit:
             raise RateLimited(headers={"Retry-After": str(WINDOW_SECONDS)})
 

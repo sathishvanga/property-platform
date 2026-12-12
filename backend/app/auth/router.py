@@ -229,7 +229,11 @@ async def logout(
     return LogoutOut(logout_url=_oidc(request).logout_url())
 
 
-@router.post("/mfa/setup", response_model=MfaSetupOut)
+@router.post(
+    "/mfa/setup",
+    response_model=MfaSetupOut,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
 async def mfa_setup(
     request: Request, auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)
 ) -> MfaSetupOut:
@@ -247,7 +251,11 @@ async def mfa_setup(
     return MfaSetupOut(secret=secret, otpauth_uri=uri)
 
 
-@router.post("/mfa/verify", response_model=MfaVerifyOut)
+@router.post(
+    "/mfa/verify",
+    response_model=MfaVerifyOut,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
 async def mfa_verify(
     request: Request,
     response: Response,

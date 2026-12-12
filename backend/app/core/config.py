@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     rate_limit_auth_per_minute: int = Field(30, ge=1)
     rate_limit_invite_per_minute: int = Field(20, ge=1)
 
+    # Number of trusted proxies appending to X-Forwarded-For (CloudFront + ALB = 2).
+    trusted_proxy_hops: int = Field(0, ge=0)
+
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
     log_level: str = "INFO"
