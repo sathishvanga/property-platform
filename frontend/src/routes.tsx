@@ -4,7 +4,9 @@ import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
+import { MfaSetup } from "@/pages/MfaSetup";
 import { NotFound } from "@/pages/NotFound";
+import { Profile } from "@/pages/Profile";
 import { Welcome } from "@/pages/Welcome";
 import { Button, EmptyState, Spinner } from "@/ui";
 
@@ -25,11 +27,20 @@ export function AppRoutes() {
       </Routes>
     );
   }
+  if (me.mfa_setup_required) {
+    return (
+      <Routes>
+        <Route path="*" element={<MfaSetup />} />
+      </Routes>
+    );
+  }
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/home" replace />} />
       <Route element={<AppLayout />}>
         <Route path="/home" element={<Home />} />
+        <Route path="/profile" element={<Profile />} />
+        <Route path="/mfa-setup" element={<MfaSetup />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />
         ))}
