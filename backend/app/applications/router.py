@@ -3,15 +3,17 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from app.applications import service
+from app.applications import decisions, service
 from app.applications.schemas import (
     ApplicationListItem,
     ApplicationOut,
     ApplicationStatus,
     ApplyIn,
+    ApproveOut,
     CheckIn,
     CheckOut,
     CheckTypeOut,
+    RejectIn,
 )
 from app.auth.deps import Ctx, UserCtx, require, require_user
 from app.core.errors import NotFound
@@ -83,6 +85,25 @@ async def record_check(
     ctx: Ctx = Depends(require("applications.review")),
 ) -> CheckOut:
     out = await service.record_check(ctx, application_id, person_id, check_type_key, body)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/applications/{application_id}/approve", response_model=ApproveOut)
+async def approve_application(
+    application_id: UUID, ctx: Ctx = Depends(require("applications.decide"))
+) -> ApproveOut:
+    tenancy_id = await decisions.approve(ctx, application_id)
+    await ctx.db.commit()
+    return ApproveOut(tenancy_id=tenancy_id)
+
+
+@router.post("/applications/{application_id}/reject", response_model=ApplicationOut)
+async def reject_application(
+    application_id: UUID, body: RejectIn, ctx: Ctx = Depends(require("applications.decide"))
+) -> ApplicationOut:
+    await decisions.reject(ctx, application_id, body.reason)
+    out = await service.get_application_detail(ctx, application_id)
     await ctx.db.commit()
     return out
 

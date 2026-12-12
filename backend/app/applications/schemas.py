@@ -163,3 +163,18 @@ class CheckTypeOut(BaseModel):
     name: str
     applies_to: AppliesTo
     required_in: list[str]
+
+
+class RejectIn(BaseModel):
+    """Internal reason (never shown to the applicant, never put in audit metadata)."""
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        return value.strip() if isinstance(value, str) else value
+
+
+class ApproveOut(BaseModel):
+    tenancy_id: UUID
