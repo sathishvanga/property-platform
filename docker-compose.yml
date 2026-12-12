@@ -16,7 +16,13 @@ services:
   migrate:
     build: ./backend
     command: ["sh", "-c", "alembic upgrade head && python -m app.cli set-app-user-password"]
+    env_file: ./backend/.env
     environment:
+      # Host AWS credentials are forwarded only when set (needed for seed-agency).
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
+      AWS_REGION:
       PP_MIGRATOR_DATABASE_URL: postgresql+asyncpg://app_migrator:app_migrator_local@postgres:5432/pp
       PP_APP_USER_PASSWORD: app_user_local_password
     depends_on:
