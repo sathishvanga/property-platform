@@ -55,9 +55,28 @@ UPGRADE_STATEMENTS = [
     CREATE POLICY audit_insert ON audit_log FOR INSERT
       WITH CHECK (agency_id IS NULL OR agency_id = {AGENCY})
     """,
+    # Policies alone let a user-scoped session rewrite agency_id/role_id on its own rows.
+    """
+    CREATE FUNCTION memberships_immutable_keys() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF NEW.agency_id IS DISTINCT FROM OLD.agency_id
+         OR NEW.user_id IS DISTINCT FROM OLD.user_id
+         OR NEW.role_id IS DISTINCT FROM OLD.role_id THEN
+        RAISE EXCEPTION 'memberships.agency_id, user_id and role_id are immutable';
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+    """,
+    """
+    CREATE TRIGGER memberships_immutable_keys BEFORE UPDATE ON memberships
+      FOR EACH ROW EXECUTE FUNCTION memberships_immutable_keys()
+    """,
 ]
 
 DOWNGRADE_STATEMENTS = [
+    "DROP TRIGGER memberships_immutable_keys ON memberships",
+    "DROP FUNCTION memberships_immutable_keys()",
     "DROP POLICY audit_insert ON audit_log",
     "DROP POLICY audit_select ON audit_log",
     "ALTER TABLE audit_log NO FORCE ROW LEVEL SECURITY",

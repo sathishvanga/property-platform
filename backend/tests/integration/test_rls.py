@@ -37,12 +37,25 @@ async def two_agencies(migrator_engine: AsyncEngine) -> dict[str, UUID]:
 
 
 async def test_no_scope_sees_nothing(
-    app_engine: AsyncEngine, two_agencies: dict[str, UUID]
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, two_agencies: dict[str, UUID]
 ) -> None:
+    async with migrator_engine.begin() as conn:
+        await _scope(conn, agency=two_agencies["a"])
+        await conn.execute(
+            text(
+                "INSERT INTO audit_log (agency_id, action, outcome) "
+                "VALUES (:a, 'scoped-row', 'allowed'), (NULL, 'null-row', 'denied')"
+            ),
+            {"a": two_agencies["a"]},
+        )
     async with app_engine.begin() as conn:
         assert (await conn.execute(text("SELECT count(*) FROM memberships"))).scalar_one() == 0
         assert (await conn.execute(text("SELECT count(*) FROM agencies"))).scalar_one() == 0
         assert (await conn.execute(text("SELECT count(*) FROM audit_log"))).scalar_one() == 0
+    async with app_engine.begin() as conn:
+        await _scope(conn, agency=two_agencies["a"])
+        actions = (await conn.execute(text("SELECT action FROM audit_log"))).scalars().all()
+    assert actions == ["scoped-row"]
 
 
 async def test_agency_scope_sees_only_own_rows(
@@ -120,3 +133,30 @@ async def test_app_user_cannot_bypass_rls(app_engine: AsyncEngine) -> None:
         )
     assert bypass is False
     assert set(forced) == {"agencies", "memberships", "audit_log"}
+
+
+@pytest.mark.parametrize("column", ["role_id", "agency_id"])
+async def test_user_scope_cannot_rewrite_membership_keys(
+    app_engine: AsyncEngine, two_agencies: dict[str, UUID], column: str
+) -> None:
+    value = (
+        "(SELECT id FROM roles WHERE key = 'tenant')"
+        if column == "role_id"
+        else "CAST(:other AS uuid)"
+    )
+    with pytest.raises(DBAPIError):
+        async with app_engine.begin() as conn:
+            await _scope(conn, user=two_agencies["ua"])
+            await conn.execute(
+                text(f"UPDATE memberships SET {column} = {value}"),  # noqa: S608
+                {"other": str(two_agencies["b"])} if column == "agency_id" else {},
+            )
+
+
+async def test_user_scope_can_update_own_membership_status(
+    app_engine: AsyncEngine, two_agencies: dict[str, UUID]
+) -> None:
+    async with app_engine.begin() as conn:
+        await _scope(conn, user=two_agencies["ua"])
+        result = await conn.execute(text("UPDATE memberships SET status = 'removed'"))
+    assert result.rowcount == 1
