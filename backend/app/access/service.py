@@ -222,6 +222,38 @@ async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) 
     )
 
 
+async def grant_membership(
+    db: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str, invited_by: UUID | None
+) -> repo.MembershipRow:
+    """Give the user an active membership with this role in the agency (idempotent: an existing
+    pending or removed one becomes active; reactivating a removed membership is deliberate, so
+    callers must decide that). Elevated roles are refused: they only become active through
+    invite plus login, where MFA is evaluated. Sets the agency scope; the caller audits."""
+    if role_key in ELEVATED_ROLES:
+        raise ValueError(f"role {role_key} cannot be granted directly")
+    await set_db_scope(db, agency_id=agency_id)
+    membership_id = await repo.grant_active_membership(
+        db, agency_id=agency_id, user_id=user_id, role_key=role_key, invited_by=invited_by
+    )
+    m = await repo.get_membership(db, membership_id)
+    if m is None:  # pragma: no cover - row was just written in this transaction
+        raise RuntimeError("membership not visible after grant")
+    return m
+
+
+async def remove_role_membership(
+    db: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str
+) -> bool:
+    """Remove the user's membership with this role in the agency. True if one was removed.
+    Sets the agency scope; the caller audits. Their next request sees the access-changed
+    screen because the membership is no longer active."""
+    await set_db_scope(db, agency_id=agency_id)
+    removed = await repo.remove_role_membership(
+        db, agency_id=agency_id, user_id=user_id, role_key=role_key
+    )
+    return removed is not None
+
+
 async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
     # Serialize removals per agency so two concurrent removals cannot each see "another admin
     # remains" and together leave the agency with none. Released at commit/rollback.

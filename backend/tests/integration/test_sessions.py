@@ -88,8 +88,26 @@ async def test_delete(redis: Redis) -> None:
 async def test_oauth_state_is_single_use(redis: Redis) -> None:
     store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200)
     await store.put_oauth_state("st", "verifier", "nonce", "binding")
-    assert await store.pop_oauth_state("st") == ("verifier", "nonce", hash_binding("binding"))
+    assert await store.pop_oauth_state("st") == (
+        "verifier",
+        "nonce",
+        hash_binding("binding"),
+        None,
+    )
     assert await store.pop_oauth_state("st") is None
+
+
+async def test_oauth_state_carries_return_to(redis: Redis) -> None:
+    store = SessionStore(redis, idle_seconds=3600, absolute_seconds=7200)
+    await store.put_oauth_state("st2", "v", "n", "b", return_to="/apply/abcDEF123456")
+    popped = await store.pop_oauth_state("st2")
+    assert popped is not None and popped.return_to == "/apply/abcDEF123456"
+
+
+async def test_oauth_state_written_by_older_build_still_reads(redis: Redis) -> None:
+    store = SessionStore(redis, idle_seconds=3600, absolute_seconds=7200)
+    await redis.set("oauth:old", '["v", "n", "h"]')
+    assert await store.pop_oauth_state("old") == ("v", "n", "h", None)
 
 
 async def test_get_ignores_unknown_keys_and_defaults_missing_ones(redis: Redis) -> None:

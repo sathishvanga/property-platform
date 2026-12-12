@@ -1,6 +1,7 @@
 import uuid
 
 import jwt
+from botocore.exceptions import ClientError
 
 from app.auth.idp import CreatedUser
 
@@ -17,6 +18,8 @@ class FakeIdentityProvider:
         self.valid_code = "123456"
         # Existing-user attribute overrides: email -> (stored email, email_verified).
         self.existing_attrs: dict[str, tuple[str, bool]] = {}
+        self.disabled: list[str] = []
+        self.disable_failures = 0  # the next N disable_user calls raise ClientError
 
     async def create_user(self, email: str, full_name: str) -> CreatedUser:
         key = email.lower()
@@ -42,3 +45,12 @@ class FakeIdentityProvider:
             return False
         self.totp_subs.add(_sub(access_token))
         return True
+
+    async def disable_user(self, sub: str) -> None:
+        if self.disable_failures > 0:
+            self.disable_failures -= 1
+            raise ClientError(
+                {"Error": {"Code": "InternalErrorException", "Message": "fake"}},
+                "AdminDisableUser",
+            )
+        self.disabled.append(sub)

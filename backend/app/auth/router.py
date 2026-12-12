@@ -1,5 +1,6 @@
 import hmac
 import logging
+import re
 import secrets
 import time
 from urllib.parse import quote
@@ -36,6 +37,13 @@ from app.core.ratelimit import rate_limit
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 OTP_ISSUER = "Property Platform"
+# The only place a login may return to: the apply page of a listing. Anything else is ignored,
+# so the login endpoint can never be used as an open redirect.
+RETURN_TO_PATTERN = re.compile(r"/apply/[A-Za-z0-9]{12}")
+
+
+def safe_return_to(value: str | None) -> str | None:
+    return value if value and RETURN_TO_PATTERN.fullmatch(value) else None
 
 
 def _settings(request: Request) -> Settings:
@@ -58,11 +66,17 @@ def _app_redirect(settings: Settings, path: str = "/") -> RedirectResponse:
     status_code=302,
     dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
 )
-async def login(request: Request, store: SessionStore = Depends(get_store)) -> RedirectResponse:
+async def login(
+    request: Request,
+    return_to: str | None = None,
+    store: SessionStore = Depends(get_store),
+) -> RedirectResponse:
     pkce = new_pkce()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     binding = secrets.token_urlsafe(32)
-    await store.put_oauth_state(state, pkce.verifier, nonce, binding)
+    await store.put_oauth_state(
+        state, pkce.verifier, nonce, binding, return_to=safe_return_to(return_to)
+    )
     settings = _settings(request)
     response = RedirectResponse(_oidc(request).authorize_url(state, pkce.challenge, nonce), 302)
     # Binds the OAuth state to this browser so a victim cannot be logged in with an
@@ -127,7 +141,7 @@ async def _finish_callback(
     popped = await store.pop_oauth_state(state)
     if popped is None:
         return _app_redirect(settings, "/?login_error=expired")
-    verifier, nonce, binding_hash = popped
+    verifier, nonce, binding_hash, return_to = popped
     presented = request.cookies.get(settings.oauth_cookie_name, "")
     if not presented or not hmac.compare_digest(hash_binding(presented), binding_hash):
         log.warning("login failed", extra={"fields": {"reason": "state_not_bound"}})
@@ -151,8 +165,6 @@ async def _finish_callback(
     await db.commit()
     if outcome.refused or outcome.user_id is None:
         return _app_redirect(settings, "/?login_error=failed")
-    if outcome.membership is None:
-        return _app_redirect(settings, "/?login_error=no_access")
 
     old = request.cookies.get(settings.cookie_name)
     if old:
@@ -168,12 +180,18 @@ async def _finish_callback(
             csrf_token=secrets.token_urlsafe(32),
             created_at=now,
             last_seen=now,
-            active_membership_id=str(outcome.membership.id),
+            # None for a user-only session (no memberships yet, e.g. a new applicant).
+            active_membership_id=str(outcome.membership.id) if outcome.membership else None,
             mfa_setup_only=outcome.mfa_setup_only,
             new_membership_ids=[str(i) for i in outcome.new_membership_ids],
         )
     )
-    response = _app_redirect(settings, "/mfa-setup" if outcome.mfa_setup_only else "/")
+    if outcome.mfa_setup_only:
+        target = "/mfa-setup"
+    else:
+        # Re-checked here even though only validated values are ever stored.
+        target = safe_return_to(return_to) or "/"
+    response = _app_redirect(settings, target)
     response.set_cookie(
         settings.cookie_name,
         session_id,
@@ -253,6 +271,16 @@ async def switch_membership(
         db, user_id=auth.user_id, membership_id=body.membership_id
     )
     if active is None:
+        await set_db_scope(db, user_id=auth.user_id)
+        await audit(
+            db,
+            agency_id=None,
+            actor_user_id=auth.user_id,
+            action="auth.switch_membership",
+            outcome="denied",
+            metadata={"reason": "membership_not_available"},
+        )
+        await db.commit()
         raise Forbidden("membership is not available")
     auth.session.active_membership_id = str(active.membership_id)
     await store.save(auth.session_id, auth.session)

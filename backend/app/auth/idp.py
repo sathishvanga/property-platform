@@ -25,6 +25,7 @@ class IdentityProvider(Protocol):
     async def totp_enabled(self, access_token: str) -> bool: ...
     async def start_totp(self, access_token: str) -> str: ...
     async def verify_totp(self, access_token: str, code: str) -> bool: ...
+    async def disable_user(self, sub: str) -> None: ...
 
 
 def _attr(attributes: list[dict[str, str]], name: str) -> str:
@@ -110,3 +111,7 @@ class CognitoIdentityProvider:
             SoftwareTokenMfaSettings={"Enabled": True, "PreferredMfa": True},
         )
         return True
+
+    async def disable_user(self, sub: str) -> None:
+        # With email as the sign-in attribute, the Cognito username is the user's sub.
+        await self._call("admin_disable_user", UserPoolId=self._pool, Username=sub)
