@@ -646,6 +646,21 @@
         "title": "DecisionOut",
         "type": "object"
       },
+      "EraseIn": {
+        "properties": {
+          "confirm_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Confirm Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm_name"
+        ],
+        "title": "EraseIn",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1566,6 +1581,182 @@
           "next_cursor"
         ],
         "title": "Page[TenancyListItem]",
+        "type": "object"
+      },
+      "PersonApplicationOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "property_address": {
+            "title": "Property Address",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "submitted",
+              "under_review",
+              "approved",
+              "rejected",
+              "withdrawn"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "property_address",
+          "status"
+        ],
+        "title": "PersonApplicationOut",
+        "type": "object"
+      },
+      "PersonMembershipOut": {
+        "properties": {
+          "role_key": {
+            "title": "Role Key",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "active",
+              "removed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_key",
+          "status"
+        ],
+        "title": "PersonMembershipOut",
+        "type": "object"
+      },
+      "PersonOut": {
+        "description": "A person as this agency knows them. Never shows other agencies' data.",
+        "properties": {
+          "applications": {
+            "items": {
+              "$ref": "#/components/schemas/PersonApplicationOut"
+            },
+            "title": "Applications",
+            "type": "array"
+          },
+          "can_erase": {
+            "title": "Can Erase",
+            "type": "boolean"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "erase_blockers": {
+            "items": {
+              "enum": [
+                "active_tenancy",
+                "open_application",
+                "other_agency",
+                "staff_member",
+                "already_erased"
+              ],
+              "type": "string"
+            },
+            "title": "Erase Blockers",
+            "type": "array"
+          },
+          "erased": {
+            "title": "Erased",
+            "type": "boolean"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "memberships": {
+            "items": {
+              "$ref": "#/components/schemas/PersonMembershipOut"
+            },
+            "title": "Memberships",
+            "type": "array"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "tenancies": {
+            "items": {
+              "$ref": "#/components/schemas/PersonTenancyOut"
+            },
+            "title": "Tenancies",
+            "type": "array"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "full_name",
+          "email",
+          "phone",
+          "erased",
+          "memberships",
+          "tenancies",
+          "applications",
+          "can_erase",
+          "erase_blockers"
+        ],
+        "title": "PersonOut",
+        "type": "object"
+      },
+      "PersonTenancyOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "property_address": {
+            "title": "Property Address",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "ended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "property_address",
+          "status"
+        ],
+        "title": "PersonTenancyOut",
         "type": "object"
       },
       "PhotoOrderIn": {
@@ -4519,6 +4710,103 @@
         "summary": "Resend",
         "tags": [
           "members"
+        ]
+      }
+    },
+    "/api/v1/people/{user_id}": {
+      "get": {
+        "operationId": "get_person_api_v1_people__user_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Person",
+        "tags": [
+          "people"
+        ]
+      }
+    },
+    "/api/v1/people/{user_id}/erase": {
+      "post": {
+        "description": "Commits inside the service (the identity-provider disable runs after the commit).",
+        "operationId": "erase_person_api_v1_people__user_id__erase_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EraseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Erase Person",
+        "tags": [
+          "people"
         ]
       }
     },

@@ -536,6 +536,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/people/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Person */
+        get: operations["get_person_api_v1_people__user_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{user_id}/erase": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Erase Person
+         * @description Commits inside the service (the identity-provider disable runs after the commit).
+         */
+        post: operations["erase_person_api_v1_people__user_id__erase_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/properties": {
         parameters: {
             query?: never;
@@ -1019,6 +1056,11 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
+        /** EraseIn */
+        EraseIn: {
+            /** Confirm Name */
+            confirm_name: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1349,6 +1391,75 @@ export interface components {
             items: components["schemas"]["TenancyListItem"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** PersonApplicationOut */
+        PersonApplicationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "submitted" | "under_review" | "approved" | "rejected" | "withdrawn";
+        };
+        /** PersonMembershipOut */
+        PersonMembershipOut: {
+            /** Role Key */
+            role_key: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "active" | "removed";
+        };
+        /**
+         * PersonOut
+         * @description A person as this agency knows them. Never shows other agencies' data.
+         */
+        PersonOut: {
+            /** Applications */
+            applications: components["schemas"]["PersonApplicationOut"][];
+            /** Can Erase */
+            can_erase: boolean;
+            /** Email */
+            email: string | null;
+            /** Erase Blockers */
+            erase_blockers: ("active_tenancy" | "open_application" | "other_agency" | "staff_member" | "already_erased")[];
+            /** Erased */
+            erased: boolean;
+            /** Full Name */
+            full_name: string;
+            /** Memberships */
+            memberships: components["schemas"]["PersonMembershipOut"][];
+            /** Phone */
+            phone: string | null;
+            /** Tenancies */
+            tenancies: components["schemas"]["PersonTenancyOut"][];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** PersonTenancyOut */
+        PersonTenancyOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "ended";
         };
         /** PhotoOrderIn */
         PhotoOrderIn: {
@@ -2815,6 +2926,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_person_api_v1_people__user_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    erase_person_api_v1_people__user_id__erase_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EraseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonOut"];
+                };
             };
             /** @description Validation Error */
             422: {
