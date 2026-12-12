@@ -122,3 +122,11 @@ async def migrator_engine(migrated_db: dict[str, str]) -> AsyncIterator[AsyncEng
     engine = create_async_engine(migrated_db["migrator"])
     yield engine
     await engine.dispose()
+
+
+@pytest.fixture
+async def app_engine(migrated_db: dict[str, str]) -> AsyncIterator[AsyncEngine]:
+    """Engine connected as the runtime role (subject to row-level security)."""
+    engine = create_async_engine(migrated_db["app"])
+    yield engine
+    await engine.dispose()
