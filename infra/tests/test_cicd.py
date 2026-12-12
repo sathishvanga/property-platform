@@ -131,3 +131,13 @@ def test_can_assume_cdk_roles_and_pass_only_app_roles(cfg: EnvConfig) -> None:
             }
         },
     )
+
+
+def test_deploy_role_has_no_media_or_scheduler_access(cfg: EnvConfig) -> None:
+    # Photos are written only by the API task role; CloudFormation (through the CDK roles) creates
+    # the bucket and the schedule, so the GitHub role itself needs nothing new.
+    for st in _statements(cfg):
+        rendered = str(st["Resource"])
+        assert "ppdata" not in rendered.lower(), st
+        actions = [st["Action"]] if isinstance(st["Action"], str) else st["Action"]
+        assert not any(a.startswith("scheduler:") for a in actions), st
