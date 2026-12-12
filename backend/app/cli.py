@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import uuid
 from pathlib import Path
 from uuid import UUID
@@ -11,9 +12,14 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 from app.access import repository as repo
+from app.access.service import identity_matches_email
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
+
+
+class SeedRefused(Exception):
+    """The requested admin email belongs to an unverified or different provider identity."""
 
 
 async def seed_agency(
@@ -21,6 +27,11 @@ async def seed_agency(
 ) -> tuple[UUID, UUID]:
     admin_email = admin_email.strip().lower()
     created = await idp.create_user(admin_email, admin_name)
+    if not identity_matches_email(created, admin_email):
+        raise SeedRefused(
+            "refusing to seed: an identity already exists for this email but its email is "
+            "unverified or differs; no database rows were created"
+        )
     async with engine.begin() as conn:
         session = AsyncSession(bind=conn)
         # agencies has owner policies for app_migrator, so this lookup/insert works without scope.
@@ -119,7 +130,11 @@ def main() -> None:
     if args.command == "export-openapi":
         export_openapi(args.out)
         return
-    asyncio.run(_run(args, get_settings()))
+    try:
+        asyncio.run(_run(args, get_settings()))
+    except SeedRefused as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 if __name__ == "__main__":

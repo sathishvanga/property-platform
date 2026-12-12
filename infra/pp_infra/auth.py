@@ -17,9 +17,9 @@ HOSTED_UI_CSS = "\n".join(
         ".inputField-customizable { color: #14243A; background-color: #FFFFFF;"
         " border: 1px solid #D5DBE5; }",
         ".inputField-customizable:focus { border-color: #356AE6; }",
-        ".submitButton-customizable { color: #FFFFFF; background-color: #356AE6;" " font-weight: bold; }",
+        ".submitButton-customizable { color: #FFFFFF; background-color: #356AE6; font-weight: bold; }",
         ".submitButton-customizable:hover { color: #FFFFFF; background-color: #2450C4; }",
-        ".idpButton-customizable { color: #14243A; background-color: #F1F5FE;" " border-color: #D5DBE5; }",
+        ".idpButton-customizable { color: #14243A; background-color: #F1F5FE; border-color: #D5DBE5; }",
         ".errorMessage-customizable { color: #B42318; font-size: 14px; }",
         ".legalText-customizable { color: #5B6676; font-size: 12px; }",
     ]

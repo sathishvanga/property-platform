@@ -6,7 +6,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
-from app.cli import seed_agency, set_app_user_password
+from app.cli import SeedRefused, seed_agency, set_app_user_password
 from tests.fakes import FakeIdentityProvider
 
 pytestmark = pytest.mark.integration
@@ -85,3 +85,75 @@ async def test_set_app_user_password_failure_does_not_leak(
         assert secret not in repr(exc)
         exc = exc.__cause__ or exc.__context__
     assert "ALTER ROLE app_user failed" in str(info.value)
+
+
+async def _user_and_membership_counts(engine: AsyncEngine, email: str) -> int:
+    async with engine.connect() as conn:
+        return int(
+            (
+                await conn.execute(
+                    text("SELECT count(*) FROM users WHERE email = :e"), {"e": email}
+                )
+            ).scalar_one()
+        )
+
+
+@pytest.mark.parametrize(
+    "stored,verified",
+    [("other@example.test", True), ("{email}", False)],
+    ids=["mismatch", "unverified"],
+)
+async def test_seed_agency_refuses_unverified_or_mismatched_existing_identity(
+    stored: str, verified: bool, migrator_engine: AsyncEngine
+) -> None:
+    idp = FakeIdentityProvider()
+    email = f"admin-{uuid.uuid4().hex[:6]}@example.test"
+    name = f"Seed Refused {uuid.uuid4().hex[:6]}"
+    idp.users[email] = f"sub-{uuid.uuid4()}"
+    idp.existing_attrs[email] = (stored.format(email=email), verified)
+    with pytest.raises(SeedRefused):
+        await seed_agency(migrator_engine, idp, name=name, admin_email=email, admin_name="X")
+    assert await _user_and_membership_counts(migrator_engine, email) == 0
+    async with migrator_engine.connect() as conn:
+        n = (
+            await conn.execute(text("SELECT count(*) FROM agencies WHERE name = :n"), {"n": name})
+        ).scalar_one()
+    assert n == 0
+
+
+async def test_seed_agency_accepts_matching_verified_existing_identity(
+    migrator_engine: AsyncEngine,
+) -> None:
+    idp = FakeIdentityProvider()
+    email = f"admin-{uuid.uuid4().hex[:6]}@example.test"
+    idp.users[email] = f"sub-{uuid.uuid4()}"
+    await seed_agency(
+        migrator_engine,
+        idp,
+        name=f"Seed Match {uuid.uuid4().hex[:6]}",
+        admin_email=email.upper(),
+        admin_name="X",
+    )
+    assert await _user_and_membership_counts(migrator_engine, email) == 1
+
+
+def test_cli_main_exits_nonzero_with_stderr_message_on_refusal(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys
+
+    from app import cli
+
+    async def refuse(*_: object, **__: object) -> None:
+        raise SeedRefused("refusing to seed: nope")
+
+    monkeypatch.setattr(cli, "_run", refuse)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["app.cli", "seed-agency", "--name", "n", "--admin-email", "a@b.c", "--admin-name", "x"],
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    assert "refusing to seed" in capsys.readouterr().err

@@ -245,6 +245,9 @@ aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "migrate/
 On success the log shows `{"agency_id": "...", "membership_id": "..."}`. The command is idempotent for the same agency name
 and email. Cognito emails a temporary password to `ADMIN_EMAIL` (the email address is also stored lowercased).
 
+If a Cognito user for that email already exists but its email is unverified or differs from `ADMIN_EMAIL`, the command prints
+`error: refusing to seed: ...` to stderr, exits 1 and creates no database rows; fix the user in Cognito first.
+
 The temporary password is valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`). If it expires or the
 email is lost, re-running `seed-agency` does not resend it for an existing user (`idp.py` returns the existing user without
 sending anything). Resend it with:

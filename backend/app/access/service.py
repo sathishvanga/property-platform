@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access import repository as repo
 from app.access.models import MembershipStatus
 from app.access.repository import ADMIN_FLOOR_PERMISSION
-from app.auth.idp import IdentityProvider
+from app.auth.idp import CreatedUser, IdentityProvider
 from app.core.db import set_db_scope
 from app.core.errors import Conflict, NotFound, ServiceUnavailable
 from app.core.request_context import get_request_info
@@ -149,13 +149,21 @@ async def _membership_in_agency(ctx: "Ctx", membership_id: UUID) -> repo.Members
     return m
 
 
+def identity_matches_email(created: CreatedUser, email: str) -> bool:
+    """A pre-existing provider identity may be attached only if its email is verified and is
+    the address being invited. New identities always match."""
+    return not created.existed or (
+        created.email_verified and created.email.strip().lower() == email.strip().lower()
+    )
+
+
 async def invite_member(
     ctx: "Ctx", idp: IdentityProvider, *, email: str, full_name: str, role_key: str
 ) -> repo.MemberRow:
     email = email.strip().lower()
     async with _idp_errors():
         created = await idp.create_user(email, full_name)
-    if created.existed and not (created.email_verified and created.email.lower() == email):
+    if not identity_matches_email(created, email):
         # Never attach an agency invite to an identity whose provider email is unverified or
         # differs from the invited address.
         await audit(
