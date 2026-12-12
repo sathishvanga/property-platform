@@ -306,6 +306,11 @@ Then, in a browser (the web app must already be published, step 3f):
   keep serving while the new ones roll out. So every migration must work with both the old and the new code: add tables,
   nullable columns and indexes in one release; remove or rename only in a later release, after no deployed code uses
   them.
+- **New config for migrations or the CLI needs its own earlier deploy.** `scripts/run-migrations.sh` copies the latest
+  existing migrate task definition and only swaps the image, and it runs **before** `cdk deploy`. So a commit that adds
+  an environment variable or secret needed by the migrations or by `app.cli` runs once with the old config. Add such
+  config in an earlier deploy (expand), then use it from code in a later one. If it must ship in a single change, run
+  `cdk deploy PpApp-dev` first and migrate afterwards.
 - **Dev holds synthetic data only.** Never put real tenant or landlord personal data in dev.
 - **Secrets live in Secrets Manager only:** `pp-dev/db/migrator`, `pp-dev/db/app-user`, `pp-dev/origin-verify`. Never
   print secret values or commit them.
