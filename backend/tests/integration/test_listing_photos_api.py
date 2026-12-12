@@ -1,3 +1,6 @@
+import asyncio
+import threading
+import time
 from io import BytesIO
 from typing import Any
 from uuid import UUID
@@ -6,6 +9,7 @@ import pytest
 from httpx import AsyncClient
 from PIL import Image
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.core.images import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES
@@ -253,3 +257,190 @@ async def test_public_copies_are_only_processed_sizes_with_short_cache(
         assert key.endswith(".webp") and media.objects[key][1] == "image/webp"
         assert media.cache_controls[key] == "public, max-age=3600"
     assert not any(k.startswith("uploads/") for k in media.keys("public/"))
+
+
+async def test_closed_listing_photos_are_read_only(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency, status="closed")
+    a = await create_listing_photo(migrator_engine, agency, listing, position=0)
+    b = await create_listing_photo(migrator_engine, agency, listing, position=1)
+    pending = await create_listing_photo(
+        migrator_engine, agency, listing, position=2, status="pending"
+    )
+    await media.put(f"private/{agency}/{listing}/{a}/large.webp", b"x", "image/webp")
+    h = staff["h"]
+    base = f"/api/v1/listings/{listing}/photos"
+    responses = [
+        await client.put(
+            f"{base}/order", headers=h, json={"photo_ids": [str(b), str(a), str(pending)]}
+        ),
+        await client.delete(f"{base}/{a}", headers=h),
+        await client.post(f"{base}/{pending}/complete", headers=h),
+    ]
+    assert [r.status_code for r in responses] == [409, 409, 409]
+    assert await _photo_status(migrator_engine, a) == "ready"
+    assert await _photo_status(migrator_engine, pending) == "pending"
+    assert media.keys("private/") == {f"private/{agency}/{listing}/{a}/large.webp"}
+
+
+async def test_complete_holds_no_row_locks_while_processing(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    listing = await create_listing(migrator_engine, agency, prop)
+    photo = (await _start(client, staff, listing))["photo_id"]
+    await media.put(f"uploads/{agency}/{photo}", image_bytes(), "image/jpeg")
+    inside, release = threading.Event(), threading.Event()
+    from app.core import images
+
+    real = images.process_image
+
+    def slow(data: bytes) -> Any:
+        inside.set()
+        release.wait(10)
+        return real(data)
+
+    monkeypatch.setattr("app.listings.service.process_image", slow)
+    task = asyncio.create_task(
+        client.post(f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["h"])
+    )
+    for _ in range(200):
+        if inside.is_set():
+            break
+        await asyncio.sleep(0.05)
+    assert inside.is_set()
+    try:
+        async with migrator_engine.begin() as conn:
+            await conn.execute(
+                text("SELECT id FROM listings WHERE id = :i FOR UPDATE NOWAIT"), {"i": listing}
+            )
+            await conn.execute(
+                text("SELECT id FROM properties WHERE id = :i FOR UPDATE NOWAIT"), {"i": prop}
+            )
+    except DBAPIError as exc:  # pragma: no cover - only on a regression
+        pytest.fail(f"row lock held during processing: {exc}")
+    finally:
+        release.set()
+    r = await task
+    assert r.status_code == 200, r.text
+
+
+async def test_processing_runs_off_the_loop_with_at_most_two_at_once(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency)
+    photos = [(await _start(client, staff, listing))["photo_id"] for _ in range(3)]
+    for p in photos:
+        await media.put(f"uploads/{agency}/{p}", image_bytes(), "image/jpeg")
+    from app.core import images
+
+    real = images.process_image
+    state = {"now": 0, "max": 0}
+    threads: set[int] = set()
+    guard = threading.Lock()
+
+    def slow(data: bytes) -> Any:
+        with guard:
+            state["now"] += 1
+            state["max"] = max(state["max"], state["now"])
+            threads.add(threading.get_ident())
+        time.sleep(0.3)
+        try:
+            return real(data)
+        finally:
+            with guard:
+                state["now"] -= 1
+
+    monkeypatch.setattr("app.listings.service.process_image", slow)
+    rs = await asyncio.gather(
+        *[
+            client.post(f"/api/v1/listings/{listing}/photos/{p}/complete", headers=staff["h"])
+            for p in photos
+        ]
+    )
+    assert [r.status_code for r in rs] == [200, 200, 200]
+    assert state["max"] == 2
+    assert threading.get_ident() not in threads
+
+
+async def test_rejection_survives_a_failing_upload_delete(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency)
+    photo = (await _start(client, staff, listing))["photo_id"]
+    await media.put(f"uploads/{agency}/{photo}", b"%PDF not an image", "image/png")
+
+    async def boom(key: str) -> None:
+        raise RuntimeError("s3 down")
+
+    monkeypatch.setattr(media, "delete", boom)
+    r = await client.post(f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["h"])
+    assert r.status_code == 422 and r.json()["type"] == "invalid-photo"
+    assert await _photo_status(migrator_engine, UUID(photo)) == "rejected"
+
+
+async def test_rejected_photos_do_not_count_towards_the_limit(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency)
+    for position in range(19):
+        await create_listing_photo(migrator_engine, agency, listing, position=position)
+    await create_listing_photo(migrator_engine, agency, listing, position=19, status="rejected")
+    assert (
+        await client.post(f"/api/v1/listings/{listing}/photos", headers=staff["h"])
+    ).status_code == 201
+    assert (
+        await client.post(f"/api/v1/listings/{listing}/photos", headers=staff["h"])
+    ).status_code == 409
+
+
+async def test_photo_of_another_listing_is_not_found(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    mine = await _listing(migrator_engine, agency)
+    other = await _listing(migrator_engine, agency)
+    photo = await create_listing_photo(migrator_engine, agency, other, status="pending")
+    h = staff["h"]
+    done = await client.post(f"/api/v1/listings/{mine}/photos/{photo}/complete", headers=h)
+    gone = await client.delete(f"/api/v1/listings/{mine}/photos/{photo}", headers=h)
+    assert (done.status_code, gone.status_code) == (404, 404)
+    assert await _photo_status(migrator_engine, photo) == "pending"
+
+
+async def test_deleting_a_non_ready_photo_of_a_published_listing_is_allowed(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency, status="published", slug=random_slug())
+    await create_listing_photo(migrator_engine, agency, listing, position=0)
+    pending = await create_listing_photo(
+        migrator_engine, agency, listing, position=1, status="pending"
+    )
+    rejected = await create_listing_photo(
+        migrator_engine, agency, listing, position=2, status="rejected"
+    )
+    for photo in (pending, rejected):
+        r = await client.delete(f"/api/v1/listings/{listing}/photos/{photo}", headers=staff["h"])
+        assert r.status_code == 204

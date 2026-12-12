@@ -308,3 +308,66 @@ async def test_bearer_staff_creates_and_lists(
     assert r.status_code == 201
     items = (await client.get("/api/v1/listings", headers=staff["headers"])).json()["items"]
     assert [i["id"] for i in items] == [r.json()["id"]]
+
+
+async def test_publish_cleans_up_and_explains_a_failed_copy(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    agency = staff["agency"]
+    slug = random_slug()
+    listing = await create_listing(
+        migrator_engine, agency, await create_property(migrator_engine, agency), slug=slug
+    )
+    first = await create_listing_photo(migrator_engine, agency, listing, position=0)
+    second = await create_listing_photo(migrator_engine, agency, listing, position=1)
+    for photo in (first, second):
+        for size in ("large", "thumb"):
+            await media.put(f"private/{agency}/{listing}/{photo}/{size}.webp", b"i", "image/webp")
+    real_copy = media.copy
+    calls = {"n": 0}
+
+    async def flaky(src: str, dst: str, *, cache_control: str | None = None) -> None:
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise RuntimeError("s3 down")
+        await real_copy(src, dst, cache_control=cache_control)
+
+    monkeypatch.setattr(media, "copy", flaky)
+    r = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert r.status_code == 500
+    assert media.keys("public/") == set()  # nothing non-public is left behind
+    assert await _status(migrator_engine, listing) == "draft"
+
+
+async def test_publish_with_a_missing_private_object_is_409_naming_the_photo(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine, media: FakeMediaStore
+) -> None:
+    agency = staff["agency"]
+    listing = await create_listing(
+        migrator_engine, agency, await create_property(migrator_engine, agency), slug=random_slug()
+    )
+    photo = await create_listing_photo(migrator_engine, agency, listing)
+    r = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert r.status_code == 409 and str(photo) in r.json()["detail"]
+    assert media.keys("public/") == set()
+
+
+async def test_draft_available_from_is_not_vacancy_checked(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    listing = await create_listing(migrator_engine, agency, prop)
+    await create_tenancy(
+        migrator_engine, agency, prop, status="active", start_date=date(2026, 1, 1), end_date=None
+    )
+    r = await client.patch(
+        f"/api/v1/listings/{listing}",
+        headers=staff["h"],
+        json={"available_from": AVAILABLE.isoformat()},
+    )
+    assert r.status_code == 200  # only published listings are checked; publish checks the rest

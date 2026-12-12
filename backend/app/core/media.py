@@ -162,13 +162,21 @@ class S3MediaStore:
                 "CacheControl": cache_control,
                 "ContentType": _response_type(dst),
             }
-        await asyncio.to_thread(
-            self._client.copy_object,
-            Bucket=self._bucket,
-            Key=dst,
-            CopySource={"Bucket": self._bucket, "Key": src},
-            **extra,
-        )
+
+        def _copy() -> None:
+            try:
+                self._client.copy_object(
+                    Bucket=self._bucket,
+                    Key=dst,
+                    CopySource={"Bucket": self._bucket, "Key": src},
+                    **extra,
+                )
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") in _MISSING_CODES:
+                    raise MediaNotFound(src) from exc
+                raise
+
+        await asyncio.to_thread(_copy)
 
     async def delete(self, key: str) -> None:
         await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)

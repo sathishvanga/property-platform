@@ -1,3 +1,4 @@
+import asyncio
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -18,6 +19,11 @@ from app.listings.schemas import (
 
 router = APIRouter(prefix="/api/v1", tags=["listings"])
 _manage = require("listings.manage")
+
+
+def _slots(request: Request) -> asyncio.Semaphore:
+    slots: asyncio.Semaphore = request.app.state.photo_slots
+    return slots
 
 
 def _media(request: Request) -> MediaStore:
@@ -109,9 +115,10 @@ async def complete_photo(
     photo_id: UUID,
     ctx: Ctx = Depends(_manage),
     media: MediaStore = Depends(get_media),
+    slots: asyncio.Semaphore = Depends(_slots),
 ) -> PhotoOut:
     try:
-        out = await service.complete_photo(ctx, media, listing_id, photo_id)
+        out = await service.complete_photo(ctx, media, slots, listing_id, photo_id)
     except service.InvalidPhoto:
         await ctx.db.commit()  # keep the photo marked rejected
         raise

@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, MutableMapping
 from contextlib import asynccontextmanager
 from typing import Any
@@ -61,6 +62,8 @@ def create_app(
             app.state.redis, settings.session_idle_seconds, settings.session_absolute_seconds
         )
         app.state.idp = idp or CognitoIdentityProvider(settings)
+        # Caps concurrent photo decodes (memory); created here so it binds to the serving loop.
+        app.state.photo_slots = asyncio.Semaphore(2)
         if media is not None:
             app.state.media = media
         else:

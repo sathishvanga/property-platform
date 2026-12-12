@@ -10,6 +10,7 @@ from sqlalchemy import func
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit
 from app.auth.deps import Ctx
+from app.core.db import set_db_scope
 from app.core.errors import BadRequest, Conflict, NotFound, ProblemError
 from app.core.images import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES, InvalidImage, process_image
 from app.core.media import MediaNotFound, MediaStore, MediaTooLarge
@@ -40,8 +41,6 @@ WEBP = "image/webp"
 # Public copies may be cached for at most an hour so a removed photo stops being served
 # within the CDN TTL.
 PUBLIC_CACHE_CONTROL = "public, max-age=3600"
-# Decoding a 40 MP image takes hundreds of MB: cap concurrent decodes per process.
-_PROCESS_SLOTS = asyncio.Semaphore(2)
 
 
 class InvalidPhoto(ProblemError):
@@ -147,8 +146,19 @@ async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
         raise Conflict(
             "The property is let on the available-from date. Choose a date when it is vacant."
         )
-    for photo in ready:
-        await _copy_public(media, row, photo.id)
+    copied: list[UUID] = []
+    try:
+        for photo in ready:
+            copied.append(photo.id)
+            await _copy_public(media, row, photo.id)
+    except MediaNotFound as exc:
+        await delete_objects(media, public_keys_for(row.slug, copied))
+        raise Conflict(
+            f"Photo {copied[-1]} is missing from storage. Remove it and upload it again."
+        ) from exc
+    except Exception:
+        await delete_objects(media, public_keys_for(row.slug, copied))
+        raise
     await repo.update_listing(
         ctx.db, listing_id, {"status": "published", "published_at": func.now()}
     )
@@ -190,45 +200,73 @@ async def start_photo_upload(ctx: Ctx, media: MediaStore, listing_id: UUID) -> P
     )
 
 
-async def complete_photo(ctx: Ctx, media: MediaStore, listing_id: UUID, photo_id: UUID) -> PhotoOut:
-    """Process the uploaded file. On a missing or invalid upload the photo is marked rejected
-    and `InvalidPhoto` is raised; the router commits that before answering 422."""
-    row = await _locked(ctx, listing_id)
-    photo = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
-    if photo is None:
+async def _rescope(ctx: Ctx) -> None:
+    """Start a fresh transaction with the request's row-level security scope."""
+    await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
+
+
+async def complete_photo(
+    ctx: Ctx, media: MediaStore, slots: asyncio.Semaphore, listing_id: UUID, photo_id: UUID
+) -> PhotoOut:
+    """Process the uploaded file. No row lock and no transaction is held while downloading,
+    decoding or writing: check unlocked, end the transaction, do the I/O, then lock, re-check
+    `pending` and record the result. On a missing or invalid upload the photo is marked
+    rejected and `InvalidPhoto` is raised; the router commits that before answering 422."""
+    await require_resource(ctx, KIND, listing_id)
+    pre = await repo.get_listing(ctx.db, listing_id)
+    photo = await repo.get_photo(ctx.db, listing_id, photo_id)
+    if pre is None or photo is None:
         raise NotFound("photo not found")
+    if pre.status == "closed":
+        raise Conflict("This listing is closed")
     if photo.status != "pending":
         raise Conflict("This photo has already been processed")
+    await ctx.db.commit()  # release the connection; the next statements start a new transaction
+
     source = upload_key(ctx.agency_id, photo_id)
+    processed = None
+    failure = ""
     try:
         data = await media.get(source)
-        async with _PROCESS_SLOTS:
+        async with slots:
             processed = await asyncio.to_thread(process_image, data)
-    except (MediaNotFound, MediaTooLarge, InvalidImage) as exc:
+        for size, data_out in (("large", processed.large), ("thumb", processed.thumb)):
+            await media.put(private_key(ctx.agency_id, listing_id, photo_id, size), data_out, WEBP)
+    except InvalidImage as exc:
+        failure = str(exc)
+    except MediaTooLarge:
+        failure = "The photo must be between 1 byte and 10 MB"
+    except MediaNotFound:
+        failure = "We could not find the uploaded photo. Upload it again."
+
+    await _rescope(ctx)
+    row = await _locked(ctx, listing_id)
+    current = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
+    if current is None:
+        raise NotFound("photo not found")
+    if row.status == "closed":
+        raise Conflict("This listing is closed")
+    if current.status != "pending":  # someone else finished it meanwhile: report, change nothing
+        return _photo_out(media, ctx.agency_id, current)
+    if processed is None:
         await repo.set_photo_rejected(ctx.db, photo_id)
-        await media.delete(source)
-        if isinstance(exc, InvalidImage):
-            message = str(exc)
-        elif isinstance(exc, MediaTooLarge):
-            message = "The photo must be between 1 byte and 10 MB"
-        else:
-            message = "We could not find the uploaded photo. Upload it again."
-        raise InvalidPhoto(message) from exc
-    for size, data_out in (("large", processed.large), ("thumb", processed.thumb)):
-        await media.put(private_key(ctx.agency_id, listing_id, photo_id, size), data_out, WEBP)
-    await media.delete(source)
+        await delete_objects(media, [source])
+        raise InvalidPhoto(failure)
     await repo.set_photo_ready(ctx.db, photo_id, processed.width, processed.height)
     if row.status == "published":
         await _copy_public(media, row, photo_id)
     await _audit(ctx, "listing.photo_add", listing_id, photo_id=str(photo_id))
+    await delete_objects(media, [source])
     ready = repo.PhotoRow(
-        photo_id, listing_id, photo.position, "ready", processed.width, processed.height
+        photo_id, listing_id, current.position, "ready", processed.width, processed.height
     )
     return _photo_out(media, ctx.agency_id, ready)
 
 
 async def reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> None:
-    await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id)
+    if row.status == "closed":
+        raise Conflict("This listing is closed")
     photos = await repo.list_photos(ctx.db, [listing_id])
     live = [p for p in photos if p.status != "rejected"]
     if len(photo_ids) != len(set(photo_ids)) or set(photo_ids) != {p.id for p in live}:
@@ -243,6 +281,8 @@ async def reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> N
 async def delete_photo(ctx: Ctx, listing_id: UUID, photo_id: UUID) -> list[str]:
     """Delete the photo row. Returns every object key to delete after the commit."""
     row = await _locked(ctx, listing_id)
+    if row.status == "closed":
+        raise Conflict("This listing is closed")
     photo = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
     if photo is None:
         raise NotFound("photo not found")
