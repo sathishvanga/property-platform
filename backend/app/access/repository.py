@@ -48,6 +48,8 @@ class AuditRow:
     created_at: datetime
 
 
+ADMIN_FLOOR_PERMISSION = "staff.remove"
+
 _MEMBERSHIP_SELECT = """
     SELECT m.id, m.agency_id, a.name AS agency_name, m.user_id, r.key AS role_key, m.status
     FROM memberships m
@@ -170,10 +172,12 @@ async def count_active_admins(session: AsyncSession, agency_id: UUID) -> int:
         (
             await session.execute(
                 text(
-                    "SELECT count(*) FROM memberships m JOIN roles r ON r.id = m.role_id "
-                    "WHERE m.agency_id = :a AND r.key = 'agency_admin' AND m.status = 'active'"
+                    "SELECT count(DISTINCT m.id) FROM memberships m "
+                    "JOIN role_permissions rp ON rp.role_id = m.role_id "
+                    "JOIN permissions p ON p.id = rp.permission_id "
+                    "WHERE m.agency_id = :a AND m.status = 'active' AND p.key = :perm"
                 ),
-                {"a": agency_id},
+                {"a": agency_id, "perm": ADMIN_FLOOR_PERMISSION},
             )
         ).scalar_one()
     )

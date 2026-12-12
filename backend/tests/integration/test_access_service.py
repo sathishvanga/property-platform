@@ -106,3 +106,24 @@ async def test_upsert_membership_reactivates_removed_as_pending(
         session, agency_id=agency, user_id=user, role_key="tenant", invited_by=None
     )
     assert row.status == "pending"
+
+
+async def test_count_active_admins_counts_by_permission_and_status(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine, agency, await create_user(migrator_engine), "agency_admin"
+    )
+    await create_membership(
+        migrator_engine,
+        agency,
+        await create_user(migrator_engine),
+        "agency_admin",
+        status="pending",
+    )
+    await create_membership(
+        migrator_engine, agency, await create_user(migrator_engine), "agency_staff"
+    )
+    await set_db_scope(session, agency_id=agency)
+    assert await repo.count_active_admins(session, agency) == 1
