@@ -4,7 +4,11 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.repository import EmailOwnedByAnotherIdentity, MembershipRow
+from app.access.repository import (
+    EmailOwnedByAnotherIdentity,
+    MembershipRow,
+    UnverifiedNewIdentity,
+)
 from app.access.service import ELEVATED_ROLES, audit, complete_login
 from app.auth.idp import IdentityProvider
 from app.core.db import set_db_scope
@@ -30,24 +34,30 @@ async def finish_login(
             full_name=str(id_claims.get("name", "")),
             email_verified=id_claims.get("email_verified") in (True, "true"),
         )
-    except EmailOwnedByAnotherIdentity:
+    except (EmailOwnedByAnotherIdentity, UnverifiedNewIdentity) as exc:
+        reason = (
+            "email_unverified_conflict"
+            if isinstance(exc, EmailOwnedByAnotherIdentity)
+            else "email_unverified_new"
+        )
         await audit(
             db,
             agency_id=None,
             actor_user_id=None,
             action="auth.login",
             outcome="denied",
-            metadata={"reason": "email_unverified_conflict"},
+            metadata={"reason": reason},
         )
         return LoginOutcome(None, None, False, refused=True)
     if not result.memberships:
+        # A user-only session: it can reach only /auth/me, /auth/logout and /apply/{slug}.
         await audit(
             db,
             agency_id=None,
             actor_user_id=result.user.id,
             action="auth.login",
-            outcome="denied",
-            metadata={"reason": "no_membership"},
+            outcome="allowed",
+            metadata={"user_only": True},
         )
         return LoginOutcome(result.user.id, None, False)
     chosen = result.memberships[0]

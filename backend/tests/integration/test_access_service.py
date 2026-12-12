@@ -52,8 +52,27 @@ async def test_complete_login_creates_unknown_user_without_memberships(
         sub=f"sub-{uuid.uuid4()}",
         email=f"new-{uuid.uuid4().hex[:8]}@example.test",
         full_name="N",
+        email_verified=True,
     )
     assert result.memberships == []
+
+
+async def test_complete_login_refuses_new_identity_with_unverified_email(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    email = f"unverified-{uuid.uuid4().hex[:8]}@example.test"
+    with pytest.raises(repo.UnverifiedNewIdentity):
+        await complete_login(
+            session, sub=f"sub-{uuid.uuid4()}", email=email, full_name="N", email_verified=False
+        )
+    await session.rollback()
+    async with migrator_engine.connect() as conn:
+        from sqlalchemy import text
+
+        count = (
+            await conn.execute(text("SELECT count(*) FROM users WHERE email = :e"), {"e": email})
+        ).scalar_one()
+    assert count == 0
 
 
 async def test_load_active_membership_returns_permissions(

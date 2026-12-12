@@ -107,24 +107,28 @@ async def test_idp_failure_redirects_failed_without_leaking(
     assert "secret-aws-text" not in r.text
 
 
-async def test_user_without_membership_is_refused_and_audited(
+async def test_user_without_membership_gets_user_only_session(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
     sub, email = _ids()
     r = await login_as(client, cognito, sub=sub, email=email)
-    assert r.headers["location"] == "http://test/?login_error=no_access"
-    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
+    assert r.headers["location"] == "http://test/"
+    assert any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
+    body = await me(client)
+    assert body["memberships"] == [] and body["active_membership_id"] is None
+    assert body["permissions"] == []
     async with migrator_engine.connect() as conn:
-        outcome = (
+        outcome, user_only = (
             await conn.execute(
                 text(
-                    "SELECT a.outcome FROM audit_log a JOIN users u ON u.id = a.actor_user_id "
+                    "SELECT a.outcome, a.metadata->>'user_only' FROM audit_log a "
+                    "JOIN users u ON u.id = a.actor_user_id "
                     "WHERE u.cognito_sub = :s AND a.action = 'auth.login'"
                 ),
                 {"s": sub},
             )
-        ).scalar_one()
-    assert outcome == "denied"
+        ).one()
+    assert (outcome, user_only) == ("allowed", "true")
 
 
 async def test_staff_without_totp_gets_mfa_setup_session(

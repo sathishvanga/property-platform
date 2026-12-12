@@ -86,3 +86,15 @@ async def test_verify_totp_sets_preference(
     with stub:
         assert await idp.verify_totp("tok", "123456") is True
         assert await idp.verify_totp("tok", "000000") is False
+
+
+async def test_disable_user_uses_sub_as_username(
+    stubbed: tuple[CognitoIdentityProvider, Stubber],
+) -> None:
+    idp, stub = stubbed
+    stub.add_response(
+        "admin_disable_user", {}, {"UserPoolId": "eu-west-2_pool", "Username": "sub-42"}
+    )
+    with stub:
+        await idp.disable_user("sub-42")
+    stub.assert_no_pending_responses()

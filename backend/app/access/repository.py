@@ -62,6 +62,10 @@ class EmailOwnedByAnotherIdentity(Exception):
     """An unverified email matches a user row that belongs to a different identity."""
 
 
+class UnverifiedNewIdentity(Exception):
+    """A brand-new identity whose email the provider has not verified: no row is created."""
+
+
 async def find_or_create_user(
     session: AsyncSession, *, sub: str, email: str, full_name: str, email_verified: bool
 ) -> UserRow:
@@ -71,7 +75,8 @@ async def find_or_create_user(
     under a different sub is the same person whose Cognito user was recreated: re-link it to
     the new sub, but only when the email is verified by the provider; an unverified claim
     could belong to anyone, so it is refused (never re-linked, never inserted).
-    Only a brand-new person gets a row with the typed name.
+    Only a brand-new person with a verified email gets a row with the typed name
+    (self sign-up verifies the email by code before the first login).
     """
     user = await get_user_by_sub(session, sub)
     if user is not None:
@@ -79,6 +84,8 @@ async def find_or_create_user(
     user = await _relink_or_refuse(session, sub=sub, email=email, email_verified=email_verified)
     if user is not None:
         return user
+    if not email_verified:
+        raise UnverifiedNewIdentity
     row = (
         await session.execute(
             text(
@@ -228,6 +235,47 @@ async def upsert_membership(
     if row is None:  # pragma: no cover - row was just written in this transaction
         raise RuntimeError("membership not visible after upsert")
     return row
+
+
+async def grant_active_membership(
+    session: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str, invited_by: UUID | None
+) -> UUID:
+    """Insert or reactivate a membership as active. Needs the agency scope set."""
+    membership_id: UUID = (
+        await session.execute(
+            text(
+                """
+                INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by)
+                VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), 'active', :by)
+                ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
+                  status = 'active',
+                  invited_by = COALESCE(memberships.invited_by, EXCLUDED.invited_by),
+                  updated_at = now()
+                RETURNING id
+                """
+            ),
+            {"a": agency_id, "u": user_id, "r": role_key, "by": invited_by},
+        )
+    ).scalar_one()
+    return membership_id
+
+
+async def remove_role_membership(
+    session: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str
+) -> UUID | None:
+    """Mark the user's membership with this role as removed; returns its id if one changed."""
+    removed: UUID | None = (
+        await session.execute(
+            text(
+                "UPDATE memberships SET status = 'removed', updated_at = now() "
+                "WHERE agency_id = :a AND user_id = :u "
+                "AND role_id = (SELECT id FROM roles WHERE key = :r) AND status <> 'removed' "
+                "RETURNING id"
+            ),
+            {"a": agency_id, "u": user_id, "r": role_key},
+        )
+    ).scalar_one_or_none()
+    return removed
 
 
 async def set_membership_status(session: AsyncSession, membership_id: UUID, status: str) -> None:

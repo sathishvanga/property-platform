@@ -54,6 +54,15 @@ class Ctx:
         return permission in self.permissions
 
 
+@dataclass
+class UserCtx:
+    """A signed-in user without agency scope (membership optional)."""
+
+    user_id: UUID
+    db: AsyncSession
+    auth: AuthState
+
+
 def get_store(request: Request) -> SessionStore:
     store: SessionStore = request.app.state.session_store
     return store
@@ -190,6 +199,28 @@ async def get_ctx(
         db=db,
         auth=auth,
     )
+
+
+async def require_user(
+    request: Request,
+    auth: AuthState = Depends(current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> UserCtx:
+    """Any valid session or bearer token, with or without a membership.
+
+    Only for routes that must work for a user-only session (`/auth/me`, `/auth/logout`,
+    `/apply/{slug}`); every agency route uses `require(...)`. The DB scope carries the user
+    only, so row-level security hides all agency-owned rows until the route sets an agency.
+    """
+    if auth.mfa_setup_only:
+        raise MfaSetupRequired()
+    await set_db_scope(db, user_id=auth.user_id)
+    if auth.session is None and await _has_elevated_membership(db, auth.user_id):
+        await _require_totp_for_bearer(request, auth.access_token)
+    info = get_request_info()
+    if info is not None:
+        info.user_id = str(auth.user_id)
+    return UserCtx(user_id=auth.user_id, db=db, auth=auth)
 
 
 def require(permission: str) -> Callable[..., Awaitable[Ctx]]:
