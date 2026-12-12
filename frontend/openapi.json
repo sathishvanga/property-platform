@@ -1,6 +1,23 @@
 {
   "components": {
     "schemas": {
+      "ApprovalAuthorityIn": {
+        "properties": {
+          "approval_authority": {
+            "enum": [
+              "landlord",
+              "agency"
+            ],
+            "title": "Approval Authority",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_authority"
+        ],
+        "title": "ApprovalAuthorityIn",
+        "type": "object"
+      },
       "AuditOut": {
         "properties": {
           "action": {
@@ -110,6 +127,102 @@
           "role"
         ],
         "title": "InviteIn",
+        "type": "object"
+      },
+      "LandlordAddIn": {
+        "description": "Exactly one of: an existing landlord member (`user_id`), or a new person to invite.",
+        "properties": {
+          "invite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LandlordInviteIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "LandlordAddIn",
+        "type": "object"
+      },
+      "LandlordInviteIn": {
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "full_name"
+        ],
+        "title": "LandlordInviteIn",
+        "type": "object"
+      },
+      "LandlordOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "membership_status": {
+            "enum": [
+              "pending",
+              "active",
+              "removed"
+            ],
+            "title": "Membership Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "full_name",
+          "email",
+          "is_primary",
+          "membership_status"
+        ],
+        "title": "LandlordOut",
         "type": "object"
       },
       "LogoutOut": {
@@ -392,6 +505,545 @@
         "title": "Page[MemberOut]",
         "type": "object"
       },
+      "Page_PropertyListItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[PropertyListItem]",
+        "type": "object"
+      },
+      "PropertyIn": {
+        "properties": {
+          "address_line1": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Address Line1",
+            "type": "string"
+          },
+          "address_line2": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line2"
+          },
+          "approval_authority": {
+            "default": "landlord",
+            "enum": [
+              "landlord",
+              "agency"
+            ],
+            "title": "Approval Authority",
+            "type": "string"
+          },
+          "bathrooms": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Bathrooms",
+            "type": "integer"
+          },
+          "bedrooms": {
+            "maximum": 20.0,
+            "minimum": 0.0,
+            "title": "Bedrooms",
+            "type": "integer"
+          },
+          "furnishing": {
+            "enum": [
+              "furnished",
+              "part_furnished",
+              "unfurnished"
+            ],
+            "title": "Furnishing",
+            "type": "string"
+          },
+          "jurisdiction": {
+            "enum": [
+              "england",
+              "wales",
+              "scotland",
+              "northern_ireland"
+            ],
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "landlord": {
+            "$ref": "#/components/schemas/LandlordAddIn"
+          },
+          "postcode": {
+            "maxLength": 16,
+            "title": "Postcode",
+            "type": "string"
+          },
+          "property_type": {
+            "enum": [
+              "flat",
+              "house",
+              "maisonette",
+              "bungalow",
+              "studio",
+              "room",
+              "other"
+            ],
+            "title": "Property Type",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "town": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address_line1",
+          "town",
+          "postcode",
+          "jurisdiction",
+          "property_type",
+          "bedrooms",
+          "bathrooms",
+          "furnishing",
+          "landlord"
+        ],
+        "title": "PropertyIn",
+        "type": "object"
+      },
+      "PropertyListItem": {
+        "properties": {
+          "address_line1": {
+            "title": "Address Line1",
+            "type": "string"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lead_tenant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Tenant Name"
+          },
+          "occupancy": {
+            "enum": [
+              "occupied",
+              "vacant"
+            ],
+            "title": "Occupancy",
+            "type": "string"
+          },
+          "postcode": {
+            "title": "Postcode",
+            "type": "string"
+          },
+          "rent_frequency": {
+            "anyOf": [
+              {
+                "enum": [
+                  "monthly",
+                  "weekly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Frequency"
+          },
+          "rent_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Pence"
+          },
+          "town": {
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "address_line1",
+          "town",
+          "postcode",
+          "occupancy",
+          "rent_pence",
+          "rent_frequency",
+          "lead_tenant_name",
+          "archived_at"
+        ],
+        "title": "PropertyListItem",
+        "type": "object"
+      },
+      "PropertyOut": {
+        "properties": {
+          "address_line1": {
+            "title": "Address Line1",
+            "type": "string"
+          },
+          "address_line2": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line2"
+          },
+          "approval_authority": {
+            "enum": [
+              "landlord",
+              "agency"
+            ],
+            "title": "Approval Authority",
+            "type": "string"
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "bathrooms": {
+            "title": "Bathrooms",
+            "type": "integer"
+          },
+          "bedrooms": {
+            "title": "Bedrooms",
+            "type": "integer"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "can_set_approval": {
+            "title": "Can Set Approval",
+            "type": "boolean"
+          },
+          "current_tenancy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TenancySummary"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "furnishing": {
+            "enum": [
+              "furnished",
+              "part_furnished",
+              "unfurnished"
+            ],
+            "title": "Furnishing",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jurisdiction": {
+            "enum": [
+              "england",
+              "wales",
+              "scotland",
+              "northern_ireland"
+            ],
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "landlords": {
+            "items": {
+              "$ref": "#/components/schemas/LandlordOut"
+            },
+            "title": "Landlords",
+            "type": "array"
+          },
+          "occupancy": {
+            "enum": [
+              "occupied",
+              "vacant"
+            ],
+            "title": "Occupancy",
+            "type": "string"
+          },
+          "postcode": {
+            "title": "Postcode",
+            "type": "string"
+          },
+          "property_type": {
+            "enum": [
+              "flat",
+              "house",
+              "maisonette",
+              "bungalow",
+              "studio",
+              "room",
+              "other"
+            ],
+            "title": "Property Type",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "town": {
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "address_line1",
+          "address_line2",
+          "town",
+          "postcode",
+          "jurisdiction",
+          "property_type",
+          "bedrooms",
+          "bathrooms",
+          "furnishing",
+          "approval_authority",
+          "archived_at",
+          "occupancy",
+          "current_tenancy",
+          "landlords",
+          "can_manage",
+          "can_set_approval"
+        ],
+        "title": "PropertyOut",
+        "type": "object"
+      },
+      "PropertyUpdate": {
+        "description": "Only the fields sent are changed. `reference` and `address_line2` may be cleared.",
+        "properties": {
+          "address_line1": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line1"
+          },
+          "address_line2": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address Line2"
+          },
+          "bathrooms": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bathrooms"
+          },
+          "bedrooms": {
+            "anyOf": [
+              {
+                "maximum": 20.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bedrooms"
+          },
+          "furnishing": {
+            "anyOf": [
+              {
+                "enum": [
+                  "furnished",
+                  "part_furnished",
+                  "unfurnished"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Furnishing"
+          },
+          "jurisdiction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "england",
+                  "wales",
+                  "scotland",
+                  "northern_ireland"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jurisdiction"
+          },
+          "postcode": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Postcode"
+          },
+          "property_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "flat",
+                  "house",
+                  "maisonette",
+                  "bungalow",
+                  "studio",
+                  "room",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Property Type"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "town": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Town"
+          }
+        },
+        "title": "PropertyUpdate",
+        "type": "object"
+      },
       "SwitchMembershipIn": {
         "properties": {
           "membership_id": {
@@ -404,6 +1056,75 @@
           "membership_id"
         ],
         "title": "SwitchMembershipIn",
+        "type": "object"
+      },
+      "TenancySummary": {
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lead_tenant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Tenant Name"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pence": {
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "ended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "start_date",
+          "end_date",
+          "rent_pence",
+          "rent_frequency",
+          "lead_tenant_name"
+        ],
+        "title": "TenancySummary",
         "type": "object"
       },
       "UserOut": {
@@ -664,9 +1385,37 @@
     "/api/v1/auth/login": {
       "get": {
         "operationId": "login_api_v1_auth_login_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "return_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Return To"
+            }
+          }
+        ],
         "responses": {
           "302": {
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Login",
@@ -996,6 +1745,493 @@
         "summary": "Resend",
         "tags": [
           "members"
+        ]
+      }
+    },
+    "/api/v1/properties": {
+      "get": {
+        "operationId": "list_properties_api_v1_properties_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "occupancy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "occupied",
+                    "vacant"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occupancy"
+            }
+          },
+          {
+            "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Archived",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_PropertyListItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Properties",
+        "tags": [
+          "properties"
+        ]
+      },
+      "post": {
+        "operationId": "create_property_api_v1_properties_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropertyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Property",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{property_id}": {
+      "get": {
+        "operationId": "get_property_api_v1_properties__property_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Property",
+        "tags": [
+          "properties"
+        ]
+      },
+      "patch": {
+        "operationId": "update_property_api_v1_properties__property_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PropertyUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Property",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{property_id}/approval-authority": {
+      "put": {
+        "operationId": "set_approval_authority_api_v1_properties__property_id__approval_authority_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalAuthorityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Approval Authority",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{property_id}/archive": {
+      "post": {
+        "operationId": "archive_property_api_v1_properties__property_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Property",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{property_id}/landlords": {
+      "post": {
+        "operationId": "add_landlord_api_v1_properties__property_id__landlords_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LandlordAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Landlord",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{property_id}/landlords/{user_id}": {
+      "delete": {
+        "operationId": "remove_landlord_api_v1_properties__property_id__landlords__user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Landlord",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
+    "/api/v1/properties/{property_id}/landlords/{user_id}/primary": {
+      "put": {
+        "operationId": "set_primary_landlord_api_v1_properties__property_id__landlords__user_id__primary_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Primary Landlord",
+        "tags": [
+          "properties"
         ]
       }
     }
