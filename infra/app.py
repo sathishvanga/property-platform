@@ -1,10 +1,12 @@
 import aws_cdk as cdk
 
+from pp_infra.app_service import AppStack
 from pp_infra.auth import AuthStack
 from pp_infra.cicd import CicdStack
 from pp_infra.config import load_env_config
 from pp_infra.data import DataStack
 from pp_infra.network import NetworkStack
+from pp_infra.registry import RegistryStack
 
 app = cdk.App()
 cfg = load_env_config()
@@ -13,11 +15,25 @@ cdk.Tags.of(app).add("project", "property-platform")
 cdk.Tags.of(app).add("env", cfg.env)
 
 network = NetworkStack(app, f"PpNetwork-{cfg.env}", cfg=cfg, env=env)
-auth = AuthStack(app, f"PpAuth-{cfg.env}", name=cfg.prefix, domain_prefix=cfg.cognito_domain_prefix,
-                 app_base_urls=[f"https://{cfg.web_host}"], env=env)
-AuthStack(app, "PpLocalDevAuth", name="pp-localdev", domain_prefix=f"pp-localdev-{cfg.account}",
-          app_base_urls=["http://localhost:5173"], env=env)
+auth = AuthStack(
+    app,
+    f"PpAuth-{cfg.env}",
+    name=cfg.prefix,
+    domain_prefix=cfg.cognito_domain_prefix,
+    app_base_urls=[f"https://{cfg.web_host}"],
+    env=env,
+)
+AuthStack(
+    app,
+    "PpLocalDevAuth",
+    name="pp-localdev",
+    domain_prefix=f"pp-localdev-{cfg.account}",
+    app_base_urls=["http://localhost:5173"],
+    env=env,
+)
 data = DataStack(app, f"PpData-{cfg.env}", cfg=cfg, vpc=network.vpc, env=env)
+registry = RegistryStack(app, f"PpRegistry-{cfg.env}", cfg=cfg, env=env)
+AppStack(app, f"PpApp-{cfg.env}", cfg=cfg, vpc=network.vpc, data=data, auth=auth, repo=registry.repo, env=env)
 CicdStack(app, f"PpCicd-{cfg.env}", cfg=cfg, env=env)
 
 app.synth()
