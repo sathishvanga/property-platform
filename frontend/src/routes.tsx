@@ -2,7 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
-import { COMING_SOON_ROUTES } from "@/layout/nav";
+import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
 import { MfaSetup } from "@/pages/MfaSetup";
@@ -13,7 +13,7 @@ import { Welcome } from "@/pages/Welcome";
 import { Button, EmptyState, Spinner } from "@/ui";
 
 export function AppRoutes() {
-  const { me, loading, error, retry } = useAuth();
+  const { me, loading, error, retry, role } = useAuth();
   if (loading) return <Spinner />;
   if (error && !me) {
     return (
@@ -39,7 +39,7 @@ export function AppRoutes() {
   if (!me.active_membership_id) return <AccessChanged />;
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/home" replace />} />
+      <Route path="/" element={<Navigate to={homePath(roleGroup(role))} replace />} />
       <Route element={<AppLayout />}>
         <Route path="/home" element={<Home />} />
         <Route path="/profile" element={<Profile />} />

@@ -1,0 +1,167 @@
+import { useEffect, useId, type RefObject } from "react";
+import { ApiError, errorText, fieldErrors } from "@/api/errors";
+
+const LABEL = "block text-sm font-semibold text-navy";
+const CONTROL = "mt-1 w-full rounded-xl border bg-white px-3 text-sm text-navy focus:outline-none focus:ring-2 focus:ring-primary/40";
+const border = (error?: string) => (error ? "border-red-600" : "border-line");
+
+function describe(base: string, hint?: string, error?: string) {
+  const hintId = hint ? `${base}-hint` : undefined;
+  const errorId = error ? `${base}-error` : undefined;
+  const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
+  return { hintId, errorId, describedBy };
+}
+
+function Messages({ hint, hintId, error, errorId }: { hint?: string; hintId?: string; error?: string; errorId?: string }) {
+  return (
+    <>
+      {hint && <p id={hintId} className="mt-1 text-xs text-body">{hint}</p>}
+      {error && <p id={errorId} className="mt-1 text-xs font-semibold text-red-700">{error}</p>}
+    </>
+  );
+}
+
+type Common = { label: string; name: string; error?: string; hint?: string; required?: boolean };
+
+export function TextField({
+  label, name, value, onChange, error, hint, required, type = "text", maxLength, inputMode, autoComplete,
+}: Common & { value: string; onChange: (v: string) => void; type?: string; maxLength?: number; inputMode?: "text" | "decimal" | "numeric" | "email"; autoComplete?: string }) {
+  const id = useId();
+  const { hintId, errorId, describedBy } = describe(id, hint, error);
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      <input
+        id={id}
+        name={name}
+        type={type}
+        value={value}
+        required={required}
+        maxLength={maxLength}
+        inputMode={inputMode}
+        autoComplete={autoComplete}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${CONTROL} h-11 ${border(error)}`}
+      />
+      <Messages hint={hint} hintId={hintId} error={error} errorId={errorId} />
+    </div>
+  );
+}
+
+export function TextArea({
+  label, name, value, onChange, error, hint, required, maxLength, rows = 4,
+}: Common & { value: string; onChange: (v: string) => void; maxLength?: number; rows?: number }) {
+  const id = useId();
+  const shownHint = hint ?? (maxLength ? `${value.length} of ${maxLength} characters` : undefined);
+  const { hintId, errorId, describedBy } = describe(id, shownHint, error);
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      <textarea
+        id={id}
+        name={name}
+        value={value}
+        rows={rows}
+        required={required}
+        maxLength={maxLength}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${CONTROL} py-2 ${border(error)}`}
+      />
+      <Messages hint={shownHint} hintId={hintId} error={error} errorId={errorId} />
+    </div>
+  );
+}
+
+export function SelectField({
+  label, name, value, onChange, options, error, hint, required,
+}: Common & { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+  const id = useId();
+  const { hintId, errorId, describedBy } = describe(id, hint, error);
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      <select
+        id={id}
+        name={name}
+        value={value}
+        required={required}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${CONTROL} h-11 ${border(error)}`}
+      >
+        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+      <Messages hint={hint} hintId={hintId} error={error} errorId={errorId} />
+    </div>
+  );
+}
+
+export function DateField({
+  label, name, value, onChange, error, hint, required, min, max,
+}: Common & { value: string; onChange: (v: string) => void; min?: string; max?: string }) {
+  const id = useId();
+  const { hintId, errorId, describedBy } = describe(id, hint, error);
+  return (
+    <div>
+      <label htmlFor={id} className={LABEL}>{label}</label>
+      <input
+        id={id}
+        name={name}
+        type="date"
+        value={value}
+        min={min}
+        max={max}
+        required={required}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${CONTROL} h-11 ${border(error)}`}
+      />
+      <Messages hint={hint} hintId={hintId} error={error} errorId={errorId} />
+    </div>
+  );
+}
+
+export function CheckboxField({ label, name, checked, onChange, hint }: { label: string; name: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
+  const id = useId();
+  const hintId = hint ? `${id}-hint` : undefined;
+  return (
+    <div className="flex min-h-11 items-start gap-3 py-2">
+      <input
+        id={id}
+        name={name}
+        type="checkbox"
+        checked={checked}
+        aria-describedby={hintId}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-primary focus:ring-2 focus:ring-primary/40"
+      />
+      <div>
+        <label htmlFor={id} className="text-sm font-semibold text-navy">{label}</label>
+        {hint && <p id={hintId} className="text-xs text-body">{hint}</p>}
+      </div>
+    </div>
+  );
+}
+
+export function useFocusFirstError(container: RefObject<HTMLElement>, attempt: number): void {
+  useEffect(() => {
+    if (attempt === 0) return;
+    container.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [attempt, container]);
+}
+
+export function FormError({ error, fallback }: { error: unknown; fallback: string }) {
+  if (!error) return null;
+  const hasFieldErrors = error instanceof ApiError && Object.keys(fieldErrors(error)).length > 0;
+  return (
+    <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+      {hasFieldErrors ? "Check the highlighted fields and try again." : errorText(error, fallback)}
+    </p>
+  );
+}

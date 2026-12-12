@@ -1,6 +1,6 @@
 import type { IconName } from "./Icon";
 
-export type RoleGroup = "agency" | "landlord" | "tenant";
+export type RoleGroup = "agency" | "landlord" | "tenant" | "applicant";
 export type NavItem = { label: string; to: string; icon: IconName; permission?: string };
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -8,12 +8,18 @@ export const ROLE_LABELS: Record<string, string> = {
   agency_staff: "Agency staff",
   landlord: "Landlord",
   tenant: "Tenant",
+  applicant: "Applicant",
 };
 
 export function roleGroup(role: string | null): RoleGroup {
   if (role === "landlord") return "landlord";
   if (role === "tenant") return "tenant";
+  if (role === "applicant") return "applicant";
   return "agency";
+}
+
+export function homePath(group: RoleGroup): string {
+  return group === "applicant" ? "/my-applications" : "/home";
 }
 
 export function initials(fullName: string): string {
@@ -42,6 +48,10 @@ export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
     { label: "My Tenancy", to: "/tenancy", icon: "file" },
     { label: "Payments", to: "/payments", icon: "wallet" },
     { label: "Support", to: "/support", icon: "msg" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  applicant: [
+    { label: "My applications", to: "/my-applications", icon: "file" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
 };
@@ -82,6 +92,10 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Messages", to: "/messages", icon: "msg" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
+  applicant: [
+    { label: "My applications", to: "/my-applications", icon: "file" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
 };
 
 export const COMING_SOON_ROUTES = [
@@ -97,4 +111,5 @@ export const COMING_SOON_ROUTES = [
   { path: "/tenancy", title: "My tenancy" },
   { path: "/payments", title: "Payments" },
   { path: "/support", title: "Support" },
+  { path: "/my-applications", title: "My applications" },
 ];

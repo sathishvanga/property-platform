@@ -4,7 +4,7 @@ import { AppRoutes } from "@/routes";
 import { meFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
-import { initials, roleGroup } from "./nav";
+import { homePath, initials, roleGroup } from "./nav";
 
 function signIn(role: Parameters<typeof meFixture>[0]) {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture(role))));
@@ -49,4 +49,23 @@ test("helpers", () => {
   expect(initials("Cher")).toBe("C");
   expect(roleGroup("agency_staff")).toBe("agency");
   expect(roleGroup("tenant")).toBe("tenant");
+});
+
+test("applicants get their own navigation and land on My applications", async () => {
+  signIn("applicant");
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  expect(await screen.findByRole("heading", { name: "My applications" })).toBeInTheDocument();
+  const main = screen.getByRole("navigation", { name: "Main" });
+  expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "Profile"]);
+  const tabs = screen.getByRole("navigation", { name: "Tabs" });
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "Profile"]);
+});
+
+test("other roles still land on home", async () => {
+  signIn("landlord");
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  expect(await screen.findByRole("heading", { name: /Emma/ })).toBeInTheDocument();
+  expect(roleGroup("applicant")).toBe("applicant");
+  expect(homePath("applicant")).toBe("/my-applications");
+  expect(homePath("agency")).toBe("/home");
 });
