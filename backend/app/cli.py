@@ -17,6 +17,7 @@ from app.access.slugs import unique_agency_slug
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
+from app.people.erasure import RetryRefused, retry_erasure_disable
 
 
 class SeedRefused(Exception):
@@ -40,8 +41,9 @@ async def seed_agency(
             await session.execute(text("SELECT id FROM agencies WHERE name = :n"), {"n": name})
         ).scalar_one_or_none()
         agency_id = existing or uuid.uuid4()
-        # memberships is FORCE RLS with no owner bypass: scope the transaction to this agency
-        # before any membership read or write.
+        # memberships is FORCE RLS: scope the transaction to this agency before any membership
+        # write. (The owner-only SELECT policy memberships_owner_select exists for the
+        # person_other_agency_membership function, not for general cross-agency reads.)
         await set_db_scope(session, agency_id=agency_id)
         if existing is None:
             await session.execute(
@@ -95,8 +97,19 @@ def export_openapi(path: Path) -> None:
     path.write_text(json.dumps(spec, indent=2, sort_keys=True) + "\n")
 
 
-async def _run(args: argparse.Namespace, settings: Settings) -> None:
-    engine = create_async_engine(settings.migrator_database_url, hide_parameters=True)
+# Maintenance commands run as the runtime role (subject to row-level security), not the owner.
+APP_USER_COMMANDS = frozenset({"retry-erasure-disable"})
+
+
+async def _run(
+    args: argparse.Namespace, settings: Settings, idp: IdentityProvider | None = None
+) -> None:
+    url = (
+        settings.database_url
+        if args.command in APP_USER_COMMANDS
+        else settings.migrator_database_url
+    )
+    engine = create_async_engine(url, hide_parameters=True)
     try:
         if args.command == "seed-agency":
             agency_id, membership_id = await seed_agency(
@@ -113,6 +126,12 @@ async def _run(args: argparse.Namespace, settings: Settings) -> None:
                 raise SystemExit("PP_APP_USER_PASSWORD must be set (16+ characters)")
             await set_app_user_password(engine, password)
             print("app_user password updated")
+        elif args.command == "retry-erasure-disable":
+            async with engine.begin() as conn:
+                await retry_erasure_disable(
+                    AsyncSession(bind=conn), idp or CognitoIdentityProvider(settings), args.user_id
+                )
+            print(json.dumps({"user_id": str(args.user_id), "disabled": True}))
     finally:
         await engine.dispose()
 
@@ -125,6 +144,8 @@ def main() -> None:
     seed.add_argument("--admin-email", required=True)
     seed.add_argument("--admin-name", required=True)
     sub.add_parser("set-app-user-password")
+    retry = sub.add_parser("retry-erasure-disable")
+    retry.add_argument("user_id", type=UUID)
     exp = sub.add_parser("export-openapi")
     exp.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -133,7 +154,7 @@ def main() -> None:
         return
     try:
         asyncio.run(_run(args, get_settings()))
-    except SeedRefused as exc:
+    except (SeedRefused, RetryRefused) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
 

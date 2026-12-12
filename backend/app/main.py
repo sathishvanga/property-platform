@@ -26,6 +26,7 @@ from app.core.redis import build_redis
 from app.listings.public_router import router as public_listings_router
 from app.listings.resolver import ListingResolver
 from app.listings.router import router as listings_router
+from app.people.router import router as people_router
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
 from app.tenancies.resolver import TenancyResolver
@@ -108,4 +109,5 @@ def create_app(
     register_resolver("listing", ListingResolver())
     app.include_router(applications_router)
     register_resolver("application", ApplicationResolver())
+    app.include_router(people_router)
     return app
