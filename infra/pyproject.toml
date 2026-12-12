@@ -1,0 +1,26 @@
+[project]
+name = "pp-infra"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "aws-cdk-lib==2.173.4",
+  "constructs==10.4.2",
+]
+
+[dependency-groups]
+dev = [
+  "pytest==8.3.4",
+  "ruff==0.8.4",
+  "mypy==1.13.0",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+strict = true
+ignore_missing_imports = true
