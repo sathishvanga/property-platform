@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { unwrap } from "@/api/errors";
 
@@ -20,4 +20,13 @@ export function useMembers() {
 
 export function termText(t: { start_date: string; end_date?: string | null }, formatDate: (iso: string) => string): string {
   return `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}`;
+}
+
+export function useRefresh(tenancy: { id: string; property_id: string }) {
+  const queryClient = useQueryClient();
+  return async () => {
+    await queryClient.invalidateQueries({ queryKey: ["tenancy", tenancy.id] });
+    await queryClient.invalidateQueries({ queryKey: ["tenancies"] });
+    await queryClient.invalidateQueries({ queryKey: ["property", tenancy.property_id] });
+  };
 }

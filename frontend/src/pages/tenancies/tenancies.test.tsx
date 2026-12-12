@@ -55,7 +55,7 @@ test("creates a draft tenancy with an existing tenant and an invited joint tenan
   await within(first).findByRole("option", { name: "Sarah Williams (sarah@example.test)" });
   expect(within(first).queryByRole("option", { name: /James Anderson/ })).toBeNull();
   await userEvent.selectOptions(within(first).getByLabelText("Person"), "u-sarah");
-  expect(within(first).getByLabelText("Lead tenant")).toBeChecked();
+  expect(within(first).getByLabelText(/^Lead tenant/)).toBeChecked();
 
   await userEvent.click(screen.getByRole("button", { name: "Add tenant" }));
   const second = screen.getByRole("group", { name: "Tenant 2" });
@@ -146,7 +146,7 @@ test("draft tenancy: edit terms, save tenants and activate", async () => {
   expect(patch).toEqual({ start_date: "2026-12-01", end_date: "2027-11-30", rent_pence: 190000, rent_frequency: "monthly", notice_period_days: 30 });
 
   const editor = screen.getByRole("region", { name: "Edit tenants" });
-  await userEvent.click(within(within(editor).getByRole("group", { name: "Tenant 2" })).getByLabelText("Lead tenant"));
+  await userEvent.click(within(within(editor).getByRole("group", { name: "Tenant 2" })).getByLabelText(/^Lead tenant/));
   await userEvent.click(within(editor).getByRole("button", { name: "Save tenants" }));
   await vi.waitFor(() =>
     expect(tenants).toEqual({
@@ -291,6 +291,7 @@ test("cancelling the delete confirmation sends nothing", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(calls).toBe(0);
+  expect(screen.getByRole("heading", { level: 1, name: "24 Riverside Apartments, London E14 2AB" })).toBeInTheDocument();
 });
 
 test("deleting a draft returns to the property", async () => {
@@ -325,4 +326,148 @@ test("a refused delete shows the server's reason", async () => {
   const dialog = screen.getByRole("dialog", { name: "Delete this draft tenancy?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Delete draft" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only a draft tenancy can be deleted");
+});
+
+const ANN_INVITE: Schemas["TenancyTenantOut"] = { id: "tt-ann", user_id: null, full_name: "Ann Lee", email: "ann@example.test", is_lead: false, pending_invite: true };
+const TOM_ACCOUNT: Schemas["TenancyTenantOut"] = { ...TENANT_TOM_INVITE, user_id: "u-tom", pending_invite: false };
+
+test("changing the lead on an active tenancy keeps pending invitees in the list", async () => {
+  signIn("agency_admin");
+  const state = tenancyReturns(tenancyFixture({ tenants: [TENANT_SARAH, TOM_ACCOUNT, ANN_INVITE] }));
+  let tenants: unknown = null;
+  server.use(
+    http.put("*/api/v1/tenancies/t-riverside/tenants", async ({ request }) => {
+      tenants = await request.json();
+      return HttpResponse.json(state.t);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const lead = await screen.findByRole("group", { name: "Lead tenant" });
+  await userEvent.click(within(lead).getByLabelText("Tom Reid"));
+  await userEvent.click(screen.getByRole("button", { name: "Change lead tenant" }));
+  await vi.waitFor(() =>
+    expect(tenants).toEqual({
+      tenants: [
+        { user_id: "u-sarah", full_name: null, email: null, is_lead: false },
+        { user_id: "u-tom", full_name: null, email: null, is_lead: true },
+        { user_id: null, full_name: "Ann Lee", email: "ann@example.test", is_lead: false },
+      ],
+    }),
+  );
+});
+
+test("when the lead is an invitee the lead can still be changed, and only to someone else", async () => {
+  signIn("agency_admin");
+  const state = tenancyReturns(tenancyFixture({ tenants: [{ ...TENANT_SARAH, is_lead: false }, { ...TENANT_TOM_INVITE, is_lead: true }] }));
+  let tenants: unknown = null;
+  server.use(
+    http.put("*/api/v1/tenancies/t-riverside/tenants", async ({ request }) => {
+      tenants = await request.json();
+      return HttpResponse.json(state.t);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const lead = await screen.findByRole("group", { name: "Lead tenant" });
+  expect(within(lead).getByLabelText("Tom Reid")).toBeChecked();
+  const change = screen.getByRole("button", { name: "Change lead tenant" });
+  expect(change).toBeDisabled();
+  await userEvent.click(within(lead).getByLabelText("Sarah Williams"));
+  expect(change).toBeEnabled();
+  await userEvent.click(change);
+  await vi.waitFor(() =>
+    expect(tenants).toEqual({
+      tenants: [
+        { user_id: "u-sarah", full_name: null, email: null, is_lead: true },
+        { user_id: null, full_name: "Tom Reid", email: "tom@example.test", is_lead: false },
+      ],
+    }),
+  );
+});
+
+test("the property's tenancies card shows a load failure, not an empty list", async () => {
+  signIn("agency_admin");
+  server.use(http.get("*/api/v1/tenancies", () => HttpResponse.json({ type: "boom", title: "Boom", status: 500, detail: "The database is down" }, { status: 500 })));
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  const card = await screen.findByRole("region", { name: "Tenancies" });
+  expect(await within(card).findByRole("alert")).toHaveTextContent("The database is down");
+  expect(within(card).queryByText("No tenancies yet.")).toBeNull();
+});
+
+test("the property's tenancies card can show more", async () => {
+  signIn("agency_admin");
+  const older = { ...TENANCY_LIST[0], id: "t-old", lead_tenant_name: "Olive Older", status: "ended" };
+  server.use(
+    http.get("*/api/v1/tenancies", ({ request }) => {
+      const cursor = new URL(request.url).searchParams.get("cursor");
+      return HttpResponse.json(cursor ? { items: [older], next_cursor: null } : { items: TENANCY_LIST, next_cursor: "c2" });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  const card = await screen.findByRole("region", { name: "Tenancies" });
+  await within(card).findByRole("link", { name: /Sarah Williams/ });
+  await userEvent.click(within(card).getByRole("button", { name: "Show more" }));
+  expect(await within(card).findByRole("link", { name: /Olive Older/ })).toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("My tenancy is only for tenants", async () => {
+  signIn("agency_admin");
+  const first = renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
+  first.unmount();
+  signIn("landlord");
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
+});
+
+test("a tenancy cannot be started for a property that cannot be loaded or is archived", async () => {
+  signIn("agency_admin");
+  server.use(
+    http.get("*/api/v1/properties/p-missing", () => HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 })),
+    http.get("*/api/v1/properties/p-old", () => HttpResponse.json(propertyFixture({ id: "p-old", archived_at: "2026-01-01T00:00:00Z" }))),
+  );
+  const first = renderWithProviders(<AppRoutes />, { route: "/tenancies/new?property=p-missing" });
+  expect(await screen.findByText("Property not found")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create draft tenancy" })).toBeNull();
+  first.unmount();
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/new?property=p-old" });
+  expect(await screen.findByText("This property is archived, so it can't have a new tenancy")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Create draft tenancy" })).toBeNull();
+});
+
+test("tenants without an email on show render cleanly", async () => {
+  signIn("agency_staff");
+  tenancyReturns(tenancyFixture({ tenants: [{ ...TENANT_SARAH, email: null }] }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await screen.findByRole("region", { name: "Tenants" });
+  expect(within(card).getByText("Sarah Williams")).toBeInTheDocument();
+  expect(within(card).queryByText(/null/)).toBeNull();
+});
+
+test("a draft the caller cannot manage shows no edit panels", async () => {
+  signIn("landlord");
+  tenancyReturns(tenancyFixture({ status: "draft", can_manage: false }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  await screen.findByText("Draft");
+  expect(screen.queryByRole("region", { name: "Edit draft" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Edit tenants" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Activate tenancy" })).toBeNull();
+});
+
+test("a tenancy can end on its first day", async () => {
+  signIn("agency_admin");
+  tenancyReturns(tenancyFixture());
+  let ended: unknown = null;
+  server.use(
+    http.post("*/api/v1/tenancies/t-riverside/end", async ({ request }) => {
+      ended = await request.json();
+      return HttpResponse.json(tenancyFixture({ status: "ended", ended_on: "2026-12-01", end_reason: "created_in_error" }));
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
+  const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
+  fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2026-12-01" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "End tenancy" }));
+  await vi.waitFor(() => expect(ended).toEqual({ ended_on: "2026-12-01", end_reason: "notice_given" }));
 });

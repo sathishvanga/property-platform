@@ -10,8 +10,8 @@ import { Forbidden } from "../Forbidden";
 import { termText, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
-  const { can } = useAuth();
-  if (!can("tenancies.view")) return <Forbidden />;
+  const { can, role } = useAuth();
+  if (role !== "tenant" || !can("tenancies.view")) return <Forbidden />;
   return <MyTenancyBody />;
 }
 

@@ -73,9 +73,9 @@ export function TenantsEditor({ rows, onChange, errors }: { rows: TenantRow[]; o
   };
 
   return (
-    <fieldset className="space-y-3">
+    <fieldset className="space-y-3" aria-describedby={errors.tenants ? `${leadName}-error` : undefined}>
       <legend className="text-sm font-semibold text-navy">Tenants</legend>
-      {errors.tenants && <p role="alert" className="text-xs font-semibold text-red-700">{errors.tenants}</p>}
+      {errors.tenants && <p id={`${leadName}-error`} role="alert" className="text-xs font-semibold text-red-700">{errors.tenants}</p>}
       {rows.map((r, i) => {
         const options = [{ value: "", label: members.isPending ? "Loading people" : "Choose a person" }, ...[...people].map(([value, text]) => ({ value, label: text }))];
         if (r.userId && !people.has(r.userId)) options.push({ value: r.userId, label: r.label ?? r.fullName });
@@ -102,7 +102,7 @@ export function TenantsEditor({ rows, onChange, errors }: { rows: TenantRow[]; o
             )}
             <div className="flex items-center justify-between gap-2">
               <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-navy">
-                <input type="radio" name={leadName} checked={r.isLead} onChange={() => setLead(i)} className="h-5 w-5 text-primary" />
+                <input type="radio" name={leadName} aria-label={`Lead tenant: ${r.fullName.trim() || r.label || `Tenant ${i + 1}`}`} checked={r.isLead} onChange={() => setLead(i)} className="h-5 w-5 text-primary" />
                 Lead tenant
               </label>
               <Button type="button" variant="ghost" aria-label={`Remove tenant ${i + 1}`} onClick={() => remove(i)}>Remove</Button>

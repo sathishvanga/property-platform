@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -6,26 +6,17 @@ import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { formatDate } from "@/lib/format";
 import { END_REASON_LABELS, toOptions } from "@/lib/labels";
 import { Button, Card, DateField, Dialog, FormError, SelectField, TextField, useFocusFirstError, useToast } from "@/ui";
+import { useRefresh } from "./queries";
 import { validateNotice } from "./TermsFields";
 
 type TenancyOut = components["schemas"]["TenancyOut"];
 type TenancyEndIn = components["schemas"]["TenancyEndIn"];
 
-function useRefresh(tenancy: TenancyOut) {
-  const queryClient = useQueryClient();
-  return async () => {
-    await queryClient.invalidateQueries({ queryKey: ["tenancy", tenancy.id] });
-    await queryClient.invalidateQueries({ queryKey: ["tenancies"] });
-    await queryClient.invalidateQueries({ queryKey: ["property", tenancy.property_id] });
-  };
-}
-
 export function ActiveManagement({ tenancy }: { tenancy: TenancyOut }) {
-  const withAccounts = tenancy.tenants.filter((t) => t.user_id);
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <NoticeCard tenancy={tenancy} />
-      {withAccounts.length > 1 && <LeadCard tenancy={tenancy} />}
+      {tenancy.tenants.length > 1 && <LeadCard tenancy={tenancy} />}
       <EndCard tenancy={tenancy} />
     </div>
   );
@@ -80,16 +71,19 @@ function LeadCard({ tenancy }: { tenancy: TenancyOut }) {
   const toast = useToast();
   const refresh = useRefresh(tenancy);
   const groupName = useId();
-  const [lead, setLead] = useState(tenancy.tenants.find((t) => t.is_lead)?.user_id ?? "");
+  const currentLead = tenancy.tenants.find((t) => t.is_lead)?.id ?? "";
+  const [lead, setLead] = useState(currentLead);
   const save = useMutation({
     mutationFn: async () =>
       unwrap(
         await api.PUT("/api/v1/tenancies/{tenancy_id}/tenants", {
           params: { path: { tenancy_id: tenancy.id } },
           body: {
-            tenants: tenancy.tenants
-              .filter((t) => t.user_id)
-              .map((t) => ({ user_id: t.user_id, full_name: null, email: null, is_lead: t.user_id === lead })),
+            tenants: tenancy.tenants.map((t) =>
+              t.user_id
+                ? { user_id: t.user_id, full_name: null, email: null, is_lead: t.id === lead }
+                : { user_id: null, full_name: t.full_name, email: t.email, is_lead: t.id === lead },
+            ),
           },
         }),
       ),
@@ -102,17 +96,17 @@ function LeadCard({ tenancy }: { tenancy: TenancyOut }) {
     <Card title="Lead tenant">
       <fieldset className="space-y-1">
         <legend className="mb-1 text-sm text-body">Lead tenant</legend>
-        {tenancy.tenants
-          .filter((t) => t.user_id)
-          .map((t) => (
-            <label key={t.id} className="flex min-h-11 items-center gap-2 text-sm font-semibold text-navy">
-              <input type="radio" name={groupName} checked={lead === t.user_id} onChange={() => setLead(t.user_id ?? "")} className="h-5 w-5" />
-              {t.full_name}
-            </label>
-          ))}
+        {tenancy.tenants.map((t) => (
+          <label key={t.id} className="flex min-h-11 items-center gap-2 text-sm font-semibold text-navy">
+            <input type="radio" name={groupName} checked={lead === t.id} onChange={() => setLead(t.id)} className="h-5 w-5" />
+            {t.full_name}
+          </label>
+        ))}
       </fieldset>
       <FormError error={save.error} fallback="Could not change the lead tenant" />
-      <Button className="mt-3 w-full md:w-auto" loading={save.isPending} onClick={() => save.mutate()}>Change lead tenant</Button>
+      <Button className="mt-3 w-full md:w-auto" disabled={lead === "" || lead === currentLead} loading={save.isPending} onClick={() => save.mutate()}>
+        Change lead tenant
+      </Button>
     </Card>
   );
 }

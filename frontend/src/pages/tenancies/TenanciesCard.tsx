@@ -1,32 +1,34 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useCursorList } from "@/lib/useCursorList";
+import { errorText } from "@/api/errors";
 import { formatDate, formatRent } from "@/lib/format";
-import { Card, StatusBadge } from "@/ui";
+import { Button, Card, StatusBadge } from "@/ui";
 import { termText } from "./queries";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
+type TenancyListItem = components["schemas"]["TenancyListItem"];
 
 export function TenanciesCard({ property }: { property: PropertyOut }) {
   const { can } = useAuth();
   const canManage = can("tenancies.manage");
-  const list = useQuery({
-    queryKey: ["tenancies", { property_id: property.id }],
-    queryFn: async () =>
-      unwrap(await api.GET("/api/v1/tenancies", { params: { query: { property_id: property.id, limit: 25 } } })).items,
-  });
+  const list = useCursorList<TenancyListItem>(["tenancies", { property_id: property.id }], async (cursor) =>
+    unwrap(await api.GET("/api/v1/tenancies", { params: { query: { property_id: property.id, limit: 25, ...(cursor ? { cursor } : {}) } } })),
+  );
   return (
     <Card title="Tenancies">
-      {list.isPending ? (
+      {list.error != null && list.items.length === 0 ? (
+        <p role="alert" className="text-sm font-semibold text-red-700">{errorText(list.error, "Couldn't load the tenancies. Please try again.")}</p>
+      ) : list.isLoading ? (
         <p className="text-sm text-body">Loading tenancies</p>
-      ) : (list.data ?? []).length === 0 ? (
+      ) : list.items.length === 0 ? (
         <p className="text-sm text-body">No tenancies yet.</p>
       ) : (
         <ul className="divide-y divide-surface">
-          {(list.data ?? []).map((t) => {
+          {list.items.map((t) => {
             const body = (
               <>
                 <span className="min-w-0 flex-1">
@@ -48,6 +50,9 @@ export function TenanciesCard({ property }: { property: PropertyOut }) {
             );
           })}
         </ul>
+      )}
+      {list.hasMore && (
+        <Button variant="secondary" className="mt-3 w-full md:w-auto" loading={list.isLoadingMore} onClick={list.loadMore}>Show more</Button>
       )}
       {canManage && !property.archived_at && (
         <Link to={`/tenancies/new?property=${property.id}`} className="mt-3 inline-flex h-11 items-center text-sm font-semibold text-primary">

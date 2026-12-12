@@ -6,7 +6,7 @@ import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { poundsToPence } from "@/lib/format";
-import { Button, Card, FormError, PageHeader, SelectField, useFocusFirstError, useToast } from "@/ui";
+import { Button, Card, FormError, LoadError, PageHeader, SelectField, Spinner, useFocusFirstError, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { usePropertyOptions, usePropertyQuery } from "../properties/queries";
 import { TenantsEditor, newTenantRow, toTenantIn, validateTenants, type TenantRow } from "./TenantsEditor";
@@ -14,16 +14,32 @@ import { EMPTY_TERMS, TermsFields, validateTerms, type TermsValues } from "./Ter
 
 type TenancyIn = components["schemas"]["TenancyIn"];
 
+type PropertyOut = components["schemas"]["PropertyOut"];
+
 export function TenancyNew() {
   const { can } = useAuth();
+  const [params] = useSearchParams();
+  const fixed = params.get("property") ?? "";
   if (!can("tenancies.manage")) return <Forbidden />;
-  return <TenancyNewForm />;
+  return fixed ? <FixedPropertyGate propertyId={fixed} /> : <TenancyNewForm />;
 }
 
-function FixedProperty({ propertyId }: { propertyId: string }) {
+function FixedPropertyGate({ propertyId }: { propertyId: string }) {
   const property = usePropertyQuery(propertyId);
-  if (!property.data) return <p className="text-sm text-body">Loading the property</p>;
-  const p = property.data;
+  if (property.isError) return <LoadError error={property.error} thing="property" />;
+  if (!property.data) return <Spinner />;
+  if (property.data.archived_at) {
+    return (
+      <div className="space-y-4">
+        <PageHeader back={`/properties/${propertyId}`} title="New tenancy" />
+        <p role="alert" className="text-sm font-semibold text-red-700">This property is archived, so it can't have a new tenancy</p>
+      </div>
+    );
+  }
+  return <TenancyNewForm fixed={property.data} />;
+}
+
+function FixedProperty({ property: p }: { property: PropertyOut }) {
   return (
     <div>
       <p className="text-sm text-body">Property</p>
@@ -32,9 +48,8 @@ function FixedProperty({ propertyId }: { propertyId: string }) {
   );
 }
 
-function TenancyNewForm() {
-  const [params] = useSearchParams();
-  const fixedProperty = params.get("property") ?? "";
+function TenancyNewForm({ fixed }: { fixed?: PropertyOut }) {
+  const fixedProperty = fixed?.id ?? "";
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -92,8 +107,8 @@ function TenancyNewForm() {
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-4">
         <Card title="Terms">
           <div className="space-y-3">
-            {fixedProperty ? (
-              <FixedProperty propertyId={fixedProperty} />
+            {fixed ? (
+              <FixedProperty property={fixed} />
             ) : (
               <SelectField
                 label="Property"

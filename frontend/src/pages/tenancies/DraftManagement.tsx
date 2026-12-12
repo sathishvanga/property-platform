@@ -6,20 +6,12 @@ import type { components } from "@/api/schema";
 import { errorText, fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { penceToPounds, poundsToPence } from "@/lib/format";
 import { Button, Card, Dialog, FormError, useFocusFirstError, useToast } from "@/ui";
+import { useRefresh } from "./queries";
 import { TenantsEditor, rowsFromTenancy, toTenantIn, validateTenants, type TenantRow } from "./TenantsEditor";
 import { TermsFields, validateTerms, type TermsValues } from "./TermsFields";
 
 type TenancyOut = components["schemas"]["TenancyOut"];
 type TenancyUpdate = components["schemas"]["TenancyUpdate"];
-
-function useRefresh(tenancy: TenancyOut) {
-  const queryClient = useQueryClient();
-  return async () => {
-    await queryClient.invalidateQueries({ queryKey: ["tenancy", tenancy.id] });
-    await queryClient.invalidateQueries({ queryKey: ["tenancies"] });
-    await queryClient.invalidateQueries({ queryKey: ["property", tenancy.property_id] });
-  };
-}
 
 export function DraftManagement({ tenancy }: { tenancy: TenancyOut }) {
   return (
@@ -180,12 +172,11 @@ function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
     mutationFn: async () =>
       unwrap(await api.DELETE("/api/v1/tenancies/{tenancy_id}", { params: { path: { tenancy_id: tenancy.id } } })),
     onSuccess: async () => {
-      setConfirming(false);
-      queryClient.removeQueries({ queryKey: ["tenancy", tenancy.id] });
-      await queryClient.invalidateQueries({ queryKey: ["tenancies"] });
-      await queryClient.invalidateQueries({ queryKey: ["property", tenancy.property_id] });
       toast.show("Draft tenancy deleted");
       navigate(`/properties/${tenancy.property_id}`);
+      queryClient.removeQueries({ queryKey: ["tenancy", tenancy.id] });
+      void queryClient.invalidateQueries({ queryKey: ["tenancies"] });
+      void queryClient.invalidateQueries({ queryKey: ["property", tenancy.property_id] });
     },
   });
   const close = () => {
