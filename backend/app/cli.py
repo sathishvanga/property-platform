@@ -1,0 +1,110 @@
+import argparse
+import asyncio
+import json
+import os
+import uuid
+from pathlib import Path
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+
+from app.access import repository as repo
+from app.auth.idp import CognitoIdentityProvider, IdentityProvider
+from app.core.config import Settings, get_settings
+from app.core.db import set_db_scope
+
+
+async def seed_agency(
+    engine: AsyncEngine, idp: IdentityProvider, *, name: str, admin_email: str, admin_name: str
+) -> tuple[UUID, UUID]:
+    admin_email = admin_email.strip().lower()
+    created = await idp.create_user(admin_email, admin_name)
+    async with engine.begin() as conn:
+        session = AsyncSession(bind=conn)
+        # agencies has owner policies for app_migrator, so this lookup/insert works without scope.
+        existing = (
+            await session.execute(text("SELECT id FROM agencies WHERE name = :n"), {"n": name})
+        ).scalar_one_or_none()
+        agency_id = existing or uuid.uuid4()
+        # memberships is FORCE RLS with no owner bypass: scope the transaction to this agency
+        # before any membership read or write.
+        await set_db_scope(session, agency_id=agency_id)
+        if existing is None:
+            await session.execute(
+                text("INSERT INTO agencies (id, name) VALUES (:id, :n)"),
+                {"id": agency_id, "n": name},
+            )
+        user = await repo.upsert_user(
+            session, sub=created.sub, email=admin_email, full_name=admin_name
+        )
+        membership = await repo.upsert_membership(
+            session, agency_id=agency_id, user_id=user.id, role_key="agency_admin", invited_by=None
+        )
+        await session.flush()
+        return agency_id, membership.id
+
+
+async def set_app_user_password(engine: AsyncEngine, password: str) -> None:
+    async with engine.begin() as conn:
+        # format(%L) quotes the literal server-side (ALTER ROLE takes no bind params).
+        stmt = (
+            await conn.execute(
+                text(
+                    "SELECT format('ALTER ROLE app_user WITH LOGIN PASSWORD %L', CAST(:p AS text))"
+                ),
+                {"p": password},
+            )
+        ).scalar_one()
+        # exec_driver_sql avoids text() treating ':' in the password as a bind parameter.
+        await conn.exec_driver_sql(stmt)
+
+
+def export_openapi(path: Path) -> None:
+    from app.main import create_app
+
+    spec = create_app(Settings()).openapi()
+    path.write_text(json.dumps(spec, indent=2, sort_keys=True) + "\n")
+
+
+async def _run(args: argparse.Namespace, settings: Settings) -> None:
+    engine = create_async_engine(settings.migrator_database_url)
+    try:
+        if args.command == "seed-agency":
+            agency_id, membership_id = await seed_agency(
+                engine,
+                CognitoIdentityProvider(settings),
+                name=args.name,
+                admin_email=args.admin_email,
+                admin_name=args.admin_name,
+            )
+            print(json.dumps({"agency_id": str(agency_id), "membership_id": str(membership_id)}))
+        elif args.command == "set-app-user-password":
+            password = os.environ.get("PP_APP_USER_PASSWORD", "")
+            if len(password) < 16:
+                raise SystemExit("PP_APP_USER_PASSWORD must be set (16+ characters)")
+            await set_app_user_password(engine, password)
+            print("app_user password updated")
+    finally:
+        await engine.dispose()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="app.cli")
+    sub = parser.add_subparsers(dest="command", required=True)
+    seed = sub.add_parser("seed-agency")
+    seed.add_argument("--name", required=True)
+    seed.add_argument("--admin-email", required=True)
+    seed.add_argument("--admin-name", required=True)
+    sub.add_parser("set-app-user-password")
+    exp = sub.add_parser("export-openapi")
+    exp.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    if args.command == "export-openapi":
+        export_openapi(args.out)
+        return
+    asyncio.run(_run(args, get_settings()))
+
+
+if __name__ == "__main__":
+    main()
