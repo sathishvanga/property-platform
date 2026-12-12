@@ -191,6 +191,143 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Listings */
+        get: operations["list_listings_api_v1_listings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Listing */
+        get: operations["get_listing_api_v1_listings__listing_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Listing */
+        patch: operations["update_listing_api_v1_listings__listing_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Listing */
+        post: operations["close_listing_api_v1_listings__listing_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Photo Upload */
+        post: operations["start_photo_upload_api_v1_listings__listing_id__photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}/photos/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Reorder Photos */
+        put: operations["reorder_photos_api_v1_listings__listing_id__photos_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Photo */
+        delete: operations["delete_photo_api_v1_listings__listing_id__photos__photo_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}/photos/{photo_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete Photo */
+        post: operations["complete_photo_api_v1_listings__listing_id__photos__photo_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/listings/{listing_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Listing */
+        post: operations["publish_listing_api_v1_listings__listing_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members": {
         parameters: {
             query?: never;
@@ -380,6 +517,128 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/listing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Listing */
+        post: operations["create_listing_api_v1_properties__property_id__listing_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/listings/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Public Listing */
+        get: operations["get_public_listing_api_v1_public_listings__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tenancies */
+        get: operations["list_tenancies_api_v1_tenancies_get"];
+        put?: never;
+        /** Create Tenancy */
+        post: operations["create_tenancy_api_v1_tenancies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tenancy */
+        get: operations["get_tenancy_api_v1_tenancies__tenancy_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Tenancy */
+        delete: operations["delete_tenancy_api_v1_tenancies__tenancy_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Tenancy */
+        patch: operations["update_tenancy_api_v1_tenancies__tenancy_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Tenancy */
+        post: operations["activate_tenancy_api_v1_tenancies__tenancy_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End Tenancy */
+        post: operations["end_tenancy_api_v1_tenancies__tenancy_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Tenants */
+        put: operations["set_tenants_api_v1_tenancies__tenancy_id__tenants_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -469,6 +728,102 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** ListingIn */
+        ListingIn: {
+            /**
+             * Accepting Applications
+             * @default true
+             */
+            accepting_applications: boolean;
+            /** Area Label */
+            area_label: string;
+            /**
+             * Available From
+             * Format: date
+             */
+            available_from: string;
+            /** Description */
+            description: string;
+            /** Headline */
+            headline: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+        };
+        /** ListingOut */
+        ListingOut: {
+            /** Accepting Applications */
+            accepting_applications: boolean;
+            /** Apply Path */
+            apply_path: string;
+            /** Area Label */
+            area_label: string;
+            /**
+             * Available From
+             * Format: date
+             */
+            available_from: string;
+            /** Closed At */
+            closed_at: string | null;
+            /** Description */
+            description: string;
+            /** Headline */
+            headline: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Photos */
+            photos: components["schemas"]["PhotoOut"][];
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Published At */
+            published_at: string | null;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /** Slug */
+            slug: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "published" | "closed";
+        };
+        /**
+         * ListingUpdate
+         * @description Only the fields sent are changed; none of them may be null.
+         */
+        ListingUpdate: {
+            /** Accepting Applications */
+            accepting_applications?: boolean | null;
+            /** Area Label */
+            area_label?: string | null;
+            /** Available From */
+            available_from?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Headline */
+            headline?: string | null;
+            /** Rent Frequency */
+            rent_frequency?: ("monthly" | "weekly") | null;
+            /** Rent Pence */
+            rent_pence?: number | null;
         };
         /** LogoutOut */
         LogoutOut: {
@@ -570,6 +925,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[ListingOut] */
+        Page_ListingOut_: {
+            /** Items */
+            items: components["schemas"]["ListingOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[MemberOut] */
         Page_MemberOut_: {
             /** Items */
@@ -583,6 +945,59 @@ export interface components {
             items: components["schemas"]["PropertyListItem"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** Page[TenancyListItem] */
+        Page_TenancyListItem_: {
+            /** Items */
+            items: components["schemas"]["TenancyListItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** PhotoOrderIn */
+        PhotoOrderIn: {
+            /** Photo Ids */
+            photo_ids: string[];
+        };
+        /** PhotoOut */
+        PhotoOut: {
+            /** Height */
+            height: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Large Url */
+            large_url: string | null;
+            /** Position */
+            position: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "ready" | "rejected";
+            /** Thumb Url */
+            thumb_url: string | null;
+            /** Width */
+            width: number | null;
+        };
+        /** PhotoUploadOut */
+        PhotoUploadOut: {
+            /**
+             * Photo Id
+             * Format: uuid
+             */
+            photo_id: string;
+            upload: components["schemas"]["PresignedPostOut"];
+        };
+        /** PresignedPostOut */
+        PresignedPostOut: {
+            /** Fields */
+            fields: {
+                [key: string]: string;
+            };
+            /** Url */
+            url: string;
         };
         /** PropertyIn */
         PropertyIn: {
@@ -732,6 +1147,71 @@ export interface components {
             /** Town */
             town?: string | null;
         };
+        /** PublicAgency */
+        PublicAgency: {
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
+        };
+        /**
+         * PublicListingOut
+         * @description Spec section 8, exactly. Never add address, landlord, tenant or internal fields.
+         */
+        PublicListingOut: {
+            /** Accepting Applications */
+            accepting_applications: boolean;
+            agency: components["schemas"]["PublicAgency"];
+            /** Area Label */
+            area_label: string;
+            /**
+             * Available From
+             * Format: date
+             */
+            available_from: string;
+            /** Bathrooms */
+            bathrooms: number;
+            /** Bedrooms */
+            bedrooms: number;
+            /** Description */
+            description: string;
+            /**
+             * Furnishing
+             * @enum {string}
+             */
+            furnishing: "furnished" | "part_furnished" | "unfurnished";
+            /** Headline */
+            headline: string;
+            /** Photos */
+            photos: components["schemas"]["PublicPhoto"][];
+            /** Postcode District */
+            postcode_district: string;
+            /**
+             * Property Type
+             * @enum {string}
+             */
+            property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /** Slug */
+            slug: string;
+        };
+        /** PublicPhoto */
+        PublicPhoto: {
+            /** Height */
+            height: number;
+            /** Large Url */
+            large_url: string;
+            /** Thumb Url */
+            thumb_url: string;
+            /** Width */
+            width: number;
+        };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
             /**
@@ -739,6 +1219,144 @@ export interface components {
              * Format: uuid
              */
             membership_id: string;
+        };
+        /** TenancyEndIn */
+        TenancyEndIn: {
+            /**
+             * End Reason
+             * @enum {string}
+             */
+            end_reason: "notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other";
+            /**
+             * Ended On
+             * Format: date
+             */
+            ended_on: string;
+        };
+        /** TenancyIn */
+        TenancyIn: {
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * Notice Period Days
+             * @default 30
+             */
+            notice_period_days: number;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Tenants */
+            tenants?: components["schemas"]["TenantIn"][];
+        };
+        /** TenancyListItem */
+        TenancyListItem: {
+            /** End Date */
+            end_date: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lead Tenant Name */
+            lead_tenant_name: string | null;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "ended";
+        };
+        /** TenancyOut */
+        TenancyOut: {
+            /** Agency Name */
+            agency_name: string;
+            /** Application Id */
+            application_id: string | null;
+            /** Can Manage */
+            can_manage: boolean;
+            /** End Date */
+            end_date: string | null;
+            /** End Reason */
+            end_reason: ("notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other") | null;
+            /** Ended On */
+            ended_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Jurisdiction
+             * @enum {string}
+             */
+            jurisdiction: "england" | "wales" | "scotland" | "northern_ireland";
+            /** Landlord Names */
+            landlord_names: string[];
+            /** Notice Period Days */
+            notice_period_days: number;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Property Type
+             * @enum {string}
+             */
+            property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "ended";
+            /** Tenants */
+            tenants: components["schemas"]["TenancyTenantOut"][];
         };
         /** TenancySummary */
         TenancySummary: {
@@ -768,6 +1386,62 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "active" | "ended";
+        };
+        /** TenancyTenantOut */
+        TenancyTenantOut: {
+            /** Email */
+            email: string | null;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Lead */
+            is_lead: boolean;
+            /** Pending Invite */
+            pending_invite: boolean;
+            /** User Id */
+            user_id: string | null;
+        };
+        /**
+         * TenancyUpdate
+         * @description Only the fields sent are changed. Send `end_date: null` to make a tenancy periodic.
+         */
+        TenancyUpdate: {
+            /** End Date */
+            end_date?: string | null;
+            /** Notice Period Days */
+            notice_period_days?: number | null;
+            /** Rent Frequency */
+            rent_frequency?: ("monthly" | "weekly") | null;
+            /** Rent Pence */
+            rent_pence?: number | null;
+            /** Start Date */
+            start_date?: string | null;
+        };
+        /**
+         * TenantIn
+         * @description An existing member (`user_id`), or a new person to invite at activation (name + email).
+         */
+        TenantIn: {
+            /** Email */
+            email?: string | null;
+            /** Full Name */
+            full_name?: string | null;
+            /**
+             * Is Lead
+             * @default false
+             */
+            is_lead: boolean;
+            /** User Id */
+            user_id?: string | null;
+        };
+        /** TenantsIn */
+        TenantsIn: {
+            /** Tenants */
+            tenants: components["schemas"]["TenantIn"][];
         };
         /** UserOut */
         UserOut: {
@@ -1069,6 +1743,296 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_listings_api_v1_listings_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                status?: ("draft" | "published" | "closed") | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ListingOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_listing_api_v1_listings__listing_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_listing_api_v1_listings__listing_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_listing_api_v1_listings__listing_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_photo_upload_api_v1_listings__listing_id__photos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoUploadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_photos_api_v1_listings__listing_id__photos_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoOrderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_photo_api_v1_listings__listing_id__photos__photo_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_photo_api_v1_listings__listing_id__photos__photo_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_listing_api_v1_listings__listing_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -1488,6 +2452,335 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PropertyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_listing_api_v1_properties__property_id__listing_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_public_listing_api_v1_public_listings__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tenancies_api_v1_tenancies_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                status?: ("draft" | "active" | "ended") | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_TenancyListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_tenancy_api_v1_tenancies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenancyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tenancy_api_v1_tenancies__tenancy_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tenancy_api_v1_tenancies__tenancy_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_tenancy_api_v1_tenancies__tenancy_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenancyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_tenancy_api_v1_tenancies__tenancy_id__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_tenancy_api_v1_tenancies__tenancy_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenancyEndIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_tenants_api_v1_tenancies__tenancy_id__tenants_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
                 };
             };
             /** @description Validation Error */

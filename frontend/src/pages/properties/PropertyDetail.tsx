@@ -5,6 +5,7 @@ import { formatDate, formatRent } from "@/lib/format";
 import { APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
+import { ListingCard } from "../listings/ListingCard";
 import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
 import { LandlordsCard } from "./LandlordsCard";
@@ -86,6 +87,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         <CurrentTenancyCard property={p} canOpen={can("tenancies.manage")} />
         <LandlordsCard property={p} />
         {p.can_set_approval && <ApprovalToggle property={p} />}
+        {can("listings.manage") && !p.archived_at && <ListingCard propertyId={p.id} />}
       </div>
     </div>
   );

@@ -8,6 +8,7 @@ import { Home } from "@/pages/Home";
 import { MfaSetup } from "@/pages/MfaSetup";
 import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
+import { ListingEditor } from "@/pages/listings/ListingEditor";
 import { PropertiesList } from "@/pages/properties/PropertiesList";
 import { PropertyEdit, PropertyNew } from "@/pages/properties/PropertyForm";
 import { PropertyDetail } from "@/pages/properties/PropertyDetail";
@@ -51,6 +52,7 @@ export function AppRoutes() {
         <Route path="/properties/new" element={<PropertyNew />} />
         <Route path="/properties/:propertyId/edit" element={<PropertyEdit />} />
         <Route path="/properties/:propertyId" element={<PropertyDetail />} />
+        <Route path="/properties/:propertyId/listing" element={<ListingEditor />} />
         <Route path="/mfa-setup" element={<MfaSetup />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />
