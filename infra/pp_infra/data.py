@@ -3,11 +3,16 @@ from typing import Any
 import aws_cdk as cdk
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_elasticache as elasticache
+from aws_cdk import aws_iam as iam
 from aws_cdk import aws_rds as rds
+from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
 from pp_infra.config import EnvConfig
+
+# Every key the app writes starts with one of these (backend app/listings/media_keys.py).
+MEDIA_PREFIXES = ("uploads/", "private/", "public/")
 
 
 class DataStack(cdk.Stack):
@@ -104,3 +109,53 @@ class DataStack(cdk.Stack):
         self.redis_url = (
             f"rediss://{redis.attr_primary_end_point_address}:{redis.attr_primary_end_point_port}/0"
         )
+
+        # --- Listing photos -----------------------------------------------------------------------
+        # Private bucket. The browser uploads to uploads/ with a presigned POST; the API writes
+        # private/ and public/. CloudFront (PpWeb) reads public/ only, through OAC.
+        self.media_bucket = s3.Bucket(
+            self,
+            "Media",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            versioned=False,
+            object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            removal_policy=cdk.RemovalPolicy.DESTROY,
+            auto_delete_objects=True,
+            cors=[
+                s3.CorsRule(
+                    allowed_methods=[s3.HttpMethods.POST],
+                    allowed_origins=[f"https://{cfg.web_host}"],
+                    allowed_headers=["*"],
+                    max_age=3000,
+                )
+            ],
+            lifecycle_rules=[
+                s3.LifecycleRule(id="expire-uploads", prefix="uploads/", expiration=cdk.Duration.days(1)),
+                s3.LifecycleRule(
+                    id="abort-incomplete-multipart",
+                    abort_incomplete_multipart_upload_after=cdk.Duration.days(1),
+                ),
+            ],
+        )
+        # Written here, not by the CloudFront origin in PpWeb: an OAC origin on a bucket from another
+        # stack would put the distribution id into this stack's bucket policy (PpData -> PpWeb) while
+        # PpWeb already reads the bucket (PpWeb -> PpData), a dependency cycle. The distribution id is
+        # therefore matched by wildcard within this account; the grant covers public/* only, which
+        # holds published listing photos that are public by design.
+        self.media_bucket.add_to_resource_policy(
+            iam.PolicyStatement(
+                sid="CloudFrontReadsPublicPhotosOnly",
+                principals=[iam.ServicePrincipal("cloudfront.amazonaws.com")],
+                actions=["s3:GetObject"],
+                resources=[self.media_bucket.arn_for_objects("public/*")],
+                conditions={
+                    "StringEquals": {"AWS:SourceAccount": self.account},
+                    "ArnLike": {
+                        "AWS:SourceArn": f"arn:{self.partition}:cloudfront::{self.account}:distribution/*"
+                    },
+                },
+            )
+        )
+        cdk.CfnOutput(self, "MediaBucketName", value=self.media_bucket.bucket_name)

@@ -46,6 +46,7 @@ WebStack(
     cfg=cfg,
     cert=edge.cert,
     origin_secret=app_stack.origin_secret,
+    media_bucket=data.media_bucket,
     env=env,
     cross_region_references=True,
 )
