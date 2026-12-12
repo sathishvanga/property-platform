@@ -9,13 +9,18 @@ from pp_infra.config import EnvConfig
 
 
 class NetworkStack(cdk.Stack):
+    @property
+    def availability_zones(self) -> list[str]:
+        # Fixed AZs avoid the context lookup (and AWS credentials) during synth.
+        return [f"{self.region}a", f"{self.region}b"]
+
     def __init__(self, scope: Construct, construct_id: str, *, cfg: EnvConfig, **kwargs: Any) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.vpc = ec2.Vpc(
             self,
             "Vpc",
             vpc_name=f"{cfg.prefix}-vpc",
-            max_azs=2,
+            availability_zones=[f"{cfg.region}a", f"{cfg.region}b"],
             nat_gateways=1,
             subnet_configuration=[
                 ec2.SubnetConfiguration(name="public", subnet_type=ec2.SubnetType.PUBLIC, cidr_mask=24),
