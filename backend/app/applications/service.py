@@ -108,16 +108,21 @@ async def count_apply(request: Request, user_id: UUID) -> None:
 
 
 async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> ApplicationOut:
-    """One transaction: lock the listing, add the applicant membership, the application, its
-    people and their pending checks, and audit. The caller commits."""
+    """One transaction: lock the property then the listing (the order every staff path uses),
+    add the applicant membership, the application, its people and their pending checks, and
+    audit. The caller commits."""
     await _check_apply_limit(request, user.user_id)
     db = user.db
     agency_id = await listings_repo.published_listing_agency(db, slug)
     if agency_id is None:
         raise NotFound("listing not found")
     await set_db_scope(db, agency_id=agency_id)
-    listing = await repo.get_listing_for_apply(db, slug)
-    if listing is None or listing.status != "published":  # pragma: no cover - just checked
+    unlocked = await repo.get_listing_for_apply(db, slug, for_update=False)
+    if unlocked is None:  # pragma: no cover - just checked
+        raise NotFound("listing not found")
+    await property_repo.lock_property(db, unlocked.property_id)
+    listing = await repo.get_listing_for_apply(db, slug, for_update=True)
+    if listing is None or listing.status != "published":  # pragma: no cover - closed meanwhile
         raise NotFound("listing not found")
     if not listing.accepting_applications:
         raise Conflict("This listing is not accepting applications")

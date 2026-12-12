@@ -147,8 +147,10 @@ def lead_name_expr() -> ColumnElement[str]:
     )
 
 
-async def get_listing_for_apply(db: AsyncSession, slug: str) -> ApplyListingRow | None:
-    """Lock the listing row (needs the listing's agency scope set)."""
+async def get_listing_for_apply(
+    db: AsyncSession, slug: str, *, for_update: bool
+) -> ApplyListingRow | None:
+    """Read (or lock) the listing row (needs the listing's agency scope set)."""
     stmt = (
         select(
             Listing.id,
@@ -160,8 +162,9 @@ async def get_listing_for_apply(db: AsyncSession, slug: str) -> ApplyListingRow 
         )
         .join(Property, Property.id == Listing.property_id)
         .where(Listing.slug == slug)
-        .with_for_update(of=Listing)
     )
+    if for_update:
+        stmt = stmt.with_for_update(of=Listing)
     row = (await db.execute(stmt)).one_or_none()
     return ApplyListingRow(*row) if row else None
 

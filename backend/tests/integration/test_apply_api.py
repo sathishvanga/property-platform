@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -393,3 +394,51 @@ async def test_memberships_in_other_agencies_do_not_affect_apply(
     await create_membership(migrator_engine, world["agency"], user, "applicant", "removed")
     r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
     assert r.status_code == 403, r.text
+
+
+async def _wait_for_lock_wait(engine: AsyncEngine) -> None:
+    for _ in range(200):
+        async with engine.connect() as conn:
+            waiting = (
+                await conn.execute(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity "
+                        "WHERE usename = 'app_user' AND wait_event_type = 'Lock'"
+                    )
+                )
+            ).scalar_one()
+        if waiting:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError("apply never waited for a lock")
+
+
+async def test_apply_locks_the_property_before_the_listing(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    """Final review I1: staff paths lock the property, then the listing. Apply must take the
+    same order, so while staff hold the property apply waits without holding the listing."""
+    world = await _published(migrator_engine)
+    who = await _applicant(client, cognito)
+    async with migrator_engine.connect() as staff:
+        await staff.begin()
+        await staff.execute(
+            text("SELECT id FROM properties WHERE id = :p FOR UPDATE"), {"p": world["property"]}
+        )
+        task = asyncio.create_task(
+            client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+        )
+        try:
+            await _wait_for_lock_wait(migrator_engine)
+            async with migrator_engine.connect() as probe:
+                await probe.begin()
+                # Raises LockNotAvailable if apply already holds the listing row.
+                await probe.execute(
+                    text("SELECT id FROM listings WHERE id = :l FOR UPDATE NOWAIT"),
+                    {"l": world["listing"]},
+                )
+                await probe.rollback()
+        finally:
+            await staff.rollback()
+            r = await task
+    assert r.status_code == 201, r.text

@@ -181,6 +181,12 @@ async def get_property(
     return PropertyRow(*row) if row else None
 
 
+async def lock_property(db: AsyncSession, property_id: UUID) -> None:
+    """Take the property row lock. Every path that also locks a listing of the property
+    takes this one first, so lock order is always property, then listing."""
+    await db.execute(select(Property.id).where(Property.id == property_id).with_for_update())
+
+
 async def update_property(db: AsyncSession, property_id: UUID, values: dict[str, Any]) -> None:
     await db.execute(
         update(Property).where(Property.id == property_id).values(**values, updated_at=func.now())
