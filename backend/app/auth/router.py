@@ -3,6 +3,7 @@ import logging
 import secrets
 import time
 from urllib.parse import quote
+from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, Request, Response
@@ -21,6 +22,7 @@ from app.auth.schemas import (
     MfaSetupOut,
     MfaVerifyIn,
     MfaVerifyOut,
+    NewMembershipOut,
     SwitchMembershipIn,
     UserOut,
 )
@@ -158,6 +160,7 @@ async def _finish_callback(
             last_seen=now,
             active_membership_id=str(outcome.membership.id),
             mfa_setup_only=outcome.mfa_setup_only,
+            new_membership_ids=[str(i) for i in outcome.new_membership_ids],
         )
     )
     response = _app_redirect(settings, "/mfa-setup" if outcome.mfa_setup_only else "/")
@@ -185,11 +188,17 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
         if m.status == MembershipStatus.active
     ]
     permissions: list[str] = []
+    active_membership_id: UUID | None = None
     if auth.membership_id and not auth.mfa_setup_only:
         active = await load_active_membership(
             db, user_id=auth.user_id, membership_id=auth.membership_id
         )
-        permissions = sorted(active.permissions) if active else []
+        if active:
+            permissions = sorted(active.permissions)
+            active_membership_id = auth.membership_id
+    elif auth.membership_id:
+        active_membership_id = auth.membership_id
+    pending_notice = set(auth.session.new_membership_ids) if auth.session else set()
     return MeOut(
         user=UserOut(id=user.id, email=user.email, full_name=user.full_name),
         memberships=[
@@ -198,11 +207,27 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
             )
             for m in memberships
         ],
-        active_membership_id=auth.membership_id,
+        active_membership_id=active_membership_id,
         permissions=permissions,
         csrf_token=auth.session.csrf_token if auth.session else None,
         mfa_setup_required=auth.mfa_setup_only,
+        new_memberships=[
+            NewMembershipOut(id=m.id, agency_name=m.agency_name, role=m.role_key)
+            for m in memberships
+            if str(m.id) in pending_notice
+        ],
     )
+
+
+@router.post("/me/notices/dismiss", status_code=204, response_class=Response)
+async def dismiss_notices(
+    auth: AuthState = Depends(current_auth), store: SessionStore = Depends(get_store)
+) -> Response:
+    # Bearer clients have no session, so there is nothing to clear.
+    if auth.session is not None and auth.session_id is not None:
+        auth.session.new_membership_ids = []
+        await store.save(auth.session_id, auth.session)
+    return Response(status_code=204)
 
 
 @router.post("/switch-membership", status_code=204, response_class=Response)

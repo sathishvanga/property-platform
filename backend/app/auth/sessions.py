@@ -3,7 +3,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from redis.asyncio import Redis
 
@@ -22,6 +22,7 @@ class SessionData:
     last_seen: float
     active_membership_id: str | None = None
     mfa_setup_only: bool = False
+    new_membership_ids: list[str] = field(default_factory=list)
 
 
 def hash_binding(binding: str) -> str:

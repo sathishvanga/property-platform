@@ -282,3 +282,77 @@ async def test_binding_cookie_cleared_after_successful_callback(
     assert any(c.startswith("session=") for c in cookies)
     assert any(c.startswith("oauth=") and "Max-Age=0" in c for c in cookies)
     assert (await client.get("/api/v1/auth/me")).status_code == 200
+
+
+async def test_second_invite_sets_new_membership_notice_and_dismiss_clears(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    a1, a2 = (
+        await create_agency(migrator_engine, "First Agency"),
+        await create_agency(migrator_engine, "Second Agency"),
+    )
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await create_membership(migrator_engine, a1, user, "landlord")
+    new_m = await create_membership(migrator_engine, a2, user, "tenant", status="pending")
+
+    await login_as(client, cognito, sub=sub, email=email)
+    body = await me(client)
+    assert body["new_memberships"] == [
+        {"id": str(new_m), "agency_name": "Second Agency", "role": "tenant"}
+    ]
+
+    r = await client.post("/api/v1/auth/me/notices/dismiss")
+    assert r.status_code == 403  # CSRF required
+    assert (await me(client))["new_memberships"] != []
+
+    r = await client.post(
+        "/api/v1/auth/me/notices/dismiss", headers={"X-CSRF-Token": body["csrf_token"]}
+    )
+    assert r.status_code == 204
+    assert (await me(client))["new_memberships"] == []
+
+
+async def test_first_ever_login_has_no_new_membership_notice(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await create_membership(migrator_engine, agency, user, "landlord", status="pending")
+    await login_as(client, cognito, sub=sub, email=email)
+    assert (await me(client))["new_memberships"] == []
+
+
+async def test_removed_active_membership_is_not_returned_or_auto_replaced(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    a1, a2 = (
+        await create_agency(migrator_engine, "A One"),
+        await create_agency(migrator_engine, "B Two"),
+    )
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    first = await create_membership(migrator_engine, a1, user, "landlord")
+    second = await create_membership(migrator_engine, a2, user, "tenant")
+    await login_as(client, cognito, sub=sub, email=email)
+    body = await me(client)
+    assert body["active_membership_id"] == str(first)
+
+    async with migrator_engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(a1)})
+        await conn.execute(
+            text("UPDATE memberships SET status = 'removed' WHERE id = :i"), {"i": first}
+        )
+    body = await me(client)
+    assert body["active_membership_id"] is None
+    assert body["permissions"] == []
+    assert [m["id"] for m in body["memberships"]] == [str(second)]
+
+    r = await client.post(
+        "/api/v1/auth/switch-membership",
+        json={"membership_id": str(second)},
+        headers={"X-CSRF-Token": body["csrf_token"]},
+    )
+    assert r.status_code == 204
+    assert (await me(client))["active_membership_id"] == str(second)

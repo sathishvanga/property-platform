@@ -16,6 +16,12 @@ class MembershipOut(BaseModel):
     role: str
 
 
+class NewMembershipOut(BaseModel):
+    id: UUID
+    agency_name: str
+    role: str
+
+
 class MeOut(BaseModel):
     user: UserOut
     memberships: list[MembershipOut]
@@ -23,6 +29,7 @@ class MeOut(BaseModel):
     permissions: list[str]
     csrf_token: str | None
     mfa_setup_required: bool
+    new_memberships: list[NewMembershipOut]
 
 
 class SwitchMembershipIn(BaseModel):
