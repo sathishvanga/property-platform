@@ -335,3 +335,35 @@ async def test_apply_is_rate_limited_per_ip(
         r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
         codes.append(r.status_code)
     assert codes == [201, 429]
+
+
+async def _bearer_user(issuer: FakeIssuer, engine: AsyncEngine) -> tuple[UUID, str, dict[str, str]]:
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(engine, sub=sub)
+    return user, sub, {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+
+
+async def test_memberships_in_other_agencies_do_not_affect_apply(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    other_a = await create_agency(migrator_engine)
+    other_b = await create_agency(migrator_engine)
+    # applicant in two other agencies applies to a third
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    await create_membership(migrator_engine, other_a, user, "applicant")
+    await create_membership(migrator_engine, other_b, user, "applicant")
+    world = await _published(migrator_engine)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    # removed in one agency, applies to another
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    await create_membership(migrator_engine, other_a, user, "applicant", "removed")
+    world = await _published(migrator_engine)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    # removed in the target agency itself
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    await create_membership(migrator_engine, other_a, user, "applicant")
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "removed")
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 403, r.text

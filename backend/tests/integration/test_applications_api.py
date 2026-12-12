@@ -18,6 +18,7 @@ from tests.factories import (
     create_listing,
     create_membership,
     create_property,
+    create_tenancy,
     create_user,
     set_user_erased,
 )
@@ -398,3 +399,21 @@ async def test_linked_joint_applicant_sees_but_cannot_withdraw_and_strangers_see
     assert (await client.post(url + "/withdraw", headers=joint["headers"])).status_code == 404
     assert (await client.post(url + "/withdraw", headers=stranger["headers"])).status_code == 404
     assert await _status(migrator_engine, world["application"]) == "submitted"
+
+
+async def test_tenancy_id_is_hidden_from_applicants_but_shown_to_staff(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    applicant = await bearer_for_role(issuer, idp, migrator_engine, "applicant")
+    agency = applicant["agency"]
+    world = await _application(migrator_engine, agency, lead=applicant["user"], status="approved")
+    tenancy = await create_tenancy(
+        migrator_engine, agency, world["property"], application_id=world["application"]
+    )
+    url = f"/api/v1/applications/{world['application']}"
+    assert (await client.get(url, headers=applicant["headers"])).json()["tenancy_id"] is None
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", agency)
+    assert (await client.get(url, headers=staff["headers"])).json()["tenancy_id"] == str(tenancy)

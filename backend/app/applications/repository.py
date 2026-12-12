@@ -406,15 +406,18 @@ async def mark_under_review(db: AsyncSession, application_id: UUID) -> None:
     )
 
 
-async def applicant_membership_status(db: AsyncSession, user_id: UUID) -> str | None:
-    """Status of the user's applicant membership in the scoped agency (None if there is none)."""
+async def applicant_membership_status(
+    db: AsyncSession, agency_id: UUID, user_id: UUID
+) -> str | None:
+    """Status of the user's applicant membership in this agency (None if there is none).
+    RLS also shows the user's own memberships elsewhere, so the agency is filtered here."""
     status: str | None = (
         await db.execute(
             text(
                 "SELECT m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
-                "WHERE m.user_id = :u AND r.key = 'applicant'"
+                "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = 'applicant'"
             ),
-            {"u": user_id},
+            {"a": agency_id, "u": user_id},
         )
     ).scalar_one_or_none()
     return status
