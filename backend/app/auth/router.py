@@ -1,6 +1,7 @@
 import logging
 import secrets
 import time
+from urllib.parse import quote
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, Request, Response
@@ -12,15 +13,25 @@ from app.access.models import MembershipStatus
 from app.access.service import audit, load_active_membership
 from app.auth.deps import AuthState, current_auth, get_store
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, new_pkce
-from app.auth.schemas import LogoutOut, MembershipOut, MeOut, SwitchMembershipIn, UserOut
+from app.auth.schemas import (
+    LogoutOut,
+    MembershipOut,
+    MeOut,
+    MfaSetupOut,
+    MfaVerifyIn,
+    MfaVerifyOut,
+    SwitchMembershipIn,
+    UserOut,
+)
 from app.auth.service import finish_login
 from app.auth.sessions import SessionData, SessionStore
 from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
-from app.core.errors import BadRequest, Forbidden, Unauthorized
+from app.core.errors import BadRequest, Forbidden, ServiceUnavailable, Unauthorized
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+OTP_ISSUER = "Property Platform"
 
 
 def _settings(request: Request) -> Settings:
@@ -205,3 +216,68 @@ async def logout(
         samesite="lax",
     )
     return LogoutOut(logout_url=_oidc(request).logout_url())
+
+
+@router.post("/mfa/setup", response_model=MfaSetupOut)
+async def mfa_setup(
+    request: Request, auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)
+) -> MfaSetupOut:
+    await set_db_scope(db, user_id=auth.user_id)
+    user = await repo.get_user(db, auth.user_id)
+    if user is None:
+        raise Unauthorized()
+    try:
+        secret = await request.app.state.idp.start_totp(auth.access_token)
+    except Exception as exc:  # never surface provider text
+        log.warning("totp setup failed", extra={"fields": {"reason": type(exc).__name__}})
+        raise ServiceUnavailable("could not start two-factor setup; try again") from exc
+    label = quote(f"{OTP_ISSUER}:{user.email}", safe=":@")
+    uri = f"otpauth://totp/{label}?secret={secret}&issuer={quote(OTP_ISSUER)}"
+    return MfaSetupOut(secret=secret, otpauth_uri=uri)
+
+
+@router.post("/mfa/verify", response_model=MfaVerifyOut)
+async def mfa_verify(
+    request: Request,
+    response: Response,
+    body: MfaVerifyIn,
+    auth: AuthState = Depends(current_auth),
+    store: SessionStore = Depends(get_store),
+    db: AsyncSession = Depends(get_db),
+) -> MfaVerifyOut:
+    try:
+        verified = await request.app.state.idp.verify_totp(auth.access_token, body.code)
+    except Exception as exc:  # never surface provider text
+        log.warning("totp verify failed", extra={"fields": {"reason": type(exc).__name__}})
+        raise ServiceUnavailable("could not verify the code; try again") from exc
+    if not verified:
+        raise BadRequest("that code did not match; try the next one")
+    await set_db_scope(db, user_id=auth.user_id)
+    agency_id = None
+    if auth.membership_id:
+        active = await load_active_membership(
+            db, user_id=auth.user_id, membership_id=auth.membership_id
+        )
+        agency_id = active.agency_id if active else None
+    if agency_id:
+        await set_db_scope(db, agency_id=agency_id)
+    await audit(
+        db,
+        agency_id=agency_id,
+        actor_user_id=auth.user_id,
+        action="auth.mfa_enabled",
+        outcome="allowed",
+    )
+    await db.commit()
+    if auth.mfa_setup_only and auth.session_id:
+        await store.delete(auth.session_id)
+        settings = _settings(request)
+        response.delete_cookie(
+            settings.cookie_name,
+            path="/",
+            secure=settings.cookie_secure,
+            httponly=True,
+            samesite="lax",
+        )
+        return MfaVerifyOut(relogin_required=True)
+    return MfaVerifyOut(relogin_required=False)
