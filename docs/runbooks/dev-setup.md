@@ -480,7 +480,10 @@ TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --
   --group manual-job \
   --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
   --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text)"
-until aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"; do :; done   # the waiter alone gives up after 10 minutes
+for i in 1 2 3 4 5 6; do   # each wait polls for up to 10 minutes; stop after about an hour
+  aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN" && break
+  [ "$i" = 6 ] && { echo "Task $TASK_ARN is still running after an hour; check it in the console" >&2; exit 1; }
+done
 aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
   --query "tasks[0].containers[?name=='api'] | [0].exitCode" --output text   # expect 0
 aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "api/api/${TASK_ARN##*/}" \

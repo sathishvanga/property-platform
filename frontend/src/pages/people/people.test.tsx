@@ -95,6 +95,39 @@ test("a repeated Enter sends the erase once, and the warning sits above the inpu
   expect(posts).toBe(1);
 });
 
+test("a person with no stored name is confirmed by email, ignoring case and spaces", async () => {
+  setup("agency_admin", personFixture({ full_name: "", email: "Sam.Jones@example.test", erase_confirm_with: "email" }));
+  let body: unknown = null;
+  server.use(
+    http.post("*/api/v1/people/u-amelia/erase", async ({ request }) => {
+      body = await request.json();
+      return HttpResponse.json(personFixture({ full_name: "Erased person", erased: true, can_erase: false, erase_blockers: ["already_erased"] }));
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  await userEvent.click(await screen.findByRole("button", { name: "Erase personal data" }));
+  const dialog = screen.getByRole("dialog");
+  const confirm = within(dialog).getByLabelText('Type the email address "Sam.Jones@example.test" to confirm');
+  const erase = within(dialog).getByRole("button", { name: "Erase personal data" });
+  await userEvent.type(confirm, "sam.jones@example.tes");
+  expect(erase).toBeDisabled();
+  await userEvent.type(confirm, "t ");
+  expect(erase).toBeEnabled();
+  await userEvent.click(erase);
+  expect(await screen.findByRole("status")).toHaveTextContent("Personal data erased");
+  expect(body).toEqual({ confirm_name: "sam.jones@example.test" });
+});
+
+test("a named person is still confirmed by exact name, not email", async () => {
+  setup("agency_admin");
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  await userEvent.click(await screen.findByRole("button", { name: "Erase personal data" }));
+  const dialog = screen.getByRole("dialog");
+  const erase = within(dialog).getByRole("button", { name: "Erase personal data" });
+  await userEvent.type(within(dialog).getByLabelText('Type "Amelia Grant" to confirm'), "amelia@example.test");
+  expect(erase).toBeDisabled();
+});
+
 test("server refusals stay in the dialog", async () => {
   setup("agency_admin");
   server.use(

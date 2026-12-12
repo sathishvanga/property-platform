@@ -13,7 +13,9 @@ export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: (
   const toast = useToast();
   const [typed, setTyped] = useState("");
   const inFlight = useRef(false);
-  const matches = typed.trim() === person.full_name;
+  const byEmail = person.erase_confirm_with === "email";
+  const expected = byEmail ? (person.email ?? "") : person.full_name;
+  const matches = expected !== "" && (byEmail ? typed.trim().toLowerCase() === expected.trim().toLowerCase() : typed.trim() === expected);
   const erase = useMutation({
     mutationFn: async () =>
       unwrap(
@@ -39,7 +41,7 @@ export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: (
     erase.mutate();
   };
   return (
-    <Dialog open title={`Erase ${person.full_name}'s personal data?`} onClose={onClose}>
+    <Dialog open title={`Erase ${expected}'s personal data?`} onClose={onClose}>
       <form noValidate onSubmit={submit} className="space-y-3">
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700">
           <p className="font-bold">This can't be undone.</p>
@@ -51,8 +53,9 @@ export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: (
           </ul>
         </div>
         <TextField
-          label={`Type "${person.full_name}" to confirm`}
+          label={byEmail ? `Type the email address "${expected}" to confirm` : `Type "${expected}" to confirm`}
           name="confirm_name"
+          hint={byEmail ? "This person has no name on record, so confirm with their email address. Capital letters don't matter." : undefined}
           value={typed}
           onChange={setTyped}
           autoComplete="off"
