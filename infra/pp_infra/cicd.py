@@ -42,8 +42,9 @@ class CicdStack(cdk.Stack):
         allow(["iam:PassRole"], [f"arn:aws:iam::{acct}:role/PpApp-{cfg.env}-*"],
               {"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}})
         allow(["cloudformation:DescribeStacks"], [f"arn:aws:cloudformation:*:{acct}:stack/Pp*-{cfg.env}/*"])
-        allow(["s3:ListBucket"], [f"arn:aws:s3:::ppweb-{cfg.env}-site*"])
-        allow(["s3:PutObject", "s3:DeleteObject"], [f"arn:aws:s3:::ppweb-{cfg.env}-site*/*"])
+        own_account = {"StringEquals": {"s3:ResourceAccount": acct}}
+        allow(["s3:ListBucket"], [f"arn:aws:s3:::ppweb-{cfg.env}-site*"], own_account)
+        allow(["s3:PutObject", "s3:DeleteObject"], [f"arn:aws:s3:::ppweb-{cfg.env}-site*/*"], own_account)
         allow(["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"],
               [f"arn:aws:cloudfront::{acct}:distribution/*"])
         allow(["logs:GetLogEvents"], [f"arn:aws:logs:{region}:{acct}:log-group:/{p}/api:*"])

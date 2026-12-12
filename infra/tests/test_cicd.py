@@ -25,10 +25,38 @@ def test_trust_is_main_branch_of_this_repo_only(cfg: EnvConfig) -> None:
     })
 
 
+def _statements(cfg: EnvConfig) -> list[dict]:
+    out: list[dict] = []
+    for pol in build(cfg).find_resources("AWS::IAM::Policy").values():
+        out.extend(pol["Properties"]["PolicyDocument"]["Statement"])
+    return out
+
+
 def test_no_admin_or_wildcard_actions(cfg: EnvConfig) -> None:
-    doc = str(build(cfg).to_json())
-    assert "AdministratorAccess" not in doc
-    assert "'Action': '*'" not in doc
+    assert "AdministratorAccess" not in str(build(cfg).to_json())
+    for st in _statements(cfg):
+        actions = [st["Action"]] if isinstance(st["Action"], str) else st["Action"]
+        for action in actions:
+            assert action != "*" and not action.endswith(":*"), action
+
+
+def test_s3_scoped_to_site_bucket_and_own_account(cfg: EnvConfig) -> None:
+    cond = {"StringEquals": {"s3:ResourceAccount": cfg.account}}
+    t = build(cfg)
+    t.has_resource_properties("AWS::IAM::Policy", {"PolicyDocument": {"Statement": Match.array_with([
+        Match.object_like({"Action": "s3:ListBucket", "Resource": "arn:aws:s3:::ppweb-dev-site*",
+                           "Condition": cond}),
+        Match.object_like({"Action": ["s3:PutObject", "s3:DeleteObject"],
+                           "Resource": "arn:aws:s3:::ppweb-dev-site*/*", "Condition": cond}),
+    ])}})
+
+
+def test_run_task_limited_to_migrate_definition(cfg: EnvConfig) -> None:
+    build(cfg).has_resource_properties("AWS::IAM::Policy", {"PolicyDocument": {"Statement": Match.array_with([
+        Match.object_like({"Action": "ecs:RunTask",
+                           "Resource": "arn:aws:ecs:eu-west-2:111122223333:"
+                                       "task-definition/pp-dev-migrate:*"}),
+    ])}})
 
 
 def test_can_assume_cdk_roles_and_pass_only_app_roles(cfg: EnvConfig) -> None:
