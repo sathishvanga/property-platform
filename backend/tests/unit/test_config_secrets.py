@@ -1,5 +1,8 @@
 import json
 
+import pytest
+from pydantic import ValidationError
+
 from app.core.config import Settings
 
 
@@ -27,3 +30,10 @@ def test_database_urls_built_from_secret_json() -> None:
 def test_plain_urls_still_work_without_secrets() -> None:
     s = Settings(database_url="postgresql+asyncpg://a:b@h:5432/d")
     assert s.database_url == "postgresql+asyncpg://a:b@h:5432/d"
+
+
+def test_malformed_secret_error_does_not_echo_secret_value() -> None:
+    marker = "SuperSecretMarker123"
+    with pytest.raises(ValidationError) as exc:
+        Settings(database_secret="{password: " + marker)  # not valid JSON
+    assert marker not in str(exc.value)
