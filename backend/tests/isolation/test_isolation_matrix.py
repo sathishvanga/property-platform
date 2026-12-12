@@ -15,6 +15,7 @@ from tests.factories import (
     audit_rows,
     create_agency,
     create_application,
+    create_application_check,
     create_landlord_link,
     create_listing,
     create_listing_photo,
@@ -301,11 +302,13 @@ AUTH_MODES = ["cookie", "bearer"]
 FUTURE = (date.today() + timedelta(days=60)).isoformat()
 
 
-async def _lettings_world(engine: AsyncEngine, agency: UUID | None = None) -> dict[str, UUID]:
+async def _lettings_world(
+    engine: AsyncEngine, agency: UUID | None = None, approval_authority: str = "agency"
+) -> dict[str, UUID]:
     """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
     published listing with a photo, and an application whose lead is an applicant member."""
     agency = agency or await create_agency(engine)
-    prop = await create_property(engine, agency, approval_authority="agency")
+    prop = await create_property(engine, agency, approval_authority=approval_authority)
     landlord = await create_user(engine, full_name="Lorna Landlord")
     await create_membership(engine, agency, landlord, "landlord")
     await create_landlord_link(engine, agency, prop, landlord)
@@ -327,6 +330,7 @@ async def _lettings_world(engine: AsyncEngine, agency: UUID | None = None) -> di
                 {"a": application},
             )
         ).scalar_one()
+    await create_application_check(engine, agency, person, "affordability")  # apply makes these
     return {
         "agency": agency,
         "property": prop,
@@ -442,26 +446,105 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ),
 ]
 
-# Collection routes: checked by the list tests below instead of RECORD_ENDPOINTS.
+# Collection routes: lists are checked by the list tests, creation by the creation test.
 LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/properties", "properties.view", "property_id"),
     ("/api/v1/tenancies", "tenancies.view", "property_id"),
     ("/api/v1/listings", "listings.manage", "property_id"),
     ("/api/v1/applications", "applications.view", "property_id"),
 ]
-COLLECTION_ROUTES = {
-    ("GET", "/api/v1/properties"),
-    ("POST", "/api/v1/properties"),
-    ("GET", "/api/v1/tenancies"),
-    ("GET", "/api/v1/listings"),
-    ("GET", "/api/v1/applications"),
+CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
+    (
+        "POST",
+        "/api/v1/properties",
+        {
+            "address_line1": "1 New Road",
+            "town": "London",
+            "postcode": "E1 1AA",
+            "jurisdiction": "england",
+            "property_type": "flat",
+            "bedrooms": 1,
+            "bathrooms": 1,
+            "furnishing": "furnished",
+            "landlord": {"invite": {"email": "new-owner@example.com", "full_name": "New Owner"}},
+        },
+        "properties.manage",
+    ),
+]
+# Derived, so a list or a creation route cannot be dropped from the tests without failing.
+COLLECTION_ROUTES = {("GET", p) for p, _, _ in LIST_ENDPOINTS} | {
+    (m, p) for m, p, _, _ in CREATE_ENDPOINTS
 }
-LETTINGS_PREFIXES = ("/properties", "/tenancies", "/listings", "/applications", "/people")
+# Routes that are deliberately outside this matrix. Every /api/v1 route must be in the matrix
+# or here, so a new route fails the coverage test until someone classifies it.
+NOT_AGENCY_RECORD_ROUTES = {
+    # Sign-in, session and MFA: no agency records (part A tests cover them).
+    ("GET", "/api/v1/auth/callback"),
+    ("GET", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/logout"),
+    ("GET", "/api/v1/auth/me"),
+    ("POST", "/api/v1/auth/me/notices/dismiss"),
+    ("POST", "/api/v1/auth/mfa/setup"),
+    ("POST", "/api/v1/auth/mfa/verify"),
+    ("POST", "/api/v1/auth/switch-membership"),
+    # Part A staff and audit routes, covered by the part A tests earlier in this file.
+    ("GET", "/api/v1/audit"),
+    ("GET", "/api/v1/members"),
+    ("POST", "/api/v1/members/invite"),
+    ("DELETE", "/api/v1/members/{}"),
+    ("POST", "/api/v1/members/{}/resend-invite"),
+    # Global reference data, the same for every agency.
+    ("GET", "/api/v1/check-types"),
+    # Public and sign-in-only: the listing is looked up by its public slug (no agency scope
+    # for the caller), and applying makes the caller an applicant of the listing's agency
+    # by design; both are tested in their own task files.
+    ("GET", "/api/v1/public/listings/{}"),
+    ("POST", "/api/v1/apply/{}"),
+}
+NON_API_ROUTES = {"/api/health/live", "/api/health/ready"}
+# The lettings permissions each role must hold (spec section 3), as literals.
+EXPECTED_LETTINGS_PERMISSIONS = {
+    "agency_admin": {
+        "properties.view",
+        "properties.manage",
+        "tenancies.view",
+        "tenancies.manage",
+        "listings.manage",
+        "applications.view",
+        "applications.review",
+        "applications.decide",
+        "people.view",
+        "personal_data.erase",
+    },
+    "agency_staff": {
+        "properties.view",
+        "properties.manage",
+        "tenancies.view",
+        "tenancies.manage",
+        "listings.manage",
+        "applications.view",
+        "applications.review",
+        "applications.decide",
+        "people.view",
+    },
+    "landlord": {
+        "properties.view",
+        "properties.set_approval",
+        "tenancies.view",
+        "applications.view",
+        "applications.decide",
+    },
+    "tenant": {"tenancies.view"},
+    "applicant": {"applications.view", "applications.apply"},
+}
+LETTINGS_PERMISSIONS = {p for perms in EXPECTED_LETTINGS_PERMISSIONS.values() for p in perms}
+NOT_FOUND = (404, "not-found")
+FORBIDDEN = (403, "forbidden")
 
 
 def _fill(value: Any, world: dict[str, UUID]) -> Any:
     if isinstance(value, str):
-        return value.format(check_type_key="right_to_rent", **{k: str(v) for k, v in world.items()})
+        return value.format(check_type_key="affordability", **{k: str(v) for k, v in world.items()})
     if isinstance(value, list):
         return [_fill(v, world) for v in value]
     if isinstance(value, dict):
@@ -536,19 +619,97 @@ async def _snapshot(engine: AsyncEngine, world: dict[str, UUID]) -> list[tuple[A
     async with engine.connect() as conn:
         for sql, key in SNAPSHOT_SQL:
             rows.append(tuple((await conn.execute(text(sql), {"id": world[key]})).one()))
+        # An invite would add rows here.
+        rows.append((await conn.execute(text("SELECT count(*) FROM users"))).one())
+        rows.append((await conn.execute(text("SELECT count(*) FROM memberships"))).one())
     return rows
 
 
-def test_matrix_covers_every_lettings_route(app: FastAPI) -> None:
-    """A new lettings route fails this test until it is added to the matrix."""
-    routes = {
+def _problem(r: Any) -> tuple[int, str]:
+    """Status and problem type, so a CSRF or MFA 403 cannot pass as a permission 403."""
+    body = r.json() if r.content else {}
+    return r.status_code, body.get("type", "")
+
+
+async def _all_items(
+    client: AsyncClient, url: str, headers: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Every item of a list, following the cursor to the last page."""
+    items: list[dict[str, Any]] = []
+    sep = "&" if "?" in url else "?"
+    cursor: str | None = None
+    while True:
+        r = await client.get(url + (f"{sep}cursor={cursor}" if cursor else ""), headers=headers)
+        assert r.status_code == 200, (url, r.text)
+        body = r.json()
+        items += body["items"]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            return items
+
+
+async def _denied_count(engine: AsyncEngine, agency: UUID) -> int:
+    return sum(1 for d in await audit_rows(engine, agency) if d["outcome"] == "denied")
+
+
+async def _sub(engine: AsyncEngine, user: UUID) -> str:
+    async with engine.connect() as conn:
+        sub: str = (
+            await conn.execute(text("SELECT cognito_sub FROM users WHERE id = :u"), {"u": user})
+        ).scalar_one()
+    return sub
+
+
+async def _as_user(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    engine: AsyncEngine,
+    role: str,
+    agency: UUID,
+    user: UUID,
+) -> dict[str, str]:
+    """Request headers for an existing member (the person who owns the records)."""
+    client.cookies.clear()
+    if mode == "cookie":
+        r = await login_as(
+            client,
+            cognito,
+            sub=await _sub(engine, user),
+            email=f"{role}-{uuid4().hex[:6]}@example.com",
+        )
+        assert r.status_code == 302, r.text
+        return {"X-CSRF-Token": (await me(client))["csrf_token"]}
+    bearer = await bearer_for_role(issuer, idp, engine, role, agency, user)
+    headers: dict[str, str] = bearer["headers"]
+    return headers
+
+
+def test_matrix_covers_every_route(app: FastAPI) -> None:
+    """Every route of the API is in the matrix or in the reviewed exemption list above, so a
+    new route fails this test until it is classified."""
+    paths = app.openapi()["paths"]
+    api_v1 = {
         (method.upper(), _template(path))
-        for path, operations in app.openapi()["paths"].items()
-        if path.startswith(tuple(f"/api/v1{p}" for p in LETTINGS_PREFIXES))
-        for method in operations
+        for path, ops in paths.items()
+        for method in ops
+        if path.startswith("/api/v1/")
     }
+    other = {path for path in paths if not path.startswith("/api/v1/")}
+    assert other == NON_API_ROUTES
     covered = {(m, _template(p)) for m, p, _, _ in RECORD_ENDPOINTS} | COLLECTION_ROUTES
-    assert routes == covered
+    exempt = {(m, _template(p)) for m, p in NOT_AGENCY_RECORD_ROUTES}
+    assert covered.isdisjoint(exempt)
+    assert api_v1 == covered | exempt  # unclassified routes and stale entries both fail
+
+
+async def test_role_permissions_match_the_spec(migrator_engine: AsyncEngine) -> None:
+    """The matrix derives its expectations from the seed, so pin the seed to the spec."""
+    for role, expected in EXPECTED_LETTINGS_PERMISSIONS.items():
+        granted = await _role_permissions(migrator_engine, role)
+        assert granted & LETTINGS_PERMISSIONS == expected, role
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)
@@ -563,22 +724,93 @@ async def test_lettings_records_of_other_agency_are_unreachable(
     migrator_engine: AsyncEngine,
 ) -> None:
     world_b = await _lettings_world(migrator_engine)
-    before = await _snapshot(migrator_engine, world_b)
     agency_a = await create_agency(migrator_engine)
     h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
     permissions = await _role_permissions(migrator_engine, role)
+    before = await _snapshot(migrator_engine, world_b)
     invited_before = dict(idp.users)
+    denied_before = await _denied_count(migrator_engine, agency_a)
     got, expected = {}, {}
     for method, path, body, permission in RECORD_ENDPOINTS:
         r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
-        got[(method, path)] = r.status_code
-        expected[(method, path)] = 404 if permission in permissions else 403
+        got[(method, path)] = _problem(r)
+        expected[(method, path)] = NOT_FOUND if permission in permissions else FORBIDDEN
     assert got == expected
     assert await _snapshot(migrator_engine, world_b) == before
     assert idp.users == invited_before and idp.disabled == []  # no invite, no disable
-    if 403 in expected.values():
-        denied = await audit_rows(migrator_engine, agency_a)
-        assert any(d["outcome"] == "denied" for d in denied)
+    # Every refusal leaves its own denied audit row.
+    refusals = sum(1 for status in expected.values() if status == FORBIDDEN)
+    assert await _denied_count(migrator_engine, agency_a) - denied_before >= refusals
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_matrix_requests_work_in_the_callers_own_agency(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Positive control: the same requests against the caller's own records are neither 404 nor
+    (for a role that holds the permission) 403, so a mis-built request cannot pass as isolation."""
+    agency = await create_agency(migrator_engine)
+    admin_permissions = await _role_permissions(migrator_engine, "agency_admin")
+    for method, path, body, permission in RECORD_ENDPOINTS:
+        world = await _lettings_world(migrator_engine, agency)
+        if permission in admin_permissions:
+            h = await _caller(
+                mode, "agency_admin", client, cognito, idp, issuer, migrator_engine, agency
+            )
+        else:  # only the record's own landlord or applicant holds this permission
+            role = {"properties.set_approval": "landlord", "applications.apply": "applicant"}[
+                permission
+            ]
+            h = await _as_user(
+                mode, client, cognito, idp, issuer, migrator_engine, role, agency, world[role]
+            )
+        r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
+        assert r.status_code not in (403, 404), (method, path, r.text)
+        assert r.status_code < 500, (method, path, r.text)
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+@pytest.mark.parametrize("role", LETTINGS_ROLES)
+async def test_property_creation_stays_in_the_callers_agency(
+    role: str,
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world_b = await _lettings_world(migrator_engine)
+    agency_a = await create_agency(migrator_engine)
+    h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
+    permissions = await _role_permissions(migrator_engine, role)
+    before = await _snapshot(migrator_engine, world_b)
+    for method, path, body, permission in CREATE_ENDPOINTS:
+        r = await client.request(method, path, headers=h, json=body)
+        if permission in permissions:
+            assert r.status_code == 201, r.text
+            created = r.json()["id"]
+        else:
+            assert _problem(r) == FORBIDDEN, r.text
+            created = None
+        async with migrator_engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text(
+                        "SELECT id, agency_id FROM properties WHERE id <> :b AND agency_id IN "
+                        "(:a, :bag)"
+                    ),
+                    {"b": world_b["property"], "a": agency_a, "bag": world_b["agency"]},
+                )
+            ).all()
+        assert [(str(i), a) for i, a in rows] == ([(created, agency_a)] if created else [])
+    after = await _snapshot(migrator_engine, world_b)
+    assert after[:-2] == before[:-2]  # other agency unchanged (user count changes by the invite)
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)
@@ -594,17 +826,31 @@ async def test_lettings_lists_never_show_other_agency(
 ) -> None:
     world_b = await _lettings_world(migrator_engine)
     agency_a = await create_agency(migrator_engine)
+    world_a = await _lettings_world(migrator_engine, agency_a)  # so the lists are not empty
     h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
     permissions = await _role_permissions(migrator_engine, role)
     b_ids = {str(v) for v in world_b.values()}
+    own_key = {
+        "/api/v1/properties": "property",
+        "/api/v1/tenancies": "tenancy",
+        "/api/v1/listings": "listing",
+        "/api/v1/applications": "application",
+    }
     for path, permission, filter_name in LIST_ENDPOINTS:
-        for url in (f"{path}?limit=100", f"{path}?{filter_name}={world_b['property']}"):
-            r = await client.get(url, headers=h)
-            if permission not in permissions:
-                assert r.status_code == 403, (url, r.text)
-                continue
-            assert r.status_code == 200, (url, r.text)
-            assert b_ids.isdisjoint({i["id"] for i in r.json()["items"]}), url
+        plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
+        if permission not in permissions:
+            for url in (plain, filtered):
+                r = await client.get(url, headers=h)
+                assert _problem(r) == FORBIDDEN, (url, r.text)
+            continue
+        ids = {i["id"] for i in await _all_items(client, plain, h)}
+        assert b_ids.isdisjoint(ids), plain
+        if role in ("agency_admin", "agency_staff"):  # agency-wide roles see all of A
+            assert str(world_a[own_key[path]]) in ids, plain
+        shown = {i["id"] for i in await _all_items(client, filtered, h)}
+        assert b_ids.isdisjoint(shown), filtered
+        if path != "/api/v1/properties":  # the other lists filter by property; this one has none
+            assert shown == set(), filtered
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)
@@ -634,31 +880,104 @@ async def test_resolvers_keep_people_to_their_own_records(
         "applicant": ["/api/v1/applications"],
     }
     for role, paths in own.items():
-        if mode == "cookie":
-            await login_as(
-                client,
-                cognito,
-                sub=await _sub(migrator_engine, world_a[role]),
-                email=f"{role}-{uuid4().hex[:6]}@example.com",
-            )
-            h: dict[str, str] = {}
-        else:
-            client.cookies.clear()
-            bearer = await bearer_for_role(
-                issuer, idp, migrator_engine, role, world_a["agency"], world_a[role]
-            )
-            h = bearer["headers"]
+        h = await _as_user(
+            mode,
+            client,
+            cognito,
+            idp,
+            issuer,
+            migrator_engine,
+            role,
+            world_a["agency"],
+            world_a[role],
+        )
         for path in paths:
             assert (await client.get(path, headers=h)).status_code == 200, (role, path)
             other = path.replace(str(world_a[_kind(path)]), str(world_b[_kind(path)]))
-            assert (await client.get(other, headers=h)).status_code == 404, (role, other)
+            assert _problem(await client.get(other, headers=h)) == NOT_FOUND, (role, other)
         b_ids = {str(v) for v in world_b.values()}
         for path in lists[role]:
-            items = (await client.get(path, headers=h)).json()["items"]
+            items = await _all_items(client, path, h)
             assert items and b_ids.isdisjoint({i["id"] for i in items}), (role, path)
-        landlord_only = f"/api/v1/applications/{world_a['application']}/approve"
-        if role == "applicant":
-            assert (await client.post(landlord_only, headers=h)).status_code == 403
+        if role == "applicant":  # permission denied, not a CSRF refusal
+            approve = f"/api/v1/applications/{world_a['application']}/approve"
+            assert _problem(await client.post(approve, headers=h)) == FORBIDDEN
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_resolvers_refuse_writes_on_other_peoples_records(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Same agency: a landlord, applicant or tenant cannot change another person's records.
+    Each role also does the same kind of write on its own records, so a refusal is not a bug in
+    the request."""
+    world_a = await _lettings_world(migrator_engine, approval_authority="landlord")
+    agency = world_a["agency"]
+    world_b = await _lettings_world(migrator_engine, agency, approval_authority="landlord")
+    world_c = await _lettings_world(migrator_engine, agency, approval_authority="landlord")
+    before = await _snapshot(migrator_engine, world_b)
+    invited = dict(idp.users)
+    denied_before = await _denied_count(migrator_engine, agency)
+
+    def login(role: str, world: dict[str, UUID]) -> Any:
+        return _as_user(
+            mode, client, cognito, idp, issuer, migrator_engine, role, agency, world[role]
+        )
+
+    # Landlord A on landlord B's property and application.
+    h = await login("landlord", world_a)
+    b_app, b_prop = world_b["application"], world_b["property"]
+    for method, path, body in [
+        ("POST", f"/api/v1/applications/{b_app}/approve", None),
+        ("POST", f"/api/v1/applications/{b_app}/reject", {"reason": "No"}),
+        (
+            "PUT",
+            f"/api/v1/properties/{b_prop}/approval-authority",
+            {"approval_authority": "agency"},
+        ),
+    ]:
+        r = await client.request(method, path, headers=h, json=body)
+        assert _problem(r) == NOT_FOUND, (method, path, r.text)
+    own = await client.post(f"/api/v1/applications/{world_a['application']}/approve", headers=h)
+    assert own.status_code not in (403, 404), own.text
+    own = await client.put(
+        f"/api/v1/properties/{world_a['property']}/approval-authority",
+        headers=h,
+        json={"approval_authority": "agency"},
+    )
+    assert own.status_code == 200, own.text
+
+    # Applicant C on applicant B's application.
+    h = await login("applicant", world_c)
+    r = await client.post(f"/api/v1/applications/{b_app}/withdraw", headers=h)
+    assert _problem(r) == NOT_FOUND, r.text
+    own = await client.post(f"/api/v1/applications/{world_c['application']}/withdraw", headers=h)
+    assert own.status_code == 200, own.text
+
+    # Tenant A holds no tenancy write permission, on B's tenancy or its own.
+    h = await login("tenant", world_a)
+    refusals = 0
+    for tenancy in (world_b["tenancy"], world_a["tenancy"]):
+        for method, suffix, body in [
+            ("PATCH", "", {"rent_pence": 1}),
+            ("DELETE", "", None),
+            ("PUT", "/tenants", {"tenants": []}),
+            ("POST", "/activate", None),
+            ("POST", "/end", {"ended_on": FUTURE, "end_reason": "other"}),
+        ]:
+            r = await client.request(
+                method, f"/api/v1/tenancies/{tenancy}{suffix}", headers=h, json=body
+            )
+            assert _problem(r) == FORBIDDEN, (method, suffix, r.text)
+            refusals += 1
+    assert await _snapshot(migrator_engine, world_b) == before
+    assert idp.users == invited
+    assert await _denied_count(migrator_engine, agency) - denied_before >= refusals
 
 
 def _kind(path: str) -> str:
@@ -669,17 +988,21 @@ def _kind(path: str) -> str:
     }[path.split("/")[3]]
 
 
-async def _sub(engine: AsyncEngine, user: UUID) -> str:
-    async with engine.connect() as conn:
-        sub: str = (
-            await conn.execute(text("SELECT cognito_sub FROM users WHERE id = :u"), {"u": user})
-        ).scalar_one()
-    return sub
-
-
-@pytest.mark.parametrize("mode", AUTH_MODES)
-async def test_signed_in_user_without_membership_reaches_no_agency_route(
+# A pending membership is accepted by a cookie sign-in (invite acceptance), so it is a no-membership
+# case for bearer tokens only.
+@pytest.mark.parametrize(
+    ("mode", "membership"),
+    [
+        ("cookie", "none"),
+        ("cookie", "removed"),
+        ("bearer", "none"),
+        ("bearer", "pending"),
+        ("bearer", "removed"),
+    ],
+)
+async def test_signed_in_user_without_active_membership_reaches_no_agency_route(
     mode: str,
+    membership: str,
     client: AsyncClient,
     cognito: FakeCognito,
     issuer: FakeIssuer,
@@ -688,16 +1011,18 @@ async def test_signed_in_user_without_membership_reaches_no_agency_route(
     world = await _lettings_world(migrator_engine)
     sub = f"sub-{uuid4()}"
     email = f"nobody-{uuid4().hex[:8]}@example.com"
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    if membership != "none":
+        await create_membership(migrator_engine, world["agency"], user, "landlord", membership)
     if mode == "cookie":
         await login_as(client, cognito, sub=sub, email=email)
         h = {"X-CSRF-Token": (await me(client))["csrf_token"]}
     else:
-        await create_user(migrator_engine, sub=sub, email=email)
         h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
     before = await _snapshot(migrator_engine, world)
-    for method, path, body, _ in RECORD_ENDPOINTS:
+    for method, path, body, _ in [*RECORD_ENDPOINTS, *CREATE_ENDPOINTS]:
         r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
-        assert r.status_code == 403, (method, path, r.text)
+        assert _problem(r) == FORBIDDEN, (method, path, r.text)
     for path, _, _ in LIST_ENDPOINTS:
-        assert (await client.get(path, headers=h)).status_code == 403
+        assert _problem(await client.get(path, headers=h)) == FORBIDDEN, path
     assert await _snapshot(migrator_engine, world) == before
