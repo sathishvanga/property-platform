@@ -417,3 +417,46 @@ async def test_tenancy_id_is_hidden_from_applicants_but_shown_to_staff(
     assert (await client.get(url, headers=applicant["headers"])).json()["tenancy_id"] is None
     staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", agency)
     assert (await client.get(url, headers=staff["headers"])).json()["tenancy_id"] == str(tenancy)
+
+
+async def test_landlord_who_is_lead_gets_reduced_view_of_own_application(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Final review I2: the reduced view follows the caller's link to the record, not the
+    active membership. A landlord applying for someone else's property is an applicant there."""
+    agency = await create_agency(migrator_engine)
+    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord", agency)
+    await create_membership(migrator_engine, agency, landlord["user"], "applicant")
+    own = await create_property(migrator_engine, agency)
+    await create_landlord_link(migrator_engine, agency, own, landlord["user"])
+    world = await _application(migrator_engine, agency, lead=landlord["user"], status="rejected")
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE applications SET decision_reason = 'INTERNAL: poor reference' "
+                "WHERE id = :a"
+            ),
+            {"a": world["application"]},
+        )
+    # An application for the landlord's own property keeps the full view.
+    own_listing = await create_listing(migrator_engine, agency, own, status="published")
+    tenant = await create_user(migrator_engine, full_name="Other Lead")
+    theirs = await create_application(migrator_engine, agency, own_listing, tenant)
+
+    r = await client.get(
+        f"/api/v1/applications/{world['application']}", headers=landlord["headers"]
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["decision"]["reason"] is None and body["decision"]["decided_by_name"] is None
+    assert all(p["checks"] == [] for p in body["people"])
+    assert body["tenancy_id"] is None
+    assert not body["property_address"].endswith("E14 5AB")
+
+    full = (await client.get(f"/api/v1/applications/{theirs}", headers=landlord["headers"])).json()
+    assert full["property_address"].endswith("London E14 5AB")
+
+    page = (await client.get("/api/v1/applications", headers=landlord["headers"])).json()
+    by_id = {i["id"]: i["property_address"] for i in page["items"]}
+    assert not by_id[str(world["application"])].endswith("E14 5AB")
+    assert by_id[str(theirs)].endswith("London E14 5AB")

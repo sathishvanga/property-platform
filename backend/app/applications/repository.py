@@ -31,7 +31,7 @@ from app.applications.models import (
 from app.core.display import ERASED_PERSON
 from app.listings.models import Listing
 from app.properties.address import property_address_expr
-from app.properties.models import Property
+from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy
 
 
@@ -118,6 +118,7 @@ class ApplicationListRow:
     lead_name: str
     status: str
     created_at: datetime
+    viewer_is_landlord: bool
 
 
 def _user_display_name(user: Any) -> ColumnElement[str | None]:
@@ -310,11 +311,16 @@ async def list_applications(
     db: AsyncSession,
     *,
     visible: Select[tuple[UUID]] | None,
+    viewer_id: UUID,
     property_id: UUID | None,
     status: str | None,
     limit: int,
     after: tuple[datetime, UUID] | None,
 ) -> list[ApplicationListRow]:
+    viewer_is_landlord = exists().where(
+        PropertyLandlord.property_id == Application.property_id,
+        PropertyLandlord.user_id == viewer_id,
+    )
     stmt = (
         select(
             Application.id,
@@ -326,6 +332,7 @@ async def list_applications(
             lead_name_expr(),
             Application.status,
             Application.created_at,
+            viewer_is_landlord,
         )
         .join(Listing, Listing.id == Application.listing_id)
         .join(Property, Property.id == Application.property_id)

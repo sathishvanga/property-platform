@@ -54,12 +54,18 @@ def decide_allowed(ctx: Ctx, *, approval_authority: str, is_landlord: bool) -> b
     return approval_authority == "landlord" and is_landlord
 
 
+def _applicant_view(ctx: Ctx, *, is_landlord: bool) -> bool:
+    """Decided per record: the full view needs `applications.review` or being a landlord of
+    the application's property. Anyone else who can see it (a person on it) gets the reduced
+    view, whatever their active membership (a landlord can also apply elsewhere)."""
+    return not (ctx.has("applications.review") or is_landlord)
+
+
 async def viewer_for(ctx: Ctx, row: repo.ApplicationRow) -> Viewer:
     is_open = row.status in OPEN_APPLICATION_STATUSES
-    applicant_view = ctx.has("applications.apply") and not ctx.has("applications.review")
     is_landlord = await property_repo.is_landlord_of(ctx.db, row.property_id, ctx.user_id)
     return Viewer(
-        applicant_view=applicant_view,
+        applicant_view=_applicant_view(ctx, is_landlord=is_landlord),
         can_review=is_open and ctx.has("applications.review"),
         can_decide=is_open
         and decide_allowed(ctx, approval_authority=row.approval_authority, is_landlord=is_landlord),
@@ -353,6 +359,7 @@ async def list_applications(
     rows = await repo.list_applications(
         ctx.db,
         visible=visible_ids(ctx, KIND),
+        viewer_id=ctx.user_id,
         property_id=property_id,
         status=status,
         limit=limit + 1,
@@ -361,13 +368,14 @@ async def list_applications(
     more = len(rows) > limit
     rows = rows[:limit]
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
-    applicant_view = ctx.has("applications.apply") and not ctx.has("applications.review")
     items = [
         ApplicationListItem(
             id=r.id,
             listing_id=r.listing_id,
             property_id=r.property_id,
-            property_address=r.area_label if applicant_view else r.property_address,
+            property_address=r.area_label
+            if _applicant_view(ctx, is_landlord=r.viewer_is_landlord)
+            else r.property_address,
             headline=r.headline,
             lead_name=r.lead_name,
             status=r.status,
