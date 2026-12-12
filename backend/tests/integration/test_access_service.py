@@ -217,3 +217,28 @@ async def test_activation_writes_one_audit_row_per_membership_in_its_agency(
         )
         seen.update({r[0]: (r[1], r[2]) for r in rows})
     assert seen == {str(m1): (a1, user_id), str(m2): (a2, user_id)}
+
+
+async def test_unverified_email_of_new_sub_never_relinks_or_inserts(
+    migrator_engine: AsyncEngine, session: AsyncSession
+) -> None:
+    from app.access.repository import EmailOwnedByAnotherIdentity
+
+    victim_sub = f"sub-{uuid.uuid4()}"
+    email = f"victim-{uuid.uuid4().hex[:8]}@example.test"
+    victim = await create_user(migrator_engine, email=email, sub=victim_sub, full_name="Victim")
+    attacker_sub = f"sub-{uuid.uuid4()}"
+    with pytest.raises(EmailOwnedByAnotherIdentity):
+        await complete_login(
+            session, sub=attacker_sub, email=email, full_name="Attacker", email_verified=False
+        )
+    await session.rollback()
+    async with migrator_engine.connect() as conn:
+        from sqlalchemy import text
+
+        rows = (
+            await conn.execute(
+                text("SELECT id, cognito_sub, full_name FROM users WHERE email = :e"), {"e": email}
+            )
+        ).all()
+    assert [tuple(r) for r in rows] == [(victim, victim_sub, "Victim")]

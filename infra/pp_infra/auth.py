@@ -95,6 +95,9 @@ class AuthStack(cdk.Stack):
                 callback_urls=[f"{b}/api/v1/auth/callback" for b in app_base_urls],
                 logout_urls=[f"{b}/" for b in app_base_urls],
             ),
+            # Users may edit only their display name. email and email_verified stay admin-only,
+            # so a user cannot re-point their account at someone else's address.
+            write_attributes=cognito.ClientAttributes().with_standard_attributes(fullname=True),
             supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
             access_token_validity=cdk.Duration.minutes(60),
             id_token_validity=cdk.Duration.minutes(60),

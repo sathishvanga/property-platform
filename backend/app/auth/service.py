@@ -4,7 +4,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.repository import MembershipRow
+from app.access.repository import EmailOwnedByAnotherIdentity, MembershipRow
 from app.access.service import ELEVATED_ROLES, audit, complete_login
 from app.auth.idp import IdentityProvider
 from app.core.db import set_db_scope
@@ -12,21 +12,33 @@ from app.core.db import set_db_scope
 
 @dataclass(frozen=True)
 class LoginOutcome:
-    user_id: UUID
+    user_id: UUID | None
     membership: MembershipRow | None
     mfa_setup_only: bool
+    refused: bool = False
 
 
 async def finish_login(
     db: AsyncSession, idp: IdentityProvider, *, id_claims: dict[str, Any], access_token: str
 ) -> LoginOutcome:
-    result = await complete_login(
-        db,
-        sub=str(id_claims["sub"]),
-        email=str(id_claims["email"]),
-        full_name=str(id_claims.get("name", "")),
-        email_verified=id_claims.get("email_verified") in (True, "true"),
-    )
+    try:
+        result = await complete_login(
+            db,
+            sub=str(id_claims["sub"]),
+            email=str(id_claims["email"]),
+            full_name=str(id_claims.get("name", "")),
+            email_verified=id_claims.get("email_verified") in (True, "true"),
+        )
+    except EmailOwnedByAnotherIdentity:
+        await audit(
+            db,
+            agency_id=None,
+            actor_user_id=None,
+            action="auth.login",
+            outcome="denied",
+            metadata={"reason": "email_unverified_conflict"},
+        )
+        return LoginOutcome(None, None, False, refused=True)
     if not result.memberships:
         await audit(
             db,

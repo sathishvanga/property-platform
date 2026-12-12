@@ -99,3 +99,15 @@ def test_error_fields_passed_via_fields_extra_are_emitted() -> None:
     lines = [json.loads(JsonFormatter().format(r)) for r in records]
     assert lines[0]["error_code"] == "UserNotFoundException"
     assert lines[1]["error_type"] == "ClientError"
+
+
+def test_scrubber_redacts_wrapped_blocks_and_parenthesised_values() -> None:
+    try:
+        raise RuntimeError(
+            "insert failed\n[SQL: INSERT INTO users VALUES ($1)]\n"
+            "[parameters: ('Jane (JD)\nDoe', 'x')]\nDETAIL:  Key (full_name)=(Jane (JD) Doe) exists"
+        )
+    except RuntimeError as exc:
+        line = json.dumps(_format_exception(exc))
+    for leaked in ("Jane", "Doe", "JD", "INSERT INTO"):
+        assert leaked not in line

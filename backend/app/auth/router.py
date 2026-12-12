@@ -92,7 +92,12 @@ async def callback(
     db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
     settings = _settings(request)
-    response = await _finish_callback(request, code, state, error, store, db)
+    try:
+        response = await _finish_callback(request, code, state, error, store, db)
+    except Exception as exc:  # the binding cookie must go on every outcome, including crashes
+        await db.rollback()
+        log.error("login failed", extra={"fields": {"reason": type(exc).__name__}})
+        response = _app_redirect(settings, "/?login_error=failed")
     response.delete_cookie(
         settings.oauth_cookie_name,
         path="/",
@@ -139,6 +144,8 @@ async def _finish_callback(
         log.warning("login failed", extra={"fields": {"reason": type(exc).__name__}})
         return _app_redirect(settings, "/?login_error=failed")
     await db.commit()
+    if outcome.refused or outcome.user_id is None:
+        return _app_redirect(settings, "/?login_error=failed")
     if outcome.membership is None:
         return _app_redirect(settings, "/?login_error=no_access")
 

@@ -58,19 +58,25 @@ _MEMBERSHIP_SELECT = """
 """
 
 
+class EmailOwnedByAnotherIdentity(Exception):
+    """An unverified email matches a user row that belongs to a different identity."""
+
+
 async def find_or_create_user(
-    session: AsyncSession, *, sub: str, email: str, full_name: str
+    session: AsyncSession, *, sub: str, email: str, full_name: str, email_verified: bool
 ) -> UserRow:
     """Resolve the user for a Cognito identity without touching an existing profile.
 
     Match by sub first. Otherwise, a row with the same email (citext, so case-insensitive)
     under a different sub is the same person whose Cognito user was recreated: re-link it to
-    the new sub. Only a brand-new person gets a row with the typed name.
+    the new sub, but only when the email is verified by the provider; an unverified claim
+    could belong to anyone, so it is refused (never re-linked, never inserted).
+    Only a brand-new person gets a row with the typed name.
     """
     user = await get_user_by_sub(session, sub)
     if user is not None:
         return user
-    user = await _relink_by_email(session, sub=sub, email=email)
+    user = await _relink_or_refuse(session, sub=sub, email=email, email_verified=email_verified)
     if user is not None:
         return user
     row = (
@@ -85,15 +91,21 @@ async def find_or_create_user(
     if row is not None:
         return UserRow(*row)
     # Lost a race with a concurrent insert of the same identity.
-    user = await get_user_by_sub(session, sub) or await _relink_by_email(
-        session, sub=sub, email=email
+    user = await get_user_by_sub(session, sub) or await _relink_or_refuse(
+        session, sub=sub, email=email, email_verified=email_verified
     )
     if user is None:  # pragma: no cover - conflicting row vanished mid-transaction
         raise RuntimeError("user not resolvable after insert conflict")
     return user
 
 
-async def _relink_by_email(session: AsyncSession, *, sub: str, email: str) -> UserRow | None:
+async def _relink_or_refuse(
+    session: AsyncSession, *, sub: str, email: str, email_verified: bool
+) -> UserRow | None:
+    if not email_verified:
+        if await get_user_by_email(session, email) is not None:
+            raise EmailOwnedByAnotherIdentity
+        return None
     row = (
         await session.execute(
             text(

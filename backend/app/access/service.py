@@ -46,7 +46,9 @@ async def complete_login(
     session: AsyncSession, *, sub: str, email: str, full_name: str, email_verified: bool = False
 ) -> LoginResult:
     """The only path that refreshes profile fields from identity-provider claims."""
-    user = await repo.find_or_create_user(session, sub=sub, email=email, full_name=full_name)
+    user = await repo.find_or_create_user(
+        session, sub=sub, email=email, full_name=full_name, email_verified=email_verified
+    )
     user = await repo.refresh_profile(
         session, user.id, email=email, full_name=full_name, email_verified=email_verified
     )
@@ -153,7 +155,9 @@ async def invite_member(
     email = email.strip().lower()
     async with _idp_errors():
         created = await idp.create_user(email, full_name)
-    user = await repo.find_or_create_user(ctx.db, sub=created.sub, email=email, full_name=full_name)
+    user = await repo.find_or_create_user(
+        ctx.db, sub=created.sub, email=email, full_name=full_name, email_verified=True
+    )
     m = await repo.upsert_membership(
         ctx.db,
         agency_id=ctx.agency_id,

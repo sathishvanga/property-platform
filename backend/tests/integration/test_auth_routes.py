@@ -7,6 +7,7 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core.config import Settings
 from tests.auth_helpers import login_as, me
 from tests.factories import create_agency, create_membership, create_user
 from tests.fakes import FakeIdentityProvider
@@ -282,3 +283,74 @@ async def test_binding_cookie_cleared_after_successful_callback(
     assert any(c.startswith("session=") for c in cookies)
     assert any(c.startswith("oauth=") and "Max-Age=0" in c for c in cookies)
     assert (await client.get("/api/v1/auth/me")).status_code == 200
+
+
+async def test_login_with_unverified_email_of_existing_user_is_refused_and_audited(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    victim_sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    victim = await create_user(migrator_engine, sub=victim_sub, email=email, full_name="Victim")
+    await create_membership(migrator_engine, agency, victim, "agency_admin")
+    r = await client.get("/api/v1/auth/login")
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    code = cognito.authorize(
+        nonce=q["nonce"][0], sub=f"sub-{uuid.uuid4()}", email=email, email_verified=False
+    )
+    r = await client.get("/api/v1/auth/callback", params={"code": code, "state": q["state"][0]})
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
+    async with migrator_engine.connect() as conn:
+        sub_now = (
+            await conn.execute(text("SELECT cognito_sub FROM users WHERE id = :i"), {"i": victim})
+        ).scalar_one()
+        denied = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND outcome = "
+                    "'denied' AND metadata->>'reason' = 'email_unverified_conflict'"
+                )
+            )
+        ).scalar_one()
+    assert sub_now == victim_sub and denied >= 1
+
+
+async def test_binding_cookie_cleared_even_when_callback_crashes(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    code, state = await _prepared_login(client, cognito, migrator_engine)
+
+    async def crash(*_: object, **__: object) -> None:
+        raise RuntimeError("unexpected")
+
+    monkeypatch.setattr("app.auth.router.finish_login", crash)
+    r = await client.get("/api/v1/auth/callback", params={"code": code, "state": state})
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    cookies = r.headers.get_list("set-cookie")
+    assert any(c.startswith("oauth=") and "Max-Age=0" in c for c in cookies)
+    assert not any(c.startswith("session=") for c in cookies)
+
+
+async def test_secure_binding_cookie_uses_host_prefix(
+    settings: Settings, idp: FakeIdentityProvider, cognito: FakeCognito
+) -> None:
+    from asgi_lifespan import LifespanManager
+    from httpx import ASGITransport
+
+    from app.main import create_app
+
+    app = create_app(
+        settings.model_copy(update={"cookie_secure": True}),
+        idp=idp,
+        http_transport=cognito.transport(),
+    )
+    async with LifespanManager(app) as m:
+        async with AsyncClient(transport=ASGITransport(app=m.app), base_url="https://test") as c:
+            r = await c.get("/api/v1/auth/login")
+    cookie = r.headers["set-cookie"]
+    assert cookie.startswith("__Host-oauth=")
+    assert "Secure" in cookie and "Path=/" in cookie and "Domain" not in cookie
+    assert "HttpOnly" in cookie

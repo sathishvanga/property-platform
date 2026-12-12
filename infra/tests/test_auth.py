@@ -70,3 +70,10 @@ def test_hosted_ui_branding_attached_to_client_after_domain() -> None:
     domains = template.find_resources("AWS::Cognito::UserPoolDomain")
     assert domains
     assert set(domains) <= set(attachment["DependsOn"])
+
+
+def test_client_cannot_write_email_attributes() -> None:
+    clients = build().find_resources("AWS::Cognito::UserPoolClient")
+    write = next(iter(clients.values()))["Properties"]["WriteAttributes"]
+    assert write == ["name"]
+    assert "email" not in write and "email_verified" not in write

@@ -17,8 +17,8 @@ def mask_email(email: str) -> str:
     return f"{local[0]}***@{domain}"
 
 
-_PARAMETER_BLOCK = re.compile(r"\[(?:SQL|parameters):.*")
-_KEY_DETAIL = re.compile(r"Key \([^)]*\)=\(.*?\)", re.DOTALL)
+_PARAMETER_BLOCK = re.compile(r"\[(?:SQL|parameters):.*", re.DOTALL)
+_KEY_DETAIL = re.compile(r"Key \(.*?\)=\(.*")
 _EMAIL = re.compile(r"[^\s@()\[\],;'\"]+@[^\s@()\[\],;'\"]+")
 _DB_ERROR_MODULES = ("sqlalchemy", "asyncpg", "psycopg", "psycopg2")
 

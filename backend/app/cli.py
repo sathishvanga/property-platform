@@ -37,7 +37,11 @@ async def seed_agency(
                 {"id": agency_id, "n": name},
             )
         user = await repo.find_or_create_user(
-            session, sub=created.sub, email=admin_email, full_name=admin_name
+            session,
+            sub=created.sub,
+            email=admin_email,
+            full_name=admin_name,
+            email_verified=True,
         )
         membership = await repo.upsert_membership(
             session, agency_id=agency_id, user_id=user.id, role_key="agency_admin", invited_by=None

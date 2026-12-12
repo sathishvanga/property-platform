@@ -71,9 +71,23 @@ class FakeCognito:
         self.fail_refresh = False
         self.token_calls = 0
 
-    def authorize(self, *, nonce: str, sub: str, email: str, name: str = "Test User") -> str:
+    def authorize(
+        self,
+        *,
+        nonce: str,
+        sub: str,
+        email: str,
+        name: str = "Test User",
+        email_verified: bool = True,
+    ) -> str:
         code = uuid.uuid4().hex
-        self._codes[code] = {"nonce": nonce, "sub": sub, "email": email, "name": name}
+        self._codes[code] = {
+            "nonce": nonce,
+            "sub": sub,
+            "email": email,
+            "name": name,
+            "email_verified": email_verified,
+        }
         return code
 
     def _handle(self, request: httpx.Request) -> httpx.Response:
@@ -93,7 +107,11 @@ class FakeCognito:
                     json={
                         "access_token": self.issuer.access_token(c["sub"]),
                         "id_token": self.issuer.id_token(
-                            c["sub"], c["email"], c["nonce"], name=c["name"]
+                            c["sub"],
+                            c["email"],
+                            c["nonce"],
+                            name=c["name"],
+                            email_verified=c["email_verified"],
                         ),
                         "refresh_token": refresh,
                         "expires_in": 3600,
