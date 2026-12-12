@@ -1,0 +1,100 @@
+import type { IconName } from "./Icon";
+
+export type RoleGroup = "agency" | "landlord" | "tenant";
+export type NavItem = { label: string; to: string; icon: IconName; permission?: string };
+
+export const ROLE_LABELS: Record<string, string> = {
+  agency_admin: "Agency admin",
+  agency_staff: "Agency staff",
+  landlord: "Landlord",
+  tenant: "Tenant",
+};
+
+export function roleGroup(role: string | null): RoleGroup {
+  if (role === "landlord") return "landlord";
+  if (role === "tenant") return "tenant";
+  return "agency";
+}
+
+export function initials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
+}
+
+export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
+  agency: [
+    { label: "Home", to: "/home", icon: "home" },
+    { label: "Properties", to: "/properties", icon: "building" },
+    { label: "Agreements", to: "/agreements", icon: "file" },
+    { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  landlord: [
+    { label: "Home", to: "/home", icon: "home" },
+    { label: "Properties", to: "/properties", icon: "building" },
+    { label: "Finance", to: "/finance", icon: "wallet" },
+    { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  tenant: [
+    { label: "Home", to: "/home", icon: "home" },
+    { label: "My Tenancy", to: "/tenancy", icon: "file" },
+    { label: "Payments", to: "/payments", icon: "wallet" },
+    { label: "Support", to: "/support", icon: "msg" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+};
+
+export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
+  agency: [
+    { label: "Dashboard", to: "/home", icon: "home" },
+    { label: "Properties", to: "/properties", icon: "building" },
+    { label: "Agreements", to: "/agreements", icon: "file" },
+    { label: "Applications", to: "/applications", icon: "users" },
+    { label: "Finance", to: "/finance", icon: "wallet" },
+    { label: "Inspections", to: "/inspections", icon: "clip" },
+    { label: "Issues and complaints", to: "/issues", icon: "alert" },
+    { label: "Messages", to: "/messages", icon: "msg" },
+    { label: "Documents", to: "/documents", icon: "receipt" },
+    { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Team", to: "/team", icon: "team", permission: "staff.view" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  landlord: [
+    { label: "Dashboard", to: "/home", icon: "home" },
+    { label: "My properties", to: "/properties", icon: "building" },
+    { label: "Agreements", to: "/agreements", icon: "file" },
+    { label: "Finance", to: "/finance", icon: "wallet" },
+    { label: "Inspections", to: "/inspections", icon: "clip" },
+    { label: "Issues", to: "/issues", icon: "alert" },
+    { label: "Messages", to: "/messages", icon: "msg" },
+    { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  tenant: [
+    { label: "Home", to: "/home", icon: "home" },
+    { label: "My tenancy", to: "/tenancy", icon: "building" },
+    { label: "Agreement", to: "/agreements", icon: "file" },
+    { label: "Payments", to: "/payments", icon: "wallet" },
+    { label: "Inspections", to: "/inspections", icon: "clip" },
+    { label: "Support", to: "/support", icon: "alert" },
+    { label: "Messages", to: "/messages", icon: "msg" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+};
+
+export const COMING_SOON_ROUTES = [
+  { path: "/properties", title: "Properties" },
+  { path: "/agreements", title: "Agreements" },
+  { path: "/applications", title: "Applications" },
+  { path: "/finance", title: "Finance" },
+  { path: "/inspections", title: "Inspections" },
+  { path: "/issues", title: "Issues and complaints" },
+  { path: "/messages", title: "Messages" },
+  { path: "/documents", title: "Documents" },
+  { path: "/activity", title: "Activity" },
+  { path: "/tenancy", title: "My tenancy" },
+  { path: "/payments", title: "Payments" },
+  { path: "/support", title: "Support" },
+];
