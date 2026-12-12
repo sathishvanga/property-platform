@@ -141,11 +141,11 @@ async def _locked(ctx: Ctx, tenancy_id: UUID) -> repo.TenancyRow:
     """Resolver check, then lock the property and the tenancy (always in that order)."""
     await require_resource(ctx, KIND, tenancy_id)
     row = await repo.get_tenancy(ctx.db, tenancy_id)
-    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+    if row is None:  # deleted between the resolver check and this read
         raise NotFound(f"{KIND} not found")
     await get_property_for_update(ctx, row.property_id)
     locked = await repo.get_tenancy(ctx.db, tenancy_id, for_update=True)
-    if locked is None:  # pragma: no cover - rows are never deleted
+    if locked is None:  # a concurrent draft delete committed first
         raise NotFound(f"{KIND} not found")
     return locked
 
@@ -212,8 +212,8 @@ def _public_keys(closed: list[repo.ClosedListing]) -> list[str]:
 
 
 async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> ActivationResult:
-    """Validate everything first, then send invites (a refused invite commits its own audit
-    row, so no tenancy writes may happen before the invites), then activate."""
+    """Validate everything first, then send all invites, then write. A refused invite commits
+    the session (its own denied audit row), so no tenancy writes may precede any invite."""
     row = await _locked(ctx, tenancy_id)
     if row.status != "draft":
         raise Conflict("Only a draft tenancy can be activated")
@@ -225,6 +225,9 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
         raise Conflict("Add at least one tenant and choose a lead tenant before activating")
     if any(t.erased for t in tenants):
         raise Conflict("Remove erased people from the tenants before activating")
+    user_ids = [t.user_id for t in tenants if t.user_id is not None]
+    if set(user_ids) - await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids):
+        raise Conflict("Remove people who are no longer members of the agency before activating")
     if await repo.active_overlap_exists(
         ctx.db,
         property_id=row.property_id,
@@ -234,15 +237,21 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
     ):
         raise Conflict(OVERLAP_MESSAGE)
 
-    invited = 0
-    seen_users = {t.user_id for t in tenants if t.user_id is not None}
+    invites = []
     for t in tenants:
         if t.user_id is not None or t.invite_email is None or t.invite_full_name is None:
             continue
-        member = await invite_member(
-            ctx, idp, email=t.invite_email, full_name=t.invite_full_name, role_key="tenant"
+        invites.append(
+            (
+                t,
+                await invite_member(
+                    ctx, idp, email=t.invite_email, full_name=t.invite_full_name, role_key="tenant"
+                ),
+            )
         )
-        invited += 1
+    invited = len(invites)
+    seen_users = {t.user_id for t in tenants if t.user_id is not None}
+    for t, member in invites:
         if member.user_id in seen_users:
             # The invited address belongs to someone already listed: keep one row.
             await repo.delete_tenant(ctx.db, t.id)
@@ -372,7 +381,7 @@ async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
     await require_resource(ctx, KIND, tenancy_id)
     row = await repo.get_tenancy(ctx.db, tenancy_id)
     prop = await property_repo.get_property(ctx.db, row.property_id) if row else None
-    if row is None or prop is None:  # pragma: no cover - the resolver just saw it
+    if row is None or prop is None:  # deleted concurrently
         raise NotFound(f"{KIND} not found")
     landlords = await property_repo.list_landlords(ctx.db, row.property_id)
     return TenancyOut(

@@ -12,6 +12,7 @@ from tests.factories import (
     add_tenancy_tenant,
     audit_rows,
     create_agency,
+    create_application,
     create_landlord_link,
     create_listing,
     create_listing_photo,
@@ -19,6 +20,7 @@ from tests.factories import (
     create_property,
     create_tenancy,
     create_user,
+    set_user_erased,
 )
 from tests.fakes import FakeIdentityProvider, FakeMediaStore
 from tests.oidc_fakes import FakeCognito, FakeIssuer
@@ -692,4 +694,273 @@ async def test_db_trigger_refuses_deleting_non_draft_as_app_user(
     )
     async with app_engine.begin() as conn:
         await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
-        await conn.execute(text("DELETE FROM tenancies WHERE id = :t"), {"t": draft})
+        deleted = await conn.execute(text("DELETE FROM tenancies WHERE id = :t"), {"t": draft})
+    assert deleted.rowcount == 1
+
+
+async def _set_membership_removed(engine: AsyncEngine, agency: UUID, user: UUID) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        await conn.execute(
+            text("UPDATE memberships SET status = 'removed' WHERE user_id = :u"), {"u": user}
+        )
+
+
+async def test_activate_refuses_member_removed_since_the_draft(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    idp: FakeIdentityProvider,
+) -> None:
+    agency = staff["agency"]
+    member = await _member(migrator_engine, agency)
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=member, is_lead=True)
+    await add_tenancy_tenant(
+        migrator_engine, agency, tenancy, invite_full_name="Ben", invite_email="ben@example.com"
+    )
+    await _set_membership_removed(migrator_engine, agency, member)
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409
+    assert "no longer members" in r.json()["detail"]
+    assert await _membership_status(migrator_engine, agency, member, "applicant") == "removed"
+    assert await _membership_status(migrator_engine, agency, member, "tenant") is None
+    assert idp.users == {}
+
+
+async def test_delete_draft_from_approved_application_keeps_it_approved(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    listing = await create_listing(migrator_engine, agency, prop)
+    lead = await _member(migrator_engine, agency)
+    app = await create_application(
+        migrator_engine,
+        agency,
+        listing,
+        lead,
+        status="approved",
+        decided_by=lead,
+        decision_reason="ok",
+    )
+    tenancy = await create_tenancy(migrator_engine, agency, prop, application_id=app)
+    r = await client.delete(f"/api/v1/tenancies/{tenancy}", headers=staff["h"])
+    assert r.status_code == 204, r.text
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(text("SELECT status FROM applications WHERE id = :a"), {"a": app})
+        ).scalar_one()
+    assert status == "approved"
+    row = (await audit_rows(migrator_engine, agency, "tenancy.delete_draft"))[-1]
+    assert row["metadata"] == {"property_id": str(prop), "application_id": str(app)}
+
+
+@pytest.mark.parametrize(
+    ("start", "target", "allowed"),
+    [
+        ("active", "draft", False),
+        ("ended", "draft", False),
+        ("ended", "active", False),
+        ("draft", "ended", False),
+        ("active", "active", True),
+        ("active", "ended", True),
+    ],
+)
+async def test_db_trigger_limits_status_changes_as_app_user(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, start: str, target: str, allowed: bool
+) -> None:
+    from tests.rls_helpers import assert_write_rejected
+
+    agency = await create_agency(migrator_engine)
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status=start
+    )
+    sql = "UPDATE tenancies SET status = :s WHERE id = :t"
+    if target == "ended":
+        sql = (
+            "UPDATE tenancies SET status = :s, ended_on = start_date, end_reason = 'other' "
+            "WHERE id = :t"
+        )
+    if allowed:
+        async with app_engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)}
+            )
+            res = await conn.execute(text(sql), {"s": target, "t": tenancy})
+        assert res.rowcount == 1
+    else:
+        await assert_write_rejected(
+            app_engine,
+            scope=agency,
+            sql=sql,
+            params={"s": target, "t": tenancy},
+            expect="Invalid tenancy status change",
+        )
+
+
+async def test_draft_to_active_status_change_is_allowed_for_app_user(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    agency = await create_agency(migrator_engine)
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    async with app_engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        res = await conn.execute(
+            text("UPDATE tenancies SET status = 'active', activated_at = now() WHERE id = :t"),
+            {"t": tenancy},
+        )
+    assert res.rowcount == 1
+
+
+async def test_refused_second_invite_commits_no_tenancy_writes(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    idp: FakeIdentityProvider,
+) -> None:
+    agency = staff["agency"]
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    for name, email, lead in (("Ann", "ann@example.com", True), ("Bo", "bo@example.com", False)):
+        await add_tenancy_tenant(
+            migrator_engine,
+            agency,
+            tenancy,
+            invite_full_name=name,
+            invite_email=email,
+            is_lead=lead,
+        )
+    idp.users["bo@example.com"] = "sub-existing"
+    idp.existing_attrs["bo@example.com"] = ("other@example.com", True)
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409
+    async with migrator_engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT user_id, invite_email FROM tenancy_tenants WHERE tenancy_id = :t "
+                    "ORDER BY invite_email"
+                ),
+                {"t": tenancy},
+            )
+        ).all()
+        status = (
+            await conn.execute(text("SELECT status FROM tenancies WHERE id = :t"), {"t": tenancy})
+        ).scalar_one()
+    assert [tuple(x) for x in rows] == [(None, "ann@example.com"), (None, "bo@example.com")]
+    assert status == "draft"
+
+
+async def test_activate_refuses_archived_property(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency, archived=True)
+    )
+    await add_tenancy_tenant(
+        migrator_engine,
+        agency,
+        tenancy,
+        user_id=await _member(migrator_engine, agency),
+        is_lead=True,
+    )
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409 and "archived" in r.json()["detail"]
+
+
+async def test_activate_refuses_erased_linked_user(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    member = await _member(migrator_engine, agency)
+    await set_user_erased(migrator_engine, member)
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=member, is_lead=True)
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409 and "erased" in r.json()["detail"]
+
+
+async def test_set_tenants_on_ended_tenancy_is_409(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    ended = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="ended"
+    )
+    member = await _member(migrator_engine, agency)
+    r = await client.put(
+        f"/api/v1/tenancies/{ended}/tenants",
+        headers=staff["h"],
+        json={"tenants": [{"user_id": str(member), "is_lead": True}]},
+    )
+    assert r.status_code == 409
+
+
+async def test_invite_matching_listed_user_keeps_one_row_and_moves_lead(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    member = await _member(migrator_engine, agency, email="same@example.com")
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=member)
+    await add_tenancy_tenant(
+        migrator_engine,
+        agency,
+        tenancy,
+        invite_full_name="Same",
+        invite_email="same@example.com",
+        is_lead=True,
+    )
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    assert [(t["user_id"], t["is_lead"]) for t in r.json()["tenants"]] == [(str(member), True)]
+
+
+async def test_landlord_sees_tenant_names_without_emails(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord")
+    agency = landlord["agency"]
+    prop = await create_property(migrator_engine, agency)
+    await create_landlord_link(migrator_engine, agency, prop, landlord["user"])
+    tenancy = await create_tenancy(migrator_engine, agency, prop, status="active")
+    await add_tenancy_tenant(
+        migrator_engine,
+        agency,
+        tenancy,
+        user_id=await _member(migrator_engine, agency),
+        is_lead=True,
+    )
+    r = await client.get(f"/api/v1/tenancies/{tenancy}", headers=landlord["headers"])
+    assert r.status_code == 200
+    assert r.json()["tenants"][0]["email"] is None and r.json()["can_manage"] is False
+
+
+async def test_bearer_staff_deletes_draft(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+    tenancy = await create_tenancy(
+        migrator_engine,
+        staff["agency"],
+        await create_property(migrator_engine, staff["agency"]),
+    )
+    r = await client.delete(f"/api/v1/tenancies/{tenancy}", headers=staff["headers"])
+    assert r.status_code == 204
