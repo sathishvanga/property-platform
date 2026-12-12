@@ -1,0 +1,58 @@
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WHOLE = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: 0, maximumFractionDigits: 0 });
+const WITH_PENCE = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const LONDON = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
+const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const POUNDS = /^(\d{1,9})(?:\.(\d{1,2}))?$/;
+const GROUPED = /^\d{1,3}(,\d{3})+$/;
+
+export function formatMoney(pence: number): string {
+  return pence % 100 === 0 ? WHOLE.format(pence / 100) : WITH_PENCE.format(pence / 100);
+}
+
+export function formatRent(pence: number, frequency: "monthly" | "weekly"): string {
+  return `${formatMoney(pence)} / ${frequency === "weekly" ? "week" : "month"}`;
+}
+
+export function formatDate(iso: string): string {
+  let year: number;
+  let month: number;
+  let day: number;
+  const dateOnly = DATE_ONLY.exec(iso);
+  if (dateOnly) {
+    year = Number(dateOnly[1]);
+    month = Number(dateOnly[2]);
+    day = Number(dateOnly[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (month < 1 || month > 12 || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return iso;
+  } else {
+    const when = new Date(iso);
+    if (Number.isNaN(when.getTime())) return iso;
+    const parts = Object.fromEntries(LONDON.formatToParts(when).map((p) => [p.type, p.value]));
+    year = Number(parts.year);
+    month = Number(parts.month);
+    day = Number(parts.day);
+  }
+  return `${String(day).padStart(2, "0")} ${MONTHS[month - 1]} ${year}`;
+}
+
+export function poundsToPence(input: string): number | null {
+  const stripped = input.replace(/[£\s]/g, "");
+  const [whole, ...fraction] = stripped.split(".");
+  if (whole.includes(",") && !GROUPED.test(whole)) return null;
+  const match = POUNDS.exec([whole.replace(/,/g, ""), ...fraction].join("."));
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
+}
+
+export function penceToPounds(pence: number): string {
+  const pounds = Math.floor(pence / 100);
+  const rest = pence % 100;
+  return rest === 0 ? String(pounds) : `${pounds}.${String(rest).padStart(2, "0")}`;
+}
+
+export function todayIso(now: Date = new Date()): string {
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${m}-${d}`;
+}
