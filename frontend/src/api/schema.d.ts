@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications/{application_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Application */
+        post: operations["approve_application_api_v1_applications__application_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/applications/{application_id}/people/{person_id}/checks/{check_type_key}": {
         parameters: {
             query?: never;
@@ -83,6 +100,23 @@ export interface paths {
         /** Record Check */
         put: operations["record_check_api_v1_applications__application_id__people__person_id__checks__check_type_key__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Application */
+        post: operations["reject_application_api_v1_applications__application_id__reject_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -897,6 +931,14 @@ export interface components {
              */
             approval_authority: "landlord" | "agency";
         };
+        /** ApproveOut */
+        ApproveOut: {
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+        };
         /** AuditOut */
         AuditOut: {
             /** Action */
@@ -1567,6 +1609,14 @@ export interface components {
             /** Width */
             width: number;
         };
+        /**
+         * RejectIn
+         * @description Internal reason (never shown to the applicant, never put in audit metadata).
+         */
+        RejectIn: {
+            /** Reason */
+            reason: string;
+        };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
             /**
@@ -1941,6 +1991,37 @@ export interface operations {
             };
         };
     };
+    approve_application_api_v1_applications__application_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApproveOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     record_check_api_v1_applications__application_id__people__person_id__checks__check_type_key__put: {
         parameters: {
             query?: never;
@@ -1965,6 +2046,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_application_api_v1_applications__application_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
                 };
             };
             /** @description Validation Error */

@@ -306,3 +306,89 @@ export function myApplicationOut(overrides: Partial<Schemas["ApplicationOut"]> =
     ...overrides,
   };
 }
+
+// ---- Applications (F5) ----
+export const APPLICATION_LIST: Schemas["ApplicationListItem"][] = [
+  {
+    id: "a-amelia",
+    listing_id: "l-alder",
+    property_id: "p-alder",
+    property_address: "15 Alder Court, London E14 9XY",
+    headline: "Bright two-bed flat near the river",
+    lead_name: "Amelia Grant",
+    status: "submitted",
+    created_at: "2026-11-27T10:00:00Z",
+  },
+  {
+    id: "a-noah",
+    listing_id: "l-alder",
+    property_id: "p-alder",
+    property_address: "15 Alder Court, London E14 9XY",
+    headline: "Bright two-bed flat near the river",
+    lead_name: "Noah Bennett",
+    status: "under_review",
+    created_at: "2026-11-25T10:00:00Z",
+  },
+];
+
+const CHECK_NAMES: Record<string, [string, boolean]> = {
+  right_to_rent: ["Right to Rent", true],
+  affordability: ["Affordability", false],
+};
+
+export function checkFixture(key: "right_to_rent" | "affordability", overrides: Partial<Schemas["CheckOut"]> = {}): Schemas["CheckOut"] {
+  return {
+    check_type_key: key,
+    name: CHECK_NAMES[key][0],
+    required: CHECK_NAMES[key][1],
+    status: "pending",
+    checked_by_name: null,
+    checked_at: null,
+    note: null,
+    follow_up_on: null,
+    ...overrides,
+  };
+}
+
+export function applicationFixture(overrides: Partial<Schemas["ApplicationOut"]> = {}): Schemas["ApplicationOut"] {
+  return {
+    id: "a-amelia",
+    listing_id: "l-alder",
+    property_id: "p-alder",
+    property_address: "15 Alder Court, London E14 9XY",
+    headline: "Bright two-bed flat near the river",
+    status: "submitted",
+    move_in_date: "2027-01-20",
+    children_count: 1,
+    has_pets: true,
+    pets_detail: "One cat",
+    message: "We would love to rent the flat.",
+    created_at: "2026-11-27T10:00:00Z",
+    people: [
+      {
+        id: "pp-amelia",
+        kind: "lead",
+        full_name: "Amelia Grant",
+        email: "amelia@example.test",
+        employment_status: "employed",
+        annual_income_pence: 4200000,
+        checks: [checkFixture("right_to_rent"), checkFixture("affordability")],
+      },
+      {
+        id: "pp-ben",
+        kind: "occupier",
+        full_name: "Ben Grant",
+        email: null,
+        employment_status: null,
+        annual_income_pence: null,
+        checks: [checkFixture("right_to_rent")],
+      },
+    ],
+    decision: null,
+    can_review: true,
+    can_decide: true,
+    can_withdraw: false,
+    tenancy_id: null,
+    ...overrides,
+  };
+}

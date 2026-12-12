@@ -1,5 +1,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { ApplicationDetail } from "@/pages/applications/ApplicationDetail";
+import { ApplicationsList } from "@/pages/applications/ApplicationsList";
 import { ApplyPage } from "@/pages/apply/ApplyPage";
 import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
@@ -73,6 +75,8 @@ function MainRoutes() {
         <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
         <Route path="/tenancy" element={<MyTenancy />} />
         <Route path="/properties/:propertyId/listing" element={<ListingEditor />} />
+        <Route path="/applications" element={<ApplicationsList />} />
+        <Route path="/applications/:applicationId" element={<ApplicationDetail />} />
         <Route path="/my-applications" element={<MyApplications />} />
         <Route path="/mfa-setup" element={<MfaSetup />} />
         {COMING_SOON_ROUTES.map((r) => (
