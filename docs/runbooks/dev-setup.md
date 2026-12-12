@@ -14,7 +14,21 @@ Local development (Docker Compose) is a separate procedure: see [local-dev.md](l
 - A Route 53 **public hosted zone in the dev account** whose zone name is exactly `PP_DOMAIN_NAME` (the stacks look the
   zone up by id and name; a delegated subdomain zone works if the zone name is that subdomain).
 - A private GitHub repository for this code.
-- Tools: Docker with buildx, Node 20, `uv`, `jq`, AWS CLI v2, `curl`.
+- Tools: Docker with buildx, Node 20, `uv`, `jq`, AWS CLI v2, `curl`. The image is `linux/arm64` (the ECS task definitions
+  in `app_service.py` use `CpuArchitecture.ARM64`). On Apple Silicon buildx builds it natively; on an x86 machine buildx
+  needs QEMU/binfmt emulation (for example `docker run --privileged --rm tonistiigi/binfmt --install arm64`) and is slow.
+- **An admin-equivalent session in the dev account.** The first install creates IAM roles, networking, RDS, CloudFront and
+  more, so use an administrator role. Besides what CDK needs, the later manual steps call `ecs:RunTask`,
+  `ecs:RegisterTaskDefinition`, `iam:PassRole` on the `PpApp-dev-*` task roles, `logs:GetLogEvents`, S3 writes to the web
+  bucket, `cloudfront:CreateInvalidation`, `ssm:PutParameter` and (for the E2E run) `cognito-idp:Admin*` on the user pool.
+- **The GitHub OIDC provider must not already exist.** `PpCicd-dev` creates the provider for
+  `token.actions.githubusercontent.com` (`cicd.py`); if the account already has one, step 3a fails with
+  `EntityAlreadyExists`. Check first:
+  ```bash
+  aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[].Arn" --output text | tr '\t' '\n' | grep token.actions.githubusercontent.com
+  ```
+  No output means you can proceed. If it prints an ARN, this stack expects to own it: use a fresh dev account, or delete
+  the old provider only if nothing else in the account uses it.
 
 ## 1. Operator variables
 
@@ -86,11 +100,15 @@ The repository `pp-dev-api` has immutable tags and is ARM64-only.
 ```bash
 cd ..    # repo root
 REGISTRY="$PP_AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+test -z "$(git status --porcelain)" || { echo "commit or stash your changes first" >&2; exit 1; }
 TAG="$(git rev-parse HEAD)"
 aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
 docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-api:$TAG" --push backend
 aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG"
 ```
+
+Build from a **clean checkout**: the tag is the commit SHA, tags are immutable, and `Deploy dev` skips rebuilding a tag that
+already exists, so an image built from uncommitted changes would be reused as that commit's image.
 
 If you re-run this step for the same commit, the push fails because the tag exists; skip the build and just make sure
 the parameter exists (`aws ssm get-parameter --name /pp/dev/image-tag`; add `--overwrite` to `put-parameter` to replace it).
@@ -161,6 +179,30 @@ cd ..
 Do not pass `apiDesiredCount` this time. The service starts one task; `/api/health/ready` now passes because `app_user`
 can log in. The `api-no-tasks` alarm should return to `OK`.
 
+### 3f. Publish the web app (manual, first time only)
+
+The site bucket is empty after the deploy: `PpWeb-dev` has no bucket deployment, and the single-page app is normally uploaded
+by `Deploy dev`. Until you do this, `https://dev.<domain>` shows nothing useful and you cannot log in. These commands mirror
+the "Build and publish the web app" step of `deploy-dev.yml`, using your own session:
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name PpWeb-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+BUCKET="$(out BucketName)"
+DIST="$(out DistributionId)"
+case "$BUCKET" in ppweb-dev-site*) ;; *) echo "unexpected bucket $BUCKET" >&2; exit 1;; esac
+cd frontend
+npm ci
+npm run build
+aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html \
+  --cache-control "public,max-age=31536000,immutable"
+aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
+cd ..
+```
+
+### 3g. Check the origin is protected
+
 Check the origin is not reachable around CloudFront (the ALB only admits CloudFront's address ranges and requires the
 `X-Origin-Verify` header). This prints `403` or `000`, never `200`:
 
@@ -196,11 +238,21 @@ aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "migrate/
 On success the log shows `{"agency_id": "...", "membership_id": "..."}`. The command is idempotent for the same agency name
 and email. Cognito emails a temporary password to `ADMIN_EMAIL` (the email address is also stored lowercased).
 
-Then, in a browser:
+The temporary password is valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`). If it expires or the
+email is lost, re-running `seed-agency` does not resend it for an existing user (`idp.py` returns the existing user without
+sending anything). Resend it with:
+
+```bash
+aws cognito-idp admin-create-user --user-pool-id "$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)" \
+  --username "$ADMIN_EMAIL" --message-action RESEND
+```
+
+Then, in a browser (the web app must already be published, step 3f):
 
 1. Open `https://dev.<your domain>` and log in with the emailed temporary password; choose a new password.
 2. The agency admin role requires two-factor sign-in: complete the **TOTP setup** on first login (scan the QR code or
-   copy the secret key shown by the Cognito page). **Save the TOTP secret key in your password manager now.** It cannot be
+   copy the secret key shown by the app's own MFA setup page). **Save the TOTP secret key in your password manager now.** It cannot be
    shown again, and the E2E run needs it as `E2E_ADMIN_TOTP_SECRET`.
 3. Log in again with a code to confirm MFA works.
 
@@ -263,7 +315,7 @@ Then, in a browser:
 
 ## 8. Running the end-to-end tests (operator only, not in CI)
 
-The Playwright project lives in `e2e/` (from the I11 branch, merged to `main` before you run this). It is not part of CI.
+The Playwright project lives in `e2e/` in this repository. It is not part of CI.
 
 It **creates real Cognito users and sends real email**: the admin invites a landlord and a tenant, and Cognito emails
 invitations to `E2E_INBOX`. It also uses AWS credentials (default credential chain, region `eu-west-2`) to set a permanent
@@ -274,8 +326,8 @@ password for, and delete, those test users, so the session needs `cognito-idp:Ad
 ```bash
 export E2E_BASE_URL="https://dev.$PP_DOMAIN_NAME"
 export E2E_ADMIN_EMAIL=you@example.com              # the seeded admin
-export E2E_ADMIN_PASSWORD='<admin permanent password>'
-export E2E_ADMIN_TOTP_SECRET='<TOTP secret saved in step 4>'
+read -rs E2E_ADMIN_PASSWORD; export E2E_ADMIN_PASSWORD         # admin permanent password (no echo)
+read -rs E2E_ADMIN_TOTP_SECRET; export E2E_ADMIN_TOTP_SECRET   # TOTP secret saved in step 4 (no echo)
 export E2E_INBOX=you@example.com
 export E2E_USER_POOL_ID="$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
   --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)"
@@ -308,8 +360,9 @@ aws rds stop-db-instance --db-instance-identifier "$(aws rds describe-db-instanc
 ```
 
 Expect the `api-no-tasks` alarm email while stopped. RDS restarts by itself after 7 days. To resume, start RDS first
-(`aws rds start-db-instance ...`), wait until available, then either run a deploy (it sets the service back to 1 task) or
-`aws ecs update-service --cluster pp-dev --service pp-dev-api --desired-count 1`.
+(`aws rds start-db-instance ...`), wait until it is available, then run
+`aws ecs update-service --cluster pp-dev --service pp-dev-api --desired-count 1`. Do not rely on a deploy to reset the count:
+CloudFormation only changes `DesiredCount` when the service resource itself is updated.
 
 ## Later: adding prod
 
