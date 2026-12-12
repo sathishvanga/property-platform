@@ -4,37 +4,49 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
-import { penceToPounds, poundsToPence } from "@/lib/format";
+import { formatDate, formatRent, penceToPounds, poundsToPence } from "@/lib/format";
 import { Button, Card, Dialog, FormError, useFocusFirstError, useToast } from "@/ui";
-import { useRefresh } from "./queries";
+import { termText, useRefresh } from "./queries";
 import { TenantsEditor, rowsFromTenancy, toTenantIn, validateTenants, type TenantRow } from "./TenantsEditor";
 import { TermsFields, validateTerms, type TermsValues } from "./TermsFields";
 
 type TenancyOut = components["schemas"]["TenancyOut"];
 type TenancyUpdate = components["schemas"]["TenancyUpdate"];
 
-export function DraftManagement({ tenancy }: { tenancy: TenancyOut }) {
-  return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <TermsCard tenancy={tenancy} />
-      <TenantsEditCard tenancy={tenancy} />
-      <ActivateCard tenancy={tenancy} />
-      <DeleteCard tenancy={tenancy} />
-    </div>
-  );
-}
-
-function TermsCard({ tenancy }: { tenancy: TenancyOut }) {
-  const toast = useToast();
-  const refresh = useRefresh(tenancy);
-  const formRef = useRef<HTMLFormElement>(null);
-  const [terms, setTerms] = useState<TermsValues>({
+function termsFrom(tenancy: TenancyOut): TermsValues {
+  return {
     start_date: tenancy.start_date,
     end_date: tenancy.end_date ?? "",
     rent: penceToPounds(tenancy.rent_pence),
     rent_frequency: tenancy.rent_frequency,
     notice_period_days: String(tenancy.notice_period_days),
-  });
+  };
+}
+
+const tenantsKey = (rows: TenantRow[]) => JSON.stringify(rows.map(toTenantIn));
+
+export function DraftManagement({ tenancy }: { tenancy: TenancyOut }) {
+  const [terms, setTerms] = useState<TermsValues>(() => termsFrom(tenancy));
+  const [rows, setRows] = useState<TenantRow[]>(() => rowsFromTenancy(tenancy));
+  const dirty = JSON.stringify(terms) !== JSON.stringify(termsFrom(tenancy)) || tenantsKey(rows) !== tenantsKey(rowsFromTenancy(tenancy));
+  const discard = () => {
+    setTerms(termsFrom(tenancy));
+    setRows(rowsFromTenancy(tenancy));
+  };
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <TermsCard tenancy={tenancy} terms={terms} setTerms={setTerms} />
+      <TenantsEditCard tenancy={tenancy} rows={rows} setRows={setRows} />
+      <ActivateCard tenancy={tenancy} dirty={dirty} onDiscard={discard} />
+      <DeleteCard tenancy={tenancy} />
+    </div>
+  );
+}
+
+function TermsCard({ tenancy, terms, setTerms }: { tenancy: TenancyOut; terms: TermsValues; setTerms: (v: TermsValues) => void }) {
+  const toast = useToast();
+  const refresh = useRefresh(tenancy);
+  const formRef = useRef<HTMLFormElement>(null);
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const [attempt, setAttempt] = useState(0);
   useFocusFirstError(formRef, attempt);
@@ -76,11 +88,10 @@ function TermsCard({ tenancy }: { tenancy: TenancyOut }) {
   );
 }
 
-function TenantsEditCard({ tenancy }: { tenancy: TenancyOut }) {
+function TenantsEditCard({ tenancy, rows, setRows }: { tenancy: TenancyOut; rows: TenantRow[]; setRows: (v: TenantRow[]) => void }) {
   const toast = useToast();
   const refresh = useRefresh(tenancy);
   const formRef = useRef<HTMLFormElement>(null);
-  const [rows, setRows] = useState<TenantRow[]>(() => rowsFromTenancy(tenancy));
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const [attempt, setAttempt] = useState(0);
   useFocusFirstError(formRef, attempt);
@@ -119,7 +130,7 @@ function TenantsEditCard({ tenancy }: { tenancy: TenancyOut }) {
   );
 }
 
-function ActivateCard({ tenancy }: { tenancy: TenancyOut }) {
+function ActivateCard({ tenancy, dirty, onDiscard }: { tenancy: TenancyOut; dirty: boolean; onDiscard: () => void }) {
   const toast = useToast();
   const refresh = useRefresh(tenancy);
   const [confirming, setConfirming] = useState(false);
@@ -138,8 +149,14 @@ function ActivateCard({ tenancy }: { tenancy: TenancyOut }) {
   };
   return (
     <Card title="Start the tenancy">
-      <p className="text-sm text-body">Activate when the tenancy is agreed. Save any changes to the terms and tenants first.</p>
-      <Button className="mt-3 w-full md:w-auto" onClick={() => setConfirming(true)}>Activate tenancy</Button>
+      <p className="text-sm text-body">Activate when the tenancy is agreed. Activating uses the saved terms and tenants.</p>
+      {dirty && (
+        <p className="mt-2 text-sm font-semibold text-red-700">
+          Save or discard your changes first.{" "}
+          <button type="button" className="underline" onClick={onDiscard}>Discard changes</button>
+        </p>
+      )}
+      <Button className="mt-3 w-full md:w-auto" disabled={dirty} onClick={() => setConfirming(true)}>Activate tenancy</Button>
       <Dialog
         open={confirming}
         title="Activate this tenancy?"
@@ -151,6 +168,11 @@ function ActivateCard({ tenancy }: { tenancy: TenancyOut }) {
           </>
         }
       >
+        <dl className="mb-3 space-y-1 rounded-xl bg-surface px-3 py-2 text-navy">
+          <div className="flex justify-between gap-3"><dt>Rent</dt><dd className="font-semibold">{formatRent(tenancy.rent_pence, tenancy.rent_frequency)}</dd></div>
+          <div className="flex justify-between gap-3"><dt>Term</dt><dd className="text-right font-semibold">{termText(tenancy, formatDate)}</dd></div>
+          <div className="flex justify-between gap-3"><dt>Lead tenant</dt><dd className="text-right font-semibold">{tenancy.tenants.find((t) => t.is_lead)?.full_name ?? "-"}</dd></div>
+        </dl>
         <p>The rent and dates are locked once the tenancy is active. Tenants with an account get access straight away; anyone else is invited to create one.</p>
         <p className="mt-2">Any open listing for this property is closed.</p>
         {activate.error != null && (

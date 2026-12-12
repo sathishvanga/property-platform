@@ -74,6 +74,27 @@ test("admin erases personal data after typing the exact name", async () => {
   expect(screen.queryByRole("button", { name: "Erase personal data" })).toBeNull();
 });
 
+test("a repeated Enter sends the erase once, and the warning sits above the input", async () => {
+  setup("agency_admin");
+  let posts = 0;
+  server.use(
+    http.post("*/api/v1/people/u-amelia/erase", async () => {
+      posts += 1;
+      await new Promise((r) => setTimeout(r, 50));
+      return HttpResponse.json(personFixture({ full_name: "Erased person", erased: true, can_erase: false, erase_blockers: ["already_erased"] }));
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  await userEvent.click(await screen.findByRole("button", { name: "Erase personal data" }));
+  const dialog = screen.getByRole("dialog");
+  const confirm = within(dialog).getByLabelText('Type "Amelia Grant" to confirm');
+  const warning = within(dialog).getByText("This can't be undone.");
+  expect(warning.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  await userEvent.type(confirm, "Amelia Grant{Enter}{Enter}{Enter}");
+  expect(await screen.findByRole("status")).toHaveTextContent("Personal data erased");
+  expect(posts).toBe(1);
+});
+
 test("server refusals stay in the dialog", async () => {
   setup("agency_admin");
   server.use(

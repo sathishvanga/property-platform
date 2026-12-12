@@ -16,6 +16,19 @@ test("a complete application has no errors", () => {
   expect(validateApplication(base, ctx)).toEqual({});
 });
 
+test("employment status must be chosen, for the lead and each joint applicant", () => {
+  expect(validateApplication({ ...base, lead: { ...base.lead, employment: "" } }, ctx)).toEqual({ "lead.employment_status": "Choose your employment status" });
+  const joint = { key: "j1", fullName: "Noah Bennett", email: "noah@example.test", employment: "", income: "" };
+  expect(validateApplication({ ...base, joint: [joint] }, ctx)).toEqual({ "joint_applicants.0.employment_status": "Choose their employment status" });
+});
+
+test("income over the API ceiling is refused", () => {
+  expect(validateApplication({ ...base, lead: { ...base.lead, income: "100,000,001" } }, ctx)).toEqual({
+    "lead.annual_income_pence": "Enter an amount in pounds, like 32000",
+  });
+  expect(validateApplication({ ...base, lead: { ...base.lead, income: "100,000,000" } }, ctx)).toEqual({});
+});
+
 test("move-in date, children, pets and income rules", () => {
   expect(validateApplication({ ...base, moveIn: "" }, ctx)).toEqual({ move_in_date: "Choose your move-in date" });
   expect(validateApplication({ ...base, moveIn: "2026-12-11" }, ctx)).toEqual({ move_in_date: "The move-in date can't be in the past" });

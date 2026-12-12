@@ -117,7 +117,7 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
   const [endedOn, setEndedOn] = useState("");
-  const [reason, setReason] = useState("notice_given");
+  const [reason, setReason] = useState("");
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const [attempt, setAttempt] = useState(0);
   useFocusFirstError(formRef, attempt);
@@ -141,6 +141,7 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const found: FieldErrors = {};
+    if (!reason) found.end_reason = "Choose why the tenancy is ending";
     if (!endedOn) found.ended_on = "Choose the last day of the tenancy";
     else if (endedOn < tenancy.start_date) found.ended_on = `The end date can't be before the start date (${formatDate(tenancy.start_date)})`;
     setClientErrors(found);
@@ -157,8 +158,11 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
       <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setOpen(true)}>End tenancy</Button>
       <Dialog open={open} title="End this tenancy?" onClose={close}>
         <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
+          <p className="font-semibold text-navy">
+            This can't be undone. Tenants who have no other active tenancy with your agency lose access straight away.
+          </p>
           <DateField label="Last day of the tenancy" name="ended_on" value={endedOn} onChange={setEndedOn} min={tenancy.start_date} error={errors.ended_on} required />
-          <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={toOptions(END_REASON_LABELS)} error={errors.end_reason} />
+          <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={[{ value: "", label: "Choose a reason" }, ...toOptions(END_REASON_LABELS)]} error={errors.end_reason} required />
           <FormError error={end.error} fallback="Could not end the tenancy" />
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="secondary" onClick={close}>Cancel</Button>

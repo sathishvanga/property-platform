@@ -10,6 +10,7 @@ type CheckIn = components["schemas"]["CheckIn"];
 type Person = components["schemas"]["ApplicationPersonOut"];
 
 const RESULTS = [
+  { value: "", label: "Choose a result" },
   { value: "passed", label: "Passed" },
   { value: "failed", label: "Failed" },
   { value: "not_required", label: "Not required" },
@@ -19,10 +20,11 @@ export function CheckDialog({ applicationId, person, check, onClose }: { applica
   const queryClient = useQueryClient();
   const toast = useToast();
   const formRef = useRef<HTMLFormElement>(null);
-  const [status, setStatus] = useState<string>(check.status === "pending" ? "passed" : check.status);
+  const [status, setStatus] = useState<string>(check.status === "pending" ? "" : check.status);
   const [note, setNote] = useState(check.note ?? "");
   const [followUp, setFollowUp] = useState(check.follow_up_on ?? "");
   const [attempt, setAttempt] = useState(0);
+  const [clientErrors, setClientErrors] = useState<Record<string, string>>({});
   useFocusFirstError(formRef, attempt);
 
   const save = useMutation({
@@ -43,17 +45,23 @@ export function CheckDialog({ applicationId, person, check, onClose }: { applica
     },
     onError: () => setAttempt((a) => a + 1),
   });
-  const errors = fieldErrors(save.error);
+  const errors = { ...fieldErrors(save.error), ...clientErrors };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (!status) {
+      setClientErrors({ status: "Choose a result" });
+      setAttempt((a) => a + 1);
+      return;
+    }
+    setClientErrors({});
     save.mutate();
   };
 
   return (
     <Dialog open title={`${check.name}: ${person.full_name}`} onClose={onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
-        <SelectField label="Result" name="status" value={status} onChange={setStatus} options={RESULTS} error={errors.status} />
+        <SelectField label="Result" name="status" value={status} onChange={(v) => { setStatus(v); setClientErrors({}); }} options={RESULTS} error={errors.status} />
         <TextArea label="Note (optional)" name="note" value={note} onChange={setNote} maxLength={1000} rows={3} error={errors.note} />
         <DateField
           label="Follow-up date (optional)"

@@ -36,8 +36,6 @@ function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
   const propertyId = params.get("property_id") ?? "";
   const status = params.get("status") ?? "";
   const properties = usePropertyOptions();
-  const propertyOptions = [{ value: "", label: "All properties" }, ...(properties.data ?? [])];
-  const selected = propertyOptions.find((o) => o.value === propertyId);
 
   const setFilter = (key: "property_id" | "status", value: string) => {
     const next = new URLSearchParams(params);
@@ -61,6 +59,12 @@ function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
     ),
   );
 
+  const known = properties.data ?? [];
+  // An archived property, or one past the first 100, is missing from the options: name it from the rows instead.
+  const extra = propertyId && !known.some((o) => o.value === propertyId) ? [{ value: propertyId, label: list.items[0]?.property_address ?? "This property" }] : [];
+  const propertyOptions = [{ value: "", label: "All properties" }, ...extra, ...known];
+  const selected = propertyOptions.find((o) => o.value === propertyId);
+
   return (
     <div className="space-y-4">
       <PageHeader title="Applications" subtitle={selected?.label ?? "All properties"} />
@@ -71,7 +75,7 @@ function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
       <h2 className="text-base font-semibold text-navy">Tenant applications</h2>
       {list.isLoading ? (
         <Spinner />
-      ) : list.error ? (
+      ) : list.error && list.items.length === 0 ? (
         <EmptyState title="Couldn't load applications" text={errorText(list.error, "Please try again.")} />
       ) : list.items.length === 0 ? (
         <EmptyState title="No applications yet" text="Applications appear here when people apply through a published listing." />
@@ -84,12 +88,17 @@ function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
                   to={`/applications/${a.id}`}
                   icon="user"
                   title={a.lead_name}
-                  lines={[`${a.property_address} · applied ${formatDate(a.created_at)}`]}
+                  lines={[a.property_address, `Applied ${formatDate(a.created_at)}`]}
                   badge={<StatusBadge status={a.status} />}
                 />
               </li>
             ))}
           </ul>
+          {list.error != null && (
+            <p role="alert" className="mt-3 text-sm font-semibold text-red-700">
+              Couldn't load more applications. {errorText(list.error, "Please try again.")}
+            </p>
+          )}
           {list.hasMore && (
             <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
               Load more

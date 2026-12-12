@@ -102,6 +102,7 @@ test("a new user applies, then opens My applications", async () => {
   await userEvent.clear(within(joint).getByLabelText("Email"));
   await userEvent.type(within(joint).getByLabelText("Email"), "noah@example.test");
   await userEvent.selectOptions(within(joint).getByLabelText("Employment status"), "self_employed");
+  await userEvent.selectOptions(screen.getByLabelText("Your employment status"), "employed");
   await userEvent.click(screen.getByRole("button", { name: "Add another adult who will live here" }));
   await userEvent.type(within(screen.getByRole("group", { name: "Other adult 1" })).getByLabelText("Full name"), "Ben Grant");
   await userEvent.click(screen.getByRole("button", { name: "Send application" }));
@@ -137,6 +138,7 @@ test.each([
   listing();
   renderWithProviders(<AppRoutes />, { route: ROUTE });
   fireEvent.change(await screen.findByLabelText("Move-in date"), { target: { value: "2099-02-01" } });
+  await userEvent.selectOptions(screen.getByLabelText("Your employment status"), "employed");
   await userEvent.click(screen.getByRole("button", { name: "Send application" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(detail);
 });

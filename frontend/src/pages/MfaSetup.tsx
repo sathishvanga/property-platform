@@ -10,7 +10,7 @@ import { loginRedirect } from "@/auth/loginRedirect";
 import { Button, Card, Spinner, useToast } from "@/ui";
 
 export function MfaSetup() {
-  const { refresh } = useAuth();
+  const { refresh, logout: signOut } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const [code, setCode] = useState("");
@@ -18,8 +18,8 @@ export function MfaSetup() {
 
   const setup = useMutation({ gcTime: 0, mutationFn: async () => unwrap(await api.POST("/api/v1/auth/mfa/setup")) });
   const logout = useMutation({
-    mutationFn: async () => unwrap(await api.POST("/api/v1/auth/logout")),
-    onSuccess: (data) => externalRedirect.go(data.logout_url),
+    mutationFn: signOut,
+    onSuccess: (logoutUrl) => externalRedirect.go(logoutUrl),
     onError: () => toast.show("Could not log out, please try again", "error"),
   });
   const verify = useMutation({

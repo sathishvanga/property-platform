@@ -39,7 +39,8 @@ test("agency sees the prototype applications list with filters", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
   const amelia = await screen.findByRole("link", { name: /Amelia Grant/ });
   expect(amelia).toHaveAttribute("href", "/applications/a-amelia");
-  expect(within(amelia).getByText("15 Alder Court, London E14 9XY · applied 27 Nov 2026")).toBeInTheDocument();
+  expect(within(amelia).getByText("15 Alder Court, London E14 9XY")).toBeInTheDocument();
+  expect(within(amelia).getByText("Applied 27 Nov 2026")).toBeInTheDocument();
   expect(within(amelia).getByText("Awaiting review")).toBeInTheDocument();
   expect(within(screen.getByRole("link", { name: /Noah Bennett/ })).getByText("Under review")).toBeInTheDocument();
   expect(screen.getByText("Agency approval applies only where the landlord has delegated it.")).toBeInTheDocument();
@@ -123,6 +124,21 @@ test("agency records a check result", async () => {
   expect(await within(lead).findByText("Passed")).toBeInTheDocument();
   expect(within(lead).getByText("Checked by Emma Carter on 12 Dec 2026")).toBeInTheDocument();
   expect(within(lead).getByText("Follow up by 01 Jun 2027")).toBeInTheDocument();
+});
+
+test("a check result must be chosen: saving with no choice sends nothing", async () => {
+  signIn("agency_staff");
+  detailReturns(applicationFixture());
+  let puts = 0;
+  server.use(http.put("*/api/v1/applications/a-amelia/people/:personId/checks/:key", () => { puts += 1; return HttpResponse.json(checkFixture("right_to_rent")); }));
+  renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
+  await userEvent.click(await screen.findByRole("button", { name: "Record Right to Rent result for Amelia Grant" }));
+  const dialog = screen.getByRole("dialog", { name: "Right to Rent: Amelia Grant" });
+  expect(within(dialog).getByLabelText("Result")).toHaveValue("");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save result" }));
+  expect(within(dialog).getByLabelText("Result")).toHaveAccessibleDescription("Choose a result");
+  expect(within(dialog).getByLabelText("Result")).toHaveFocus();
+  expect(puts).toBe(0);
 });
 
 test("approve creates a draft tenancy and links to it", async () => {

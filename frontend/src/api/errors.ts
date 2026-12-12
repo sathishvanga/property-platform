@@ -47,6 +47,14 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.problem.status === 404;
 }
 
+/** Messages for validation issues that point at the whole body, not at one field. */
+export function bodyErrors(error: unknown): string[] {
+  if (!(error instanceof ApiError) || !error.problem.errors) return [];
+  return error.problem.errors
+    .filter((issue) => issue.loc.filter((part, i) => !(i === 0 && part === "body")).length === 0)
+    .map((issue) => issue.msg);
+}
+
 export function fieldErrors(error: unknown): FieldErrors {
   if (!(error instanceof ApiError) || !error.problem.errors) return {};
   const out: FieldErrors = {};

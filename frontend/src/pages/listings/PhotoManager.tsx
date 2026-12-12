@@ -130,7 +130,7 @@ export function PhotoManager({ listing }: { listing: ListingOut }) {
 
   const move = (p: PhotoOut, delta: -1 | 1) => {
     const index = live.indexOf(p);
-    if (reorder.isPending || index + delta < 0 || index + delta >= live.length) return;
+    if (reorder.isPending || uploading || index + delta < 0 || index + delta >= live.length) return;
     const ids = live.map((x) => x.id);
     const [moved] = ids.splice(index, 1);
     ids.splice(index + delta, 0, moved);
@@ -149,6 +149,7 @@ export function PhotoManager({ listing }: { listing: ListingOut }) {
     refocus.current = null;
   });
 
+  const uploading = uploads.some((u) => !u.done && !u.error);
   const full = live.length >= MAX_PHOTOS;
 
   return (
@@ -179,7 +180,7 @@ export function PhotoManager({ listing }: { listing: ListingOut }) {
               {p.status === "rejected" && (
                 <p className="mt-2 text-xs font-semibold text-red-700">This photo was rejected. Delete it and upload a valid image.</p>
               )}
-              <div className="mt-2 flex gap-1">
+              <div className="mt-2 flex flex-wrap gap-1">
                 {p.status !== "rejected" && (
                   <>
                     <Button variant="secondary" className="w-11 px-0" aria-label={`Move photo ${i + 1} earlier`} data-photo-id={p.id} data-dir="earlier" aria-disabled={live[0]?.id === p.id || undefined} onClick={() => move(p, -1)}>
@@ -190,7 +191,7 @@ export function PhotoManager({ listing }: { listing: ListingOut }) {
                     </Button>
                   </>
                 )}
-                <Button variant="destructive" className="flex-1 px-2" aria-label={`Delete photo ${i + 1}`} onClick={() => setToDelete(p)}>
+                <Button variant="destructive" className="basis-full px-2" aria-label={`Delete photo ${i + 1}`} onClick={() => setToDelete(p)}>
                   Delete
                 </Button>
               </div>

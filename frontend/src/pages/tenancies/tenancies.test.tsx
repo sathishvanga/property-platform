@@ -64,7 +64,7 @@ test("creates a draft tenancy with an existing tenant and an invited joint tenan
   await userEvent.type(within(second).getByLabelText("Email"), "tom@example.test");
 
   await userEvent.click(screen.getByRole("button", { name: "Create draft tenancy" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "15 Alder Court, London E14 9XY" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "15 Alder Court" })).toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("Draft tenancy created");
   expect(body).toEqual({
     property_id: "p-alder",
@@ -104,6 +104,27 @@ test("create form validates dates, rent and tenants", async () => {
   expect(screen.getByText("Add at least one tenant")).toBeInTheDocument();
 });
 
+test("activation waits for unsaved edits and shows what will be locked", async () => {
+  signIn("agency_admin");
+  tenancyReturns(tenancyFixture({ status: "draft", tenants: [TENANT_SARAH, TENANT_TOM_INVITE] }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const activate = await screen.findByRole("button", { name: "Activate tenancy" });
+  expect(activate).toBeEnabled();
+  const terms = screen.getByRole("region", { name: "Edit draft" });
+  const rent = within(terms).getByLabelText("Rent (£)");
+  await userEvent.clear(rent);
+  await userEvent.type(rent, "1950");
+  expect(activate).toBeDisabled();
+  expect(screen.getByText(/Save or discard your changes first/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+  expect(rent).toHaveValue("1850");
+  expect(activate).toBeEnabled();
+  await userEvent.click(activate);
+  const dialog = screen.getByRole("dialog", { name: "Activate this tenancy?" });
+  expect(within(dialog).getByText("£1,850 / month")).toBeInTheDocument();
+  expect(within(dialog).getByText("Sarah Mills")).toBeInTheDocument();
+});
+
 test("draft tenancy: edit terms, save tenants and activate", async () => {
   signIn("agency_admin");
   const state = tenancyReturns(tenancyFixture({ status: "draft", tenants: [TENANT_SARAH, TENANT_TOM_INVITE] }));
@@ -113,10 +134,12 @@ test("draft tenancy: edit terms, save tenants and activate", async () => {
   server.use(
     http.patch("*/api/v1/tenancies/t-riverside", async ({ request }) => {
       patch = await request.json();
+      state.t = { ...state.t, rent_pence: (patch as { rent_pence: number }).rent_pence };
       return HttpResponse.json(state.t);
     }),
     http.put("*/api/v1/tenancies/t-riverside/tenants", async ({ request }) => {
       tenants = await request.json();
+      state.t = { ...state.t, tenants: state.t.tenants.map((t) => ({ ...t, is_lead: !t.is_lead })) };
       return HttpResponse.json(state.t);
     }),
     http.post("*/api/v1/tenancies/t-riverside/activate", () => {
@@ -291,7 +314,7 @@ test("cancelling the delete confirmation sends nothing", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(calls).toBe(0);
-  expect(screen.getByRole("heading", { level: 1, name: "24 Riverside Apartments, London E14 2AB" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { level: 1, name: "24 Riverside Apartments" })).toBeInTheDocument();
 });
 
 test("deleting a draft returns to the property", async () => {
@@ -468,6 +491,23 @@ test("a tenancy can end on its first day", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
   fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2026-12-01" } });
+  await userEvent.selectOptions(within(dialog).getByLabelText("Reason"), "created_in_error");
   await userEvent.click(within(dialog).getByRole("button", { name: "End tenancy" }));
-  await vi.waitFor(() => expect(ended).toEqual({ ended_on: "2026-12-01", end_reason: "notice_given" }));
+  await vi.waitFor(() => expect(ended).toEqual({ ended_on: "2026-12-01", end_reason: "created_in_error" }));
+});
+
+test("ending a tenancy has no preselected reason and says it is final", async () => {
+  signIn("agency_admin");
+  tenancyReturns(tenancyFixture());
+  let posts = 0;
+  server.use(http.post("*/api/v1/tenancies/t-riverside/end", () => { posts += 1; return HttpResponse.json(tenancyFixture()); }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
+  const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
+  expect(within(dialog).getByText(/This can't be undone\. Tenants who have no other active tenancy/)).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Reason")).toHaveValue("");
+  fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2026-12-01" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "End tenancy" }));
+  expect(within(dialog).getByLabelText("Reason")).toHaveAccessibleDescription("Choose why the tenancy is ending");
+  expect(posts).toBe(0);
 });
