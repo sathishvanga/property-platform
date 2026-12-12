@@ -13,3 +13,21 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+  migrate:
+    build: ./backend
+    command: ["sh", "-c", "alembic upgrade head && python -m app.cli set-app-user-password"]
+    environment:
+      PP_MIGRATOR_DATABASE_URL: postgresql+asyncpg://app_migrator:app_migrator_local@postgres:5432/pp
+      PP_APP_USER_PASSWORD: app_user_local_password
+    depends_on:
+      postgres: { condition: service_healthy }
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      PP_DATABASE_URL: postgresql+asyncpg://app_user:app_user_local_password@postgres:5432/pp
+      PP_REDIS_URL: redis://redis:6379/0
+    ports: ["8000:8000"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
