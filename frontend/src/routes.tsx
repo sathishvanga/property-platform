@@ -9,6 +9,7 @@ import { MfaSetup } from "@/pages/MfaSetup";
 import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
 import { PropertiesList } from "@/pages/properties/PropertiesList";
+import { PropertyEdit, PropertyNew } from "@/pages/properties/PropertyForm";
 import { PropertyDetail } from "@/pages/properties/PropertyDetail";
 import { Team } from "@/pages/Team";
 import { Welcome } from "@/pages/Welcome";
@@ -47,6 +48,8 @@ export function AppRoutes() {
         <Route path="/profile" element={<Profile />} />
         <Route path="/team" element={<Team />} />
         <Route path="/properties" element={<PropertiesList />} />
+        <Route path="/properties/new" element={<PropertyNew />} />
+        <Route path="/properties/:propertyId/edit" element={<PropertyEdit />} />
         <Route path="/properties/:propertyId" element={<PropertyDetail />} />
         <Route path="/mfa-setup" element={<MfaSetup />} />
         {COMING_SOON_ROUTES.map((r) => (
