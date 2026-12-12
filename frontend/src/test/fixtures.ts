@@ -179,3 +179,54 @@ export const TENANCY_LIST: Schemas["TenancyListItem"][] = [
     lead_tenant_name: "Sarah Williams",
   },
 ];
+
+// ---- Listings (F4) ----
+export const ALDER = propertyFixture({
+  id: "p-alder",
+  address_line1: "15 Alder Court",
+  postcode: "E14 9XY",
+  occupancy: "vacant",
+  current_tenancy: null,
+});
+
+export const PHOTO_1: Schemas["PhotoOut"] = {
+  id: "ph-1",
+  position: 0,
+  status: "ready",
+  width: 1600,
+  height: 1067,
+  thumb_url: "https://bucket.test/private/ph-1/thumb.webp",
+  large_url: "https://bucket.test/private/ph-1/large.webp",
+};
+
+export const PHOTO_2: Schemas["PhotoOut"] = {
+  id: "ph-2",
+  position: 1,
+  status: "ready",
+  width: 1600,
+  height: 1200,
+  thumb_url: "https://bucket.test/private/ph-2/thumb.webp",
+  large_url: "https://bucket.test/private/ph-2/large.webp",
+};
+
+export function listingFixture(overrides: Partial<Schemas["ListingOut"]> = {}): Schemas["ListingOut"] {
+  return {
+    id: "l-alder",
+    property_id: "p-alder",
+    property_address: "15 Alder Court, London E14 9XY",
+    slug: "k3J9xQ2mP0aZ",
+    status: "draft",
+    headline: "Bright two-bed flat near the river",
+    description: "A bright flat with a balcony and river views, five minutes from the station.",
+    area_label: "Canary Wharf",
+    rent_pence: 145000,
+    rent_frequency: "monthly",
+    available_from: "2027-01-15",
+    accepting_applications: true,
+    published_at: null,
+    closed_at: null,
+    photos: [PHOTO_1, PHOTO_2],
+    apply_path: "/apply/k3J9xQ2mP0aZ",
+    ...overrides,
+  };
+}
