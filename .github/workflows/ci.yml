@@ -15,6 +15,7 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults: { run: { working-directory: backend } }
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +34,7 @@ jobs:
 
   frontend:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -59,6 +61,7 @@ jobs:
 
   infra:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     defaults: { run: { working-directory: infra } }
     env:
       PP_ENV: dev
@@ -84,11 +87,12 @@ jobs:
 
   security:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - name: Secret scan
-        run: docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --config /repo/.gitleaks.toml --no-banner --redact
+        run: docker run --rm -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo -v "$PWD:/repo" zricethezav/gitleaks:v8.21.2 detect --source /repo --config /repo/.gitleaks.toml --no-banner --redact
       - name: Build image
         run: docker build -t pp-api:ci backend
       - name: Image scan
