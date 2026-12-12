@@ -137,17 +137,18 @@ async def test_composite_foreign_keys_block_cross_agency_links(
             await conn.execute(text(sql), {k: params[k] for k in ("a", "user", *keys)})
 
 
-async def test_app_user_cannot_delete_properties_or_tenancies(
+async def test_app_user_cannot_delete_properties(
     app_engine: AsyncEngine, two: dict[str, dict[str, UUID]]
 ) -> None:
-    for table in ("properties", "tenancies"):
-        await assert_write_rejected(
-            app_engine,
-            scope=two["a"]["agency"],
-            sql=f"DELETE FROM {table}",  # noqa: S608
-            params={},
-            expect="permission denied",
-        )
+    # Tenancies: migration 0007 grants DELETE, with a trigger that allows drafts only
+    # (see test_tenancies_api.py).
+    await assert_write_rejected(
+        app_engine,
+        scope=two["a"]["agency"],
+        sql="DELETE FROM properties",
+        params={},
+        expect="permission denied",
+    )
 
 
 async def test_active_tenancies_on_one_property_cannot_overlap(

@@ -1,0 +1,454 @@
+import logging
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+
+from app.access.resources import require_resource, visible_ids
+from app.access.service import audit, grant_membership, invite_member, remove_role_membership
+from app.auth.deps import Ctx
+from app.auth.idp import IdentityProvider
+from app.core.display import display_email, display_name
+from app.core.errors import BadRequest, Conflict, NotFound
+from app.core.media import MediaStore
+from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.listings.media_keys import SIZES, public_key
+from app.properties import repository as property_repo
+from app.properties.address import one_line_address
+from app.properties.service import get_property_for_update
+from app.tenancies import repository as repo
+from app.tenancies.schemas import (
+    TenancyEndIn,
+    TenancyListItem,
+    TenancyOut,
+    TenancyTenantOut,
+    TenancyUpdate,
+    TenantIn,
+)
+
+log = logging.getLogger(__name__)
+
+KIND = "tenancy"
+FROZEN_WHEN_ACTIVE = ("start_date", "end_date", "rent_pence", "rent_frequency")
+OVERLAP_MESSAGE = "This tenancy overlaps another active tenancy on the property"
+
+
+@dataclass(frozen=True)
+class TenantSpec:
+    user_id: UUID | None
+    full_name: str | None  # required when user_id is None
+    email: str | None  # required when user_id is None
+    is_lead: bool
+
+
+@dataclass
+class ActivationResult:
+    """Public photo keys to delete after the commit (listings closed by the activation)."""
+
+    public_keys: list[str] = field(default_factory=list)
+
+
+def specs_from(tenants: list[TenantIn]) -> list[TenantSpec]:
+    return [TenantSpec(t.user_id, t.full_name, t.email, t.is_lead) for t in tenants]
+
+
+async def _audit(ctx: Ctx, action: str, target_id: UUID, **metadata: object) -> None:
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(target_id),
+        metadata=dict(metadata) or None,
+    )
+
+
+async def _check_tenants(ctx: Ctx, tenants: list[TenantSpec]) -> None:
+    if tenants and sum(t.is_lead for t in tenants) != 1:
+        raise BadRequest("Choose exactly one lead tenant")
+    user_ids = [t.user_id for t in tenants if t.user_id is not None]
+    emails = [t.email.lower() for t in tenants if t.user_id is None and t.email]
+    if len(user_ids) != len(set(user_ids)) or len(emails) != len(set(emails)):
+        raise BadRequest("The same person is listed twice")
+    if any(t.user_id is None and not (t.full_name and t.email) for t in tenants):
+        raise BadRequest("A new tenant needs a full name and an email address")
+    members = await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids)
+    if set(user_ids) - members:
+        raise BadRequest("Choose tenants who are members of your agency, or invite them")
+
+
+async def _insert_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> None:
+    for t in tenants:
+        await repo.insert_tenant(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            tenancy_id=tenancy_id,
+            user_id=t.user_id,
+            invite_full_name=None if t.user_id else t.full_name,
+            invite_email=None if t.user_id else t.email,
+            is_lead=t.is_lead,
+        )
+
+
+async def create_draft_tenancy(
+    ctx: Ctx,
+    *,
+    property_id: UUID,
+    start_date: date,
+    end_date: date | None,
+    rent_pence: int,
+    rent_frequency: str,
+    notice_period_days: int,
+    tenants: list[TenantSpec],
+    application_id: UUID | None = None,
+) -> UUID:
+    """Create a draft tenancy with its tenants. Locks the property row; refuses archived ones."""
+    prop = await get_property_for_update(ctx, property_id)
+    if prop.archived_at is not None:
+        raise Conflict("This property is archived")
+    if end_date is not None and end_date <= start_date:
+        raise BadRequest("The end date must be after the start date")
+    await _check_tenants(ctx, tenants)
+    tenancy_id = await repo.insert_tenancy(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        values={
+            "property_id": property_id,
+            "application_id": application_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "rent_pence": rent_pence,
+            "rent_frequency": rent_frequency,
+            "notice_period_days": notice_period_days,
+        },
+    )
+    await _insert_tenants(ctx, tenancy_id, tenants)
+    await _audit(
+        ctx,
+        "tenancy.create",
+        tenancy_id,
+        property_id=str(property_id),
+        application_id=str(application_id) if application_id else None,
+        tenants=len(tenants),
+    )
+    return tenancy_id
+
+
+async def _locked(ctx: Ctx, tenancy_id: UUID) -> repo.TenancyRow:
+    """Resolver check, then lock the property and the tenancy (always in that order)."""
+    await require_resource(ctx, KIND, tenancy_id)
+    row = await repo.get_tenancy(ctx.db, tenancy_id)
+    if row is None:  # deleted between the resolver check and this read
+        raise NotFound(f"{KIND} not found")
+    await get_property_for_update(ctx, row.property_id)
+    locked = await repo.get_tenancy(ctx.db, tenancy_id, for_update=True)
+    if locked is None:  # a concurrent draft delete committed first
+        raise NotFound(f"{KIND} not found")
+    return locked
+
+
+async def update_tenancy(ctx: Ctx, tenancy_id: UUID, body: TenancyUpdate) -> None:
+    row = await _locked(ctx, tenancy_id)
+    sent = body.model_dump(exclude_unset=True)
+    changed = {k: v for k, v in sent.items() if getattr(row, k) != v}
+    if not changed:
+        return
+    if row.status == "ended":
+        raise Conflict("This tenancy has ended and cannot be changed")
+    frozen = sorted(set(changed) & set(FROZEN_WHEN_ACTIVE))
+    if row.status == "active" and frozen:
+        raise Conflict(
+            "Rent, rent frequency, start date and end date cannot change once a tenancy is "
+            "active. End it and create a new tenancy instead."
+        )
+    start = changed.get("start_date", row.start_date)
+    end = changed["end_date"] if "end_date" in changed else row.end_date
+    if end is not None and end <= start:
+        raise BadRequest("The end date must be after the start date")
+    await repo.update_tenancy(ctx.db, tenancy_id, changed)
+    await _audit(ctx, "tenancy.update", tenancy_id, fields=sorted(changed))
+
+
+def _person_key(user_id: UUID | None, email: str | None) -> str:
+    return f"user:{user_id}" if user_id else f"email:{(email or '').lower()}"
+
+
+async def set_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> None:
+    """Draft: replace the whole list. Active: only the lead may change (same people)."""
+    row = await _locked(ctx, tenancy_id)
+    if row.status == "ended":
+        raise Conflict("This tenancy has ended and cannot be changed")
+    if row.status == "draft":
+        await _check_tenants(ctx, tenants)
+        await repo.delete_tenants(ctx.db, tenancy_id)
+        await _insert_tenants(ctx, tenancy_id, tenants)
+        await _audit(ctx, "tenancy.update", tenancy_id, fields=["tenants"])
+        return
+    current = await repo.list_tenants(ctx.db, tenancy_id)
+    by_key = {_person_key(t.user_id, t.invite_email): t for t in current}
+    wanted = {_person_key(t.user_id, t.email): t for t in tenants}
+    if set(by_key) != set(wanted) or sum(t.is_lead for t in tenants) != 1:
+        raise Conflict(
+            "Only the lead tenant can change on an active tenancy. End it and create a new "
+            "tenancy to change who the tenants are."
+        )
+    new_lead = next(by_key[k] for k, t in wanted.items() if t.is_lead)
+    if not new_lead.is_lead:
+        await repo.set_lead(ctx.db, tenancy_id, new_lead.id)
+        await _audit(ctx, "tenancy.update", tenancy_id, fields=["lead_tenant"])
+
+
+def _public_keys(closed: list[repo.ClosedListing]) -> list[str]:
+    return [
+        public_key(c.slug, photo_id, size)
+        for c in closed
+        if c.was_published
+        for photo_id in c.ready_photo_ids
+        for size in SIZES
+    ]
+
+
+async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> ActivationResult:
+    """Validate everything first, then send all invites, then write. A refused invite commits
+    the session (its own denied audit row), so no tenancy writes may precede any invite."""
+    row = await _locked(ctx, tenancy_id)
+    if row.status != "draft":
+        raise Conflict("Only a draft tenancy can be activated")
+    prop = await property_repo.get_property(ctx.db, row.property_id)
+    if prop is None or prop.archived_at is not None:
+        raise Conflict("This property is archived")
+    tenants = await repo.list_tenants(ctx.db, tenancy_id)
+    if not tenants or sum(t.is_lead for t in tenants) != 1:
+        raise Conflict("Add at least one tenant and choose a lead tenant before activating")
+    if any(t.erased for t in tenants):
+        raise Conflict("Remove erased people from the tenants before activating")
+    user_ids = [t.user_id for t in tenants if t.user_id is not None]
+    if set(user_ids) - await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids):
+        raise Conflict("Remove people who are no longer members of the agency before activating")
+    if await repo.active_overlap_exists(
+        ctx.db,
+        property_id=row.property_id,
+        start=row.start_date,
+        end=row.end_date,
+        exclude_id=tenancy_id,
+    ):
+        raise Conflict(OVERLAP_MESSAGE)
+
+    invites = []
+    for t in tenants:
+        if t.user_id is not None or t.invite_email is None or t.invite_full_name is None:
+            continue
+        invites.append(
+            (
+                t,
+                await invite_member(
+                    ctx, idp, email=t.invite_email, full_name=t.invite_full_name, role_key="tenant"
+                ),
+            )
+        )
+    invited = len(invites)
+    seen_users = {t.user_id for t in tenants if t.user_id is not None}
+    for t, member in invites:
+        if member.user_id in seen_users:
+            # The invited address belongs to someone already listed: keep one row.
+            await repo.delete_tenant(ctx.db, t.id)
+            if t.is_lead:
+                keep = next(x for x in tenants if x.user_id == member.user_id)
+                await repo.set_lead(ctx.db, tenancy_id, keep.id)
+        else:
+            await repo.link_invite(ctx.db, t.id, member.user_id)
+            seen_users.add(member.user_id)
+    granted = 0
+    for t in tenants:
+        if t.user_id is not None:
+            await grant_membership(
+                ctx.db,
+                agency_id=ctx.agency_id,
+                user_id=t.user_id,
+                role_key="tenant",
+                invited_by=ctx.user_id,
+            )
+            granted += 1
+
+    try:
+        async with ctx.db.begin_nested():
+            await repo.mark_active(ctx.db, tenancy_id, ctx.user_id)
+    except IntegrityError as exc:  # pragma: no cover - the locked pre-check above wins
+        if "tenancies_no_overlap" in str(exc.orig):
+            raise Conflict(OVERLAP_MESSAGE) from exc
+        raise
+    closed = await repo.close_open_listings(ctx.db, row.property_id)
+    for c in closed:
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="listing.close",
+            outcome="allowed",
+            target_type="listing",
+            target_id=str(c.id),
+            metadata={"reason": "tenancy_activated", "tenancy_id": str(tenancy_id)},
+        )
+    await _audit(
+        ctx,
+        "tenancy.activate",
+        tenancy_id,
+        invited=invited,
+        granted=granted,
+        closed_listing_ids=[str(c.id) for c in closed],
+    )
+    return ActivationResult(public_keys=_public_keys(closed))
+
+
+async def remove_public_objects(media: MediaStore, keys: list[str]) -> None:
+    """After the commit: delete public photo copies. A failure is logged, never raised."""
+    for key in keys:
+        try:
+            await media.delete(key)
+        except Exception as exc:  # noqa: BLE001 - best effort; the listing is already closed
+            log.error(
+                "public photo delete failed",
+                extra={"fields": {"key": key, "error_type": type(exc).__name__}},
+            )
+
+
+async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
+    row = await _locked(ctx, tenancy_id)
+    if row.status != "active":
+        raise Conflict("Only an active tenancy can be ended")
+    if body.ended_on < row.start_date:
+        raise BadRequest("The end date cannot be before the tenancy started")
+    await repo.mark_ended(ctx.db, tenancy_id, body.ended_on, body.end_reason)
+    removed: list[str] = []
+    for t in await repo.list_tenants(ctx.db, tenancy_id):
+        if t.user_id is None:  # pragma: no cover - activation links every invite row
+            continue
+        if await repo.has_other_active_tenancy(
+            ctx.db, user_id=t.user_id, exclude_tenancy_id=tenancy_id
+        ):
+            continue
+        if await remove_role_membership(
+            ctx.db, agency_id=ctx.agency_id, user_id=t.user_id, role_key="tenant"
+        ):
+            removed.append(str(t.user_id))
+    await _audit(
+        ctx,
+        "tenancy.end",
+        tenancy_id,
+        end_reason=body.end_reason,
+        removed_tenant_memberships=removed,
+    )
+
+
+async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
+    """Cancel a draft: its tenant rows and the tenancy go in one transaction."""
+    row = await _locked(ctx, tenancy_id)
+    if row.status != "draft":
+        raise Conflict("Only a draft tenancy can be deleted")
+    await repo.delete_tenants(ctx.db, tenancy_id)
+    await repo.delete_tenancy(ctx.db, tenancy_id)
+    await _audit(
+        ctx,
+        "tenancy.delete_draft",
+        tenancy_id,
+        property_id=str(row.property_id),
+        application_id=str(row.application_id) if row.application_id else None,
+    )
+
+
+def _tenant_out(ctx: Ctx, t: repo.TenantRow) -> TenancyTenantOut:
+    show_email = ctx.has("tenancies.manage")
+    if t.user_id is None:
+        name = display_name(t.invite_full_name, erased=t.erased)
+        email = display_email(t.invite_email, erased=t.erased)
+    else:
+        name = display_name(t.user_full_name, erased=t.erased)
+        email = display_email(t.user_email, erased=t.erased)
+    return TenancyTenantOut(
+        id=t.id,
+        user_id=t.user_id,
+        full_name=name,
+        email=email if show_email else None,
+        is_lead=t.is_lead,
+        pending_invite=t.user_id is None,
+    )
+
+
+async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
+    await require_resource(ctx, KIND, tenancy_id)
+    row = await repo.get_tenancy(ctx.db, tenancy_id)
+    prop = await property_repo.get_property(ctx.db, row.property_id) if row else None
+    if row is None or prop is None:  # deleted concurrently
+        raise NotFound(f"{KIND} not found")
+    landlords = await property_repo.list_landlords(ctx.db, row.property_id)
+    return TenancyOut(
+        id=row.id,
+        property_id=row.property_id,
+        property_address=one_line_address(
+            prop.address_line1, prop.address_line2, prop.town, prop.postcode
+        ),
+        property_type=prop.property_type,
+        jurisdiction=prop.jurisdiction,
+        application_id=row.application_id,
+        status=row.status,
+        start_date=row.start_date,
+        end_date=row.end_date,
+        rent_pence=row.rent_pence,
+        rent_frequency=row.rent_frequency,
+        notice_period_days=row.notice_period_days,
+        ended_on=row.ended_on,
+        end_reason=row.end_reason,
+        tenants=[_tenant_out(ctx, t) for t in await repo.list_tenants(ctx.db, tenancy_id)],
+        landlord_names=[display_name(lo.full_name, erased=lo.erased) for lo in landlords],
+        agency_name=ctx.agency_name,
+        can_manage=ctx.has("tenancies.manage"),
+    )
+
+
+def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
+    if not cursor:
+        return None
+    ts, id_ = decode_cursor(cursor)
+    try:
+        return ts, UUID(id_)
+    except ValueError as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
+async def list_tenancies(
+    ctx: Ctx,
+    *,
+    property_id: UUID | None,
+    status: str | None,
+    limit: int,
+    cursor: str | None,
+) -> Page[TenancyListItem]:
+    rows = await repo.list_tenancies(
+        ctx.db,
+        visible=visible_ids(ctx, KIND),
+        property_id=property_id,
+        status=status,
+        limit=limit + 1,
+        after=_cursor(cursor),
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    items = [
+        TenancyListItem(
+            id=r.id,
+            property_id=r.property_id,
+            property_address=r.property_address,
+            status=r.status,
+            start_date=r.start_date,
+            end_date=r.end_date,
+            rent_pence=r.rent_pence,
+            rent_frequency=r.rent_frequency,
+            lead_tenant_name=r.lead_tenant_name,
+        )
+        for r in rows
+    ]
+    return Page[TenancyListItem](items=items, next_cursor=next_cursor)
