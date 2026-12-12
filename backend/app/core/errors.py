@@ -3,6 +3,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.request_context import get_request_info
@@ -88,6 +89,11 @@ def problem_response(
     )
 
 
+# Deadlock detected and serialization failure: the transaction was rolled back and a retry
+# is safe, so the caller gets a 409 rather than a 500.
+_RETRYABLE_SQLSTATES = {"40P01", "40001"}
+TRY_AGAIN = "Someone else changed this at the same time. Please try again."
+
 _HTTP_TYPES = {404: ("not-found", "Not found"), 405: ("method-not-allowed", "Method not allowed")}
 
 
@@ -107,3 +113,10 @@ def register_error_handlers(app: FastAPI) -> None:
     async def _http(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         type_, title = _HTTP_TYPES.get(exc.status_code, ("http-error", "Request failed"))
         return problem_response(exc.status_code, type_, title)
+
+    @app.exception_handler(DBAPIError)
+    async def _db(_: Request, exc: DBAPIError) -> JSONResponse:
+        if getattr(exc.orig, "sqlstate", None) in _RETRYABLE_SQLSTATES:
+            log.warning("retryable database conflict: %s", type(exc.orig).__name__)
+            return problem_response(409, Conflict.type_, Conflict.title, TRY_AGAIN)
+        raise exc  # the last-resort middleware turns it into a plain 500

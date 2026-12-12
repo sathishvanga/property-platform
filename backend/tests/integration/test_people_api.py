@@ -659,3 +659,114 @@ async def test_erased_users_existing_sessions_are_cut_off(
     assert await app.state.session_store.get(sid) is None
     client.cookies.clear()
     assert (await client.get("/api/v1/auth/me", headers=bearer["headers"])).status_code == 401
+
+
+async def _invite_only_person(engine: AsyncEngine, agency: UUID, draft: UUID) -> dict[str, Any]:
+    """A known applicant who is also an invite row (by email) on the given draft."""
+    email = f"inv-{uuid4().hex[:8]}@example.com"
+    user = await create_user(engine, email=email, full_name="Invite Person")
+    await create_membership(engine, agency, user, "applicant")
+    await add_tenancy_tenant(
+        engine, agency, draft, invite_full_name="Invite Person", invite_email=email
+    )
+    return {"user": user, "email": email}
+
+
+async def test_erasing_two_invite_people_in_one_draft(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    """Final review I3: blanked invite rows must not collide on the unique invite index."""
+    agency = admin["agency"]
+    draft = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    x = await _invite_only_person(migrator_engine, agency, draft)
+    y = await _invite_only_person(migrator_engine, agency, draft)
+    for who in (x, y):
+        r = await client.post(
+            f"/api/v1/people/{who['user']}/erase",
+            headers=admin["headers"],
+            json={"confirm_name": "Invite Person"},
+        )
+        assert r.status_code == 200, r.text
+    async with migrator_engine.connect() as conn:
+        emails = (
+            (
+                await conn.execute(
+                    text("SELECT invite_email FROM tenancy_tenants WHERE tenancy_id = :t"),
+                    {"t": draft},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert emails == ["", ""]
+
+
+async def test_person_without_a_name_is_confirmed_by_email(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    """Final review I4: self sign-up leaves full_name blank; erasure confirms with the email."""
+    agency = admin["agency"]
+    email = f"Nameless-{uuid4().hex[:8]}@Example.com"
+    user = await create_user(migrator_engine, email=email, full_name="")
+    await create_membership(migrator_engine, agency, user, "applicant")
+    named = await create_user(migrator_engine, full_name=NAME)
+    await create_membership(migrator_engine, agency, named, "applicant")
+
+    person = (await client.get(f"/api/v1/people/{user}", headers=admin["headers"])).json()
+    assert person["erase_confirm_with"] == "email" and person["can_erase"] is True
+    assert (await client.get(f"/api/v1/people/{named}", headers=admin["headers"])).json()[
+        "erase_confirm_with"
+    ] == "full_name"
+
+    url = f"/api/v1/people/{user}/erase"
+    for typed in ("", " ", "someone@example.com"):
+        r = await client.post(url, headers=admin["headers"], json={"confirm_name": typed})
+        assert r.status_code in (400, 422), (typed, r.text)
+    r = await client.post(
+        url, headers=admin["headers"], json={"confirm_name": f"  {email.lower()}  "}
+    )
+    assert r.status_code == 200, r.text
+    # A named person still needs the name, not the email.
+    named_email = (await client.get(f"/api/v1/people/{named}", headers=admin["headers"])).json()[
+        "email"
+    ]
+    r = await client.post(
+        f"/api/v1/people/{named}/erase",
+        headers=admin["headers"],
+        json={"confirm_name": named_email},
+    )
+    assert r.status_code == 400
+
+
+async def test_erasure_keeps_the_purge_date_of_applications_already_purged(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    """Final review M3: erasure does not overwrite applications.erased_at set by retention."""
+    p = await _person(migrator_engine, admin["agency"])
+    async with migrator_engine.begin() as conn:
+        purged_at = (
+            await conn.execute(
+                text(
+                    "UPDATE applications SET erased_at = now() - interval '30 days' "
+                    "WHERE id = :a RETURNING erased_at"
+                ),
+                {"a": p["withdrawn"]},
+            )
+        ).scalar_one()
+    r = await client.post(
+        f"/api/v1/people/{p['user']}/erase", headers=admin["headers"], json={"confirm_name": NAME}
+    )
+    assert r.status_code == 200, r.text
+    async with migrator_engine.connect() as conn:
+        rows = dict(
+            (
+                await conn.execute(
+                    text("SELECT id, erased_at FROM applications WHERE id IN (:w, :r)"),
+                    {"w": p["withdrawn"], "r": p["rejected"]},
+                )
+            ).all()
+        )
+    assert rows[p["withdrawn"]] == purged_at
+    assert rows[p["rejected"]] is not None and rows[p["rejected"]] > purged_at

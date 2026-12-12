@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
+from sqlalchemy.exc import DBAPIError
 
 from app.core.errors import Forbidden, register_error_handlers
 from app.core.middleware import RequestContextMiddleware
@@ -77,3 +78,37 @@ async def test_unknown_route_is_problem_404() -> None:
         r = await c.get("/nope")
     assert r.status_code == 404
     assert r.json()["type"] == "not-found"
+
+
+class _PgError(Exception):
+    def __init__(self, sqlstate: str) -> None:
+        super().__init__("db internals")
+        self.sqlstate = sqlstate
+
+
+def _db_app() -> FastAPI:
+    app = make_app()
+
+    @app.get("/db/{code}")
+    async def db(code: str) -> None:
+        raise DBAPIError("SELECT 1", {}, _PgError(code))
+
+    return app
+
+
+async def test_deadlock_and_serialization_failures_are_409_try_again() -> None:
+    async with AsyncClient(transport=ASGITransport(app=_db_app()), base_url="http://t") as c:
+        for code in ("40P01", "40001"):
+            r = await c.get(f"/db/{code}")
+            assert r.status_code == 409
+            body = r.json()
+            assert body["type"] == "conflict"
+            assert "try again" in body["detail"].lower()
+            assert "internals" not in r.text
+
+
+async def test_other_database_errors_stay_500() -> None:
+    async with AsyncClient(transport=ASGITransport(app=_db_app()), base_url="http://t") as c:
+        r = await c.get("/db/23505")
+    assert r.status_code == 500
+    assert r.json()["type"] == "internal-error"

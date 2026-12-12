@@ -6,7 +6,6 @@ from uuid import UUID
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access import repository as access_repo
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership
 from app.applications import repository as repo
@@ -24,7 +23,14 @@ from app.applications.schemas import (
 from app.auth.deps import Ctx, UserCtx
 from app.core.db import set_db_scope
 from app.core.display import display_email, display_name
-from app.core.errors import BadRequest, Conflict, Forbidden, NotFound, RateLimited
+from app.core.errors import (
+    BadRequest,
+    Conflict,
+    Forbidden,
+    NotFound,
+    RateLimited,
+    Unauthorized,
+)
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings import repository as listings_repo
 from app.properties import repository as property_repo
@@ -54,12 +60,18 @@ def decide_allowed(ctx: Ctx, *, approval_authority: str, is_landlord: bool) -> b
     return approval_authority == "landlord" and is_landlord
 
 
+def _applicant_view(ctx: Ctx, *, is_landlord: bool) -> bool:
+    """Decided per record: the full view needs `applications.review` or being a landlord of
+    the application's property. Anyone else who can see it (a person on it) gets the reduced
+    view, whatever their active membership (a landlord can also apply elsewhere)."""
+    return not (ctx.has("applications.review") or is_landlord)
+
+
 async def viewer_for(ctx: Ctx, row: repo.ApplicationRow) -> Viewer:
     is_open = row.status in OPEN_APPLICATION_STATUSES
-    applicant_view = ctx.has("applications.apply") and not ctx.has("applications.review")
     is_landlord = await property_repo.is_landlord_of(ctx.db, row.property_id, ctx.user_id)
     return Viewer(
-        applicant_view=applicant_view,
+        applicant_view=_applicant_view(ctx, is_landlord=is_landlord),
         can_review=is_open and ctx.has("applications.review"),
         can_decide=is_open
         and decide_allowed(ctx, approval_authority=row.approval_authority, is_landlord=is_landlord),
@@ -102,25 +114,32 @@ async def count_apply(request: Request, user_id: UUID) -> None:
 
 
 async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> ApplicationOut:
-    """One transaction: lock the listing, add the applicant membership, the application, its
-    people and their pending checks, and audit. The caller commits."""
+    """One transaction: lock the property then the listing (the order every staff path uses),
+    add the applicant membership, the application, its people and their pending checks, and
+    audit. The caller commits."""
     await _check_apply_limit(request, user.user_id)
     db = user.db
     agency_id = await listings_repo.published_listing_agency(db, slug)
     if agency_id is None:
         raise NotFound("listing not found")
     await set_db_scope(db, agency_id=agency_id)
-    listing = await repo.get_listing_for_apply(db, slug)
-    if listing is None or listing.status != "published":  # pragma: no cover - just checked
+    unlocked = await repo.get_listing_for_apply(db, slug, for_update=False)
+    if unlocked is None:  # pragma: no cover - just checked
+        raise NotFound("listing not found")
+    await property_repo.lock_property(db, unlocked.property_id)
+    listing = await repo.get_listing_for_apply(db, slug, for_update=True)
+    if listing is None or listing.status != "published":  # pragma: no cover - closed meanwhile
         raise NotFound("listing not found")
     if not listing.accepting_applications:
         raise Conflict("This listing is not accepting applications")
     if await repo.has_open_application(db, listing.id, user.user_id):
         raise Conflict("You already have an open application for this listing")
-    account = await access_repo.get_user(db, user.user_id)
+    account = await repo.get_user_for_apply(db, user.user_id)
     if account is None:  # pragma: no cover - the session's user always exists
         raise NotFound("user not found")
-    lead_email = str(account.email).lower()
+    if account.erased:
+        raise Unauthorized()
+    lead_email = account.email.lower()
     others = [j.email for j in body.joint_applicants] + [o.email for o in body.occupiers]
     if lead_email in others:
         raise BadRequest("Another person on the application cannot use your email address")
@@ -141,6 +160,8 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     await grant_membership(
         db, agency_id=agency_id, user_id=user.user_id, role_key="applicant", invited_by=None
     )
+    if account.full_name.strip() == "":
+        await repo.fill_blank_user_name(db, user.user_id, body.lead.full_name)
     application_id = await repo.insert_application(
         db,
         {
@@ -353,6 +374,7 @@ async def list_applications(
     rows = await repo.list_applications(
         ctx.db,
         visible=visible_ids(ctx, KIND),
+        viewer_id=ctx.user_id,
         property_id=property_id,
         status=status,
         limit=limit + 1,
@@ -361,13 +383,14 @@ async def list_applications(
     more = len(rows) > limit
     rows = rows[:limit]
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
-    applicant_view = ctx.has("applications.apply") and not ctx.has("applications.review")
     items = [
         ApplicationListItem(
             id=r.id,
             listing_id=r.listing_id,
             property_id=r.property_id,
-            property_address=r.area_label if applicant_view else r.property_address,
+            property_address=r.area_label
+            if _applicant_view(ctx, is_landlord=r.viewer_is_landlord)
+            else r.property_address,
             headline=r.headline,
             lead_name=r.lead_name,
             status=r.status,

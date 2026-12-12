@@ -41,6 +41,8 @@ class PersonOut(BaseModel):
     applications: list[PersonApplicationOut]
     can_erase: bool
     erase_blockers: list[EraseBlocker]
+    # What the erase dialog asks the admin to type: the name, or the email when it is blank.
+    erase_confirm_with: Literal["full_name", "email"]
 
 
 class EraseIn(BaseModel):

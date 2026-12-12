@@ -31,7 +31,7 @@ from app.applications.models import (
 from app.core.display import ERASED_PERSON
 from app.listings.models import Listing
 from app.properties.address import property_address_expr
-from app.properties.models import Property
+from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy
 
 
@@ -118,6 +118,7 @@ class ApplicationListRow:
     lead_name: str
     status: str
     created_at: datetime
+    viewer_is_landlord: bool
 
 
 def _user_display_name(user: Any) -> ColumnElement[str | None]:
@@ -146,8 +147,10 @@ def lead_name_expr() -> ColumnElement[str]:
     )
 
 
-async def get_listing_for_apply(db: AsyncSession, slug: str) -> ApplyListingRow | None:
-    """Lock the listing row (needs the listing's agency scope set)."""
+async def get_listing_for_apply(
+    db: AsyncSession, slug: str, *, for_update: bool
+) -> ApplyListingRow | None:
+    """Read (or lock) the listing row (needs the listing's agency scope set)."""
     stmt = (
         select(
             Listing.id,
@@ -159,10 +162,39 @@ async def get_listing_for_apply(db: AsyncSession, slug: str) -> ApplyListingRow 
         )
         .join(Property, Property.id == Listing.property_id)
         .where(Listing.slug == slug)
-        .with_for_update(of=Listing)
     )
+    if for_update:
+        stmt = stmt.with_for_update(of=Listing)
     row = (await db.execute(stmt)).one_or_none()
     return ApplyListingRow(*row) if row else None
+
+
+@dataclass(frozen=True)
+class ApplyUserRow:
+    email: str
+    full_name: str
+    erased: bool
+
+
+async def get_user_for_apply(db: AsyncSession, user_id: UUID) -> ApplyUserRow | None:
+    """Read the applicant FOR SHARE: erasure locks the row FOR UPDATE, so an erasure either
+    commits first (and apply sees `erased`) or waits until the application is visible."""
+    stmt = (
+        select(User.email, User.full_name, User.erased_at.is_not(None))
+        .where(User.id == user_id)
+        .with_for_update(read=True)
+    )
+    row = (await db.execute(stmt)).one_or_none()
+    return ApplyUserRow(str(row[0]), row[1], row[2]) if row else None
+
+
+async def fill_blank_user_name(db: AsyncSession, user_id: UUID, full_name: str) -> None:
+    """Self sign-up collects no name: use the lead's typed name, only when the account has none."""
+    await db.execute(
+        update(User)
+        .where(User.id == user_id, func.btrim(User.full_name) == "")
+        .values(full_name=full_name)
+    )
 
 
 async def has_open_application(db: AsyncSession, listing_id: UUID, user_id: UUID) -> bool:
@@ -310,11 +342,16 @@ async def list_applications(
     db: AsyncSession,
     *,
     visible: Select[tuple[UUID]] | None,
+    viewer_id: UUID,
     property_id: UUID | None,
     status: str | None,
     limit: int,
     after: tuple[datetime, UUID] | None,
 ) -> list[ApplicationListRow]:
+    viewer_is_landlord = exists().where(
+        PropertyLandlord.property_id == Application.property_id,
+        PropertyLandlord.user_id == viewer_id,
+    )
     stmt = (
         select(
             Application.id,
@@ -326,6 +363,7 @@ async def list_applications(
             lead_name_expr(),
             Application.status,
             Application.created_at,
+            viewer_is_landlord,
         )
         .join(Listing, Listing.id == Application.listing_id)
         .join(Property, Property.id == Application.property_id)

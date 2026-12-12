@@ -10,10 +10,10 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import case, exists, select, text
+from sqlalchemy import case, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.access.service import audit, remove_role_membership
+from app.access.service import audit
 from app.applications.models import Application
 from app.core.db import set_db_scope
 from app.people.erasure import blank_application_personal_data
@@ -35,15 +35,35 @@ async def _expired(db: AsyncSession, agency_id: UUID, cutoff: datetime) -> list[
     return [(r[0], r[1]) for r in await db.execute(stmt)]
 
 
-async def _has_live_application(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
-    stmt = select(
-        exists().where(
-            Application.agency_id == agency_id,
-            Application.lead_user_id == user_id,
-            Application.erased_at.is_(None),
-        )
+async def _remove_applicant_unless_live(db: AsyncSession, agency_id: UUID, user_id: UUID) -> None:
+    """Remove the lead's applicant membership unless they still have an unerased application.
+
+    Apply upserts this membership row before inserting its application, in one transaction.
+    Lock the row first: if an apply holds it we wait for its commit, and the UPDATE (a new
+    statement, so a new READ COMMITTED snapshot) then sees its application. The removal and
+    the NOT EXISTS check are one statement, so nothing slips in between them. (A lone UPDATE
+    is not enough: when it waits on the row, Postgres rechecks the NOT EXISTS with the old
+    snapshot.)"""
+    params = {"a": agency_id, "u": user_id}
+    await db.execute(
+        text(
+            "SELECT id FROM memberships WHERE agency_id = :a AND user_id = :u "
+            "AND role_id = (SELECT id FROM roles WHERE key = 'applicant') FOR UPDATE"
+        ),
+        params,
     )
-    return bool((await db.execute(stmt)).scalar_one())
+    await db.execute(
+        text(
+            "UPDATE memberships SET status = 'removed', removed_by_retention = true, "
+            "updated_at = now() "
+            "WHERE agency_id = :a AND user_id = :u "
+            "AND role_id = (SELECT id FROM roles WHERE key = 'applicant') "
+            "AND status <> 'removed' "
+            "AND NOT EXISTS (SELECT 1 FROM applications WHERE agency_id = :a "
+            "AND lead_user_id = :u AND erased_at IS NULL)"
+        ),
+        params,
+    )
 
 
 async def purge_agency(
@@ -66,10 +86,7 @@ async def purge_agency(
             metadata={"retention_days": retention_days},
         )
     for lead in sorted({lead for _, lead in expired}):
-        if not await _has_live_application(db, agency_id, lead):
-            await remove_role_membership(
-                db, agency_id=agency_id, user_id=lead, role_key="applicant", by_retention=True
-            )
+        await _remove_applicant_unless_live(db, agency_id, lead)
     return len(expired)
 
 

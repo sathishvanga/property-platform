@@ -4,7 +4,7 @@ from app.auth.deps import Ctx
 from app.core.display import display_email, display_name
 from app.core.errors import NotFound
 from app.people import repository as repo
-from app.people.erasure import erase_blockers
+from app.people.erasure import erase_blockers, erase_confirm_with
 from app.people.schemas import (
     PersonApplicationOut,
     PersonMembershipOut,
@@ -41,4 +41,5 @@ async def get_person_detail(ctx: Ctx, user_id: UUID) -> PersonOut:
         ],
         can_erase=ctx.has("personal_data.erase") and not blockers,
         erase_blockers=blockers,
+        erase_confirm_with=erase_confirm_with(user),
     )

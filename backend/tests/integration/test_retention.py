@@ -1,4 +1,5 @@
 import argparse
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -339,3 +340,64 @@ async def test_purge_agency_touches_only_its_own_agency_even_without_rls(
         assert await purge_agency(db, mine, retention_days=DAYS, now=NOW) == 0
     assert (await _applications(migrator_engine, {theirs}))[theirs][0] is False
     assert await audit_rows(migrator_engine, other, "application.purge") == []
+
+
+async def test_purge_keeps_the_membership_of_a_lead_who_reapplies_meanwhile(
+    migrator_engine: AsyncEngine, app_engine: AsyncEngine
+) -> None:
+    """Final review M1: the lead re-applies (membership touched, new application) while the
+    purge runs. The purge must see the new application and keep the applicant membership."""
+    agency = await create_agency(migrator_engine)
+    listing = await create_listing(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="published"
+    )
+    lead = await create_user(migrator_engine)
+    await create_membership(migrator_engine, agency, lead, "applicant")
+    await _ended(migrator_engine, agency, listing, lead, "rejected", DAYS + 1)
+
+    async with migrator_engine.connect() as applying:
+        await applying.begin()
+        # What apply does: grant_membership upserts the row, then the application is inserted.
+        await applying.execute(
+            text("UPDATE memberships SET updated_at = now() WHERE agency_id = :a AND user_id = :u"),
+            {"a": agency, "u": lead},
+        )
+        await applying.execute(
+            text(
+                "INSERT INTO applications (agency_id, listing_id, property_id, lead_user_id, "
+                "status, move_in_date) SELECT :a, l.id, l.property_id, :u, 'submitted', "
+                "current_date + 30 FROM listings l WHERE l.id = :l"
+            ),
+            {"a": agency, "u": lead, "l": listing},
+        )
+        purge = asyncio.create_task(purge_applications(app_engine, retention_days=DAYS, now=NOW))
+        try:
+            for _ in range(200):
+                async with migrator_engine.connect() as conn:
+                    waiting = (
+                        await conn.execute(
+                            text(
+                                "SELECT count(*) FROM pg_stat_activity "
+                                "WHERE usename = 'app_user' AND wait_event_type = 'Lock'"
+                            )
+                        )
+                    ).scalar_one()
+                if waiting:
+                    break
+                await asyncio.sleep(0.02)
+            else:
+                raise AssertionError("purge never waited for the membership row")
+        finally:
+            await applying.commit()
+            await purge
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(
+                text(
+                    "SELECT m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = 'applicant'"
+                ),
+                {"a": agency, "u": lead},
+            )
+        ).scalar_one()
+    assert status == "active"
