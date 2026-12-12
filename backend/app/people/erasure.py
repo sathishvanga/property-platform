@@ -1,6 +1,7 @@
 """Personal-data erasure (spec 5.5) and the shared application blanking used by retention.
 
 Field list blanked by `erase_person`:
+Confirmation: the exact current name, or the email (case-insensitive) when the name is blank.
 - users: full_name -> '', phone -> NULL, email -> 'erased+<id>@invalid', erased_at set.
 - application_people rows of the person (by user id or matching email): full_name -> '',
   email, employment_status, annual_income_pence -> NULL.
@@ -17,6 +18,7 @@ as `person.erase.idp_disable` (denied) for `python -m app.cli retry-erasure-disa
 
 import asyncio
 import logging
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import case, func, select, update
@@ -73,7 +75,8 @@ async def blank_application_personal_data(db: AsyncSession, *, application_ids: 
     )
     await db.execute(
         update(Application)
-        .where(Application.id.in_(application_ids))
+        # Keep the date of an earlier blanking (retention purge or erasure): history only.
+        .where(Application.id.in_(application_ids), Application.erased_at.is_(None))
         .values(
             message=None,
             pets_detail=None,
@@ -82,6 +85,26 @@ async def blank_application_personal_data(db: AsyncSession, *, application_ids: 
             updated_at=func.now(),
         )
     )
+
+
+ConfirmWith = Literal["full_name", "email"]
+
+
+def erase_confirm_with(user: repo.UserRecord) -> ConfirmWith:
+    """What the admin types to confirm: the name, or the email when the account has no name
+    (self sign-up collects none until the person applies)."""
+    return "full_name" if user.full_name.strip() else "email"
+
+
+def confirm_matches(user: repo.UserRecord, typed: str) -> bool:
+    """Exact current name, or the email (case-insensitive, trimmed) when the name is blank.
+    Empty input never matches."""
+    value = typed.strip()
+    if not value:
+        return False
+    if erase_confirm_with(user) == "full_name":
+        return value == user.full_name
+    return value.lower() == user.email.strip().lower()
 
 
 async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
@@ -129,7 +152,9 @@ async def erase_person(
     if blockers:
         reasons = "; ".join(BLOCKER_TEXT[b] for b in blockers)
         raise Conflict(f"This person's data can't be erased: {reasons}")
-    if confirm_name.strip() != user.full_name:
+    if not confirm_matches(user, confirm_name):
+        if erase_confirm_with(user) == "email":
+            raise BadRequest("The email you typed does not match this person's email address")
         raise BadRequest("The name you typed does not match this person's current name")
 
     email = user.email.lower()
