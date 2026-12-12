@@ -7054,3 +7054,8251 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ```
 
 <!-- END PART A -->
+
+## Part B
+
+Tasks B8 to B14: tenancies, listings and photos, applications, decisions, the person record with erasure, retention, and the isolation matrix. Part B uses part A's models, row dataclasses, repository and service names, resolver registration, router-include pattern, factories and test helpers unchanged. Commands run from the repository root (`cd backend && ...`); the integration tests use the part A testcontainers fixtures (Postgres and Redis), `FakeIdentityProvider` and `FakeMediaStore`. Every task below was replayed in order on a copy of the part A code (B7 complete) exactly as written here: each task's tests failed before its implementation, passed after it, and the lint and type gate was clean. B8 and B9 were also replayed on their own, and B10, B11, B12 and B13 without the tasks they do not depend on.
+
+### Contract additions
+
+Names not in the overview contract, defined in part B (one line each):
+
+- `app/properties/address.py`: `property_address_expr()`, `one_line_address(line1, line2, town, postcode)`; B8 and B9 create the file with identical content.
+- Setting `rate_limit_public_per_minute` (default 60, per client IP) for `GET /api/v1/public/listings/{slug}`; tests set it to 10,000.
+- `app.tenancies.service`: `specs_from(tenants)`, `ActivationResult(public_keys)`, `remove_public_objects(media, keys)`, `OVERLAP_MESSAGE`, `FROZEN_WHEN_ACTIVE`, `KIND`; resolver class `TenancyResolver`.
+- `app.tenancies.repository`: `TenancyRow`, `TenantRow`, `TenancyListRow`, `ClosedListing` and the query functions shown in B8.
+- `app.listings.service`: `InvalidPhoto` (422 problem type `invalid-photo`), `new_slug()`, `postcode_district(postcode)`, `public_keys_for(slug, photo_ids)`, `delete_objects(media, keys)`, `to_public(row, photos, base_url)`; resolver class `ListingResolver`.
+- `app.listings.repository`: `ListingRow`, `PhotoRow`, `PublicListingRow`, `has_published_listing(db, property_id)` (used by `archive_property`) and the query functions shown in B9; schema literals `ListingStatus`, `PhotoStatus`.
+- `app.applications.service`: `Viewer`, `decide_allowed(ctx, *, approval_authority, is_landlord)`, `viewer_for`, `get_visible`, `build_out`, `KIND`; resolver class `ApplicationResolver`.
+- `app.applications.schemas`: literals `ApplicationStatus`, `PersonKind`, `EmploymentStatus`, `CheckStatus`, `RecordedCheckStatus` (`passed`, `failed`, `not_required`: the values `CheckIn.status` accepts), `AppliesTo`.
+- `app.applications.decisions`: `approve(ctx, application_id) -> UUID`, `reject(ctx, application_id, reason)`, `DEFAULT_NOTICE_PERIOD_DAYS = 30`.
+- `app.people.erasure`: `RETRY_DELAYS_SECONDS`, `BLOCKER_TEXT`, `erase_blockers`, `disable_identity`, `RetryRefused`, `retry_erasure_disable`; `app.people.repository` (`UserRecord`, `LinkRow` and lookups); `app.people.service.get_person_detail`.
+- `app.people.retention`: `purge_applications(engine, *, retention_days, now=None) -> int`, `purge_agency(...)`.
+- Migration `0007`: owner-only policy `memberships_owner_select` and `SECURITY DEFINER` function `person_other_agency_membership(uuid) -> boolean`.
+- Migration `0008`: `SECURITY DEFINER` function `agencies_for_maintenance() RETURNS SETOF uuid`.
+- `app.cli._run(args, settings, idp=None)` and `APP_USER_COMMANDS` (maintenance commands run as `app_user`, under row-level security).
+- Audit actions: `tenancy.create|update|activate|end`, `listing.create|update|publish|close|photo_add|photo_remove`, `application.submit|withdraw|check|approve|reject|purge`, `person.erase`, `person.erase.idp_disable`.
+- Test constants in `tests/isolation/test_isolation_matrix.py`: `RECORD_ENDPOINTS`, `LIST_ENDPOINTS`, `COLLECTION_ROUTES`, `LETTINGS_ROLES`.
+
+### Decisions made while planning
+
+30. B8 and B9 run in parallel, so neither can import new code from the other: both create the same `app/properties/address.py`, and B8 closes listings with its own SQL on the B3 models.
+31. Activation checks everything, including the overlap, under the property lock before sending any invite, so a tenancy that cannot activate never sends invites. If a later invite is refused (the existing-identity email rule commits its own denied row), invites already sent stay sent; the tenancy stays draft.
+32. Frozen fields on an active tenancy are refused only when the value changes; an ended tenancy is read-only; on an active tenancy only the lead can change among tenants.
+33. A tenant `user_id` must hold a non-removed membership in the agency (400, the same answer for unknown users and other agencies' users). Erased tenants, including invite rows blanked by erasure, block activation.
+34. Tenant emails in `TenancyOut` are shown only to callers with `tenancies.manage` (landlords and tenants see names), matching part A decision 14.
+35. Closing a listing, by hand or through activation, also sets `accepting_applications = false`.
+36. A missing upload or a refused image on `complete` marks the photo `rejected` (committed) and answers 422 `invalid-photo` (not 404): the photo row exists, the upload is what failed, and the client uploads again.
+37. Public photo copies are written before the publish commit and deleted after the close, photo-delete or activation commit, best effort with an error log: a failure can leave orphaned public objects, never a published listing with missing photos.
+38. A published listing cannot lose its last ready photo (409); a reorder must list every non-rejected photo exactly once (400); rejected photos keep later positions.
+39. Apply rate limits: per IP with the existing `rate_limit_auth_per_minute`, per user with `apply_rate_per_hour` (Redis, hourly window).
+40. Apply always ensures an active `applicant` membership in the listing's agency, even when the user already holds another role there (the applicant view and withdraw need it).
+41. A pending check row is created for every applicable (person, check type), optional types included; `required` is derived from the property's jurisdiction when read; `CheckIn.status` accepts only recorded results (`passed`, `failed`, `not_required`).
+42. The applicant view applies when the caller has `applications.apply` and not `applications.review`: no checks, the listing's `area_label` instead of the address, the decision date without the decider's name or reason, no tenancy id.
+43. The `application` resolver also shows an application to a joint applicant whose account is linked to it (they are a person on it); withdraw stays lead-only (404 for others).
+44. Decide rule: agency authority -> callers with `applications.review`; landlord authority -> a landlord of the property only (agency staff cannot override). Denials answer 403 and are audited with `{"reason": "approval_authority"}`.
+45. Approval leaves the listing's other open applications open (they can still be decided; a second approval creates a second draft, and activation's overlap check keeps only one active). Overview clarification 2 is followed: every joint applicant becomes a tenant row; occupiers do not.
+46. The reject reason is stored as the internal decision reason and never written to audit metadata.
+47. Person visibility: any membership row in the agency (any status) or any application person, tenancy tenant or landlord link; anyone else is 404, so ids from other agencies reveal nothing.
+48. `other_agency` is answered by a `SECURITY DEFINER` boolean function plus an owner-only SELECT policy on `memberships` (the migrator is not a superuser on RDS); `app_user` still cannot read other agencies' memberships.
+49. `staff_member` is permission-based: an active or pending membership whose role holds `people.view`.
+50. Erasure blanks tenancy invite rows (`''` passes the CHECK) instead of deleting them, as the erasure field list requires and part A decision 9 anticipates; the draft shows "Erased person" and cannot activate until the row is replaced.
+51. Erase refusals answer 409 with the reasons in plain words (the frontend shows `detail`); the codes stay in `erase_blockers`.
+52. Erase answers the erased `PersonOut`; reject and withdraw answer `ApplicationOut`; reorder, publish, close and PATCH answer `ListingOut`; photo delete answers 204.
+53. Identity-provider disable after erasure: one attempt and three retries (0.5 s, 1 s, 2 s). After the final failure: error log plus a denied `person.erase.idp_disable` audit row; `retry-erasure-disable` (as `app_user`) records an allowed row with no agency.
+54. Retention counts from `decided_at` for rejected and `withdrawn_at` for withdrawn applications; approved applications are never purged; the agency list for maintenance comes from a `SECURITY DEFINER` function; one transaction per agency.
+55. The isolation matrix checks route coverage through the OpenAPI document: FastAPI 0.168 wraps included routers in an internal `_IncludedRouter`, so `app.routes` no longer lists the API routes.
+56. Not solved here: a draft tenancy cannot be cancelled or deleted (no route in the contract, and `tenancies_activation_fields` forbids ending a draft), so a draft created by approval blocks archiving its property. A follow-up should add `DELETE /api/v1/tenancies/{tenancy_id}` for drafts.
+
+---
+
+### Task B8: Tenancies module - drafts, tenants, activate, end, frozen fields, `tenancy` resolver
+
+**Depends on:** B7 (wave 4).
+
+**Files:**
+- Create: `backend/app/properties/address.py`, `backend/app/tenancies/schemas.py`, `backend/app/tenancies/repository.py`, `backend/app/tenancies/service.py`, `backend/app/tenancies/resolver.py`, `backend/app/tenancies/router.py`
+- Modify: `backend/app/main.py`
+- Test: `backend/tests/integration/test_tenancies_api.py`
+
+**Interfaces:**
+- Consumes: `get_property_for_update`, `PropertyRow`, `properties.repository.get_property`, `is_landlord_of`, `lead_tenant_name_expr` (B7); `Tenancy`, `TenancyTenant` (B2); `Listing`, `ListingPhoto` (B3, for closing open listings on activation); `register_resolver`, `require_resource`, `filter_visible` (B4); `grant_membership`, `remove_role_membership` (B5); `MediaStore`, `media_keys.public_key`, `SIZES` (B6); `invite_member`, `audit`, `require`, `Ctx`, `rate_limit`, `Page` and cursor helpers (Foundation); `display_name`, `display_email` (B7).
+- Produces:
+  - Routes under `/api/v1/tenancies` (table below), all answering `TenancyOut` except the list.
+  - Overview contract: `TenantSpec`, `create_draft_tenancy(ctx, *, property_id, start_date, end_date, rent_pence, rent_frequency, notice_period_days, tenants, application_id=None) -> UUID` (used by B11).
+  - `app/properties/address.py` (`property_address_expr()`, `one_line_address(...)`), shared with B9, B10, B12.
+  - Resolver `"tenancy"`: agency-wide with `tenancies.manage`, else tenant of the tenancy or landlord of its property.
+  - Audit actions `tenancy.create`, `tenancy.update` (`fields`), `tenancy.activate` (`invited`, `granted`, `closed_listing_ids`), `tenancy.end` (`end_reason`, `removed_tenant_memberships`), `listing.close` (`reason: tenancy_activated`).
+  - Module names (signatures as in the code below):
+    - `app.properties.address`: `property_address_expr() -> ColumnElement[str]`, `one_line_address(address_line1: str, address_line2: str | None, town: str, postcode: str) -> str`
+    - `app.tenancies.schemas`: `MAX_TENANTS`, `MAX_RENT_PENCE`, `TenantIn`, `check_tenant_list(tenants: list[TenantIn]) -> None`, `TenantsIn`, `TenancyIn`, `TenancyUpdate`, `TenancyEndIn`, `TenancyTenantOut`, `TenancyOut`, `TenancyListItem`
+    - `app.tenancies.repository`: `TenancyRow`, `TenantRow`, `TenancyListRow`, `ClosedListing`, `async get_tenancy(db: AsyncSession, tenancy_id: UUID, *, for_update: bool=False) -> TenancyRow | None`, `async insert_tenancy(db: AsyncSession, *, agency_id: UUID, values: dict[str, Any]) -> UUID`, `async update_tenancy(db: AsyncSession, tenancy_id: UUID, values: dict[str, Any]) -> None`, `async list_tenants(db: AsyncSession, tenancy_id: UUID) -> list[TenantRow]`, `async insert_tenant(db: AsyncSession, *, agency_id: UUID, tenancy_id: UUID, user_id: UUID | None, invite_full_name: str | None, invite_email: str | None, is_lead: bool) -> None`, `async delete_tenants(db: AsyncSession, tenancy_id: UUID) -> None`, `async delete_tenant(db: AsyncSession, tenant_id: UUID) -> None`, `async set_lead(db: AsyncSession, tenancy_id: UUID, tenant_id: UUID) -> None`, `async link_invite(db: AsyncSession, tenant_id: UUID, user_id: UUID) -> None`, `async agency_member_ids(db: AsyncSession, agency_id: UUID, user_ids: list[UUID]) -> set[UUID]`, `async erased_user_ids(db: AsyncSession, user_ids: list[UUID]) -> set[UUID]`, `async active_overlap_exists(db: AsyncSession, *, property_id: UUID, start: date, end: date | None, exclude_id: UUID) -> bool`, `async mark_active(db: AsyncSession, tenancy_id: UUID, actor: UUID) -> None`, `async mark_ended(db: AsyncSession, tenancy_id: UUID, ended_on: date, reason: str) -> None`, `async has_other_active_tenancy(db: AsyncSession, *, user_id: UUID, exclude_tenancy_id: UUID) -> bool`, `async close_open_listings(db: AsyncSession, property_id: UUID) -> list[ClosedListing]`, `async list_tenancies(db: AsyncSession, *, visible: Select[tuple[UUID]] | None, property_id: UUID | None, status: str | None, limit: int, after: tuple[datetime, UUID] | None) -> list[TenancyListRow]`
+    - `app.tenancies.service`: `KIND`, `FROZEN_WHEN_ACTIVE`, `OVERLAP_MESSAGE`, `TenantSpec`, `ActivationResult`, `specs_from(tenants: list[TenantIn]) -> list[TenantSpec]`, `async create_draft_tenancy(ctx: Ctx, *, property_id: UUID, start_date: date, end_date: date | None, rent_pence: int, rent_frequency: str, notice_period_days: int, tenants: list[TenantSpec], application_id: UUID | None=None) -> UUID`, `async update_tenancy(ctx: Ctx, tenancy_id: UUID, body: TenancyUpdate) -> None`, `async set_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> None`, `async activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> ActivationResult`, `async remove_public_objects(media: MediaStore, keys: list[str]) -> None`, `async end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None`, `async get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut`, `async list_tenancies(ctx: Ctx, *, property_id: UUID | None, status: str | None, limit: int, cursor: str | None) -> Page[TenancyListItem]`
+    - `app.tenancies.resolver`: `TenancyResolver`
+    - `app.tenancies.router`: `async list_tenancies(property_id: UUID | None=None, status: TenancyStatus | None=None, limit: int=DEFAULT_LIMIT, cursor: str | None=None, ctx: Ctx=Depends(require('tenancies.view'))) -> Page[TenancyListItem]`, `async create_tenancy(body: TenancyIn, ctx: Ctx=Depends(require('tenancies.manage'))) -> TenancyOut`, `async get_tenancy(tenancy_id: UUID, ctx: Ctx=Depends(require('tenancies.view'))) -> TenancyOut`, `async update_tenancy(tenancy_id: UUID, body: TenancyUpdate, ctx: Ctx=Depends(require('tenancies.manage'))) -> TenancyOut`, `async set_tenants(tenancy_id: UUID, body: TenantsIn, ctx: Ctx=Depends(require('tenancies.manage'))) -> TenancyOut`, `async activate_tenancy(tenancy_id: UUID, request: Request, ctx: Ctx=Depends(require('tenancies.manage'))) -> TenancyOut`, `async end_tenancy(tenancy_id: UUID, body: TenancyEndIn, ctx: Ctx=Depends(require('tenancies.manage'))) -> TenancyOut`
+
+| Method | Path | Permission | Response |
+|---|---|---|---|
+| GET | `/api/v1/tenancies?property_id=&status=&limit=&cursor=` | `tenancies.view` + resolver | `Page[TenancyListItem]` |
+| POST | `/api/v1/tenancies` | `tenancies.manage` | 201 `TenancyOut` |
+| GET | `/api/v1/tenancies/{tenancy_id}` | `tenancies.view` + resolver | `TenancyOut` |
+| PATCH | `/api/v1/tenancies/{tenancy_id}` | `tenancies.manage` | `TenancyOut` |
+| PUT | `/api/v1/tenancies/{tenancy_id}/tenants` | `tenancies.manage` | `TenancyOut` |
+| POST | `/api/v1/tenancies/{tenancy_id}/activate` | `tenancies.manage` (+ invite rate limit) | `TenancyOut` |
+| POST | `/api/v1/tenancies/{tenancy_id}/end` | `tenancies.manage` | `TenancyOut` |
+
+Rules implemented here. Every write locks the property (`get_property_for_update`) and then the tenancy row. A draft needs a non-archived property; each tenant is an existing user with a non-removed membership in the agency (`user_id`) or a name and email to invite at activation; a non-empty list has exactly one lead and no duplicates (400). Activation validates everything before any side effect: draft only, property not archived, at least one tenant and one lead, no erased tenant, and no overlapping active tenancy on the property (inclusive dates, 409 with the overlap message, so no invite is ever sent for a tenancy that cannot activate). Then each invite row goes through the Foundation `invite_member` (the existing-identity email rule applies; a mismatch answers 409 and commits its own denied audit row), user rows get an active `tenant` membership through `grant_membership`, the tenancy becomes active (the exclusion constraint is the backstop for a race), and every open listing on the property is closed (also `accepting_applications = false`) with a `listing.close` audit row. Public photo copies of a closed published listing are deleted after the commit, best effort. While active, `start_date`, `end_date`, `rent_pence` and `rent_frequency` are frozen (409 when a different value is sent; the same value is accepted), and only the lead can change among tenants. An ended tenancy is read-only. Ending needs `ended_on` on or after the start date; each tenant loses the `tenant` membership only when no other active tenancy in the agency lists them. Tenant emails are shown only to callers with `tenancies.manage`; erased people show as "Erased person".
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/integration/test_tenancies_api.py`:
+```python
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import bearer_for_role, login_with_role
+from tests.factories import (
+    add_tenancy_tenant,
+    audit_rows,
+    create_agency,
+    create_landlord_link,
+    create_listing,
+    create_listing_photo,
+    create_membership,
+    create_property,
+    create_tenancy,
+    create_user,
+)
+from tests.fakes import FakeIdentityProvider, FakeMediaStore
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+START = date(2027, 1, 1)
+
+
+@pytest.fixture
+async def staff(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> dict[str, Any]:
+    me = await login_with_role(client, cognito, idp, migrator_engine, "agency_staff")
+    me["h"] = {"X-CSRF-Token": me["csrf"]}
+    return me
+
+
+async def _member(engine: AsyncEngine, agency: UUID, role: str = "applicant", **kw: Any) -> UUID:
+    user = await create_user(engine, **kw)
+    await create_membership(engine, agency, user, role)
+    return user
+
+
+async def _membership_status(
+    engine: AsyncEngine, agency: UUID, user: UUID, role: str
+) -> str | None:
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        status: str | None = (
+            await conn.execute(
+                text(
+                    "SELECT m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = :r"
+                ),
+                {"a": agency, "u": user, "r": role},
+            )
+        ).scalar_one_or_none()
+    return status
+
+
+def _new(property_id: UUID, tenants: list[dict[str, Any]], **overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "property_id": str(property_id),
+        "start_date": START.isoformat(),
+        "end_date": None,
+        "rent_pence": 185000,
+        "rent_frequency": "monthly",
+        "notice_period_days": 30,
+        "tenants": tenants,
+    }
+    body.update(overrides)
+    return body
+
+
+async def test_staff_creates_draft_with_member_and_invite(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency, address_line1="12 River Street")
+    landlord = await _member(migrator_engine, agency, "landlord", full_name="Lorna Landlord")
+    await create_landlord_link(migrator_engine, agency, prop, landlord)
+    member = await _member(migrator_engine, agency, full_name="Amelia Grant")
+    r = await client.post(
+        "/api/v1/tenancies",
+        headers=staff["h"],
+        json=_new(
+            prop,
+            [
+                {"user_id": str(member), "is_lead": True},
+                {"full_name": "Ben Grant", "email": "Ben@Example.com", "is_lead": False},
+            ],
+        ),
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert (
+        body["status"] == "draft" and body["property_address"] == "12 River Street, London E14 5AB"
+    )
+    assert body["landlord_names"] == ["Lorna Landlord"] and body["can_manage"] is True
+    assert (
+        body["agency_name"]
+        == (await client.get("/api/v1/auth/me")).json()["memberships"][0]["agency_name"]
+    )
+    tenants = [
+        (t["full_name"], t["email"], t["is_lead"], t["pending_invite"]) for t in body["tenants"]
+    ]
+    assert tenants[0][0] == "Amelia Grant" and tenants[0][2:] == (True, False)
+    assert tenants[1] == ("Ben Grant", "ben@example.com", False, True)
+    create = await audit_rows(migrator_engine, agency, "tenancy.create")
+    assert create[-1]["target_id"] == body["id"]
+    assert create[-1]["metadata"] == {
+        "property_id": str(prop),
+        "application_id": None,
+        "tenants": 2,
+    }
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [
+        ("non_member", 400),
+        ("archived", 409),
+        ("two_leads", 422),
+        ("end_before_start", 422),
+        ("duplicate_email", 422),
+        ("user_and_invite", 422),
+        ("other_agency_property", 404),
+    ],
+)
+async def test_create_refusals(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    case: str,
+    status: int,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency, archived=case == "archived")
+    member = await _member(migrator_engine, agency)
+    lead = {"user_id": str(member), "is_lead": True}
+    body = _new(prop, [lead])
+    if case == "non_member":
+        body["tenants"] = [{"user_id": str(await create_user(migrator_engine)), "is_lead": True}]
+    elif case == "two_leads":
+        body["tenants"] = [lead, {"full_name": "B", "email": "b@example.com", "is_lead": True}]
+    elif case == "end_before_start":
+        body["end_date"] = START.isoformat()
+    elif case == "duplicate_email":
+        body["tenants"] = [
+            {"full_name": "A", "email": "a@example.com", "is_lead": True},
+            {"full_name": "A2", "email": "A@example.com"},
+        ]
+    elif case == "user_and_invite":
+        body["tenants"] = [{**lead, "full_name": "X", "email": "x@example.com"}]
+    elif case == "other_agency_property":
+        other = await create_agency(migrator_engine)
+        body["property_id"] = str(await create_property(migrator_engine, other))
+    r = await client.post("/api/v1/tenancies", headers=staff["h"], json=body)
+    assert r.status_code == status, r.text
+
+
+async def test_patch_draft_then_frozen_fields_when_active(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    draft = await create_tenancy(migrator_engine, agency, prop, start_date=START)
+    r = await client.patch(
+        f"/api/v1/tenancies/{draft}",
+        headers=staff["h"],
+        json={"rent_pence": 190000, "end_date": "2027-12-31", "notice_period_days": 60},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["rent_pence"], r.json()["end_date"]) == (190000, "2027-12-31")
+    upd = await audit_rows(migrator_engine, agency, "tenancy.update")
+    assert upd[-1]["metadata"] == {"fields": ["end_date", "notice_period_days", "rent_pence"]}
+    bad = await client.patch(
+        f"/api/v1/tenancies/{draft}", headers=staff["h"], json={"end_date": "2026-12-01"}
+    )
+    assert bad.status_code == 400
+
+    active = await create_tenancy(
+        migrator_engine,
+        agency,
+        await create_property(migrator_engine, agency),
+        status="active",
+        start_date=START,
+    )
+    for field, value in [
+        ("rent_pence", 1),
+        ("rent_frequency", "weekly"),
+        ("start_date", "2027-02-01"),
+        ("end_date", "2028-01-01"),
+    ]:
+        r = await client.patch(
+            f"/api/v1/tenancies/{active}", headers=staff["h"], json={field: value}
+        )
+        assert r.status_code == 409, field
+    # Sending the unchanged frozen values with a notice change is allowed.
+    r = await client.patch(
+        f"/api/v1/tenancies/{active}",
+        headers=staff["h"],
+        json={"rent_pence": 185000, "start_date": START.isoformat(), "notice_period_days": 90},
+    )
+    assert r.status_code == 200 and r.json()["notice_period_days"] == 90
+    ended = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="ended"
+    )
+    r = await client.patch(
+        f"/api/v1/tenancies/{ended}", headers=staff["h"], json={"notice_period_days": 10}
+    )
+    assert r.status_code == 409
+    r = await client.patch(
+        f"/api/v1/tenancies/{draft}", headers=staff["h"], json={"rent_pence": None}
+    )
+    assert r.status_code == 422
+
+
+async def test_set_tenants_draft_replaces_and_active_allows_lead_change_only(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    a, b = await _member(migrator_engine, agency), await _member(migrator_engine, agency)
+    draft = await create_tenancy(migrator_engine, agency, prop)
+    await add_tenancy_tenant(migrator_engine, agency, draft, user_id=a, is_lead=True)
+    r = await client.put(
+        f"/api/v1/tenancies/{draft}/tenants",
+        headers=staff["h"],
+        json={"tenants": [{"user_id": str(b), "is_lead": True}]},
+    )
+    assert r.status_code == 200, r.text
+    assert [t["user_id"] for t in r.json()["tenants"]] == [str(b)]
+
+    active = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="active"
+    )
+    await add_tenancy_tenant(migrator_engine, agency, active, user_id=a, is_lead=True)
+    await add_tenancy_tenant(migrator_engine, agency, active, user_id=b)
+    swap = {"tenants": [{"user_id": str(a)}, {"user_id": str(b), "is_lead": True}]}
+    r = await client.put(f"/api/v1/tenancies/{active}/tenants", headers=staff["h"], json=swap)
+    assert r.status_code == 200, r.text
+    assert [(t["user_id"], t["is_lead"]) for t in r.json()["tenants"]][0] == (str(b), True)
+    upd = await audit_rows(migrator_engine, agency, "tenancy.update")
+    assert upd[-1]["metadata"] == {"fields": ["lead_tenant"]}
+    c = await _member(migrator_engine, agency)
+    add = {"tenants": [*swap["tenants"], {"user_id": str(c)}]}
+    r = await client.put(f"/api/v1/tenancies/{active}/tenants", headers=staff["h"], json=add)
+    assert r.status_code == 409
+
+
+async def test_activate_invites_grants_and_closes_listing(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    idp: FakeIdentityProvider,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    member = await _member(migrator_engine, agency)
+    tenancy = await create_tenancy(migrator_engine, agency, prop, start_date=START)
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=member, is_lead=True)
+    await add_tenancy_tenant(
+        migrator_engine,
+        agency,
+        tenancy,
+        invite_full_name="Ben Grant",
+        invite_email="ben@example.com",
+    )
+    slug = "k3J9xQ2mP0aZ"
+    listing = await create_listing(migrator_engine, agency, prop, status="published", slug=slug)
+    photo = await create_listing_photo(migrator_engine, agency, listing)
+    for size in ("large", "thumb"):
+        await media.put(f"public/{slug}/{photo}/{size}.webp", b"x", "image/webp")
+
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "active"
+    assert all(not t["pending_invite"] for t in body["tenants"])
+    assert "ben@example.com" in idp.users
+    assert await _membership_status(migrator_engine, agency, member, "tenant") == "active"
+    async with migrator_engine.connect() as conn:
+        invited_user = (
+            await conn.execute(text("SELECT id FROM users WHERE email = 'ben@example.com'"))
+        ).scalar_one()
+        listing_row = (
+            await conn.execute(
+                text("SELECT status, accepting_applications FROM listings WHERE id = :l"),
+                {"l": listing},
+            )
+        ).one()
+    assert await _membership_status(migrator_engine, agency, invited_user, "tenant") == "pending"
+    assert tuple(listing_row) == ("closed", False)
+    assert media.keys("public/") == set()
+    act = (await audit_rows(migrator_engine, agency, "tenancy.activate"))[-1]
+    assert act["metadata"] == {"invited": 1, "granted": 1, "closed_listing_ids": [str(listing)]}
+    close = (await audit_rows(migrator_engine, agency, "listing.close"))[-1]
+    assert close["target_id"] == str(listing)
+    assert close["metadata"] == {"reason": "tenancy_activated", "tenancy_id": str(tenancy)}
+
+
+async def test_activate_overlap_is_409_and_sends_no_invites(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    idp: FakeIdentityProvider,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    await create_tenancy(
+        migrator_engine, agency, prop, status="active", start_date=START, end_date=date(2027, 6, 30)
+    )
+    tenancy = await create_tenancy(migrator_engine, agency, prop, start_date=date(2027, 6, 30))
+    await add_tenancy_tenant(
+        migrator_engine,
+        agency,
+        tenancy,
+        invite_full_name="Cy",
+        invite_email="cy@example.com",
+        is_lead=True,
+    )
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409
+    assert "overlaps" in r.json()["detail"]
+    assert idp.users == {}
+
+
+@pytest.mark.parametrize("case", ["no_tenants", "not_draft", "mismatched_identity"])
+async def test_activate_refusals(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    idp: FakeIdentityProvider,
+    case: str,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    status = "active" if case == "not_draft" else "draft"
+    tenancy = await create_tenancy(migrator_engine, agency, prop, status=status)
+    if case == "mismatched_identity":
+        idp.users["dee@example.com"] = "sub-existing"
+        idp.existing_attrs["dee@example.com"] = ("other@example.com", True)
+        await add_tenancy_tenant(
+            migrator_engine,
+            agency,
+            tenancy,
+            invite_full_name="Dee",
+            invite_email="dee@example.com",
+            is_lead=True,
+        )
+    elif case == "not_draft":
+        await add_tenancy_tenant(
+            migrator_engine,
+            agency,
+            tenancy,
+            user_id=await _member(migrator_engine, agency),
+            is_lead=True,
+        )
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409
+    async with migrator_engine.connect() as conn:
+        db_status = (
+            await conn.execute(text("SELECT status FROM tenancies WHERE id = :t"), {"t": tenancy})
+        ).scalar_one()
+    assert db_status == status
+
+
+async def test_end_removes_tenant_membership_only_without_other_active_tenancy(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    only, both = (
+        await _member(migrator_engine, agency, "tenant"),
+        await _member(migrator_engine, agency, "tenant"),
+    )
+    tenancy = await create_tenancy(
+        migrator_engine,
+        agency,
+        await create_property(migrator_engine, agency),
+        status="active",
+        start_date=START,
+    )
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=only, is_lead=True)
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=both)
+    other = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="active"
+    )
+    await add_tenancy_tenant(migrator_engine, agency, other, user_id=both, is_lead=True)
+
+    early = await client.post(
+        f"/api/v1/tenancies/{tenancy}/end",
+        headers=staff["h"],
+        json={"ended_on": "2026-12-31", "end_reason": "surrender"},
+    )
+    assert early.status_code == 400
+    r = await client.post(
+        f"/api/v1/tenancies/{tenancy}/end",
+        headers=staff["h"],
+        json={"ended_on": "2027-03-31", "end_reason": "notice_given"},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["ended_on"], r.json()["end_reason"]) == (
+        "ended",
+        "2027-03-31",
+        "notice_given",
+    )
+    assert await _membership_status(migrator_engine, agency, only, "tenant") == "removed"
+    assert await _membership_status(migrator_engine, agency, both, "tenant") == "active"
+    end = (await audit_rows(migrator_engine, agency, "tenancy.end"))[-1]
+    assert end["metadata"] == {
+        "end_reason": "notice_given",
+        "removed_tenant_memberships": [str(only)],
+    }
+    again = await client.post(
+        f"/api/v1/tenancies/{tenancy}/end",
+        headers=staff["h"],
+        json={"ended_on": "2027-03-31", "end_reason": "notice_given"},
+    )
+    assert again.status_code == 409
+
+
+async def test_list_filters_and_paging(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    ids = [await create_tenancy(migrator_engine, agency, prop) for _ in range(3)]
+    active = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="active"
+    )
+    await add_tenancy_tenant(
+        migrator_engine,
+        agency,
+        active,
+        user_id=await _member(migrator_engine, agency, full_name="Lead Person"),
+        is_lead=True,
+    )
+    first = (await client.get(f"/api/v1/tenancies?property_id={prop}&limit=2")).json()
+    assert len(first["items"]) == 2 and first["next_cursor"]
+    second = (
+        await client.get(
+            f"/api/v1/tenancies?property_id={prop}&limit=2&cursor={first['next_cursor']}"
+        )
+    ).json()
+    seen = [i["id"] for i in first["items"] + second["items"]]
+    assert sorted(seen) == sorted(str(i) for i in ids) and second["next_cursor"] is None
+    act = (await client.get("/api/v1/tenancies?status=active")).json()["items"]
+    assert [(i["id"], i["lead_tenant_name"]) for i in act] == [(str(active), "Lead Person")]
+    assert (await client.get("/api/v1/tenancies?cursor=bad")).status_code == 400
+
+
+async def test_resolver_tenant_and_landlord_cross_access(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = await create_agency(migrator_engine)
+    prop_a, prop_b = (
+        await create_property(migrator_engine, agency),
+        await create_property(migrator_engine, agency),
+    )
+    landlord_a = await _member(migrator_engine, agency, "landlord")
+    await create_landlord_link(migrator_engine, agency, prop_a, landlord_a)
+    t_a = await create_tenancy(migrator_engine, agency, prop_a, status="active")
+    t_b = await create_tenancy(migrator_engine, agency, prop_b, status="active")
+    tenant_a = await bearer_for_role(issuer, idp, migrator_engine, "tenant", agency)
+    await add_tenancy_tenant(migrator_engine, agency, t_a, user_id=tenant_a["user"], is_lead=True)
+    other_tenant = await _member(migrator_engine, agency, "tenant")
+    await add_tenancy_tenant(migrator_engine, agency, t_b, user_id=other_tenant, is_lead=True)
+
+    h = tenant_a["headers"]
+    own = await client.get(f"/api/v1/tenancies/{t_a}", headers=h)
+    assert own.status_code == 200 and own.json()["can_manage"] is False
+    assert own.json()["tenants"][0]["email"] is None  # emails only for tenancies.manage
+    assert (await client.get(f"/api/v1/tenancies/{t_b}", headers=h)).status_code == 404
+    assert (await client.get(f"/api/v1/tenancies/{uuid4()}", headers=h)).status_code == 404
+    listed = (await client.get("/api/v1/tenancies", headers=h)).json()["items"]
+    assert [i["id"] for i in listed] == [str(t_a)]
+
+    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord", agency, landlord_a)
+    lh = landlord["headers"]
+    assert (await client.get(f"/api/v1/tenancies/{t_a}", headers=lh)).status_code == 200
+    assert (await client.get(f"/api/v1/tenancies/{t_b}", headers=lh)).status_code == 404
+    assert [
+        i["id"] for i in (await client.get("/api/v1/tenancies", headers=lh)).json()["items"]
+    ] == [str(t_a)]
+
+
+async def test_denied_roles_get_403_and_audit(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord")
+    agency = landlord["agency"]
+    prop = await create_property(migrator_engine, agency)
+    await create_landlord_link(migrator_engine, agency, prop, landlord["user"])
+    tenancy = await create_tenancy(migrator_engine, agency, prop)
+    h = landlord["headers"]
+    r = await client.post("/api/v1/tenancies", headers=h, json=_new(prop, []))
+    assert r.status_code == 403
+    assert (
+        await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=h)
+    ).status_code == 403
+    denied = await audit_rows(migrator_engine, agency, "permission.tenancies.manage")
+    assert [d["outcome"] for d in denied] == ["denied", "denied"]
+    applicant = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency)
+    r = await client.get("/api/v1/tenancies", headers=applicant["headers"])
+    assert r.status_code == 403
+
+
+async def test_other_agency_tenancy_is_not_found_and_unchanged(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    other = await create_agency(migrator_engine)
+    tenancy = await create_tenancy(
+        migrator_engine, other, await create_property(migrator_engine, other)
+    )
+    h = staff["h"]
+    assert (await client.get(f"/api/v1/tenancies/{tenancy}")).status_code == 404
+    calls = [
+        client.patch(f"/api/v1/tenancies/{tenancy}", headers=h, json={"rent_pence": 5}),
+        client.put(f"/api/v1/tenancies/{tenancy}/tenants", headers=h, json={"tenants": []}),
+        client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=h),
+        client.post(
+            f"/api/v1/tenancies/{tenancy}/end",
+            headers=h,
+            json={"ended_on": "2027-01-01", "end_reason": "other"},
+        ),
+    ]
+    for call in calls:
+        assert (await call).status_code == 404
+    async with migrator_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text("SELECT status, rent_pence FROM tenancies WHERE id = :t"), {"t": tenancy}
+            )
+        ).one()
+    assert tuple(row) == ("draft", 185000)
+
+
+async def test_bearer_staff_creates_and_reads(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+    prop = await create_property(migrator_engine, staff["agency"])
+    r = await client.post(
+        "/api/v1/tenancies",
+        headers=staff["headers"],
+        json=_new(
+            prop,
+            [{"full_name": "New Person", "email": "np@example.com", "is_lead": True}],
+            end_date=(START + timedelta(days=364)).isoformat(),
+        ),
+    )
+    assert r.status_code == 201, r.text
+    got = await client.get(f"/api/v1/tenancies/{r.json()['id']}", headers=staff["headers"])
+    assert got.json()["tenants"][0]["email"] == "np@example.com"
+
+
+async def test_csrf_required_for_cookie_writes(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    prop = await create_property(migrator_engine, staff["agency"])
+    r = await client.post("/api/v1/tenancies", json=_new(prop, []))
+    assert r.status_code == 403 and r.json()["type"] == "csrf-failed"
+
+
+async def test_invite_blanked_by_erasure_shows_erased_and_blocks_activation(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    # Erasure (B12) blanks invite rows to '' rather than deleting them.
+    await add_tenancy_tenant(
+        migrator_engine, agency, tenancy, invite_full_name="", invite_email="", is_lead=True
+    )
+    body = (await client.get(f"/api/v1/tenancies/{tenancy}")).json()
+    assert [(t["full_name"], t["email"]) for t in body["tenants"]] == [("Erased person", None)]
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 409
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_tenancies_api.py`
+Expected: FAIL - the requests to `/api/v1/tenancies` return 404 (no router yet), so every test fails on its first status assertion.
+
+- [ ] **Step 3: Add the shared one-line address helper**
+
+B9 creates the same file with identical content (B8 and B9 run in parallel in wave 4 and cannot share new code). Whichever lands second sees no diff.
+
+`backend/app/properties/address.py`:
+```python
+"""One-line property addresses for API responses, e.g. "Flat 3, 12 River Street, London E14 5AB".
+
+The SQL expression and the Python function must produce the same text.
+"""
+
+from sqlalchemy import ColumnElement, func
+
+from app.properties.models import Property
+
+
+def property_address_expr() -> ColumnElement[str]:
+    """SQL: address line 1, optional line 2, then "town postcode" (NULL parts are skipped)."""
+    return func.concat_ws(
+        ", ",
+        Property.address_line1,
+        Property.address_line2,
+        Property.town + " " + Property.postcode,
+    )
+
+
+def one_line_address(
+    address_line1: str, address_line2: str | None, town: str, postcode: str
+) -> str:
+    parts = [address_line1, address_line2, f"{town} {postcode}"]
+    return ", ".join(p for p in parts if p)
+```
+
+- [ ] **Step 4: Write the schemas**
+
+`backend/app/tenancies/schemas.py`:
+```python
+from datetime import date
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from app.properties.schemas import Jurisdiction, PropertyType, RentFrequency, TenancyStatus
+
+EndReason = Literal[
+    "notice_given", "fixed_term_ended", "surrender", "eviction", "created_in_error", "other"
+]
+MAX_TENANTS = 10
+MAX_RENT_PENCE = 100_000_000  # £1,000,000 per period: a typing-error guard, not a business rule
+
+
+class TenantIn(BaseModel):
+    """An existing member (`user_id`), or a new person to invite at activation (name + email)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    user_id: UUID | None = None
+    full_name: str | None = Field(None, min_length=1, max_length=200)
+    email: EmailStr | None = None
+    is_lead: bool = False
+
+    @field_validator("email")
+    @classmethod
+    def _lower(cls, value: str | None) -> str | None:
+        return value.lower() if value else value
+
+    @model_validator(mode="after")
+    def _user_or_invite(self) -> Self:
+        if self.user_id is not None and (self.full_name or self.email):
+            raise ValueError("Give either user_id, or full_name and email, not both")
+        if self.user_id is None and not (self.full_name and self.email):
+            raise ValueError("A new tenant needs a full name and an email address")
+        return self
+
+
+def check_tenant_list(tenants: list[TenantIn]) -> None:
+    """Exactly one lead when there are tenants; no person listed twice."""
+    if tenants and sum(t.is_lead for t in tenants) != 1:
+        raise ValueError("Choose exactly one lead tenant")
+    users = [t.user_id for t in tenants if t.user_id is not None]
+    emails = [t.email for t in tenants if t.email is not None]
+    if len(users) != len(set(users)) or len(emails) != len(set(emails)):
+        raise ValueError("The same person is listed twice")
+
+
+class TenantsIn(BaseModel):
+    tenants: list[TenantIn] = Field(max_length=MAX_TENANTS)
+
+    @model_validator(mode="after")
+    def _valid_list(self) -> Self:
+        check_tenant_list(self.tenants)
+        return self
+
+
+class TenancyIn(BaseModel):
+    property_id: UUID
+    start_date: date
+    end_date: date | None = None
+    rent_pence: int = Field(gt=0, le=MAX_RENT_PENCE)
+    rent_frequency: RentFrequency
+    notice_period_days: int = Field(30, ge=0, le=365)
+    tenants: list[TenantIn] = Field(default_factory=list, max_length=MAX_TENANTS)
+
+    @model_validator(mode="after")
+    def _valid(self) -> Self:
+        if self.end_date is not None and self.end_date <= self.start_date:
+            raise ValueError("The end date must be after the start date")
+        check_tenant_list(self.tenants)
+        return self
+
+
+class TenancyUpdate(BaseModel):
+    """Only the fields sent are changed. Send `end_date: null` to make a tenancy periodic."""
+
+    start_date: date | None = None
+    end_date: date | None = None
+    rent_pence: int | None = Field(None, gt=0, le=MAX_RENT_PENCE)
+    rent_frequency: RentFrequency | None = None
+    notice_period_days: int | None = Field(None, ge=0, le=365)
+
+    @model_validator(mode="after")
+    def _required_not_null(self) -> Self:
+        required = ("start_date", "rent_pence", "rent_frequency", "notice_period_days")
+        nulled = [f for f in required if f in self.model_fields_set and getattr(self, f) is None]
+        if nulled:
+            raise ValueError(f"These fields cannot be empty: {', '.join(nulled)}")
+        return self
+
+
+class TenancyEndIn(BaseModel):
+    ended_on: date
+    end_reason: EndReason
+
+
+class TenancyTenantOut(BaseModel):
+    id: UUID
+    user_id: UUID | None
+    full_name: str
+    email: str | None
+    is_lead: bool
+    pending_invite: bool
+
+
+class TenancyOut(BaseModel):
+    id: UUID
+    property_id: UUID
+    property_address: str
+    property_type: PropertyType
+    jurisdiction: Jurisdiction
+    application_id: UUID | None
+    status: TenancyStatus
+    start_date: date
+    end_date: date | None
+    rent_pence: int
+    rent_frequency: RentFrequency
+    notice_period_days: int
+    ended_on: date | None
+    end_reason: EndReason | None
+    tenants: list[TenancyTenantOut]
+    landlord_names: list[str]
+    agency_name: str
+    can_manage: bool
+
+
+class TenancyListItem(BaseModel):
+    id: UUID
+    property_id: UUID
+    property_address: str
+    status: TenancyStatus
+    start_date: date
+    end_date: date | None
+    rent_pence: int
+    rent_frequency: RentFrequency
+    lead_tenant_name: str | None
+```
+
+- [ ] **Step 5: Write the repository**
+
+`backend/app/tenancies/repository.py`:
+```python
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import (
+    Select,
+    and_,
+    delete,
+    exists,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    tuple_,
+    update,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.models import Membership, User
+from app.listings.models import Listing, ListingPhoto
+from app.properties.address import property_address_expr
+from app.properties.models import Property
+from app.properties.repository import lead_tenant_name_expr
+from app.tenancies.models import Tenancy, TenancyTenant
+
+
+@dataclass(frozen=True)
+class TenancyRow:
+    id: UUID
+    agency_id: UUID
+    property_id: UUID
+    application_id: UUID | None
+    status: str
+    start_date: date
+    end_date: date | None
+    rent_pence: int
+    rent_frequency: str
+    notice_period_days: int
+    ended_on: date | None
+    end_reason: str | None
+    created_at: datetime
+
+
+_TENANCY_COLUMNS = (
+    Tenancy.id,
+    Tenancy.agency_id,
+    Tenancy.property_id,
+    Tenancy.application_id,
+    Tenancy.status,
+    Tenancy.start_date,
+    Tenancy.end_date,
+    Tenancy.rent_pence,
+    Tenancy.rent_frequency,
+    Tenancy.notice_period_days,
+    Tenancy.ended_on,
+    Tenancy.end_reason,
+    Tenancy.created_at,
+)
+
+
+@dataclass(frozen=True)
+class TenantRow:
+    id: UUID
+    user_id: UUID | None
+    invite_full_name: str | None
+    invite_email: str | None
+    is_lead: bool
+    user_full_name: str | None
+    user_email: str | None
+    erased: bool
+
+
+@dataclass(frozen=True)
+class TenancyListRow:
+    id: UUID
+    property_id: UUID
+    property_address: str
+    status: str
+    start_date: date
+    end_date: date | None
+    rent_pence: int
+    rent_frequency: str
+    lead_tenant_name: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class ClosedListing:
+    id: UUID
+    slug: str
+    was_published: bool
+    ready_photo_ids: list[UUID]
+
+
+async def get_tenancy(
+    db: AsyncSession, tenancy_id: UUID, *, for_update: bool = False
+) -> TenancyRow | None:
+    stmt = select(*_TENANCY_COLUMNS).where(Tenancy.id == tenancy_id)
+    if for_update:
+        stmt = stmt.with_for_update(of=Tenancy)
+    row = (await db.execute(stmt)).one_or_none()
+    return TenancyRow(*row) if row else None
+
+
+async def insert_tenancy(db: AsyncSession, *, agency_id: UUID, values: dict[str, Any]) -> UUID:
+    tenancy_id: UUID = (
+        await db.execute(
+            insert(Tenancy).values(agency_id=agency_id, **values).returning(Tenancy.id)
+        )
+    ).scalar_one()
+    return tenancy_id
+
+
+async def update_tenancy(db: AsyncSession, tenancy_id: UUID, values: dict[str, Any]) -> None:
+    await db.execute(
+        update(Tenancy).where(Tenancy.id == tenancy_id).values(**values, updated_at=func.now())
+    )
+
+
+async def list_tenants(db: AsyncSession, tenancy_id: UUID) -> list[TenantRow]:
+    stmt = (
+        select(
+            TenancyTenant.id,
+            TenancyTenant.user_id,
+            TenancyTenant.invite_full_name,
+            TenancyTenant.invite_email,
+            TenancyTenant.is_lead,
+            User.full_name,
+            User.email,
+            # Erased: the linked user was erased, or erasure blanked this invite row.
+            or_(
+                func.coalesce(User.erased_at.is_not(None), False),
+                and_(TenancyTenant.user_id.is_(None), TenancyTenant.invite_email == ""),
+            ),
+        )
+        .outerjoin(User, User.id == TenancyTenant.user_id)
+        .where(TenancyTenant.tenancy_id == tenancy_id)
+        .order_by(TenancyTenant.is_lead.desc(), TenancyTenant.created_at, TenancyTenant.id)
+    )
+    return [TenantRow(*r) for r in await db.execute(stmt)]
+
+
+async def insert_tenant(
+    db: AsyncSession,
+    *,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    user_id: UUID | None,
+    invite_full_name: str | None,
+    invite_email: str | None,
+    is_lead: bool,
+) -> None:
+    await db.execute(
+        insert(TenancyTenant).values(
+            agency_id=agency_id,
+            tenancy_id=tenancy_id,
+            user_id=user_id,
+            invite_full_name=invite_full_name,
+            invite_email=invite_email.lower() if invite_email else None,
+            is_lead=is_lead,
+        )
+    )
+
+
+async def delete_tenants(db: AsyncSession, tenancy_id: UUID) -> None:
+    await db.execute(delete(TenancyTenant).where(TenancyTenant.tenancy_id == tenancy_id))
+
+
+async def delete_tenant(db: AsyncSession, tenant_id: UUID) -> None:
+    await db.execute(delete(TenancyTenant).where(TenancyTenant.id == tenant_id))
+
+
+async def set_lead(db: AsyncSession, tenancy_id: UUID, tenant_id: UUID) -> None:
+    # Two statements: the one-lead unique index is checked row by row.
+    await db.execute(
+        update(TenancyTenant)
+        .where(TenancyTenant.tenancy_id == tenancy_id, TenancyTenant.is_lead)
+        .values(is_lead=False)
+    )
+    await db.execute(
+        update(TenancyTenant).where(TenancyTenant.id == tenant_id).values(is_lead=True)
+    )
+
+
+async def link_invite(db: AsyncSession, tenant_id: UUID, user_id: UUID) -> None:
+    """Turn an invite row into a user row (invite fields cleared)."""
+    await db.execute(
+        update(TenancyTenant)
+        .where(TenancyTenant.id == tenant_id)
+        .values(user_id=user_id, invite_full_name=None, invite_email=None)
+    )
+
+
+async def agency_member_ids(db: AsyncSession, agency_id: UUID, user_ids: list[UUID]) -> set[UUID]:
+    """Which of these users hold a non-removed membership (any role) in the agency."""
+    if not user_ids:
+        return set()
+    stmt = select(Membership.user_id).where(
+        Membership.agency_id == agency_id,
+        Membership.user_id.in_(user_ids),
+        Membership.status != "removed",
+    )
+    return set((await db.execute(stmt)).scalars())
+
+
+async def erased_user_ids(db: AsyncSession, user_ids: list[UUID]) -> set[UUID]:
+    if not user_ids:
+        return set()
+    stmt = select(User.id).where(User.id.in_(user_ids), User.erased_at.is_not(None))
+    return set((await db.execute(stmt)).scalars())
+
+
+async def active_overlap_exists(
+    db: AsyncSession, *, property_id: UUID, start: date, end: date | None, exclude_id: UUID
+) -> bool:
+    """Same rule as the `tenancies_no_overlap` constraint (inclusive ranges, NULL end = open)."""
+    conditions = [
+        Tenancy.property_id == property_id,
+        Tenancy.status == "active",
+        Tenancy.id != exclude_id,
+        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= start),
+    ]
+    if end is not None:
+        conditions.append(Tenancy.start_date <= end)
+    return bool((await db.execute(select(exists().where(*conditions)))).scalar_one())
+
+
+async def mark_active(db: AsyncSession, tenancy_id: UUID, actor: UUID) -> None:
+    await update_tenancy(
+        db, tenancy_id, {"status": "active", "activated_at": func.now(), "activated_by": actor}
+    )
+
+
+async def mark_ended(db: AsyncSession, tenancy_id: UUID, ended_on: date, reason: str) -> None:
+    await update_tenancy(
+        db, tenancy_id, {"status": "ended", "ended_on": ended_on, "end_reason": reason}
+    )
+
+
+async def has_other_active_tenancy(
+    db: AsyncSession, *, user_id: UUID, exclude_tenancy_id: UUID
+) -> bool:
+    stmt = select(
+        exists().where(
+            TenancyTenant.user_id == user_id,
+            TenancyTenant.tenancy_id == Tenancy.id,
+            Tenancy.status == "active",
+            Tenancy.id != exclude_tenancy_id,
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def close_open_listings(db: AsyncSession, property_id: UUID) -> list[ClosedListing]:
+    """Close the property's draft or published listing (at most one by index)."""
+    open_rows = (
+        await db.execute(
+            select(Listing.id, Listing.slug, Listing.status)
+            .where(Listing.property_id == property_id, Listing.status != "closed")
+            .with_for_update(of=Listing)
+        )
+    ).all()
+    closed: list[ClosedListing] = []
+    for listing_id, slug, status in open_rows:
+        await db.execute(
+            update(Listing)
+            .where(Listing.id == listing_id)
+            .values(
+                status="closed",
+                closed_at=func.now(),
+                accepting_applications=False,
+                updated_at=func.now(),
+            )
+        )
+        photo_ids = list(
+            (
+                await db.execute(
+                    select(ListingPhoto.id).where(
+                        ListingPhoto.listing_id == listing_id, ListingPhoto.status == "ready"
+                    )
+                )
+            ).scalars()
+        )
+        closed.append(ClosedListing(listing_id, slug, status == "published", photo_ids))
+    return closed
+
+
+async def list_tenancies(
+    db: AsyncSession,
+    *,
+    visible: Select[tuple[UUID]] | None,
+    property_id: UUID | None,
+    status: str | None,
+    limit: int,
+    after: tuple[datetime, UUID] | None,
+) -> list[TenancyListRow]:
+    stmt = (
+        select(
+            Tenancy.id,
+            Tenancy.property_id,
+            property_address_expr(),
+            Tenancy.status,
+            Tenancy.start_date,
+            Tenancy.end_date,
+            Tenancy.rent_pence,
+            Tenancy.rent_frequency,
+            lead_tenant_name_expr(Tenancy.id),
+            Tenancy.created_at,
+        )
+        .join(Property, Property.id == Tenancy.property_id)
+        .order_by(Tenancy.created_at.desc(), Tenancy.id.desc())
+        .limit(limit)
+    )
+    if visible is not None:
+        stmt = stmt.where(Tenancy.id.in_(visible))
+    if property_id is not None:
+        stmt = stmt.where(Tenancy.property_id == property_id)
+    if status is not None:
+        stmt = stmt.where(Tenancy.status == status)
+    if after:
+        stmt = stmt.where(
+            tuple_(Tenancy.created_at, Tenancy.id) < tuple_(literal(after[0]), literal(after[1]))
+        )
+    return [TenancyListRow(*r) for r in await db.execute(stmt)]
+```
+
+- [ ] **Step 6: Write the service**
+
+`backend/app/tenancies/service.py`:
+```python
+import logging
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from uuid import UUID
+
+from sqlalchemy.exc import IntegrityError
+
+from app.access.resources import require_resource, visible_ids
+from app.access.service import audit, grant_membership, invite_member, remove_role_membership
+from app.auth.deps import Ctx
+from app.auth.idp import IdentityProvider
+from app.core.display import display_email, display_name
+from app.core.errors import BadRequest, Conflict, NotFound
+from app.core.media import MediaStore
+from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.listings.media_keys import SIZES, public_key
+from app.properties import repository as property_repo
+from app.properties.address import one_line_address
+from app.properties.service import get_property_for_update
+from app.tenancies import repository as repo
+from app.tenancies.schemas import (
+    TenancyEndIn,
+    TenancyListItem,
+    TenancyOut,
+    TenancyTenantOut,
+    TenancyUpdate,
+    TenantIn,
+)
+
+log = logging.getLogger(__name__)
+
+KIND = "tenancy"
+FROZEN_WHEN_ACTIVE = ("start_date", "end_date", "rent_pence", "rent_frequency")
+OVERLAP_MESSAGE = "This tenancy overlaps another active tenancy on the property"
+
+
+@dataclass(frozen=True)
+class TenantSpec:
+    user_id: UUID | None
+    full_name: str | None  # required when user_id is None
+    email: str | None  # required when user_id is None
+    is_lead: bool
+
+
+@dataclass
+class ActivationResult:
+    """Public photo keys to delete after the commit (listings closed by the activation)."""
+
+    public_keys: list[str] = field(default_factory=list)
+
+
+def specs_from(tenants: list[TenantIn]) -> list[TenantSpec]:
+    return [TenantSpec(t.user_id, t.full_name, t.email, t.is_lead) for t in tenants]
+
+
+async def _audit(ctx: Ctx, action: str, target_id: UUID, **metadata: object) -> None:
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(target_id),
+        metadata=dict(metadata) or None,
+    )
+
+
+async def _check_tenants(ctx: Ctx, tenants: list[TenantSpec]) -> None:
+    if tenants and sum(t.is_lead for t in tenants) != 1:
+        raise BadRequest("Choose exactly one lead tenant")
+    user_ids = [t.user_id for t in tenants if t.user_id is not None]
+    emails = [t.email.lower() for t in tenants if t.user_id is None and t.email]
+    if len(user_ids) != len(set(user_ids)) or len(emails) != len(set(emails)):
+        raise BadRequest("The same person is listed twice")
+    if any(t.user_id is None and not (t.full_name and t.email) for t in tenants):
+        raise BadRequest("A new tenant needs a full name and an email address")
+    members = await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids)
+    if set(user_ids) - members:
+        raise BadRequest("Choose tenants who are members of your agency, or invite them")
+
+
+async def _insert_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> None:
+    for t in tenants:
+        await repo.insert_tenant(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            tenancy_id=tenancy_id,
+            user_id=t.user_id,
+            invite_full_name=None if t.user_id else t.full_name,
+            invite_email=None if t.user_id else t.email,
+            is_lead=t.is_lead,
+        )
+
+
+async def create_draft_tenancy(
+    ctx: Ctx,
+    *,
+    property_id: UUID,
+    start_date: date,
+    end_date: date | None,
+    rent_pence: int,
+    rent_frequency: str,
+    notice_period_days: int,
+    tenants: list[TenantSpec],
+    application_id: UUID | None = None,
+) -> UUID:
+    """Create a draft tenancy with its tenants. Locks the property row; refuses archived ones."""
+    prop = await get_property_for_update(ctx, property_id)
+    if prop.archived_at is not None:
+        raise Conflict("This property is archived")
+    if end_date is not None and end_date <= start_date:
+        raise BadRequest("The end date must be after the start date")
+    await _check_tenants(ctx, tenants)
+    tenancy_id = await repo.insert_tenancy(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        values={
+            "property_id": property_id,
+            "application_id": application_id,
+            "start_date": start_date,
+            "end_date": end_date,
+            "rent_pence": rent_pence,
+            "rent_frequency": rent_frequency,
+            "notice_period_days": notice_period_days,
+        },
+    )
+    await _insert_tenants(ctx, tenancy_id, tenants)
+    await _audit(
+        ctx,
+        "tenancy.create",
+        tenancy_id,
+        property_id=str(property_id),
+        application_id=str(application_id) if application_id else None,
+        tenants=len(tenants),
+    )
+    return tenancy_id
+
+
+async def _locked(ctx: Ctx, tenancy_id: UUID) -> repo.TenancyRow:
+    """Resolver check, then lock the property and the tenancy (always in that order)."""
+    await require_resource(ctx, KIND, tenancy_id)
+    row = await repo.get_tenancy(ctx.db, tenancy_id)
+    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+        raise NotFound(f"{KIND} not found")
+    await get_property_for_update(ctx, row.property_id)
+    locked = await repo.get_tenancy(ctx.db, tenancy_id, for_update=True)
+    if locked is None:  # pragma: no cover - rows are never deleted
+        raise NotFound(f"{KIND} not found")
+    return locked
+
+
+async def update_tenancy(ctx: Ctx, tenancy_id: UUID, body: TenancyUpdate) -> None:
+    row = await _locked(ctx, tenancy_id)
+    sent = body.model_dump(exclude_unset=True)
+    changed = {k: v for k, v in sent.items() if getattr(row, k) != v}
+    if not changed:
+        return
+    if row.status == "ended":
+        raise Conflict("This tenancy has ended and cannot be changed")
+    frozen = sorted(set(changed) & set(FROZEN_WHEN_ACTIVE))
+    if row.status == "active" and frozen:
+        raise Conflict(
+            "Rent, rent frequency, start date and end date cannot change once a tenancy is "
+            "active. End it and create a new tenancy instead."
+        )
+    start = changed.get("start_date", row.start_date)
+    end = changed["end_date"] if "end_date" in changed else row.end_date
+    if end is not None and end <= start:
+        raise BadRequest("The end date must be after the start date")
+    await repo.update_tenancy(ctx.db, tenancy_id, changed)
+    await _audit(ctx, "tenancy.update", tenancy_id, fields=sorted(changed))
+
+
+def _person_key(user_id: UUID | None, email: str | None) -> str:
+    return f"user:{user_id}" if user_id else f"email:{(email or '').lower()}"
+
+
+async def set_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> None:
+    """Draft: replace the whole list. Active: only the lead may change (same people)."""
+    row = await _locked(ctx, tenancy_id)
+    if row.status == "ended":
+        raise Conflict("This tenancy has ended and cannot be changed")
+    if row.status == "draft":
+        await _check_tenants(ctx, tenants)
+        await repo.delete_tenants(ctx.db, tenancy_id)
+        await _insert_tenants(ctx, tenancy_id, tenants)
+        await _audit(ctx, "tenancy.update", tenancy_id, fields=["tenants"])
+        return
+    current = await repo.list_tenants(ctx.db, tenancy_id)
+    by_key = {_person_key(t.user_id, t.invite_email): t for t in current}
+    wanted = {_person_key(t.user_id, t.email): t for t in tenants}
+    if set(by_key) != set(wanted) or sum(t.is_lead for t in tenants) != 1:
+        raise Conflict(
+            "Only the lead tenant can change on an active tenancy. End it and create a new "
+            "tenancy to change who the tenants are."
+        )
+    new_lead = next(by_key[k] for k, t in wanted.items() if t.is_lead)
+    if not new_lead.is_lead:
+        await repo.set_lead(ctx.db, tenancy_id, new_lead.id)
+        await _audit(ctx, "tenancy.update", tenancy_id, fields=["lead_tenant"])
+
+
+def _public_keys(closed: list[repo.ClosedListing]) -> list[str]:
+    return [
+        public_key(c.slug, photo_id, size)
+        for c in closed
+        if c.was_published
+        for photo_id in c.ready_photo_ids
+        for size in SIZES
+    ]
+
+
+async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> ActivationResult:
+    """Validate everything first, then send invites (a refused invite commits its own audit
+    row, so no tenancy writes may happen before the invites), then activate."""
+    row = await _locked(ctx, tenancy_id)
+    if row.status != "draft":
+        raise Conflict("Only a draft tenancy can be activated")
+    prop = await property_repo.get_property(ctx.db, row.property_id)
+    if prop is None or prop.archived_at is not None:
+        raise Conflict("This property is archived")
+    tenants = await repo.list_tenants(ctx.db, tenancy_id)
+    if not tenants or sum(t.is_lead for t in tenants) != 1:
+        raise Conflict("Add at least one tenant and choose a lead tenant before activating")
+    if any(t.erased for t in tenants):
+        raise Conflict("Remove erased people from the tenants before activating")
+    if await repo.active_overlap_exists(
+        ctx.db,
+        property_id=row.property_id,
+        start=row.start_date,
+        end=row.end_date,
+        exclude_id=tenancy_id,
+    ):
+        raise Conflict(OVERLAP_MESSAGE)
+
+    invited = 0
+    seen_users = {t.user_id for t in tenants if t.user_id is not None}
+    for t in tenants:
+        if t.user_id is not None or t.invite_email is None or t.invite_full_name is None:
+            continue
+        member = await invite_member(
+            ctx, idp, email=t.invite_email, full_name=t.invite_full_name, role_key="tenant"
+        )
+        invited += 1
+        if member.user_id in seen_users:
+            # The invited address belongs to someone already listed: keep one row.
+            await repo.delete_tenant(ctx.db, t.id)
+            if t.is_lead:
+                keep = next(x for x in tenants if x.user_id == member.user_id)
+                await repo.set_lead(ctx.db, tenancy_id, keep.id)
+        else:
+            await repo.link_invite(ctx.db, t.id, member.user_id)
+            seen_users.add(member.user_id)
+    granted = 0
+    for t in tenants:
+        if t.user_id is not None:
+            await grant_membership(
+                ctx.db,
+                agency_id=ctx.agency_id,
+                user_id=t.user_id,
+                role_key="tenant",
+                invited_by=ctx.user_id,
+            )
+            granted += 1
+
+    try:
+        async with ctx.db.begin_nested():
+            await repo.mark_active(ctx.db, tenancy_id, ctx.user_id)
+    except IntegrityError as exc:  # pragma: no cover - the locked pre-check above wins
+        if "tenancies_no_overlap" in str(exc.orig):
+            raise Conflict(OVERLAP_MESSAGE) from exc
+        raise
+    closed = await repo.close_open_listings(ctx.db, row.property_id)
+    for c in closed:
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="listing.close",
+            outcome="allowed",
+            target_type="listing",
+            target_id=str(c.id),
+            metadata={"reason": "tenancy_activated", "tenancy_id": str(tenancy_id)},
+        )
+    await _audit(
+        ctx,
+        "tenancy.activate",
+        tenancy_id,
+        invited=invited,
+        granted=granted,
+        closed_listing_ids=[str(c.id) for c in closed],
+    )
+    return ActivationResult(public_keys=_public_keys(closed))
+
+
+async def remove_public_objects(media: MediaStore, keys: list[str]) -> None:
+    """After the commit: delete public photo copies. A failure is logged, never raised."""
+    for key in keys:
+        try:
+            await media.delete(key)
+        except Exception as exc:  # noqa: BLE001 - best effort; the listing is already closed
+            log.error(
+                "public photo delete failed",
+                extra={"fields": {"key": key, "error_type": type(exc).__name__}},
+            )
+
+
+async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
+    row = await _locked(ctx, tenancy_id)
+    if row.status != "active":
+        raise Conflict("Only an active tenancy can be ended")
+    if body.ended_on < row.start_date:
+        raise BadRequest("The end date cannot be before the tenancy started")
+    await repo.mark_ended(ctx.db, tenancy_id, body.ended_on, body.end_reason)
+    removed: list[str] = []
+    for t in await repo.list_tenants(ctx.db, tenancy_id):
+        if t.user_id is None:  # pragma: no cover - activation links every invite row
+            continue
+        if await repo.has_other_active_tenancy(
+            ctx.db, user_id=t.user_id, exclude_tenancy_id=tenancy_id
+        ):
+            continue
+        if await remove_role_membership(
+            ctx.db, agency_id=ctx.agency_id, user_id=t.user_id, role_key="tenant"
+        ):
+            removed.append(str(t.user_id))
+    await _audit(
+        ctx,
+        "tenancy.end",
+        tenancy_id,
+        end_reason=body.end_reason,
+        removed_tenant_memberships=removed,
+    )
+
+
+def _tenant_out(ctx: Ctx, t: repo.TenantRow) -> TenancyTenantOut:
+    show_email = ctx.has("tenancies.manage")
+    if t.user_id is None:
+        name = display_name(t.invite_full_name, erased=t.erased)
+        email = display_email(t.invite_email, erased=t.erased)
+    else:
+        name = display_name(t.user_full_name, erased=t.erased)
+        email = display_email(t.user_email, erased=t.erased)
+    return TenancyTenantOut(
+        id=t.id,
+        user_id=t.user_id,
+        full_name=name,
+        email=email if show_email else None,
+        is_lead=t.is_lead,
+        pending_invite=t.user_id is None,
+    )
+
+
+async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
+    await require_resource(ctx, KIND, tenancy_id)
+    row = await repo.get_tenancy(ctx.db, tenancy_id)
+    prop = await property_repo.get_property(ctx.db, row.property_id) if row else None
+    if row is None or prop is None:  # pragma: no cover - the resolver just saw it
+        raise NotFound(f"{KIND} not found")
+    landlords = await property_repo.list_landlords(ctx.db, row.property_id)
+    return TenancyOut(
+        id=row.id,
+        property_id=row.property_id,
+        property_address=one_line_address(
+            prop.address_line1, prop.address_line2, prop.town, prop.postcode
+        ),
+        property_type=prop.property_type,
+        jurisdiction=prop.jurisdiction,
+        application_id=row.application_id,
+        status=row.status,
+        start_date=row.start_date,
+        end_date=row.end_date,
+        rent_pence=row.rent_pence,
+        rent_frequency=row.rent_frequency,
+        notice_period_days=row.notice_period_days,
+        ended_on=row.ended_on,
+        end_reason=row.end_reason,
+        tenants=[_tenant_out(ctx, t) for t in await repo.list_tenants(ctx.db, tenancy_id)],
+        landlord_names=[display_name(lo.full_name, erased=lo.erased) for lo in landlords],
+        agency_name=ctx.agency_name,
+        can_manage=ctx.has("tenancies.manage"),
+    )
+
+
+def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
+    if not cursor:
+        return None
+    ts, id_ = decode_cursor(cursor)
+    try:
+        return ts, UUID(id_)
+    except ValueError as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
+async def list_tenancies(
+    ctx: Ctx,
+    *,
+    property_id: UUID | None,
+    status: str | None,
+    limit: int,
+    cursor: str | None,
+) -> Page[TenancyListItem]:
+    rows = await repo.list_tenancies(
+        ctx.db,
+        visible=visible_ids(ctx, KIND),
+        property_id=property_id,
+        status=status,
+        limit=limit + 1,
+        after=_cursor(cursor),
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    items = [
+        TenancyListItem(
+            id=r.id,
+            property_id=r.property_id,
+            property_address=r.property_address,
+            status=r.status,
+            start_date=r.start_date,
+            end_date=r.end_date,
+            rent_pence=r.rent_pence,
+            rent_frequency=r.rent_frequency,
+            lead_tenant_name=r.lead_tenant_name,
+        )
+        for r in rows
+    ]
+    return Page[TenancyListItem](items=items, next_cursor=next_cursor)
+```
+
+- [ ] **Step 7: Write the resolver**
+
+`backend/app/tenancies/resolver.py`:
+```python
+from uuid import UUID
+
+from sqlalchemy import Select, or_, select
+
+from app.auth.deps import Ctx
+from app.properties.models import PropertyLandlord
+from app.tenancies.models import Tenancy, TenancyTenant
+
+
+class TenancyResolver:
+    """Agency-wide for `tenancies.manage`; otherwise tenancies the caller is a tenant of, plus
+    tenancies of properties the caller is a landlord of."""
+
+    def visible_ids(self, ctx: Ctx) -> Select[tuple[UUID]] | None:
+        if ctx.has("tenancies.manage"):
+            return None
+        as_tenant = select(TenancyTenant.tenancy_id).where(TenancyTenant.user_id == ctx.user_id)
+        as_landlord = select(PropertyLandlord.property_id).where(
+            PropertyLandlord.user_id == ctx.user_id
+        )
+        return select(Tenancy.id).where(
+            or_(Tenancy.id.in_(as_tenant), Tenancy.property_id.in_(as_landlord))
+        )
+
+    async def can_see(self, ctx: Ctx, resource_id: UUID) -> bool:
+        stmt = select(Tenancy.id).where(Tenancy.id == resource_id)
+        ids = self.visible_ids(ctx)
+        if ids is not None:
+            stmt = stmt.where(Tenancy.id.in_(ids))
+        return (await ctx.db.execute(stmt)).first() is not None
+```
+
+- [ ] **Step 8: Write the router**
+
+`backend/app/tenancies/router.py`:
+```python
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+
+from app.auth.deps import Ctx, require
+from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
+from app.core.ratelimit import rate_limit
+from app.properties.schemas import TenancyStatus
+from app.tenancies import service
+from app.tenancies.schemas import (
+    TenancyEndIn,
+    TenancyIn,
+    TenancyListItem,
+    TenancyOut,
+    TenancyUpdate,
+    TenantsIn,
+)
+
+router = APIRouter(prefix="/api/v1/tenancies", tags=["tenancies"])
+# Activation may send Cognito invites to tenants without an account.
+_invite_limit = Depends(rate_limit("invite", "rate_limit_invite_per_minute"))
+
+
+@router.get("", response_model=Page[TenancyListItem])
+async def list_tenancies(
+    property_id: UUID | None = None,
+    status: TenancyStatus | None = None,
+    limit: int = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    ctx: Ctx = Depends(require("tenancies.view")),
+) -> Page[TenancyListItem]:
+    return await service.list_tenancies(
+        ctx, property_id=property_id, status=status, limit=clamp_limit(limit), cursor=cursor
+    )
+
+
+@router.post("", response_model=TenancyOut, status_code=201)
+async def create_tenancy(
+    body: TenancyIn, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    tenancy_id = await service.create_draft_tenancy(
+        ctx,
+        property_id=body.property_id,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        rent_pence=body.rent_pence,
+        rent_frequency=body.rent_frequency,
+        notice_period_days=body.notice_period_days,
+        tenants=service.specs_from(body.tenants),
+    )
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.get("/{tenancy_id}", response_model=TenancyOut)
+async def get_tenancy(
+    tenancy_id: UUID, ctx: Ctx = Depends(require("tenancies.view"))
+) -> TenancyOut:
+    return await service.get_tenancy_detail(ctx, tenancy_id)
+
+
+@router.patch("/{tenancy_id}", response_model=TenancyOut)
+async def update_tenancy(
+    tenancy_id: UUID, body: TenancyUpdate, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.update_tenancy(ctx, tenancy_id, body)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.put("/{tenancy_id}/tenants", response_model=TenancyOut)
+async def set_tenants(
+    tenancy_id: UUID, body: TenantsIn, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.set_tenants(ctx, tenancy_id, service.specs_from(body.tenants))
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/{tenancy_id}/activate", response_model=TenancyOut, dependencies=[_invite_limit])
+async def activate_tenancy(
+    tenancy_id: UUID, request: Request, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    result = await service.activate(ctx, request.app.state.idp, tenancy_id)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    await service.remove_public_objects(request.app.state.media, result.public_keys)
+    return out
+
+
+@router.post("/{tenancy_id}/end", response_model=TenancyOut)
+async def end_tenancy(
+    tenancy_id: UUID, body: TenancyEndIn, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.end(ctx, tenancy_id, body)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+```
+
+- [ ] **Step 9: Register the router and the `tenancy` resolver**
+
+`backend/app/main.py` (apply these insertions; each anchor line is unique in the file):
+
+Immediately after the line `from app.properties.router import router as properties_router` insert:
+```python
+from app.tenancies.resolver import TenancyResolver
+from app.tenancies.router import router as tenancies_router
+```
+
+Immediately after the line `    register_resolver("property", PropertyResolver())` insert:
+```python
+    app.include_router(tenancies_router)
+    register_resolver("tenancy", TenancyResolver())
+```
+
+- [ ] **Step 10: Run the tests to verify they pass**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_tenancies_api.py`
+Expected: 23 passed.
+
+- [ ] **Step 11: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 12: Commit**
+
+```bash
+git add backend/tests/integration/test_tenancies_api.py backend/app/properties/address.py backend/app/tenancies/schemas.py backend/app/tenancies/repository.py backend/app/tenancies/service.py backend/app/tenancies/resolver.py backend/app/tenancies/router.py backend/app/main.py
+git commit -m "feat(backend): tenancies API with drafts, tenants, activation, ending and per-record access
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task B9: Listings module - CRUD, photos, publish/close, public payload, `listing` resolver
+
+**Depends on:** B3, B6, B7 (wave 4).
+
+**Files:**
+- Create: `backend/app/listings/schemas.py`, `backend/app/listings/repository.py`, `backend/app/listings/service.py`, `backend/app/listings/resolver.py`, `backend/app/listings/router.py`, `backend/app/listings/public_router.py`
+- Modify: `backend/tests/conftest.py`, `backend/app/properties/address.py`, `backend/app/core/config.py`, `backend/app/properties/service.py`, `backend/app/main.py`
+- Test: `backend/tests/integration/test_listings_api.py`, `backend/tests/integration/test_listing_photos_api.py`, `backend/tests/integration/test_public_listings_api.py`
+
+**Interfaces:**
+- Consumes: `get_property_for_update`, `properties.repository.get_property` (B7); `Listing`, `ListingPhoto`, `MAX_PHOTOS_PER_LISTING`, SQL function `published_listing_agency(text)` (B3); `register_resolver`, `require_resource`, `filter_visible` (B4); `MediaStore`, `MediaNotFound`, `get_media`, `process_image`, `InvalidImage`, `MAX_UPLOAD_BYTES`, `ALLOWED_CONTENT_TYPES`, `upload_key`, `private_key`, `public_key`, `public_url`, `SIZES` (B6); `audit`, `require`, `Ctx`, `rate_limit`, `ProblemError`, `Page` (Foundation).
+- Produces:
+  - Routes in the table below.
+  - Setting `rate_limit_public_per_minute` (default 60, per client IP) and `listings.repository.has_published_listing` (used by `archive_property`).
+  - `InvalidPhoto` problem (422, type `invalid-photo`, title "Photo not accepted").
+  - Resolver `"listing"`: agency-wide with `listings.manage` (clarification 4).
+  - Audit actions `listing.create`, `listing.update` (`fields`), `listing.publish` (`photos`), `listing.close` (`previous_status`), `listing.photo_add`, `listing.photo_remove` (`photo_id`).
+  - Module names (signatures as in the code below):
+    - `app.listings.schemas`: `MAX_RENT_PENCE`, `ListingIn`, `ListingUpdate`, `PhotoOut`, `ListingOut`, `PresignedPostOut`, `PhotoUploadOut`, `PhotoOrderIn`, `PublicAgency`, `PublicPhoto`, `PublicListingOut`
+    - `app.listings.repository`: `ListingRow`, `PhotoRow`, `PublicListingRow`, `async get_listing(db: AsyncSession, listing_id: UUID, *, for_update: bool=False) -> ListingRow | None`, `async insert_listing(db: AsyncSession, *, agency_id: UUID, property_id: UUID, slug: str, values: dict[str, Any]) -> UUID`, `async update_listing(db: AsyncSession, listing_id: UUID, values: dict[str, Any]) -> None`, `async has_open_listing(db: AsyncSession, property_id: UUID) -> bool`, `async has_published_listing(db: AsyncSession, property_id: UUID) -> bool`, `async vacant_on(db: AsyncSession, property_id: UUID, day: date) -> bool`, `async list_listings(db: AsyncSession, *, visible: Select[tuple[UUID]] | None, property_id: UUID | None, status: str | None, limit: int, after: tuple[datetime, UUID] | None) -> list[ListingRow]`, `async list_photos(db: AsyncSession, listing_ids: list[UUID]) -> list[PhotoRow]`, `async get_photo(db: AsyncSession, listing_id: UUID, photo_id: UUID, *, for_update: bool=False) -> PhotoRow | None`, `async count_live_photos(db: AsyncSession, listing_id: UUID) -> int`, `async insert_photo(db: AsyncSession, *, agency_id: UUID, listing_id: UUID) -> UUID`, `async set_photo_ready(db: AsyncSession, photo_id: UUID, width: int, height: int) -> None`, `async set_photo_rejected(db: AsyncSession, photo_id: UUID) -> None`, `async set_photo_position(db: AsyncSession, photo_id: UUID, position: int) -> None`, `async delete_photo(db: AsyncSession, photo_id: UUID) -> None`, `async published_listing_agency(db: AsyncSession, slug: str) -> UUID | None`, `async get_public_listing(db: AsyncSession, slug: str) -> PublicListingRow | None`
+    - `app.listings.service`: `KIND`, `SLUG_ALPHABET`, `SLUG_LENGTH`, `WEBP`, `InvalidPhoto`, `new_slug() -> str`, `postcode_district(postcode: str) -> str`, `async create_listing(ctx: Ctx, property_id: UUID, body: ListingIn) -> UUID`, `async update_listing(ctx: Ctx, listing_id: UUID, body: ListingUpdate) -> None`, `public_keys_for(slug: str, photo_ids: list[UUID]) -> list[str]`, `async publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None`, `async close(ctx: Ctx, listing_id: UUID) -> list[str]`, `async start_photo_upload(ctx: Ctx, media: MediaStore, listing_id: UUID) -> PhotoUploadOut`, `async complete_photo(ctx: Ctx, media: MediaStore, listing_id: UUID, photo_id: UUID) -> PhotoOut`, `async reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> None`, `async delete_photo(ctx: Ctx, listing_id: UUID, photo_id: UUID) -> list[str]`, `async delete_objects(media: MediaStore, keys: list[str]) -> None`, `async get_listing_detail(ctx: Ctx, media: MediaStore, listing_id: UUID) -> ListingOut`, `async list_listings(ctx: Ctx, media: MediaStore, *, property_id: UUID | None, status: str | None, limit: int, cursor: str | None) -> Page[ListingOut]`, `to_public(row: repo.PublicListingRow, photos: list[repo.PhotoRow], base_url: str) -> PublicListingOut`
+    - `app.listings.resolver`: `ListingResolver`
+    - `app.listings.router`: `async list_listings(property_id: UUID | None=None, status: ListingStatus | None=None, limit: int=DEFAULT_LIMIT, cursor: str | None=None, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> Page[ListingOut]`, `async create_listing(property_id: UUID, body: ListingIn, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> ListingOut`, `async get_listing(listing_id: UUID, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> ListingOut`, `async update_listing(listing_id: UUID, body: ListingUpdate, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> ListingOut`, `async publish_listing(listing_id: UUID, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(get_media)) -> ListingOut`, `async close_listing(listing_id: UUID, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> ListingOut`, `async start_photo_upload(listing_id: UUID, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(get_media)) -> PhotoUploadOut`, `async complete_photo(listing_id: UUID, photo_id: UUID, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(get_media)) -> PhotoOut`, `async reorder_photos(listing_id: UUID, body: PhotoOrderIn, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> ListingOut`, `async delete_photo(listing_id: UUID, photo_id: UUID, ctx: Ctx=Depends(_manage), media: MediaStore=Depends(_media)) -> Response`
+    - `app.listings.public_router`: `SLUG`, `CACHE_CONTROL`, `async get_public_listing(slug: str, request: Request, response: Response, db: AsyncSession=Depends(get_db)) -> PublicListingOut`
+
+| Method | Path | Permission | Response |
+|---|---|---|---|
+| GET | `/api/v1/listings?property_id=&status=&limit=&cursor=` | `listings.manage` | `Page[ListingOut]` |
+| POST | `/api/v1/properties/{property_id}/listing` | `listings.manage` | 201 `ListingOut` |
+| GET | `/api/v1/listings/{listing_id}` | `listings.manage` | `ListingOut` |
+| PATCH | `/api/v1/listings/{listing_id}` | `listings.manage` | `ListingOut` |
+| POST | `/api/v1/listings/{listing_id}/publish` | `listings.manage` | `ListingOut` |
+| POST | `/api/v1/listings/{listing_id}/close` | `listings.manage` | `ListingOut` |
+| POST | `/api/v1/listings/{listing_id}/photos` | `listings.manage` | 201 `PhotoUploadOut` |
+| POST | `/api/v1/listings/{listing_id}/photos/{photo_id}/complete` | `listings.manage` | `PhotoOut` (422 `invalid-photo`) |
+| PUT | `/api/v1/listings/{listing_id}/photos/order` | `listings.manage` | `ListingOut` |
+| DELETE | `/api/v1/listings/{listing_id}/photos/{photo_id}` | `listings.manage` | 204 |
+| GET | `/api/v1/public/listings/{slug}` | none (public rate limit) | `PublicListingOut`, `Cache-Control: public, max-age=60` |
+
+Rules implemented here. One open (draft or published) listing per property, none on an archived property (409). Slugs are 12 random letters and digits. A closed listing is read-only. Publishing needs a draft, a non-archived property, at least one ready photo and a property that is vacant on `available_from` (no active tenancy covering that day); the same vacancy rule applies when a published listing's `available_from` changes. Photo upload: `POST .../photos` creates a pending row (20 per listing, rejected photos excluded) and returns a presigned POST for `uploads/{agency}/{photo}`; `complete` reads the upload, runs `process_image` in a worker thread, stores both WebP sizes under the private prefix, deletes the upload and marks the photo ready; when the listing is already published it also copies both sizes to the public prefix. A missing upload (`MediaNotFound`) or an image Pillow refuses marks the photo rejected (committed) and answers 422 `invalid-photo`, so the client uploads again. Publishing copies every ready photo to `public/{slug}/...` before the commit; closing, deleting a photo and tenancy activation delete the public copies after the commit (best effort, logged on failure). A published listing cannot lose its last ready photo (409). Reordering must list every non-rejected photo exactly once (400); rejected photos keep later positions. The public endpoint answers 404 for a malformed slug, an unknown slug and any listing that is not published, finds the agency through the `SECURITY DEFINER` function, then reads under that agency's scope; its payload is exactly `PublicListingOut` (no address, no ids, no landlord). Archiving a property with a published listing is refused (409).
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/integration/test_listings_api.py`:
+```python
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import bearer_for_role, login_with_role
+from tests.factories import (
+    audit_rows,
+    create_agency,
+    create_landlord_link,
+    create_listing,
+    create_listing_photo,
+    create_property,
+    create_tenancy,
+    random_slug,
+)
+from tests.fakes import FakeIdentityProvider, FakeMediaStore
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+AVAILABLE = date(2027, 1, 15)
+
+
+@pytest.fixture
+async def staff(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> dict[str, Any]:
+    me = await login_with_role(client, cognito, idp, migrator_engine, "agency_staff")
+    me["h"] = {"X-CSRF-Token": me["csrf"]}
+    return me
+
+
+def _body(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "headline": "Bright two-bed flat near the river",
+        "description": "A bright flat with a balcony.",
+        "area_label": "Canary Wharf",
+        "rent_pence": 145000,
+        "rent_frequency": "monthly",
+        "available_from": AVAILABLE.isoformat(),
+        "accepting_applications": True,
+    }
+    body.update(overrides)
+    return body
+
+
+async def _status(engine: AsyncEngine, listing: UUID) -> str:
+    async with engine.connect() as conn:
+        status: str = (
+            await conn.execute(text("SELECT status FROM listings WHERE id = :l"), {"l": listing})
+        ).scalar_one()
+    return status
+
+
+async def test_create_get_and_update(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency, address_line1="15 Alder Court")
+    r = await client.post(f"/api/v1/properties/{prop}/listing", headers=staff["h"], json=_body())
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "draft" and body["photos"] == []
+    assert len(body["slug"]) == 12 and body["slug"].isalnum()
+    assert body["apply_path"] == f"/apply/{body['slug']}"
+    assert body["property_address"] == "15 Alder Court, London E14 5AB"
+    created = (await audit_rows(migrator_engine, agency, "listing.create"))[-1]
+    assert created["metadata"] == {"property_id": str(prop)}
+
+    r = await client.patch(
+        f"/api/v1/listings/{body['id']}",
+        headers=staff["h"],
+        json={"headline": "  New headline  ", "rent_pence": 150000},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["headline"], r.json()["rent_pence"]) == ("New headline", 150000)
+    upd = (await audit_rows(migrator_engine, agency, "listing.update"))[-1]
+    assert upd["metadata"] == {"fields": ["headline", "rent_pence"]}
+    assert (await client.get(f"/api/v1/listings/{body['id']}")).json()["headline"] == "New headline"
+    bad = await client.patch(
+        f"/api/v1/listings/{body['id']}", headers=staff["h"], json={"headline": None}
+    )
+    assert bad.status_code == 422
+
+
+@pytest.mark.parametrize("case", ["open_listing", "archived", "too_long", "zero_rent"])
+async def test_create_refusals(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine, case: str
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency, archived=case == "archived")
+    body = _body()
+    if case == "open_listing":
+        await create_listing(migrator_engine, agency, prop)
+    elif case == "too_long":
+        body["headline"] = "x" * 121
+    elif case == "zero_rent":
+        body["rent_pence"] = 0
+    r = await client.post(f"/api/v1/properties/{prop}/listing", headers=staff["h"], json=body)
+    expected = {"open_listing": 409, "archived": 409, "too_long": 422, "zero_rent": 422}[case]
+    assert r.status_code == expected
+
+
+async def test_publish_requires_photo_and_vacancy_and_copies_to_public(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    slug = random_slug()
+    listing = await create_listing(
+        migrator_engine, agency, prop, slug=slug, available_from=AVAILABLE
+    )
+    no_photo = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert no_photo.status_code == 409 and "photo" in no_photo.json()["detail"]
+    await create_listing_photo(migrator_engine, agency, listing, status="pending")
+    still = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert still.status_code == 409  # pending photos do not count
+    photo = await create_listing_photo(migrator_engine, agency, listing, position=1)
+    for size in ("large", "thumb"):
+        await media.put(f"private/{agency}/{listing}/{photo}/{size}.webp", b"img", "image/webp")
+
+    # An active tenancy covering the available-from date blocks publishing...
+    tenancy_end = AVAILABLE + timedelta(days=10)
+    await create_tenancy(
+        migrator_engine,
+        agency,
+        prop,
+        status="active",
+        start_date=date(2026, 1, 1),
+        end_date=tenancy_end,
+    )
+    let = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert let.status_code == 409 and "let" in let.json()["detail"]
+    # ...but one ending before it does not.
+    await client.patch(
+        f"/api/v1/listings/{listing}",
+        headers=staff["h"],
+        json={"available_from": (tenancy_end + timedelta(days=1)).isoformat()},
+    )
+    r = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "published" and r.json()["published_at"]
+    assert media.keys("public/") == {
+        f"public/{slug}/{photo}/large.webp",
+        f"public/{slug}/{photo}/thumb.webp",
+    }
+    pub = (await audit_rows(migrator_engine, agency, "listing.publish"))[-1]
+    assert pub["metadata"] == {"photos": 1}
+    again = await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    assert again.status_code == 409
+    # Moving a published listing onto a let date is refused.
+    moved = await client.patch(
+        f"/api/v1/listings/{listing}",
+        headers=staff["h"],
+        json={"available_from": AVAILABLE.isoformat()},
+    )
+    assert moved.status_code == 409
+
+
+async def test_close_removes_public_copies_and_blocks_changes(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    slug = random_slug()
+    listing = await create_listing(migrator_engine, agency, prop, status="published", slug=slug)
+    photo = await create_listing_photo(migrator_engine, agency, listing)
+    for size in ("large", "thumb"):
+        await media.put(f"public/{slug}/{photo}/{size}.webp", b"img", "image/webp")
+        await media.put(f"private/{agency}/{listing}/{photo}/{size}.webp", b"img", "image/webp")
+    r = await client.post(f"/api/v1/listings/{listing}/close", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "closed" and r.json()["accepting_applications"] is False
+    assert media.keys("public/") == set()
+    assert len(media.keys("private/")) == 2  # private copies stay for the record
+    closed = (await audit_rows(migrator_engine, agency, "listing.close"))[-1]
+    assert closed["metadata"] == {"previous_status": "published"}
+    assert (
+        await client.post(f"/api/v1/listings/{listing}/close", headers=staff["h"])
+    ).status_code == 409
+    assert (
+        await client.post(f"/api/v1/listings/{listing}/publish", headers=staff["h"])
+    ).status_code == 409
+    patch = await client.patch(
+        f"/api/v1/listings/{listing}", headers=staff["h"], json={"headline": "x"}
+    )
+    assert patch.status_code == 409
+    # A new listing can now be created for the property.
+    new = await client.post(f"/api/v1/properties/{prop}/listing", headers=staff["h"], json=_body())
+    assert new.status_code == 201
+
+
+async def test_archive_refused_while_a_listing_is_published(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    listing = await create_listing(migrator_engine, agency, prop, status="published")
+    r = await client.post(f"/api/v1/properties/{prop}/archive", headers=staff["h"])
+    assert r.status_code == 409 and "listing" in r.json()["detail"]
+    await client.post(f"/api/v1/listings/{listing}/close", headers=staff["h"])
+    assert (
+        await client.post(f"/api/v1/properties/{prop}/archive", headers=staff["h"])
+    ).status_code == 200
+
+
+async def test_list_filters_and_paging(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    closed = [
+        await create_listing(migrator_engine, agency, prop, status="closed") for _ in range(2)
+    ]
+    open_ = await create_listing(migrator_engine, agency, prop)
+    await create_listing_photo(migrator_engine, agency, open_)
+    page = (await client.get(f"/api/v1/listings?property_id={prop}&limit=2")).json()
+    assert len(page["items"]) == 2 and page["next_cursor"]
+    rest = (
+        await client.get(
+            f"/api/v1/listings?property_id={prop}&limit=2&cursor={page['next_cursor']}"
+        )
+    ).json()
+    ids = {i["id"] for i in page["items"] + rest["items"]}
+    assert ids == {str(open_), *map(str, closed)}
+    drafts = (await client.get(f"/api/v1/listings?property_id={prop}&status=draft")).json()["items"]
+    assert [d["id"] for d in drafts] == [str(open_)]
+    photo = drafts[0]["photos"][0]
+    assert photo["status"] == "ready" and photo["thumb_url"].startswith(
+        "https://media.test/get/private/"
+    )
+
+
+async def test_roles_without_listings_manage_are_denied_and_audited(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord")
+    agency = landlord["agency"]
+    prop = await create_property(migrator_engine, agency)
+    await create_landlord_link(migrator_engine, agency, prop, landlord["user"])
+    listing = await create_listing(migrator_engine, agency, prop)
+    h = landlord["headers"]
+    assert (await client.get("/api/v1/listings", headers=h)).status_code == 403
+    assert (await client.get(f"/api/v1/listings/{listing}", headers=h)).status_code == 403
+    r = await client.post(f"/api/v1/properties/{prop}/listing", headers=h, json=_body())
+    assert r.status_code == 403
+    denied = await audit_rows(migrator_engine, agency, "permission.listings.manage")
+    assert len(denied) == 3 and {d["outcome"] for d in denied} == {"denied"}
+
+
+async def test_other_agency_listing_is_not_found_and_unchanged(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    other = await create_agency(migrator_engine)
+    prop = await create_property(migrator_engine, other)
+    listing = await create_listing(migrator_engine, other, prop)
+    photo = await create_listing_photo(migrator_engine, other, listing)
+    h = staff["h"]
+    responses = [
+        await client.get(f"/api/v1/listings/{listing}"),
+        await client.patch(f"/api/v1/listings/{listing}", headers=h, json={"headline": "x"}),
+        await client.post(f"/api/v1/listings/{listing}/publish", headers=h),
+        await client.post(f"/api/v1/listings/{listing}/close", headers=h),
+        await client.post(f"/api/v1/listings/{listing}/photos", headers=h),
+        await client.post(f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=h),
+        await client.put(
+            f"/api/v1/listings/{listing}/photos/order", headers=h, json={"photo_ids": [str(photo)]}
+        ),
+        await client.delete(f"/api/v1/listings/{listing}/photos/{photo}", headers=h),
+        await client.post(f"/api/v1/properties/{prop}/listing", headers=h, json=_body()),
+        await client.get(f"/api/v1/listings/{uuid4()}"),
+    ]
+    assert [r.status_code for r in responses] == [404] * len(responses)
+    listed = (await client.get(f"/api/v1/listings?property_id={prop}")).json()["items"]
+    assert listed == []
+    assert await _status(migrator_engine, listing) == "draft"
+
+
+async def test_bearer_staff_creates_and_lists(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+    prop = await create_property(migrator_engine, staff["agency"])
+    r = await client.post(
+        f"/api/v1/properties/{prop}/listing", headers=staff["headers"], json=_body()
+    )
+    assert r.status_code == 201
+    items = (await client.get("/api/v1/listings", headers=staff["headers"])).json()["items"]
+    assert [i["id"] for i in items] == [r.json()["id"]]
+```
+
+`backend/tests/integration/test_listing_photos_api.py`:
+```python
+from io import BytesIO
+from typing import Any
+from uuid import UUID
+
+import pytest
+from httpx import AsyncClient
+from PIL import Image
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.images import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES
+from tests.auth_helpers import login_with_role
+from tests.factories import (
+    audit_rows,
+    create_listing,
+    create_listing_photo,
+    create_property,
+    random_slug,
+)
+from tests.fakes import FakeIdentityProvider, FakeMediaStore
+from tests.image_factory import has_gps, image_bytes, jpeg_with_gps_and_orientation
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+async def staff(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> dict[str, Any]:
+    me = await login_with_role(client, cognito, idp, migrator_engine, "agency_staff")
+    me["h"] = {"X-CSRF-Token": me["csrf"]}
+    return me
+
+
+async def _listing(engine: AsyncEngine, agency: UUID, **kw: Any) -> UUID:
+    return await create_listing(engine, agency, await create_property(engine, agency), **kw)
+
+
+async def _photo_status(engine: AsyncEngine, photo: UUID) -> str | None:
+    async with engine.connect() as conn:
+        status: str | None = (
+            await conn.execute(
+                text("SELECT status FROM listing_photos WHERE id = :p"), {"p": photo}
+            )
+        ).scalar_one_or_none()
+    return status
+
+
+async def _start(client: AsyncClient, staff: dict[str, Any], listing: UUID) -> dict[str, Any]:
+    r = await client.post(f"/api/v1/listings/{listing}/photos", headers=staff["h"])
+    assert r.status_code == 201, r.text
+    body: dict[str, Any] = r.json()
+    return body
+
+
+async def test_upload_pipeline_strips_metadata_and_keeps_keys_server_side(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency)
+    start = await _start(client, staff, listing)
+    photo = start["photo_id"]
+    key = f"uploads/{agency}/{photo}"
+    assert start["upload"]["fields"]["key"] == key
+    assert media.posts == [(key, MAX_UPLOAD_BYTES, ALLOWED_CONTENT_TYPES, 300)]
+
+    await media.put(key, jpeg_with_gps_and_orientation(200, 100), "image/jpeg")
+    r = await client.post(f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    out = r.json()
+    # Orientation 6 rotates the 200x100 image to 100x200.
+    assert (out["status"], out["width"], out["height"]) == ("ready", 100, 200)
+    assert out["thumb_url"].startswith(
+        f"https://media.test/get/private/{agency}/{listing}/{photo}/"
+    )
+    assert media.keys() == {
+        f"private/{agency}/{listing}/{photo}/large.webp",
+        f"private/{agency}/{listing}/{photo}/thumb.webp",
+    }
+    large = media.objects[f"private/{agency}/{listing}/{photo}/large.webp"]
+    assert large[1] == "image/webp" and not has_gps(large[0])
+    with Image.open(BytesIO(large[0])) as im:
+        assert im.format == "WEBP" and not im.getexif()
+    added = (await audit_rows(migrator_engine, agency, "listing.photo_add"))[-1]
+    assert added["metadata"] == {"photo_id": photo}
+    again = await client.post(
+        f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["h"]
+    )
+    assert again.status_code == 409
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        (b"%PDF-1.4 not an image", "JPEG, PNG or WebP"),
+        # 48 megapixels: over the 40 MP decompression-bomb limit.
+        (image_bytes(8000, 6000, fmt="PNG", mode="1"), "JPEG, PNG or WebP"),
+        (None, "Upload it again"),
+    ],
+    ids=["not_an_image", "too_many_pixels", "never_uploaded"],
+)
+async def test_invalid_or_missing_upload_is_rejected_with_422(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+    payload: bytes | None,
+    message: str,
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency)
+    photo = (await _start(client, staff, listing))["photo_id"]
+    if payload is not None:
+        await media.put(f"uploads/{agency}/{photo}", payload, "image/png")
+    r = await client.post(f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["h"])
+    assert r.status_code == 422
+    assert r.json()["type"] == "invalid-photo" and message in r.json()["detail"]
+    assert await _photo_status(migrator_engine, UUID(photo)) == "rejected"
+    assert media.keys() == set()
+
+
+async def test_photo_completed_on_a_published_listing_goes_public(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    slug = random_slug()
+    listing = await _listing(migrator_engine, agency, status="published", slug=slug)
+    photo = (await _start(client, staff, listing))["photo_id"]
+    await media.put(f"uploads/{agency}/{photo}", image_bytes(), "image/jpeg")
+    r = await client.post(f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["h"])
+    assert r.status_code == 200
+    assert media.keys("public/") == {
+        f"public/{slug}/{photo}/large.webp",
+        f"public/{slug}/{photo}/thumb.webp",
+    }
+
+
+async def test_photo_limit_and_closed_listing(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    listing = await _listing(migrator_engine, agency)
+    for position in range(20):
+        await create_listing_photo(migrator_engine, agency, listing, position=position)
+    full = await client.post(f"/api/v1/listings/{listing}/photos", headers=staff["h"])
+    assert full.status_code == 409 and "20" in full.json()["detail"]
+    closed = await _listing(migrator_engine, agency, status="closed")
+    r = await client.post(f"/api/v1/listings/{closed}/photos", headers=staff["h"])
+    assert r.status_code == 409
+
+
+async def test_reorder_and_delete(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    media: FakeMediaStore,
+) -> None:
+    agency = staff["agency"]
+    slug = random_slug()
+    listing = await _listing(migrator_engine, agency, status="published", slug=slug)
+    a = await create_listing_photo(migrator_engine, agency, listing, position=0)
+    b = await create_listing_photo(migrator_engine, agency, listing, position=1)
+    rejected = await create_listing_photo(
+        migrator_engine, agency, listing, position=2, status="rejected"
+    )
+    r = await client.put(
+        f"/api/v1/listings/{listing}/photos/order",
+        headers=staff["h"],
+        json={"photo_ids": [str(b), str(a)]},
+    )
+    assert r.status_code == 200, r.text
+    assert [(p["id"], p["position"]) for p in r.json()["photos"]] == [
+        (str(b), 0),
+        (str(a), 1),
+        (str(rejected), 2),
+    ]
+    partial = await client.put(
+        f"/api/v1/listings/{listing}/photos/order", headers=staff["h"], json={"photo_ids": [str(a)]}
+    )
+    assert partial.status_code == 400
+
+    for size in ("large", "thumb"):
+        await media.put(f"public/{slug}/{a}/{size}.webp", b"x", "image/webp")
+        await media.put(f"private/{agency}/{listing}/{a}/{size}.webp", b"x", "image/webp")
+    d = await client.delete(f"/api/v1/listings/{listing}/photos/{a}", headers=staff["h"])
+    assert d.status_code == 204
+    assert media.keys() == set() and await _photo_status(migrator_engine, a) is None
+    removed = (await audit_rows(migrator_engine, agency, "listing.photo_remove"))[-1]
+    assert removed["metadata"] == {"photo_id": str(a)}
+    last = await client.delete(f"/api/v1/listings/{listing}/photos/{b}", headers=staff["h"])
+    assert last.status_code == 409  # a published listing keeps at least one photo
+    assert (
+        await client.delete(f"/api/v1/listings/{listing}/photos/{a}", headers=staff["h"])
+    ).status_code == 404
+
+
+async def test_photo_endpoints_answer_503_without_a_bucket(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine, settings: Any
+) -> None:
+    listing = await _listing(migrator_engine, staff["agency"])
+    settings.media_bucket = ""
+    r = await client.post(f"/api/v1/listings/{listing}/photos", headers=staff["h"])
+    assert r.status_code == 503
+    assert (await client.get(f"/api/v1/listings/{listing}")).status_code == 200
+```
+
+`backend/tests/integration/test_public_listings_api.py`:
+```python
+from collections.abc import Iterator
+from typing import Any
+from uuid import uuid4
+
+import boto3
+import pytest
+from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
+from moto import mock_aws
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.config import Settings
+from app.core.media import S3MediaStore
+from app.listings.schemas import PublicListingOut
+from app.main import create_app
+from tests.auth_helpers import login_with_role
+from tests.factories import (
+    create_agency,
+    create_listing,
+    create_listing_photo,
+    create_property,
+    random_slug,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+SPEC_FIELDS = {
+    "slug",
+    "agency",
+    "headline",
+    "description",
+    "area_label",
+    "postcode_district",
+    "property_type",
+    "bedrooms",
+    "bathrooms",
+    "furnishing",
+    "rent_pence",
+    "rent_frequency",
+    "available_from",
+    "accepting_applications",
+    "photos",
+}
+
+
+def test_public_model_has_exactly_the_spec_fields() -> None:
+    assert set(PublicListingOut.model_fields) == SPEC_FIELDS
+    assert PublicListingOut.model_config.get("extra") == "forbid"
+
+
+async def test_published_listing_payload(client: AsyncClient, migrator_engine: AsyncEngine) -> None:
+    agency = await create_agency(migrator_engine, "Example Lettings", "example-lettings")
+    prop = await create_property(
+        migrator_engine,
+        agency,
+        address_line1="Flat 3, 12 Secret Street",
+        postcode="E14 5AB",
+        reference="INTERNAL-9",
+    )
+    slug = random_slug()
+    listing = await create_listing(migrator_engine, agency, prop, status="published", slug=slug)
+    second = await create_listing_photo(
+        migrator_engine, agency, listing, position=1, width=800, height=600
+    )
+    first = await create_listing_photo(migrator_engine, agency, listing, position=0)
+    await create_listing_photo(migrator_engine, agency, listing, position=2, status="pending")
+
+    r = await client.get(f"/api/v1/public/listings/{slug}")  # no session at all
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "public, max-age=60"
+    body = r.json()
+    assert set(body) == SPEC_FIELDS
+    assert body["agency"] == {"name": "Example Lettings", "slug": "example-lettings"}
+    assert body["postcode_district"] == "E14"
+    assert body["photos"] == [
+        {
+            "large_url": f"https://media.test/media/{slug}/{first}/large.webp",
+            "thumb_url": f"https://media.test/media/{slug}/{first}/thumb.webp",
+            "width": 1600,
+            "height": 1067,
+        },
+        {
+            "large_url": f"https://media.test/media/{slug}/{second}/large.webp",
+            "thumb_url": f"https://media.test/media/{slug}/{second}/thumb.webp",
+            "width": 800,
+            "height": 600,
+        },
+    ]
+    text_body = r.text
+    for private in ("Secret Street", "INTERNAL-9", "5AB", str(prop), str(agency)):
+        assert private not in text_body
+
+
+@pytest.mark.parametrize("status", ["draft", "closed"])
+async def test_unpublished_or_unknown_slug_is_404(
+    client: AsyncClient, migrator_engine: AsyncEngine, status: str
+) -> None:
+    agency = await create_agency(migrator_engine)
+    slug = random_slug()
+    await create_listing(
+        migrator_engine,
+        agency,
+        await create_property(migrator_engine, agency),
+        status=status,
+        slug=slug,
+    )
+    assert (await client.get(f"/api/v1/public/listings/{slug}")).status_code == 404
+    assert (await client.get("/api/v1/public/listings/NoSuchSlug12")).status_code == 404
+    assert (await client.get("/api/v1/public/listings/bad-slug!")).status_code == 404
+
+
+async def test_public_listing_is_rate_limited_per_ip(
+    app: Any, client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    app.state.settings.rate_limit_public_per_minute = 2
+    app.state.settings.trusted_proxy_hops = 1
+    ip = {"X-Forwarded-For": f"203.0.113.{uuid4().int % 250}"}  # a fresh client address
+    url = "/api/v1/public/listings/NoSuchSlug99"
+    codes = [(await client.get(url, headers=ip)).status_code for _ in range(3)]
+    assert codes == [404, 404, 429]
+
+
+@pytest.fixture
+def moto_media(settings: Settings) -> Iterator[S3MediaStore]:
+    with mock_aws():
+        s3 = boto3.client("s3", region_name="eu-west-2")
+        s3.create_bucket(
+            Bucket=settings.media_bucket,
+            CreateBucketConfiguration={"LocationConstraint": "eu-west-2"},
+        )
+        yield S3MediaStore(settings, client=s3)
+
+
+async def test_publish_and_close_with_moto_s3(
+    settings: Settings,
+    idp: FakeIdentityProvider,
+    cognito: FakeCognito,
+    moto_media: S3MediaStore,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """The same flow against an S3 API (moto): public copies appear on publish, go on close."""
+    app = create_app(settings, idp=idp, http_transport=cognito.transport(), media=moto_media)
+    async with LifespanManager(app) as manager:
+        async with AsyncClient(
+            transport=ASGITransport(app=manager.app), base_url="http://test"
+        ) as c:
+            me = await login_with_role(c, cognito, idp, migrator_engine, "agency_staff")
+            h = {"X-CSRF-Token": me["csrf"]}
+            agency = me["agency"]
+            slug = random_slug()
+            listing = await create_listing(
+                migrator_engine,
+                agency,
+                await create_property(migrator_engine, agency),
+                slug=slug,
+            )
+            photo = await create_listing_photo(migrator_engine, agency, listing)
+            for size in ("large", "thumb"):
+                await moto_media.put(
+                    f"private/{agency}/{listing}/{photo}/{size}.webp", b"w", "image/webp"
+                )
+            assert (
+                await c.post(f"/api/v1/listings/{listing}/publish", headers=h)
+            ).status_code == 200
+            assert await moto_media.get(f"public/{slug}/{photo}/large.webp") == b"w"
+            assert (await c.get(f"/api/v1/public/listings/{slug}")).status_code == 200
+            assert (await c.post(f"/api/v1/listings/{listing}/close", headers=h)).status_code == 200
+            assert (await c.get(f"/api/v1/public/listings/{slug}")).status_code == 404
+    s3: Any = moto_media._client
+    keys = {o["Key"] for o in s3.list_objects_v2(Bucket=settings.media_bucket).get("Contents", [])}
+    assert keys == {
+        f"private/{agency}/{listing}/{photo}/large.webp",
+        f"private/{agency}/{listing}/{photo}/thumb.webp",
+    }
+```
+
+`backend/tests/conftest.py` (apply this change):
+```diff
+--- a/backend/tests/conftest.py
++++ b/backend/tests/conftest.py
+@@ -76,6 +76,7 @@
+         cognito_domain="https://auth.test",
+         rate_limit_auth_per_minute=10_000,
+         rate_limit_invite_per_minute=10_000,
++        rate_limit_public_per_minute=10_000,
+         media_bucket="test-media",
+         media_public_base_url="https://media.test/media",
+     )
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_listings_api.py tests/integration/test_listing_photos_api.py tests/integration/test_public_listings_api.py`
+Expected: FAIL - `test_public_listings_api.py` fails to import `app.listings.schemas` (`ModuleNotFoundError`), and the other two files get 404 from the missing routes.
+
+- [ ] **Step 3: Add the shared one-line address helper**
+
+B8 creates the same file with identical content (B8 and B9 run in parallel in wave 4). Whichever lands second sees no diff.
+
+`backend/app/properties/address.py` (apply this change):
+```diff
+
+```
+
+- [ ] **Step 4: Add the public rate-limit setting**
+
+`backend/app/core/config.py` (apply this change):
+```diff
+--- a/backend/app/core/config.py
++++ b/backend/app/core/config.py
+@@ -34,6 +34,7 @@
+ 
+     rate_limit_auth_per_minute: int = Field(30, ge=1)
+     rate_limit_invite_per_minute: int = Field(20, ge=1)
++    rate_limit_public_per_minute: int = Field(60, ge=1)  # public listing payload, per IP
+ 
+     # Number of trusted proxies appending to X-Forwarded-For (CloudFront + ALB = 2).
+     trusted_proxy_hops: int = Field(0, ge=0)
+```
+
+- [ ] **Step 5: Write the schemas**
+
+`backend/app/listings/schemas.py`:
+```python
+from datetime import date, datetime
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.properties.schemas import Furnishing, PropertyType, RentFrequency
+
+ListingStatus = Literal["draft", "published", "closed"]
+PhotoStatus = Literal["pending", "ready", "rejected"]
+MAX_RENT_PENCE = 100_000_000
+
+
+class ListingIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    headline: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=5000)
+    area_label: str = Field(min_length=1, max_length=80)
+    rent_pence: int = Field(gt=0, le=MAX_RENT_PENCE)
+    rent_frequency: RentFrequency
+    available_from: date
+    accepting_applications: bool = True
+
+
+class ListingUpdate(BaseModel):
+    """Only the fields sent are changed; none of them may be null."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    headline: str | None = Field(None, min_length=1, max_length=120)
+    description: str | None = Field(None, min_length=1, max_length=5000)
+    area_label: str | None = Field(None, min_length=1, max_length=80)
+    rent_pence: int | None = Field(None, gt=0, le=MAX_RENT_PENCE)
+    rent_frequency: RentFrequency | None = None
+    available_from: date | None = None
+    accepting_applications: bool | None = None
+
+    @model_validator(mode="after")
+    def _not_null(self) -> Self:
+        nulled = [f for f in self.model_fields_set if getattr(self, f) is None]
+        if nulled:
+            raise ValueError(f"These fields cannot be empty: {', '.join(sorted(nulled))}")
+        return self
+
+
+class PhotoOut(BaseModel):
+    id: UUID
+    position: int
+    status: PhotoStatus
+    width: int | None
+    height: int | None
+    thumb_url: str | None  # presigned private URLs (5 minutes), null unless ready
+    large_url: str | None
+
+
+class ListingOut(BaseModel):
+    id: UUID
+    property_id: UUID
+    property_address: str
+    slug: str
+    status: ListingStatus
+    headline: str
+    description: str
+    area_label: str
+    rent_pence: int
+    rent_frequency: RentFrequency
+    available_from: date
+    accepting_applications: bool
+    published_at: datetime | None
+    closed_at: datetime | None
+    photos: list[PhotoOut]
+    apply_path: str
+
+
+class PresignedPostOut(BaseModel):
+    url: str
+    fields: dict[str, str]
+
+
+class PhotoUploadOut(BaseModel):
+    photo_id: UUID
+    upload: PresignedPostOut
+
+
+class PhotoOrderIn(BaseModel):
+    photo_ids: list[UUID] = Field(max_length=20)
+
+
+class PublicAgency(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str
+    slug: str
+
+
+class PublicPhoto(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    large_url: str
+    thumb_url: str
+    width: int
+    height: int
+
+
+class PublicListingOut(BaseModel):
+    """Spec section 8, exactly. Never add address, landlord, tenant or internal fields."""
+
+    model_config = ConfigDict(extra="forbid")
+    slug: str
+    agency: PublicAgency
+    headline: str
+    description: str
+    area_label: str
+    postcode_district: str
+    property_type: PropertyType
+    bedrooms: int
+    bathrooms: int
+    furnishing: Furnishing
+    rent_pence: int
+    rent_frequency: RentFrequency
+    available_from: date
+    accepting_applications: bool
+    photos: list[PublicPhoto]
+```
+
+- [ ] **Step 6: Write the repository**
+
+`backend/app/listings/repository.py`:
+```python
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import (
+    Select,
+    delete,
+    exists,
+    func,
+    insert,
+    literal,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.models import Agency
+from app.listings.models import Listing, ListingPhoto
+from app.properties.address import property_address_expr
+from app.properties.models import Property
+from app.tenancies.models import Tenancy
+
+
+@dataclass(frozen=True)
+class ListingRow:
+    id: UUID
+    agency_id: UUID
+    property_id: UUID
+    property_address: str
+    slug: str
+    status: str
+    headline: str
+    description: str
+    area_label: str
+    rent_pence: int
+    rent_frequency: str
+    available_from: date
+    accepting_applications: bool
+    published_at: datetime | None
+    closed_at: datetime | None
+    created_at: datetime
+
+
+_LISTING_COLUMNS = (
+    Listing.id,
+    Listing.agency_id,
+    Listing.property_id,
+    property_address_expr(),
+    Listing.slug,
+    Listing.status,
+    Listing.headline,
+    Listing.description,
+    Listing.area_label,
+    Listing.rent_pence,
+    Listing.rent_frequency,
+    Listing.available_from,
+    Listing.accepting_applications,
+    Listing.published_at,
+    Listing.closed_at,
+    Listing.created_at,
+)
+
+
+@dataclass(frozen=True)
+class PhotoRow:
+    id: UUID
+    listing_id: UUID
+    position: int
+    status: str
+    width: int | None
+    height: int | None
+
+
+@dataclass(frozen=True)
+class PublicListingRow:
+    slug: str
+    agency_name: str
+    agency_slug: str
+    headline: str
+    description: str
+    area_label: str
+    postcode: str
+    property_type: str
+    bedrooms: int
+    bathrooms: int
+    furnishing: str
+    rent_pence: int
+    rent_frequency: str
+    available_from: date
+    accepting_applications: bool
+    listing_id: UUID
+
+
+def _listing_select() -> Select[Any]:
+    return select(*_LISTING_COLUMNS).join(Property, Property.id == Listing.property_id)
+
+
+async def get_listing(
+    db: AsyncSession, listing_id: UUID, *, for_update: bool = False
+) -> ListingRow | None:
+    stmt = _listing_select().where(Listing.id == listing_id)
+    if for_update:
+        stmt = stmt.with_for_update(of=Listing)
+    row = (await db.execute(stmt)).one_or_none()
+    return ListingRow(*row) if row else None
+
+
+async def insert_listing(
+    db: AsyncSession, *, agency_id: UUID, property_id: UUID, slug: str, values: dict[str, Any]
+) -> UUID:
+    listing_id: UUID = (
+        await db.execute(
+            insert(Listing)
+            .values(agency_id=agency_id, property_id=property_id, slug=slug, **values)
+            .returning(Listing.id)
+        )
+    ).scalar_one()
+    return listing_id
+
+
+async def update_listing(db: AsyncSession, listing_id: UUID, values: dict[str, Any]) -> None:
+    await db.execute(
+        update(Listing).where(Listing.id == listing_id).values(**values, updated_at=func.now())
+    )
+
+
+async def has_open_listing(db: AsyncSession, property_id: UUID) -> bool:
+    stmt = select(exists().where(Listing.property_id == property_id, Listing.status != "closed"))
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_published_listing(db: AsyncSession, property_id: UUID) -> bool:
+    stmt = select(exists().where(Listing.property_id == property_id, Listing.status == "published"))
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def vacant_on(db: AsyncSession, property_id: UUID, day: date) -> bool:
+    """No active tenancy covers `day` (tenancies that end before it are ignored)."""
+    covering = exists().where(
+        Tenancy.property_id == property_id,
+        Tenancy.status == "active",
+        Tenancy.start_date <= day,
+        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= day),
+    )
+    return not bool((await db.execute(select(covering))).scalar_one())
+
+
+async def list_listings(
+    db: AsyncSession,
+    *,
+    visible: Select[tuple[UUID]] | None,
+    property_id: UUID | None,
+    status: str | None,
+    limit: int,
+    after: tuple[datetime, UUID] | None,
+) -> list[ListingRow]:
+    stmt = _listing_select().order_by(Listing.created_at.desc(), Listing.id.desc()).limit(limit)
+    if visible is not None:
+        stmt = stmt.where(Listing.id.in_(visible))
+    if property_id is not None:
+        stmt = stmt.where(Listing.property_id == property_id)
+    if status is not None:
+        stmt = stmt.where(Listing.status == status)
+    if after:
+        stmt = stmt.where(
+            tuple_(Listing.created_at, Listing.id) < tuple_(literal(after[0]), literal(after[1]))
+        )
+    return [ListingRow(*r) for r in await db.execute(stmt)]
+
+
+async def list_photos(db: AsyncSession, listing_ids: list[UUID]) -> list[PhotoRow]:
+    if not listing_ids:
+        return []
+    stmt = (
+        select(
+            ListingPhoto.id,
+            ListingPhoto.listing_id,
+            ListingPhoto.position,
+            ListingPhoto.status,
+            ListingPhoto.width,
+            ListingPhoto.height,
+        )
+        .where(ListingPhoto.listing_id.in_(listing_ids))
+        .order_by(ListingPhoto.listing_id, ListingPhoto.position, ListingPhoto.created_at)
+    )
+    return [PhotoRow(*r) for r in await db.execute(stmt)]
+
+
+async def get_photo(
+    db: AsyncSession, listing_id: UUID, photo_id: UUID, *, for_update: bool = False
+) -> PhotoRow | None:
+    stmt = select(
+        ListingPhoto.id,
+        ListingPhoto.listing_id,
+        ListingPhoto.position,
+        ListingPhoto.status,
+        ListingPhoto.width,
+        ListingPhoto.height,
+    ).where(ListingPhoto.id == photo_id, ListingPhoto.listing_id == listing_id)
+    if for_update:
+        stmt = stmt.with_for_update(of=ListingPhoto)
+    row = (await db.execute(stmt)).one_or_none()
+    return PhotoRow(*row) if row else None
+
+
+async def count_live_photos(db: AsyncSession, listing_id: UUID) -> int:
+    """Photos that count towards the limit: pending and ready (rejected ones do not)."""
+    stmt = select(func.count()).where(
+        ListingPhoto.listing_id == listing_id, ListingPhoto.status != "rejected"
+    )
+    return int((await db.execute(stmt)).scalar_one())
+
+
+async def insert_photo(db: AsyncSession, *, agency_id: UUID, listing_id: UUID) -> UUID:
+    next_position = (
+        select(func.coalesce(func.max(ListingPhoto.position) + 1, 0))
+        .where(ListingPhoto.listing_id == listing_id)
+        .scalar_subquery()
+    )
+    photo_id: UUID = (
+        await db.execute(
+            insert(ListingPhoto)
+            .values(agency_id=agency_id, listing_id=listing_id, position=next_position)
+            .returning(ListingPhoto.id)
+        )
+    ).scalar_one()
+    return photo_id
+
+
+async def set_photo_ready(db: AsyncSession, photo_id: UUID, width: int, height: int) -> None:
+    await db.execute(
+        update(ListingPhoto)
+        .where(ListingPhoto.id == photo_id)
+        .values(status="ready", width=width, height=height)
+    )
+
+
+async def set_photo_rejected(db: AsyncSession, photo_id: UUID) -> None:
+    await db.execute(
+        update(ListingPhoto).where(ListingPhoto.id == photo_id).values(status="rejected")
+    )
+
+
+async def set_photo_position(db: AsyncSession, photo_id: UUID, position: int) -> None:
+    await db.execute(
+        update(ListingPhoto).where(ListingPhoto.id == photo_id).values(position=position)
+    )
+
+
+async def delete_photo(db: AsyncSession, photo_id: UUID) -> None:
+    await db.execute(delete(ListingPhoto).where(ListingPhoto.id == photo_id))
+
+
+async def published_listing_agency(db: AsyncSession, slug: str) -> UUID | None:
+    agency: UUID | None = (
+        await db.execute(text("SELECT published_listing_agency(:s)"), {"s": slug})
+    ).scalar_one()
+    return agency
+
+
+async def get_public_listing(db: AsyncSession, slug: str) -> PublicListingRow | None:
+    """Needs the listing's agency scope set (RLS); published listings only."""
+    stmt = (
+        select(
+            Listing.slug,
+            Agency.name,
+            Agency.slug,
+            Listing.headline,
+            Listing.description,
+            Listing.area_label,
+            Property.postcode,
+            Property.property_type,
+            Property.bedrooms,
+            Property.bathrooms,
+            Property.furnishing,
+            Listing.rent_pence,
+            Listing.rent_frequency,
+            Listing.available_from,
+            Listing.accepting_applications,
+            Listing.id,
+        )
+        .join(Property, Property.id == Listing.property_id)
+        .join(Agency, Agency.id == Listing.agency_id)
+        .where(Listing.slug == slug, Listing.status == "published")
+    )
+    row = (await db.execute(stmt)).one_or_none()
+    return PublicListingRow(*row) if row else None
+```
+
+- [ ] **Step 7: Write the service**
+
+`backend/app/listings/service.py`:
+```python
+import asyncio
+import logging
+import secrets
+import string
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import func
+
+from app.access.resources import require_resource, visible_ids
+from app.access.service import audit
+from app.auth.deps import Ctx
+from app.core.errors import BadRequest, Conflict, NotFound, ProblemError
+from app.core.images import ALLOWED_CONTENT_TYPES, MAX_UPLOAD_BYTES, InvalidImage, process_image
+from app.core.media import MediaNotFound, MediaStore
+from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.listings import repository as repo
+from app.listings.media_keys import SIZES, private_key, public_key, public_url, upload_key
+from app.listings.models import MAX_PHOTOS_PER_LISTING
+from app.listings.schemas import (
+    ListingIn,
+    ListingOut,
+    ListingUpdate,
+    PhotoOut,
+    PhotoUploadOut,
+    PresignedPostOut,
+    PublicAgency,
+    PublicListingOut,
+    PublicPhoto,
+)
+from app.properties import repository as property_repo
+from app.properties.service import get_property_for_update
+
+log = logging.getLogger(__name__)
+
+KIND = "listing"
+SLUG_ALPHABET = string.ascii_letters + string.digits
+SLUG_LENGTH = 12
+WEBP = "image/webp"
+
+
+class InvalidPhoto(ProblemError):
+    """The upload is missing or is not an image we accept. The photo is marked rejected."""
+
+    status, type_, title = 422, "invalid-photo", "Photo not accepted"
+
+
+def new_slug() -> str:
+    return "".join(secrets.choice(SLUG_ALPHABET) for _ in range(SLUG_LENGTH))
+
+
+def postcode_district(postcode: str) -> str:
+    """Outward code only: "E14 5AB" -> "E14" (postcodes are stored normalised)."""
+    return postcode.split(" ", 1)[0]
+
+
+async def _audit(ctx: Ctx, action: str, listing_id: UUID, **metadata: object) -> None:
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(listing_id),
+        metadata=dict(metadata) or None,
+    )
+
+
+async def _locked(ctx: Ctx, listing_id: UUID) -> repo.ListingRow:
+    """Resolver check, then lock the property and the listing (always in that order)."""
+    await require_resource(ctx, KIND, listing_id)
+    row = await repo.get_listing(ctx.db, listing_id)
+    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+        raise NotFound(f"{KIND} not found")
+    await get_property_for_update(ctx, row.property_id)
+    locked = await repo.get_listing(ctx.db, listing_id, for_update=True)
+    if locked is None:  # pragma: no cover - listings are never deleted
+        raise NotFound(f"{KIND} not found")
+    return locked
+
+
+async def create_listing(ctx: Ctx, property_id: UUID, body: ListingIn) -> UUID:
+    prop = await get_property_for_update(ctx, property_id)
+    if prop.archived_at is not None:
+        raise Conflict("This property is archived")
+    if await repo.has_open_listing(ctx.db, property_id):
+        raise Conflict("This property already has a listing. Close it to start a new one.")
+    listing_id = await repo.insert_listing(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        property_id=property_id,
+        slug=new_slug(),
+        values=body.model_dump(),
+    )
+    await _audit(ctx, "listing.create", listing_id, property_id=str(property_id))
+    return listing_id
+
+
+async def update_listing(ctx: Ctx, listing_id: UUID, body: ListingUpdate) -> None:
+    row = await _locked(ctx, listing_id)
+    if row.status == "closed":
+        raise Conflict("This listing is closed")
+    values = {k: v for k, v in body.model_dump(exclude_unset=True).items() if getattr(row, k) != v}
+    if not values:
+        return
+    if (
+        row.status == "published"
+        and "available_from" in values
+        and not await repo.vacant_on(ctx.db, row.property_id, values["available_from"])
+    ):
+        raise Conflict("The property is let on that date. Choose a date when it is vacant.")
+    await repo.update_listing(ctx.db, listing_id, values)
+    await _audit(ctx, "listing.update", listing_id, fields=sorted(values))
+
+
+async def _copy_public(media: MediaStore, row: repo.ListingRow, photo_id: UUID) -> None:
+    for size in SIZES:
+        await media.copy(
+            private_key(row.agency_id, row.id, photo_id, size),
+            public_key(row.slug, photo_id, size),
+        )
+
+
+def public_keys_for(slug: str, photo_ids: list[UUID]) -> list[str]:
+    return [public_key(slug, photo_id, size) for photo_id in photo_ids for size in SIZES]
+
+
+async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
+    """Checks, then copies every ready photo to the public prefix before the commit."""
+    row = await _locked(ctx, listing_id)
+    if row.status != "draft":
+        raise Conflict("Only a draft listing can be published")
+    prop = await property_repo.get_property(ctx.db, row.property_id)
+    if prop is None or prop.archived_at is not None:
+        raise Conflict("This property is archived")
+    ready = [p for p in await repo.list_photos(ctx.db, [listing_id]) if p.status == "ready"]
+    if not ready:
+        raise Conflict("Add at least one photo before publishing")
+    if not await repo.vacant_on(ctx.db, row.property_id, row.available_from):
+        raise Conflict(
+            "The property is let on the available-from date. Choose a date when it is vacant."
+        )
+    for photo in ready:
+        await _copy_public(media, row, photo.id)
+    await repo.update_listing(
+        ctx.db, listing_id, {"status": "published", "published_at": func.now()}
+    )
+    await _audit(ctx, "listing.publish", listing_id, photos=len(ready))
+
+
+async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
+    """Close the listing. Returns the public keys to delete after the commit."""
+    row = await _locked(ctx, listing_id)
+    if row.status == "closed":
+        raise Conflict("This listing is already closed")
+    await repo.update_listing(
+        ctx.db,
+        listing_id,
+        {"status": "closed", "closed_at": func.now(), "accepting_applications": False},
+    )
+    await _audit(ctx, "listing.close", listing_id, previous_status=row.status)
+    if row.status != "published":
+        return []
+    photos = await repo.list_photos(ctx.db, [listing_id])
+    return public_keys_for(row.slug, [p.id for p in photos if p.status == "ready"])
+
+
+async def start_photo_upload(ctx: Ctx, media: MediaStore, listing_id: UUID) -> PhotoUploadOut:
+    row = await _locked(ctx, listing_id)
+    if row.status == "closed":
+        raise Conflict("This listing is closed")
+    if await repo.count_live_photos(ctx.db, listing_id) >= MAX_PHOTOS_PER_LISTING:
+        raise Conflict(f"A listing can have at most {MAX_PHOTOS_PER_LISTING} photos")
+    photo_id = await repo.insert_photo(ctx.db, agency_id=ctx.agency_id, listing_id=listing_id)
+    post = media.presign_post(
+        upload_key(ctx.agency_id, photo_id),
+        max_bytes=MAX_UPLOAD_BYTES,
+        content_types=ALLOWED_CONTENT_TYPES,
+        expires=300,
+    )
+    return PhotoUploadOut(
+        photo_id=photo_id, upload=PresignedPostOut(url=post.url, fields=post.fields)
+    )
+
+
+async def complete_photo(ctx: Ctx, media: MediaStore, listing_id: UUID, photo_id: UUID) -> PhotoOut:
+    """Process the uploaded file. On a missing or invalid upload the photo is marked rejected
+    and `InvalidPhoto` is raised; the router commits that before answering 422."""
+    row = await _locked(ctx, listing_id)
+    photo = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
+    if photo is None:
+        raise NotFound("photo not found")
+    if photo.status != "pending":
+        raise Conflict("This photo has already been processed")
+    source = upload_key(ctx.agency_id, photo_id)
+    try:
+        data = await media.get(source)
+        processed = await asyncio.to_thread(process_image, data)
+    except (MediaNotFound, InvalidImage) as exc:
+        await repo.set_photo_rejected(ctx.db, photo_id)
+        await media.delete(source)
+        message = (
+            str(exc)
+            if isinstance(exc, InvalidImage)
+            else "We could not find the uploaded photo. Upload it again."
+        )
+        raise InvalidPhoto(message) from exc
+    for size, data_out in (("large", processed.large), ("thumb", processed.thumb)):
+        await media.put(private_key(ctx.agency_id, listing_id, photo_id, size), data_out, WEBP)
+    await media.delete(source)
+    await repo.set_photo_ready(ctx.db, photo_id, processed.width, processed.height)
+    if row.status == "published":
+        await _copy_public(media, row, photo_id)
+    await _audit(ctx, "listing.photo_add", listing_id, photo_id=str(photo_id))
+    ready = repo.PhotoRow(
+        photo_id, listing_id, photo.position, "ready", processed.width, processed.height
+    )
+    return _photo_out(media, ctx.agency_id, ready)
+
+
+async def reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> None:
+    await _locked(ctx, listing_id)
+    photos = await repo.list_photos(ctx.db, [listing_id])
+    live = [p for p in photos if p.status != "rejected"]
+    if len(photo_ids) != len(set(photo_ids)) or set(photo_ids) != {p.id for p in live}:
+        raise BadRequest("Send every photo of the listing exactly once")
+    # Rejected photos keep places after the live ones; the unique index is deferred to commit.
+    order = photo_ids + [p.id for p in photos if p.status == "rejected"]
+    for position, pid in enumerate(order):
+        await repo.set_photo_position(ctx.db, pid, position)
+    await _audit(ctx, "listing.update", listing_id, fields=["photo_order"])
+
+
+async def delete_photo(ctx: Ctx, listing_id: UUID, photo_id: UUID) -> list[str]:
+    """Delete the photo row. Returns every object key to delete after the commit."""
+    row = await _locked(ctx, listing_id)
+    photo = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
+    if photo is None:
+        raise NotFound("photo not found")
+    if row.status == "published" and photo.status == "ready":
+        ready = [p for p in await repo.list_photos(ctx.db, [listing_id]) if p.status == "ready"]
+        if len(ready) <= 1:
+            raise Conflict("A published listing needs at least one photo")
+    await repo.delete_photo(ctx.db, photo_id)
+    await _audit(ctx, "listing.photo_remove", listing_id, photo_id=str(photo_id))
+    keys = [upload_key(ctx.agency_id, photo_id)]
+    keys += [private_key(ctx.agency_id, listing_id, photo_id, size) for size in SIZES]
+    keys += public_keys_for(row.slug, [photo_id])
+    return keys
+
+
+async def delete_objects(media: MediaStore, keys: list[str]) -> None:
+    """After the commit: delete objects. A failure is logged, never raised."""
+    for key in keys:
+        try:
+            await media.delete(key)
+        except Exception as exc:  # noqa: BLE001 - best effort; the database is the record
+            log.error(
+                "photo object delete failed",
+                extra={"fields": {"key": key, "error_type": type(exc).__name__}},
+            )
+
+
+def _photo_out(media: MediaStore, agency_id: UUID, p: repo.PhotoRow) -> PhotoOut:
+    ready = p.status == "ready"
+    return PhotoOut(
+        id=p.id,
+        position=p.position,
+        status=p.status,
+        width=p.width,
+        height=p.height,
+        thumb_url=media.presign_get(private_key(agency_id, p.listing_id, p.id, "thumb"))
+        if ready
+        else None,
+        large_url=media.presign_get(private_key(agency_id, p.listing_id, p.id, "large"))
+        if ready
+        else None,
+    )
+
+
+def _listing_out(
+    media: MediaStore, row: repo.ListingRow, photos: list[repo.PhotoRow]
+) -> ListingOut:
+    return ListingOut(
+        id=row.id,
+        property_id=row.property_id,
+        property_address=row.property_address,
+        slug=row.slug,
+        status=row.status,
+        headline=row.headline,
+        description=row.description,
+        area_label=row.area_label,
+        rent_pence=row.rent_pence,
+        rent_frequency=row.rent_frequency,
+        available_from=row.available_from,
+        accepting_applications=row.accepting_applications,
+        published_at=row.published_at,
+        closed_at=row.closed_at,
+        photos=[_photo_out(media, row.agency_id, p) for p in photos if p.listing_id == row.id],
+        apply_path=f"/apply/{row.slug}",
+    )
+
+
+async def get_listing_detail(ctx: Ctx, media: MediaStore, listing_id: UUID) -> ListingOut:
+    await require_resource(ctx, KIND, listing_id)
+    row = await repo.get_listing(ctx.db, listing_id)
+    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+        raise NotFound(f"{KIND} not found")
+    return _listing_out(media, row, await repo.list_photos(ctx.db, [listing_id]))
+
+
+def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
+    if not cursor:
+        return None
+    ts, id_ = decode_cursor(cursor)
+    try:
+        return ts, UUID(id_)
+    except ValueError as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
+async def list_listings(
+    ctx: Ctx,
+    media: MediaStore,
+    *,
+    property_id: UUID | None,
+    status: str | None,
+    limit: int,
+    cursor: str | None,
+) -> Page[ListingOut]:
+    rows = await repo.list_listings(
+        ctx.db,
+        visible=visible_ids(ctx, KIND),
+        property_id=property_id,
+        status=status,
+        limit=limit + 1,
+        after=_cursor(cursor),
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    photos = await repo.list_photos(ctx.db, [r.id for r in rows])
+    items = [_listing_out(media, r, photos) for r in rows]
+    return Page[ListingOut](items=items, next_cursor=next_cursor)
+
+
+def to_public(
+    row: repo.PublicListingRow, photos: list[repo.PhotoRow], base_url: str
+) -> PublicListingOut:
+    return PublicListingOut(
+        slug=row.slug,
+        agency=PublicAgency(name=row.agency_name, slug=row.agency_slug),
+        headline=row.headline,
+        description=row.description,
+        area_label=row.area_label,
+        postcode_district=postcode_district(row.postcode),
+        property_type=row.property_type,
+        bedrooms=row.bedrooms,
+        bathrooms=row.bathrooms,
+        furnishing=row.furnishing,
+        rent_pence=row.rent_pence,
+        rent_frequency=row.rent_frequency,
+        available_from=row.available_from,
+        accepting_applications=row.accepting_applications,
+        photos=[
+            PublicPhoto(
+                large_url=public_url(base_url, row.slug, p.id, "large"),
+                thumb_url=public_url(base_url, row.slug, p.id, "thumb"),
+                width=p.width or 0,
+                height=p.height or 0,
+            )
+            for p in photos
+            if p.status == "ready"
+        ],
+    )
+```
+
+- [ ] **Step 8: Write the resolver**
+
+`backend/app/listings/resolver.py`:
+```python
+from uuid import UUID
+
+from sqlalchemy import Select, select
+
+from app.auth.deps import Ctx
+from app.listings.models import Listing
+from app.properties.models import PropertyLandlord
+
+
+class ListingResolver:
+    """Agency-wide for `listings.manage`; otherwise listings of properties the caller is a
+    landlord of (landlords have no listing routes today; applications use this rule)."""
+
+    def visible_ids(self, ctx: Ctx) -> Select[tuple[UUID]] | None:
+        if ctx.has("listings.manage"):
+            return None
+        own = select(PropertyLandlord.property_id).where(PropertyLandlord.user_id == ctx.user_id)
+        return select(Listing.id).where(Listing.property_id.in_(own))
+
+    async def can_see(self, ctx: Ctx, resource_id: UUID) -> bool:
+        stmt = select(Listing.id).where(Listing.id == resource_id)
+        ids = self.visible_ids(ctx)
+        if ids is not None:
+            stmt = stmt.where(Listing.id.in_(ids))
+        return (await ctx.db.execute(stmt)).first() is not None
+```
+
+- [ ] **Step 9: Write the agency router**
+
+`backend/app/listings/router.py`:
+```python
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request, Response
+
+from app.auth.deps import Ctx, require
+from app.core.media import MediaStore, get_media
+from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
+from app.listings import service
+from app.listings.schemas import (
+    ListingIn,
+    ListingOut,
+    ListingStatus,
+    ListingUpdate,
+    PhotoOrderIn,
+    PhotoOut,
+    PhotoUploadOut,
+)
+
+router = APIRouter(prefix="/api/v1", tags=["listings"])
+_manage = require("listings.manage")
+
+
+def _media(request: Request) -> MediaStore:
+    """For reads and closes: presigning needs no bucket call, so no 503 when unconfigured."""
+    media: MediaStore = request.app.state.media
+    return media
+
+
+@router.get("/listings", response_model=Page[ListingOut])
+async def list_listings(
+    property_id: UUID | None = None,
+    status: ListingStatus | None = None,
+    limit: int = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(_media),
+) -> Page[ListingOut]:
+    return await service.list_listings(
+        ctx, media, property_id=property_id, status=status, limit=clamp_limit(limit), cursor=cursor
+    )
+
+
+@router.post("/properties/{property_id}/listing", response_model=ListingOut, status_code=201)
+async def create_listing(
+    property_id: UUID,
+    body: ListingIn,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(_media),
+) -> ListingOut:
+    listing_id = await service.create_listing(ctx, property_id, body)
+    out = await service.get_listing_detail(ctx, media, listing_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.get("/listings/{listing_id}", response_model=ListingOut)
+async def get_listing(
+    listing_id: UUID, ctx: Ctx = Depends(_manage), media: MediaStore = Depends(_media)
+) -> ListingOut:
+    return await service.get_listing_detail(ctx, media, listing_id)
+
+
+@router.patch("/listings/{listing_id}", response_model=ListingOut)
+async def update_listing(
+    listing_id: UUID,
+    body: ListingUpdate,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(_media),
+) -> ListingOut:
+    await service.update_listing(ctx, listing_id, body)
+    out = await service.get_listing_detail(ctx, media, listing_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/listings/{listing_id}/publish", response_model=ListingOut)
+async def publish_listing(
+    listing_id: UUID, ctx: Ctx = Depends(_manage), media: MediaStore = Depends(get_media)
+) -> ListingOut:
+    await service.publish(ctx, media, listing_id)
+    out = await service.get_listing_detail(ctx, media, listing_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/listings/{listing_id}/close", response_model=ListingOut)
+async def close_listing(
+    listing_id: UUID, ctx: Ctx = Depends(_manage), media: MediaStore = Depends(_media)
+) -> ListingOut:
+    keys = await service.close(ctx, listing_id)
+    out = await service.get_listing_detail(ctx, media, listing_id)
+    await ctx.db.commit()
+    await service.delete_objects(media, keys)
+    return out
+
+
+@router.post("/listings/{listing_id}/photos", response_model=PhotoUploadOut, status_code=201)
+async def start_photo_upload(
+    listing_id: UUID, ctx: Ctx = Depends(_manage), media: MediaStore = Depends(get_media)
+) -> PhotoUploadOut:
+    out = await service.start_photo_upload(ctx, media, listing_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/listings/{listing_id}/photos/{photo_id}/complete", response_model=PhotoOut)
+async def complete_photo(
+    listing_id: UUID,
+    photo_id: UUID,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(get_media),
+) -> PhotoOut:
+    try:
+        out = await service.complete_photo(ctx, media, listing_id, photo_id)
+    except service.InvalidPhoto:
+        await ctx.db.commit()  # keep the photo marked rejected
+        raise
+    await ctx.db.commit()
+    return out
+
+
+@router.put("/listings/{listing_id}/photos/order", response_model=ListingOut)
+async def reorder_photos(
+    listing_id: UUID,
+    body: PhotoOrderIn,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(_media),
+) -> ListingOut:
+    await service.reorder_photos(ctx, listing_id, body.photo_ids)
+    out = await service.get_listing_detail(ctx, media, listing_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.delete("/listings/{listing_id}/photos/{photo_id}", status_code=204, response_class=Response)
+async def delete_photo(
+    listing_id: UUID,
+    photo_id: UUID,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(_media),
+) -> Response:
+    keys = await service.delete_photo(ctx, listing_id, photo_id)
+    await ctx.db.commit()
+    await service.delete_objects(media, keys)
+    return Response(status_code=204)
+```
+
+- [ ] **Step 10: Write the public router**
+
+`backend/app/listings/public_router.py`:
+```python
+"""Public, unauthenticated listing payload (spec section 8). No session, no CSRF."""
+
+import re
+
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db, set_db_scope
+from app.core.errors import NotFound
+from app.core.ratelimit import rate_limit
+from app.listings import repository as repo
+from app.listings.schemas import PublicListingOut
+from app.listings.service import to_public
+
+router = APIRouter(prefix="/api/v1/public", tags=["public"])
+SLUG = re.compile(r"[A-Za-z0-9]{12}")
+CACHE_CONTROL = "public, max-age=60"
+
+
+@router.get(
+    "/listings/{slug}",
+    response_model=PublicListingOut,
+    dependencies=[Depends(rate_limit("public", "rate_limit_public_per_minute"))],
+)
+async def get_public_listing(
+    slug: str, request: Request, response: Response, db: AsyncSession = Depends(get_db)
+) -> PublicListingOut:
+    if not SLUG.fullmatch(slug):
+        raise NotFound("listing not found")
+    # No scope yet: the SECURITY DEFINER function finds the agency of a published listing only.
+    agency_id = await repo.published_listing_agency(db, slug)
+    if agency_id is None:
+        raise NotFound("listing not found")
+    await set_db_scope(db, agency_id=agency_id)
+    row = await repo.get_public_listing(db, slug)
+    if row is None:  # pragma: no cover - closed between the two reads
+        raise NotFound("listing not found")
+    photos = await repo.list_photos(db, [row.listing_id])
+    response.headers["Cache-Control"] = CACHE_CONTROL
+    return to_public(row, photos, request.app.state.settings.media_public_base_url)
+```
+
+- [ ] **Step 11: Refuse archiving a property with a published listing**
+
+Part A decision 16 leaves this check to B9.
+
+`backend/app/properties/service.py` (apply this change):
+```diff
+--- a/backend/app/properties/service.py
++++ b/backend/app/properties/service.py
+@@ -10,6 +10,7 @@
+ from app.core.display import display_email, display_name
+ from app.core.errors import BadRequest, Conflict, NotFound
+ from app.core.pagination import Page, decode_cursor, encode_cursor
++from app.listings import repository as listings_repo
+ from app.properties import repository as repo
+ from app.properties.repository import PropertyRow, occupancy_expr
+ from app.properties.schemas import (
+@@ -120,6 +121,8 @@
+     _not_archived(row)
+     if await repo.has_open_tenancy(ctx.db, property_id):
+         raise Conflict("End or cancel the draft or active tenancy before archiving")
++    if await listings_repo.has_published_listing(ctx.db, property_id):
++        raise Conflict("Close the published listing before archiving")
+     await repo.archive_property(ctx.db, property_id)
+     await _audit(ctx, "property.archive", property_id)
+```
+
+- [ ] **Step 12: Register the routers and the `listing` resolver**
+
+`backend/app/main.py` (apply these insertions; each anchor line is unique in the file):
+
+Immediately before the line `from app.properties.resolver import PropertyResolver` insert:
+```python
+from app.listings.public_router import router as public_listings_router
+from app.listings.resolver import ListingResolver
+from app.listings.router import router as listings_router
+```
+
+Immediately after the line `    register_resolver("property", PropertyResolver())` insert:
+```python
+    app.include_router(listings_router)
+    app.include_router(public_listings_router)
+    register_resolver("listing", ListingResolver())
+```
+
+- [ ] **Step 13: Run the tests to verify they pass**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_listings_api.py tests/integration/test_listing_photos_api.py tests/integration/test_public_listings_api.py`
+Expected: 26 passed.
+
+- [ ] **Step 14: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 15: Commit**
+
+```bash
+git add backend/tests/integration/test_listings_api.py backend/tests/integration/test_listing_photos_api.py backend/tests/integration/test_public_listings_api.py backend/app/listings/schemas.py backend/app/listings/repository.py backend/app/listings/service.py backend/app/listings/resolver.py backend/app/listings/router.py backend/app/listings/public_router.py backend/tests/conftest.py backend/app/properties/address.py backend/app/core/config.py backend/app/properties/service.py backend/app/main.py
+git commit -m "feat(backend): listings API with photo pipeline, publish and close, public payload and per-record access
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task B10: Applications - apply, list/detail, withdraw, checks, `application` resolver, `/check-types`
+
+**Depends on:** B5, B9 (wave 5).
+
+**Files:**
+- Create: `backend/app/applications/schemas.py`, `backend/app/applications/repository.py`, `backend/app/applications/service.py`, `backend/app/applications/resolver.py`, `backend/app/applications/router.py`
+- Modify: `backend/app/main.py`
+- Test: `backend/tests/integration/test_apply_api.py`, `backend/tests/integration/test_applications_api.py`
+
+**Interfaces:**
+- Consumes: `require_user`, `UserCtx`, `grant_membership` (B5); `published_listing_agency` (B3); `listings.repository.published_listing_agency` (B9); `property_address_expr` (B8 or B9); `Application`, `ApplicationPerson`, `ApplicationCheck`, `CheckType`, `OPEN_APPLICATION_STATUSES`, `MAX_PEOPLE_PER_APPLICATION` (B3); `register_resolver`, `require_resource`, `filter_visible` (B4); `is_landlord_of` (B7); settings `apply_rate_per_hour`, `rate_limit_auth_per_minute`; Redis; `audit`, `require`, `Ctx`, `Page` (Foundation).
+- Produces:
+  - Routes in the table below.
+  - `app.applications.service.decide_allowed(ctx, *, approval_authority, is_landlord) -> bool`, `Viewer`, `viewer_for`, `get_visible`, `build_out`, `KIND` (used by B11).
+  - Resolver `"application"`: agency-wide with `applications.review`, else a person on the application (the lead, or a joint applicant linked to the caller's account) or a landlord of its property.
+  - Audit actions `application.submit` (`listing_id`, `people`, `checks` counts), `application.withdraw` (`previous_status`), `application.check` (`person_id`, `check_type`, `status`).
+  - Module names (signatures as in the code below):
+    - `app.applications.schemas`: `MAX_INCOME_PENCE`, `LeadApplicantIn`, `JointApplicantIn`, `OccupierIn`, `ApplyIn`, `CheckIn`, `CheckOut`, `ApplicationPersonOut`, `DecisionOut`, `ApplicationOut`, `ApplicationListItem`, `CheckTypeOut`
+    - `app.applications.repository`: `ApplyListingRow`, `CheckTypeRow`, `ApplicationRow`, `PersonRow`, `CheckRow`, `ApplicationListRow`, `lead_name_expr() -> ColumnElement[str]`, `async get_listing_for_apply(db: AsyncSession, slug: str) -> ApplyListingRow | None`, `async has_open_application(db: AsyncSession, listing_id: UUID, user_id: UUID) -> bool`, `async insert_application(db: AsyncSession, values: dict[str, Any]) -> UUID`, `async insert_person(db: AsyncSession, values: dict[str, Any]) -> UUID`, `async list_check_types(db: AsyncSession) -> list[CheckTypeRow]`, `async insert_pending_check(db: AsyncSession, *, agency_id: UUID, person_id: UUID, check_type_id: int) -> None`, `async get_application(db: AsyncSession, application_id: UUID, *, for_update: bool=False) -> ApplicationRow | None`, `async list_people(db: AsyncSession, application_id: UUID) -> list[PersonRow]`, `async list_checks(db: AsyncSession, application_id: UUID) -> list[CheckRow]`, `async tenancy_for_application(db: AsyncSession, application_id: UUID) -> UUID | None`, `async list_applications(db: AsyncSession, *, visible: Select[tuple[UUID]] | None, property_id: UUID | None, status: str | None, limit: int, after: tuple[datetime, UUID] | None) -> list[ApplicationListRow]`, `async withdraw(db: AsyncSession, application_id: UUID) -> bool`, `async person_in_application(db: AsyncSession, application_id: UUID, person_id: UUID) -> bool`, `async record_check(db: AsyncSession, *, person_id: UUID, check_type_key: str, status: str, checked_by: UUID, note: str | None, follow_up_on: date | None) -> bool`, `async mark_under_review(db: AsyncSession, application_id: UUID) -> None`
+    - `app.applications.service`: `KIND`, `APPLY_WINDOW_SECONDS`, `Viewer`, `decide_allowed(ctx: Ctx, *, approval_authority: str, is_landlord: bool) -> bool`, `async viewer_for(ctx: Ctx, row: repo.ApplicationRow) -> Viewer`, `async apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> ApplicationOut`, `async build_out(db: AsyncSession, row: repo.ApplicationRow, viewer: Viewer) -> ApplicationOut`, `async get_visible(ctx: Ctx, application_id: UUID, *, for_update: bool=False) -> repo.ApplicationRow`, `async get_application_detail(ctx: Ctx, application_id: UUID) -> ApplicationOut`, `async withdraw(ctx: Ctx, application_id: UUID) -> None`, `async record_check(ctx: Ctx, application_id: UUID, person_id: UUID, check_type_key: str, body: CheckIn) -> CheckOut`, `async list_applications(ctx: Ctx, *, property_id: UUID | None, status: str | None, limit: int, cursor: str | None) -> Page[ApplicationListItem]`, `async list_check_types(user: UserCtx) -> list[CheckTypeOut]`
+    - `app.applications.resolver`: `ApplicationResolver`
+    - `app.applications.router`: `SLUG`, `async apply(slug: str, body: ApplyIn, request: Request, user: UserCtx=Depends(require_user)) -> ApplicationOut`, `async list_applications(property_id: UUID | None=None, status: ApplicationStatus | None=None, limit: int=DEFAULT_LIMIT, cursor: str | None=None, ctx: Ctx=Depends(require('applications.view'))) -> Page[ApplicationListItem]`, `async get_application(application_id: UUID, ctx: Ctx=Depends(require('applications.view'))) -> ApplicationOut`, `async withdraw_application(application_id: UUID, ctx: Ctx=Depends(require('applications.apply'))) -> ApplicationOut`, `async record_check(application_id: UUID, person_id: UUID, check_type_key: str, body: CheckIn, ctx: Ctx=Depends(require('applications.review'))) -> CheckOut`, `async list_check_types(user: UserCtx=Depends(require_user)) -> list[CheckTypeOut]`
+
+| Method | Path | Permission | Response |
+|---|---|---|---|
+| POST | `/api/v1/apply/{slug}` | signed in (`require_user`; user-only session allowed) + per-IP and per-user limits | 201 `ApplicationOut` (applicant view) |
+| GET | `/api/v1/applications?property_id=&status=&limit=&cursor=` | `applications.view` + resolver | `Page[ApplicationListItem]` |
+| GET | `/api/v1/applications/{application_id}` | `applications.view` + resolver | `ApplicationOut` |
+| POST | `/api/v1/applications/{application_id}/withdraw` | `applications.apply`, lead only | `ApplicationOut` |
+| PUT | `/api/v1/applications/{application_id}/people/{person_id}/checks/{check_type_key}` | `applications.review` | `CheckOut` |
+| GET | `/api/v1/check-types` | signed in | `CheckTypeOut[]` |
+
+Rules implemented here. Applying works from a user-only session: the listing's agency comes from the `SECURITY DEFINER` lookup, the transaction is scoped to that agency, the listing row is locked, and it must be published and accepting applications (404 for unknown, malformed, draft and closed slugs; 409 when not accepting). One open application per user per listing (409). The lead's email is the account email; other people may not reuse it and emails are unique within the application (400/422). The user gets an active `applicant` membership through `grant_membership` (also when they already hold another role there). People rows are written for the lead, joint applicants and occupiers, and a pending check row for every applicable (person, check type): `every_adult` types for everyone, `applicants` types for the lead and joint applicants. `required` is computed per check from the property's jurisdiction and the type's `required_in`. Rate limits: per IP (`rate_limit_auth_per_minute`) and per user per hour (`apply_rate_per_hour`, Redis key `rl:apply-user:{user}:{hour}`), 429 beyond. The applicant view (caller has `applications.apply` and not `applications.review`) hides checks, shows the listing's `area_label` instead of the address, shows the decision date only (no name, no reason) and no tenancy id. Withdraw: lead only (others 404), open statuses only (409), sets `withdrawn_at`. Recording a check needs an open application (409), a person of that application (404) and an existing check row for that type (404); `pending` cannot be recorded (422); the first recorded result moves `submitted` to `under_review`.
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/integration/test_apply_api.py`:
+```python
+import uuid
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import login_as, me
+from tests.factories import (
+    audit_rows,
+    create_agency,
+    create_listing,
+    create_membership,
+    create_property,
+    create_user,
+    random_slug,
+)
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+
+
+async def _published(engine: AsyncEngine, **kw: Any) -> dict[str, Any]:
+    agency = await create_agency(engine)
+    prop = await create_property(engine, agency, jurisdiction=kw.pop("jurisdiction", "england"))
+    slug = random_slug()
+    listing = await create_listing(
+        engine, agency, prop, slug=slug, status=kw.pop("status", "published"), **kw
+    )
+    return {"agency": agency, "property": prop, "listing": listing, "slug": slug}
+
+
+async def _applicant(client: AsyncClient, cognito: FakeCognito) -> dict[str, Any]:
+    """A brand-new self-signed-up user: a user-only session with no memberships."""
+    sub, email = f"sub-{uuid.uuid4()}", f"amelia-{uuid.uuid4().hex[:8]}@example.com"
+    r = await login_as(client, cognito, sub=sub, email=email, name="Amelia Grant")
+    assert r.status_code == 302
+    body = await me(client)
+    assert body["memberships"] == []
+    return {"sub": sub, "email": email, "h": {"X-CSRF-Token": body["csrf_token"]}}
+
+
+def _form(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "move_in_date": (date.today() + timedelta(days=30)).isoformat(),
+        "children_count": 1,
+        "has_pets": True,
+        "pets_detail": "One cat",
+        "message": "We would love to rent the flat.",
+        "lead": {
+            "full_name": "Amelia Grant",
+            "employment_status": "employed",
+            "annual_income_pence": 4200000,
+        },
+        "joint_applicants": [
+            {
+                "full_name": "Sam Grant",
+                "email": "Sam.Grant@Example.com",
+                "employment_status": "self_employed",
+                "annual_income_pence": 3100000,
+            }
+        ],
+        "occupiers": [{"full_name": "Ben Grant", "email": None}],
+    }
+    body.update(overrides)
+    return body
+
+
+async def _memberships(engine: AsyncEngine, agency: UUID, sub: str) -> list[tuple[str, str]]:
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        rows = await conn.execute(
+            text(
+                "SELECT r.key, m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
+                "JOIN users u ON u.id = m.user_id WHERE m.agency_id = :a AND u.cognito_sub = :s"
+            ),
+            {"a": agency, "s": sub},
+        )
+        return [(r[0], r[1]) for r in rows]
+
+
+async def test_user_only_session_applies_and_gets_reduced_view(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine, area_label="Canary Wharf")
+    who = await _applicant(client, cognito)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "submitted" and body["property_address"] == "Canary Wharf"
+    assert (body["can_withdraw"], body["can_review"], body["can_decide"]) == (True, False, False)
+    assert body["tenancy_id"] is None and body["decision"] is None
+    people = [(p["kind"], p["full_name"], p["email"], p["checks"]) for p in body["people"]]
+    assert people == [
+        ("lead", "Amelia Grant", who["email"], []),
+        ("joint_applicant", "Sam Grant", "sam.grant@example.com", []),
+        ("occupier", "Ben Grant", None, []),
+    ]
+    assert await _memberships(migrator_engine, world["agency"], who["sub"]) == [
+        ("applicant", "active")
+    ]
+    async with migrator_engine.connect() as conn:
+        checks = (
+            await conn.execute(
+                text(
+                    "SELECT p.kind, ct.key, c.status FROM application_checks c "
+                    "JOIN application_people p ON p.id = c.application_person_id "
+                    "JOIN check_types ct ON ct.id = c.check_type_id WHERE p.application_id = :a"
+                ),
+                {"a": body["id"]},
+            )
+        ).all()
+    by_kind: dict[str, set[str]] = {}
+    for kind, key, status in checks:
+        assert status == "pending"
+        by_kind.setdefault(kind, set()).add(key)
+    applicant_checks = {"right_to_rent", "affordability", "previous_landlord_reference", "credit"}
+    assert by_kind == {
+        "lead": applicant_checks,
+        "joint_applicant": applicant_checks,
+        "occupier": {"right_to_rent"},  # every adult, but applicant-only checks skip occupiers
+    }
+    submit = (await audit_rows(migrator_engine, world["agency"], "application.submit"))[-1]
+    assert submit["target_id"] == body["id"]
+    assert submit["metadata"] == {"listing_id": str(world["listing"]), "people": 3, "checks": 9}
+    assert "Grant" not in str(submit["metadata"])
+
+
+async def test_applicant_switches_membership_and_lists_own_applications(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine, area_label="Bow")
+    who = await _applicant(client, cognito)
+    app_id = (
+        await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+    ).json()["id"]
+    membership = (await me(client))["memberships"][0]["id"]
+    r = await client.post(
+        "/api/v1/auth/switch-membership", headers=who["h"], json={"membership_id": membership}
+    )
+    assert r.status_code in (200, 204), r.text
+    items = (await client.get("/api/v1/applications")).json()["items"]
+    assert [(i["id"], i["property_address"], i["lead_name"]) for i in items] == [
+        (app_id, "Bow", "Amelia Grant")
+    ]
+    detail = (await client.get(f"/api/v1/applications/{app_id}")).json()
+    assert all(p["checks"] == [] for p in detail["people"]) and detail["can_withdraw"] is True
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [
+        ("unknown_slug", 404),
+        ("bad_slug", 404),
+        ("draft_listing", 404),
+        ("closed_listing", 404),
+        ("not_accepting", 409),
+        ("second_open_application", 409),
+        ("move_in_past", 422),
+        ("too_many_people", 422),
+        ("duplicate_emails", 422),
+        ("lead_email_reused", 400),
+    ],
+)
+async def test_apply_refusals(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+    case: str,
+    status: int,
+) -> None:
+    listing_status = {"draft_listing": "draft", "closed_listing": "closed"}.get(case, "published")
+    world = await _published(
+        migrator_engine, status=listing_status, accepting_applications=case != "not_accepting"
+    )
+    who = await _applicant(client, cognito)
+    slug, body = world["slug"], _form()
+    if case == "unknown_slug":
+        slug = random_slug()
+    elif case == "bad_slug":
+        slug = "not-a-slug"
+    elif case == "second_open_application":
+        first = await client.post(f"/api/v1/apply/{slug}", headers=who["h"], json=_form())
+        assert first.status_code == 201
+    elif case == "move_in_past":
+        body["move_in_date"] = (date.today() - timedelta(days=1)).isoformat()
+    elif case == "too_many_people":
+        body["occupiers"] = [{"full_name": f"Person {i}"} for i in range(9)]
+    elif case == "duplicate_emails":
+        body["occupiers"] = [{"full_name": "Twin", "email": "sam.grant@example.com"}]
+    elif case == "lead_email_reused":
+        body["occupiers"] = [{"full_name": "Me Again", "email": who["email"].upper()}]
+    r = await client.post(f"/api/v1/apply/{slug}", headers=who["h"], json=body)
+    assert r.status_code == status, r.text
+
+
+async def test_apply_needs_a_session_and_csrf(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    assert (await client.post(f"/api/v1/apply/{world['slug']}", json=_form())).status_code == 401
+    await _applicant(client, cognito)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", json=_form())
+    assert r.status_code == 403 and r.json()["type"] == "csrf-failed"
+
+
+async def test_apply_is_rate_limited_per_user(
+    app: FastAPI, client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    app.state.settings.apply_rate_per_hour = 2
+    who = await _applicant(client, cognito)
+    codes = []
+    for _ in range(3):
+        world = await _published(migrator_engine)
+        r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+        codes.append(r.status_code)
+    assert codes == [201, 201, 429]
+
+
+async def test_bearer_user_without_membership_applies(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    await create_user(migrator_engine, sub=sub, email=f"b-{uuid.uuid4().hex[:8]}@example.com")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "active")]
+
+
+async def test_existing_tenant_also_gets_an_applicant_membership(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "tenant")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201
+    assert sorted(await _memberships(migrator_engine, world["agency"], sub)) == [
+        ("applicant", "active"),
+        ("tenant", "active"),
+    ]
+
+
+async def test_user_only_session_cannot_reach_agency_routes(
+    client: AsyncClient, cognito: FakeCognito
+) -> None:
+    await _applicant(client, cognito)
+    for path in ("/api/v1/applications", "/api/v1/properties", "/api/v1/listings"):
+        assert (await client.get(path)).status_code == 403
+    r = await client.get("/api/v1/check-types")
+    assert r.status_code == 200
+    assert [c["key"] for c in r.json()] == [
+        "right_to_rent",
+        "affordability",
+        "previous_landlord_reference",
+        "credit",
+    ]
+    assert r.json()[0] == {
+        "key": "right_to_rent",
+        "name": "Right to Rent",
+        "applies_to": "every_adult",
+        "required_in": ["england"],
+    }
+```
+
+`backend/tests/integration/test_applications_api.py`:
+```python
+from datetime import date
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import bearer_for_role, login_with_role
+from tests.factories import (
+    add_application_person,
+    audit_rows,
+    create_agency,
+    create_application,
+    create_application_check,
+    create_landlord_link,
+    create_listing,
+    create_membership,
+    create_property,
+    create_user,
+    set_user_erased,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+async def staff(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> dict[str, Any]:
+    me = await login_with_role(client, cognito, idp, migrator_engine, "agency_staff")
+    me["h"] = {"X-CSRF-Token": me["csrf"]}
+    return me
+
+
+async def _lead_person(engine: AsyncEngine, application: UUID) -> UUID:
+    async with engine.connect() as conn:
+        person: UUID = (
+            await conn.execute(
+                text(
+                    "SELECT id FROM application_people WHERE application_id = :a AND kind = 'lead'"
+                ),
+                {"a": application},
+            )
+        ).scalar_one()
+    return person
+
+
+async def _application(
+    engine: AsyncEngine,
+    agency: UUID,
+    *,
+    jurisdiction: str = "england",
+    approval_authority: str = "landlord",
+    lead: UUID | None = None,
+    status: str = "submitted",
+) -> dict[str, UUID]:
+    prop = await create_property(
+        engine, agency, jurisdiction=jurisdiction, approval_authority=approval_authority
+    )
+    listing = await create_listing(engine, agency, prop, status="published")
+    lead_user = lead or await create_user(engine, full_name="Amelia Grant")
+    application = await create_application(
+        engine, agency, listing, lead_user, status=status, lead_full_name="Amelia Grant"
+    )
+    person = await _lead_person(engine, application)
+    for key in ("right_to_rent", "affordability"):
+        await create_application_check(engine, agency, person, key)
+    occupier = await add_application_person(
+        engine, agency, application, kind="occupier", full_name="Ben Grant"
+    )
+    await create_application_check(engine, agency, occupier, "right_to_rent")
+    return {
+        "property": prop,
+        "listing": listing,
+        "application": application,
+        "lead": lead_user,
+        "person": person,
+        "occupier": occupier,
+    }
+
+
+async def _status(engine: AsyncEngine, application: UUID) -> str:
+    async with engine.connect() as conn:
+        status: str = (
+            await conn.execute(
+                text("SELECT status FROM applications WHERE id = :a"), {"a": application}
+            )
+        ).scalar_one()
+    return status
+
+
+async def test_staff_detail_has_checks_and_required_flags(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    world = await _application(migrator_engine, staff["agency"])
+    r = await client.get(f"/api/v1/applications/{world['application']}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["property_address"].endswith("London E14 5AB")
+    assert (body["can_review"], body["can_decide"], body["can_withdraw"]) == (True, False, False)
+    lead, occupier = body["people"]
+    assert lead["kind"] == "lead" and lead["full_name"] == "Amelia Grant"
+    assert [(c["check_type_key"], c["required"], c["status"]) for c in lead["checks"]] == [
+        ("right_to_rent", True, "pending"),
+        ("affordability", False, "pending"),
+    ]
+    assert [c["check_type_key"] for c in occupier["checks"]] == ["right_to_rent"]
+
+
+async def test_right_to_rent_not_required_outside_england(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    world = await _application(migrator_engine, staff["agency"], jurisdiction="scotland")
+    body = (await client.get(f"/api/v1/applications/{world['application']}")).json()
+    assert all(not c["required"] for p in body["people"] for c in p["checks"])
+
+
+async def test_can_decide_follows_approval_authority_for_staff(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    world = await _application(migrator_engine, staff["agency"], approval_authority="agency")
+    body = (await client.get(f"/api/v1/applications/{world['application']}")).json()
+    assert body["can_decide"] is True
+
+
+async def test_record_check_moves_to_under_review_and_audits(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    world = await _application(migrator_engine, agency)
+    url = (
+        f"/api/v1/applications/{world['application']}/people/{world['person']}"
+        "/checks/right_to_rent"
+    )
+    r = await client.put(
+        url,
+        headers=staff["h"],
+        json={"status": "passed", "note": "  Passport seen  ", "follow_up_on": "2027-06-30"},
+    )
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (out["status"], out["required"], out["note"], out["follow_up_on"]) == (
+        "passed",
+        True,
+        "Passport seen",
+        "2027-06-30",
+    )
+    assert out["checked_by_name"] == "Test User" and out["checked_at"]
+    assert await _status(migrator_engine, world["application"]) == "under_review"
+    check = (await audit_rows(migrator_engine, agency, "application.check"))[-1]
+    assert check["metadata"] == {
+        "person_id": str(world["person"]),
+        "check_type": "right_to_rent",
+        "status": "passed",
+    }
+    again = await client.put(url, headers=staff["h"], json={"status": "failed"})
+    assert again.status_code == 200
+    assert await _status(migrator_engine, world["application"]) == "under_review"
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [
+        ("unknown_key", 404),
+        ("not_applicable", 404),
+        ("other_application_person", 404),
+        ("pending_is_not_a_result", 422),
+        ("decided_application", 409),
+    ],
+)
+async def test_record_check_refusals(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    case: str,
+    status: int,
+) -> None:
+    agency = staff["agency"]
+    world = await _application(
+        migrator_engine, agency, status="rejected" if case == "decided_application" else "submitted"
+    )
+    person, key, body = world["person"], "right_to_rent", {"status": "passed"}
+    if case == "unknown_key":
+        key = "astrology"
+    elif case == "not_applicable":
+        person, key = world["occupier"], "affordability"
+    elif case == "other_application_person":
+        person = (await _application(migrator_engine, agency))["person"]
+    elif case == "pending_is_not_a_result":
+        body = {"status": "pending"}
+    r = await client.put(
+        f"/api/v1/applications/{world['application']}/people/{person}/checks/{key}",
+        headers=staff["h"],
+        json=body,
+    )
+    assert r.status_code == status, r.text
+
+
+async def test_withdraw_by_lead_applicant_only(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    applicant = await bearer_for_role(issuer, idp, migrator_engine, "applicant")
+    agency = applicant["agency"]
+    world = await _application(migrator_engine, agency, lead=applicant["user"])
+    other = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency)
+    url = f"/api/v1/applications/{world['application']}/withdraw"
+    assert (await client.post(url, headers=other["headers"])).status_code == 404
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", agency)
+    assert (await client.post(url, headers=staff["headers"])).status_code == 403
+    r = await client.post(url, headers=applicant["headers"])
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "withdrawn" and r.json()["can_withdraw"] is False
+    w = (await audit_rows(migrator_engine, agency, "application.withdraw"))[-1]
+    assert w["metadata"] == {"previous_status": "submitted"}
+    assert (await client.post(url, headers=applicant["headers"])).status_code == 409
+    async with migrator_engine.connect() as conn:
+        withdrawn_at = (
+            await conn.execute(
+                text("SELECT withdrawn_at FROM applications WHERE id = :a"),
+                {"a": world["application"]},
+            )
+        ).scalar_one()
+    assert withdrawn_at is not None
+
+
+async def test_resolver_applicants_and_landlords_see_only_their_own(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = await create_agency(migrator_engine)
+    applicant_a = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency)
+    applicant_b = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency)
+    a = await _application(migrator_engine, agency, lead=applicant_a["user"])
+    b = await _application(migrator_engine, agency, lead=applicant_b["user"])
+    ha = applicant_a["headers"]
+    assert (
+        await client.get(f"/api/v1/applications/{a['application']}", headers=ha)
+    ).status_code == 200
+    assert (
+        await client.get(f"/api/v1/applications/{b['application']}", headers=ha)
+    ).status_code == 404
+    listed = (await client.get("/api/v1/applications", headers=ha)).json()["items"]
+    assert [i["id"] for i in listed] == [str(a["application"])]
+    assert listed[0]["property_address"] == "Canary Wharf"
+
+    landlord_user = await create_user(migrator_engine, full_name="Lorna Landlord")
+    await create_membership(migrator_engine, agency, landlord_user, "landlord")
+    await create_landlord_link(migrator_engine, agency, a["property"], landlord_user)
+    landlord = await bearer_for_role(
+        issuer, idp, migrator_engine, "landlord", agency, landlord_user
+    )
+    hl = landlord["headers"]
+    detail = await client.get(f"/api/v1/applications/{a['application']}", headers=hl)
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["can_decide"] is True and body["can_review"] is False  # authority = landlord
+    assert body["people"][0]["checks"]  # landlords see checks; applicants do not
+    assert (
+        await client.get(f"/api/v1/applications/{b['application']}", headers=hl)
+    ).status_code == 404
+    assert [
+        i["id"] for i in (await client.get("/api/v1/applications", headers=hl)).json()["items"]
+    ] == [str(a["application"])]
+    tenant = await bearer_for_role(issuer, idp, migrator_engine, "tenant", agency)
+    assert (await client.get("/api/v1/applications", headers=tenant["headers"])).status_code == 403
+    denied = await audit_rows(migrator_engine, agency, "permission.applications.view")
+    assert denied[-1]["outcome"] == "denied"
+
+
+async def test_list_filters_paging_and_erased_lead(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    agency = staff["agency"]
+    first = await _application(migrator_engine, agency)
+    prop, listing = first["property"], first["listing"]
+    more = [
+        await create_application(
+            migrator_engine, agency, listing, await create_user(migrator_engine)
+        )
+        for _ in range(2)
+    ]
+    rejected = await create_application(
+        migrator_engine, agency, listing, await create_user(migrator_engine), status="rejected"
+    )
+    await set_user_erased(migrator_engine, first["lead"])
+    page = (await client.get(f"/api/v1/applications?property_id={prop}&limit=2")).json()
+    rest = (
+        await client.get(
+            f"/api/v1/applications?property_id={prop}&limit=2&cursor={page['next_cursor']}"
+        )
+    ).json()
+    ids = {i["id"] for i in page["items"] + rest["items"]}
+    assert ids == {str(first["application"]), str(rejected), *map(str, more)}
+    names = {i["id"]: i["lead_name"] for i in page["items"] + rest["items"]}
+    assert names[str(first["application"])] == "Erased person"
+    only = (await client.get(f"/api/v1/applications?property_id={prop}&status=rejected")).json()
+    assert [i["id"] for i in only["items"]] == [str(rejected)]
+    detail = (await client.get(f"/api/v1/applications/{first['application']}")).json()
+    assert (detail["people"][0]["full_name"], detail["people"][0]["email"]) == (
+        "Erased person",
+        None,
+    )
+    rej = (await client.get(f"/api/v1/applications/{rejected}")).json()
+    assert rej["decision"]["reason"] == "Did not meet criteria"
+
+
+async def test_applicant_sees_no_internal_decision_reason(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    applicant = await bearer_for_role(issuer, idp, migrator_engine, "applicant")
+    agency = applicant["agency"]
+    world = await _application(migrator_engine, agency, lead=applicant["user"], status="rejected")
+    body = (
+        await client.get(
+            f"/api/v1/applications/{world['application']}", headers=applicant["headers"]
+        )
+    ).json()
+    assert body["status"] == "rejected"
+    assert body["decision"]["reason"] is None and body["decision"]["decided_by_name"] is None
+    assert body["decision"]["decided_at"]
+
+
+async def test_other_agency_application_is_not_found_and_unchanged(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    other = await create_agency(migrator_engine)
+    world = await _application(migrator_engine, other)
+    app_id, h = world["application"], staff["h"]
+    responses = [
+        await client.get(f"/api/v1/applications/{app_id}"),
+        await client.put(
+            f"/api/v1/applications/{app_id}/people/{world['person']}/checks/right_to_rent",
+            headers=h,
+            json={"status": "passed"},
+        ),
+        await client.get(f"/api/v1/applications/{uuid4()}"),
+    ]
+    assert [r.status_code for r in responses] == [404, 404, 404]
+    assert (await client.get(f"/api/v1/applications?property_id={world['property']}")).json()[
+        "items"
+    ] == []
+    assert await _status(migrator_engine, app_id) == "submitted"
+
+
+async def test_move_in_date_is_returned_as_iso_date(
+    client: AsyncClient, staff: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    world = await _application(migrator_engine, staff["agency"])
+    body = (await client.get(f"/api/v1/applications/{world['application']}")).json()
+    assert date.fromisoformat(body["move_in_date"]) > date.today()
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_apply_api.py tests/integration/test_applications_api.py`
+Expected: FAIL - the apply, applications and check-types routes do not exist, so the requests return 404 and every test fails on its first status assertion.
+
+- [ ] **Step 3: Write the schemas**
+
+`backend/app/applications/schemas.py`:
+```python
+from datetime import date, datetime
+from typing import Literal, Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+
+from app.applications.models import MAX_PEOPLE_PER_APPLICATION
+
+ApplicationStatus = Literal["submitted", "under_review", "approved", "rejected", "withdrawn"]
+PersonKind = Literal["lead", "joint_applicant", "occupier"]
+EmploymentStatus = Literal["employed", "self_employed", "student", "retired", "unemployed", "other"]
+CheckStatus = Literal["pending", "passed", "failed", "not_required"]
+RecordedCheckStatus = Literal["passed", "failed", "not_required"]
+AppliesTo = Literal["every_adult", "applicants"]
+MAX_INCOME_PENCE = 100_000_000_00  # £100m a year: a typing-error guard
+
+
+def _blank_to_none(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+class LeadApplicantIn(BaseModel):
+    """The signed-in applicant. Their email comes from their account, never from the form."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    full_name: str = Field(min_length=1, max_length=200)
+    employment_status: EmploymentStatus
+    annual_income_pence: int | None = Field(None, ge=0, le=MAX_INCOME_PENCE)
+
+
+class JointApplicantIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    full_name: str = Field(min_length=1, max_length=200)
+    email: EmailStr
+    employment_status: EmploymentStatus
+    annual_income_pence: int | None = Field(None, ge=0, le=MAX_INCOME_PENCE)
+
+    @field_validator("email")
+    @classmethod
+    def _lower(cls, value: str) -> str:
+        return value.lower()
+
+
+class OccupierIn(BaseModel):
+    """Another adult who will live in the property (a Right to Rent subject)."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+    full_name: str = Field(min_length=1, max_length=200)
+    email: EmailStr | None = None
+
+    @field_validator("email")
+    @classmethod
+    def _lower(cls, value: str | None) -> str | None:
+        return value.lower() if value else None
+
+
+class ApplyIn(BaseModel):
+    move_in_date: date
+    children_count: int = Field(0, ge=0, le=20)
+    has_pets: bool = False
+    pets_detail: str | None = Field(None, max_length=500)
+    message: str | None = Field(None, max_length=2000)
+    lead: LeadApplicantIn
+    joint_applicants: list[JointApplicantIn] = Field(default_factory=list)
+    occupiers: list[OccupierIn] = Field(default_factory=list)
+
+    @field_validator("pets_detail", "message", mode="before")
+    @classmethod
+    def _optional_text(cls, value: str | None) -> str | None:
+        return _blank_to_none(value)
+
+    @model_validator(mode="after")
+    def _rules(self) -> Self:
+        if self.move_in_date < date.today():
+            raise ValueError("The move-in date cannot be in the past")
+        if 1 + len(self.joint_applicants) + len(self.occupiers) > MAX_PEOPLE_PER_APPLICATION:
+            raise ValueError(f"An application can list at most {MAX_PEOPLE_PER_APPLICATION} people")
+        emails = [j.email for j in self.joint_applicants] + [
+            o.email for o in self.occupiers if o.email
+        ]
+        if len(emails) != len(set(emails)):
+            raise ValueError("Each person needs their own email address")
+        if not self.has_pets:
+            self.pets_detail = None
+        return self
+
+
+class CheckIn(BaseModel):
+    status: RecordedCheckStatus
+    note: str | None = Field(None, max_length=1000)
+    follow_up_on: date | None = None
+
+    @field_validator("note", mode="before")
+    @classmethod
+    def _optional_text(cls, value: str | None) -> str | None:
+        return _blank_to_none(value)
+
+
+class CheckOut(BaseModel):
+    check_type_key: str
+    name: str
+    required: bool
+    status: CheckStatus
+    checked_by_name: str | None
+    checked_at: datetime | None
+    note: str | None
+    follow_up_on: date | None
+
+
+class ApplicationPersonOut(BaseModel):
+    id: UUID
+    kind: PersonKind
+    full_name: str
+    email: str | None
+    employment_status: EmploymentStatus | None
+    annual_income_pence: int | None
+    checks: list[CheckOut]  # empty for applicants
+
+
+class DecisionOut(BaseModel):
+    decided_at: datetime
+    decided_by_name: str | None
+    reason: str | None  # internal: null for applicants
+
+
+class ApplicationOut(BaseModel):
+    id: UUID
+    listing_id: UUID
+    property_id: UUID
+    property_address: str  # applicants get the listing's area label
+    headline: str
+    status: ApplicationStatus
+    move_in_date: date
+    children_count: int
+    has_pets: bool
+    pets_detail: str | None
+    message: str | None
+    created_at: datetime
+    people: list[ApplicationPersonOut]
+    decision: DecisionOut | None
+    can_review: bool
+    can_decide: bool
+    can_withdraw: bool
+    tenancy_id: UUID | None
+
+
+class ApplicationListItem(BaseModel):
+    id: UUID
+    listing_id: UUID
+    property_id: UUID
+    property_address: str  # applicants get the listing's area label
+    headline: str
+    lead_name: str
+    status: ApplicationStatus
+    created_at: datetime
+
+
+class CheckTypeOut(BaseModel):
+    key: str
+    name: str
+    applies_to: AppliesTo
+    required_in: list[str]
+```
+
+- [ ] **Step 4: Write the repository**
+
+`backend/app/applications/repository.py`:
+```python
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import (
+    ColumnElement,
+    Select,
+    and_,
+    case,
+    exists,
+    func,
+    insert,
+    literal,
+    select,
+    tuple_,
+    update,
+)
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+
+from app.access.models import User
+from app.applications.models import (
+    OPEN_APPLICATION_STATUSES,
+    Application,
+    ApplicationCheck,
+    ApplicationPerson,
+    CheckType,
+)
+from app.core.display import ERASED_PERSON
+from app.listings.models import Listing
+from app.properties.address import property_address_expr
+from app.properties.models import Property
+from app.tenancies.models import Tenancy
+
+
+@dataclass(frozen=True)
+class ApplyListingRow:
+    id: UUID
+    agency_id: UUID
+    property_id: UUID
+    status: str
+    accepting_applications: bool
+    jurisdiction: str
+
+
+@dataclass(frozen=True)
+class CheckTypeRow:
+    id: int
+    key: str
+    name: str
+    applies_to: str
+    required_in: list[str]
+    position: int
+
+
+@dataclass(frozen=True)
+class ApplicationRow:
+    id: UUID
+    agency_id: UUID
+    listing_id: UUID
+    property_id: UUID
+    lead_user_id: UUID
+    status: str
+    move_in_date: date
+    children_count: int
+    has_pets: bool
+    pets_detail: str | None
+    message: str | None
+    decided_at: datetime | None
+    decision_reason: str | None
+    erased_at: datetime | None
+    created_at: datetime
+    headline: str
+    area_label: str
+    property_address: str
+    jurisdiction: str
+    approval_authority: str
+    listing_rent_pence: int
+    listing_rent_frequency: str
+    decided_by_name: str | None
+
+
+@dataclass(frozen=True)
+class PersonRow:
+    id: UUID
+    kind: str
+    user_id: UUID | None
+    full_name: str
+    email: str | None
+    employment_status: str | None
+    annual_income_pence: int | None
+    user_erased: bool
+
+
+@dataclass(frozen=True)
+class CheckRow:
+    person_id: UUID
+    check_type_key: str
+    name: str
+    required_in: list[str]
+    status: str
+    checked_by_name: str | None
+    checked_at: datetime | None
+    note: str | None
+    follow_up_on: date | None
+
+
+@dataclass(frozen=True)
+class ApplicationListRow:
+    id: UUID
+    listing_id: UUID
+    property_id: UUID
+    property_address: str
+    area_label: str
+    headline: str
+    lead_name: str
+    status: str
+    created_at: datetime
+
+
+def _user_display_name(user: Any) -> ColumnElement[str | None]:
+    return case((user.erased_at.is_not(None), literal(ERASED_PERSON)), else_=user.full_name)
+
+
+def lead_name_expr() -> ColumnElement[str]:
+    """Display name of an application's lead (erased application or user -> Erased person)."""
+    lead_user = aliased(User)
+    return (
+        select(
+            case(
+                (
+                    (Application.erased_at.is_not(None))
+                    | (lead_user.erased_at.is_not(None))
+                    | (ApplicationPerson.full_name == ""),
+                    literal(ERASED_PERSON),
+                ),
+                else_=ApplicationPerson.full_name,
+            )
+        )
+        .select_from(ApplicationPerson)
+        .outerjoin(lead_user, lead_user.id == ApplicationPerson.user_id)
+        .where(ApplicationPerson.application_id == Application.id, ApplicationPerson.kind == "lead")
+        .scalar_subquery()
+    )
+
+
+async def get_listing_for_apply(db: AsyncSession, slug: str) -> ApplyListingRow | None:
+    """Lock the listing row (needs the listing's agency scope set)."""
+    stmt = (
+        select(
+            Listing.id,
+            Listing.agency_id,
+            Listing.property_id,
+            Listing.status,
+            Listing.accepting_applications,
+            Property.jurisdiction,
+        )
+        .join(Property, Property.id == Listing.property_id)
+        .where(Listing.slug == slug)
+        .with_for_update(of=Listing)
+    )
+    row = (await db.execute(stmt)).one_or_none()
+    return ApplyListingRow(*row) if row else None
+
+
+async def has_open_application(db: AsyncSession, listing_id: UUID, user_id: UUID) -> bool:
+    stmt = select(
+        exists().where(
+            Application.listing_id == listing_id,
+            Application.lead_user_id == user_id,
+            Application.status.in_(OPEN_APPLICATION_STATUSES),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def insert_application(db: AsyncSession, values: dict[str, Any]) -> UUID:
+    application_id: UUID = (
+        await db.execute(insert(Application).values(**values).returning(Application.id))
+    ).scalar_one()
+    return application_id
+
+
+async def insert_person(db: AsyncSession, values: dict[str, Any]) -> UUID:
+    person_id: UUID = (
+        await db.execute(insert(ApplicationPerson).values(**values).returning(ApplicationPerson.id))
+    ).scalar_one()
+    return person_id
+
+
+async def list_check_types(db: AsyncSession) -> list[CheckTypeRow]:
+    stmt = select(
+        CheckType.id,
+        CheckType.key,
+        CheckType.name,
+        CheckType.applies_to,
+        CheckType.required_in,
+        CheckType.position,
+    ).order_by(CheckType.position, CheckType.id)
+    return [CheckTypeRow(*r) for r in await db.execute(stmt)]
+
+
+async def insert_pending_check(
+    db: AsyncSession, *, agency_id: UUID, person_id: UUID, check_type_id: int
+) -> None:
+    await db.execute(
+        insert(ApplicationCheck).values(
+            agency_id=agency_id, application_person_id=person_id, check_type_id=check_type_id
+        )
+    )
+
+
+async def get_application(
+    db: AsyncSession, application_id: UUID, *, for_update: bool = False
+) -> ApplicationRow | None:
+    decider = aliased(User)
+    stmt = (
+        select(
+            Application.id,
+            Application.agency_id,
+            Application.listing_id,
+            Application.property_id,
+            Application.lead_user_id,
+            Application.status,
+            Application.move_in_date,
+            Application.children_count,
+            Application.has_pets,
+            Application.pets_detail,
+            Application.message,
+            Application.decided_at,
+            Application.decision_reason,
+            Application.erased_at,
+            Application.created_at,
+            Listing.headline,
+            Listing.area_label,
+            property_address_expr(),
+            Property.jurisdiction,
+            Property.approval_authority,
+            Listing.rent_pence,
+            Listing.rent_frequency,
+            _user_display_name(decider),
+        )
+        .join(Listing, Listing.id == Application.listing_id)
+        .join(Property, Property.id == Application.property_id)
+        .outerjoin(decider, decider.id == Application.decided_by)
+        .where(Application.id == application_id)
+    )
+    if for_update:
+        stmt = stmt.with_for_update(of=Application)
+    row = (await db.execute(stmt)).one_or_none()
+    return ApplicationRow(*row) if row else None
+
+
+async def list_people(db: AsyncSession, application_id: UUID) -> list[PersonRow]:
+    kind_order = case(
+        (ApplicationPerson.kind == "lead", 0),
+        (ApplicationPerson.kind == "joint_applicant", 1),
+        else_=2,
+    )
+    stmt = (
+        select(
+            ApplicationPerson.id,
+            ApplicationPerson.kind,
+            ApplicationPerson.user_id,
+            ApplicationPerson.full_name,
+            ApplicationPerson.email,
+            ApplicationPerson.employment_status,
+            ApplicationPerson.annual_income_pence,
+            func.coalesce(User.erased_at.is_not(None), False),
+        )
+        .outerjoin(User, User.id == ApplicationPerson.user_id)
+        .where(ApplicationPerson.application_id == application_id)
+        .order_by(kind_order, ApplicationPerson.created_at, ApplicationPerson.id)
+    )
+    return [PersonRow(*r) for r in await db.execute(stmt)]
+
+
+async def list_checks(db: AsyncSession, application_id: UUID) -> list[CheckRow]:
+    checker = aliased(User)
+    stmt = (
+        select(
+            ApplicationCheck.application_person_id,
+            CheckType.key,
+            CheckType.name,
+            CheckType.required_in,
+            ApplicationCheck.status,
+            _user_display_name(checker),
+            ApplicationCheck.checked_at,
+            ApplicationCheck.note,
+            ApplicationCheck.follow_up_on,
+        )
+        .join(CheckType, CheckType.id == ApplicationCheck.check_type_id)
+        .join(ApplicationPerson, ApplicationPerson.id == ApplicationCheck.application_person_id)
+        .outerjoin(checker, checker.id == ApplicationCheck.checked_by)
+        .where(ApplicationPerson.application_id == application_id)
+        .order_by(CheckType.position)
+    )
+    return [CheckRow(*r) for r in await db.execute(stmt)]
+
+
+async def tenancy_for_application(db: AsyncSession, application_id: UUID) -> UUID | None:
+    stmt = select(Tenancy.id).where(Tenancy.application_id == application_id)
+    tenancy_id: UUID | None = (await db.execute(stmt)).scalar_one_or_none()
+    return tenancy_id
+
+
+async def list_applications(
+    db: AsyncSession,
+    *,
+    visible: Select[tuple[UUID]] | None,
+    property_id: UUID | None,
+    status: str | None,
+    limit: int,
+    after: tuple[datetime, UUID] | None,
+) -> list[ApplicationListRow]:
+    stmt = (
+        select(
+            Application.id,
+            Application.listing_id,
+            Application.property_id,
+            property_address_expr(),
+            Listing.area_label,
+            Listing.headline,
+            lead_name_expr(),
+            Application.status,
+            Application.created_at,
+        )
+        .join(Listing, Listing.id == Application.listing_id)
+        .join(Property, Property.id == Application.property_id)
+        .order_by(Application.created_at.desc(), Application.id.desc())
+        .limit(limit)
+    )
+    if visible is not None:
+        stmt = stmt.where(Application.id.in_(visible))
+    if property_id is not None:
+        stmt = stmt.where(Application.property_id == property_id)
+    if status is not None:
+        stmt = stmt.where(Application.status == status)
+    if after:
+        stmt = stmt.where(
+            tuple_(Application.created_at, Application.id)
+            < tuple_(literal(after[0]), literal(after[1]))
+        )
+    return [ApplicationListRow(*r) for r in await db.execute(stmt)]
+
+
+async def withdraw(db: AsyncSession, application_id: UUID) -> bool:
+    """Conditional update: True only if the application was still open."""
+    stmt = (
+        update(Application)
+        .where(Application.id == application_id, Application.status.in_(OPEN_APPLICATION_STATUSES))
+        .values(status="withdrawn", withdrawn_at=func.now(), updated_at=func.now())
+        .returning(Application.id)
+    )
+    return (await db.execute(stmt)).first() is not None
+
+
+async def person_in_application(db: AsyncSession, application_id: UUID, person_id: UUID) -> bool:
+    stmt = select(
+        exists().where(
+            ApplicationPerson.id == person_id, ApplicationPerson.application_id == application_id
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def record_check(
+    db: AsyncSession,
+    *,
+    person_id: UUID,
+    check_type_key: str,
+    status: str,
+    checked_by: UUID,
+    note: str | None,
+    follow_up_on: date | None,
+) -> bool:
+    """Record a result on an existing check row; False if the check does not apply."""
+    type_id = select(CheckType.id).where(CheckType.key == check_type_key).scalar_subquery()
+    stmt = (
+        update(ApplicationCheck)
+        .where(
+            and_(
+                ApplicationCheck.application_person_id == person_id,
+                ApplicationCheck.check_type_id == type_id,
+            )
+        )
+        .values(
+            status=status,
+            checked_by=checked_by,
+            checked_at=func.now(),
+            note=note,
+            follow_up_on=follow_up_on,
+        )
+        .returning(ApplicationCheck.application_person_id)
+    )
+    return (await db.execute(stmt)).first() is not None
+
+
+async def mark_under_review(db: AsyncSession, application_id: UUID) -> None:
+    await db.execute(
+        update(Application)
+        .where(Application.id == application_id, Application.status == "submitted")
+        .values(status="under_review", updated_at=func.now())
+    )
+```
+
+- [ ] **Step 5: Write the service**
+
+`backend/app/applications/service.py`:
+```python
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import Request
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access import repository as access_repo
+from app.access.resources import require_resource, visible_ids
+from app.access.service import audit, grant_membership
+from app.applications import repository as repo
+from app.applications.models import OPEN_APPLICATION_STATUSES
+from app.applications.schemas import (
+    ApplicationListItem,
+    ApplicationOut,
+    ApplicationPersonOut,
+    ApplyIn,
+    CheckIn,
+    CheckOut,
+    CheckTypeOut,
+    DecisionOut,
+)
+from app.auth.deps import Ctx, UserCtx
+from app.core.db import set_db_scope
+from app.core.display import display_email, display_name
+from app.core.errors import BadRequest, Conflict, NotFound, RateLimited
+from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.listings import repository as listings_repo
+from app.properties import repository as property_repo
+
+KIND = "application"
+APPLY_WINDOW_SECONDS = 3600
+
+
+@dataclass(frozen=True)
+class Viewer:
+    """What the caller may see and do on one application."""
+
+    applicant_view: bool  # reduced view: no checks, no internal reason, area instead of address
+    can_review: bool
+    can_decide: bool
+    can_withdraw: bool
+
+
+def decide_allowed(ctx: Ctx, *, approval_authority: str, is_landlord: bool) -> bool:
+    """The decide rule (spec section 3), on top of `applications.decide`: agency roles (they
+    hold `applications.review`) decide only when the property's authority is `agency`; a
+    landlord of the property decides only when it is `landlord`."""
+    if not ctx.has("applications.decide"):
+        return False
+    if ctx.has("applications.review"):
+        return approval_authority == "agency"
+    return approval_authority == "landlord" and is_landlord
+
+
+async def viewer_for(ctx: Ctx, row: repo.ApplicationRow) -> Viewer:
+    is_open = row.status in OPEN_APPLICATION_STATUSES
+    applicant_view = ctx.has("applications.apply") and not ctx.has("applications.review")
+    is_landlord = await property_repo.is_landlord_of(ctx.db, row.property_id, ctx.user_id)
+    return Viewer(
+        applicant_view=applicant_view,
+        can_review=is_open and ctx.has("applications.review"),
+        can_decide=is_open
+        and decide_allowed(ctx, approval_authority=row.approval_authority, is_landlord=is_landlord),
+        can_withdraw=is_open and ctx.has("applications.apply") and row.lead_user_id == ctx.user_id,
+    )
+
+
+async def _audit(ctx: Ctx, action: str, application_id: UUID, **metadata: object) -> None:
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(application_id),
+        metadata=dict(metadata) or None,
+    )
+
+
+async def _apply_rate_limit(request: Request, user_id: UUID) -> None:
+    """At most `apply_rate_per_hour` submissions per user (on top of the per-IP limit)."""
+    limit: int = request.app.state.settings.apply_rate_per_hour
+    key = f"rl:apply-user:{user_id}:{int(time.time() // APPLY_WINDOW_SECONDS)}"
+    async with request.app.state.redis.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        pipe.expire(key, APPLY_WINDOW_SECONDS)
+        count, _ = await pipe.execute()
+    if count > limit:
+        raise RateLimited(headers={"Retry-After": str(APPLY_WINDOW_SECONDS)})
+
+
+async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> ApplicationOut:
+    """One transaction: lock the listing, add the applicant membership, the application, its
+    people and their pending checks, and audit. The caller commits."""
+    await _apply_rate_limit(request, user.user_id)
+    db = user.db
+    agency_id = await listings_repo.published_listing_agency(db, slug)
+    if agency_id is None:
+        raise NotFound("listing not found")
+    await set_db_scope(db, agency_id=agency_id)
+    listing = await repo.get_listing_for_apply(db, slug)
+    if listing is None or listing.status != "published":  # pragma: no cover - just checked
+        raise NotFound("listing not found")
+    if not listing.accepting_applications:
+        raise Conflict("This listing is not accepting applications")
+    if await repo.has_open_application(db, listing.id, user.user_id):
+        raise Conflict("You already have an open application for this listing")
+    account = await access_repo.get_user(db, user.user_id)
+    if account is None:  # pragma: no cover - the session's user always exists
+        raise NotFound("user not found")
+    lead_email = str(account.email).lower()
+    others = [j.email for j in body.joint_applicants] + [o.email for o in body.occupiers]
+    if lead_email in others:
+        raise BadRequest("Another person on the application cannot use your email address")
+
+    await grant_membership(
+        db, agency_id=agency_id, user_id=user.user_id, role_key="applicant", invited_by=None
+    )
+    application_id = await repo.insert_application(
+        db,
+        {
+            "agency_id": agency_id,
+            "listing_id": listing.id,
+            "property_id": listing.property_id,
+            "lead_user_id": user.user_id,
+            "move_in_date": body.move_in_date,
+            "children_count": body.children_count,
+            "has_pets": body.has_pets,
+            "pets_detail": body.pets_detail,
+            "message": body.message,
+        },
+    )
+    people: list[tuple[UUID, str]] = []
+
+    async def add(kind: str, **values: object) -> None:
+        person_id = await repo.insert_person(
+            db, {"agency_id": agency_id, "application_id": application_id, "kind": kind, **values}
+        )
+        people.append((person_id, kind))
+
+    await add(
+        "lead",
+        user_id=user.user_id,
+        full_name=body.lead.full_name,
+        email=lead_email,
+        employment_status=body.lead.employment_status,
+        annual_income_pence=body.lead.annual_income_pence,
+    )
+    for j in body.joint_applicants:
+        await add(
+            "joint_applicant",
+            full_name=j.full_name,
+            email=j.email,
+            employment_status=j.employment_status,
+            annual_income_pence=j.annual_income_pence,
+        )
+    for o in body.occupiers:
+        await add("occupier", full_name=o.full_name, email=o.email)
+    checks = 0
+    for check_type in await repo.list_check_types(db):
+        for person_id, kind in people:
+            if check_type.applies_to == "applicants" and kind == "occupier":
+                continue
+            await repo.insert_pending_check(
+                db, agency_id=agency_id, person_id=person_id, check_type_id=check_type.id
+            )
+            checks += 1
+    await audit(
+        db,
+        agency_id=agency_id,
+        actor_user_id=user.user_id,
+        action="application.submit",
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(application_id),
+        metadata={"listing_id": str(listing.id), "people": len(people), "checks": checks},
+    )
+    row = await repo.get_application(db, application_id)
+    if row is None:  # pragma: no cover - written in this transaction
+        raise NotFound(f"{KIND} not found")
+    viewer = Viewer(applicant_view=True, can_review=False, can_decide=False, can_withdraw=True)
+    return await build_out(db, row, viewer)
+
+
+async def build_out(db: AsyncSession, row: repo.ApplicationRow, viewer: Viewer) -> ApplicationOut:
+    erased_app = row.erased_at is not None
+    checks = [] if viewer.applicant_view else await repo.list_checks(db, row.id)
+    people = []
+    for p in await repo.list_people(db, row.id):
+        erased = erased_app or p.user_erased or p.full_name == ""
+        people.append(
+            ApplicationPersonOut(
+                id=p.id,
+                kind=p.kind,
+                full_name=display_name(p.full_name, erased=erased),
+                email=display_email(p.email, erased=erased),
+                employment_status=p.employment_status,
+                annual_income_pence=p.annual_income_pence,
+                checks=[
+                    CheckOut(
+                        check_type_key=c.check_type_key,
+                        name=c.name,
+                        required=row.jurisdiction in c.required_in,
+                        status=c.status,
+                        checked_by_name=c.checked_by_name,
+                        checked_at=c.checked_at,
+                        note=c.note,
+                        follow_up_on=c.follow_up_on,
+                    )
+                    for c in checks
+                    if c.person_id == p.id
+                ],
+            )
+        )
+    decision = None
+    if row.decided_at is not None:
+        decision = DecisionOut(
+            decided_at=row.decided_at,
+            decided_by_name=None if viewer.applicant_view else row.decided_by_name,
+            reason=None if viewer.applicant_view else row.decision_reason,
+        )
+    return ApplicationOut(
+        id=row.id,
+        listing_id=row.listing_id,
+        property_id=row.property_id,
+        property_address=row.area_label if viewer.applicant_view else row.property_address,
+        headline=row.headline,
+        status=row.status,
+        move_in_date=row.move_in_date,
+        children_count=row.children_count,
+        has_pets=row.has_pets,
+        pets_detail=row.pets_detail,
+        message=row.message,
+        created_at=row.created_at,
+        people=people,
+        decision=decision,
+        can_review=viewer.can_review,
+        can_decide=viewer.can_decide,
+        can_withdraw=viewer.can_withdraw,
+        tenancy_id=None
+        if viewer.applicant_view
+        else await repo.tenancy_for_application(db, row.id),
+    )
+
+
+async def get_visible(
+    ctx: Ctx, application_id: UUID, *, for_update: bool = False
+) -> repo.ApplicationRow:
+    await require_resource(ctx, KIND, application_id)
+    row = await repo.get_application(ctx.db, application_id, for_update=for_update)
+    if row is None:  # pragma: no cover - the resolver just saw it in this transaction
+        raise NotFound(f"{KIND} not found")
+    return row
+
+
+async def get_application_detail(ctx: Ctx, application_id: UUID) -> ApplicationOut:
+    row = await get_visible(ctx, application_id)
+    return await build_out(ctx.db, row, await viewer_for(ctx, row))
+
+
+async def withdraw(ctx: Ctx, application_id: UUID) -> None:
+    row = await get_visible(ctx, application_id)
+    if row.lead_user_id != ctx.user_id:
+        raise NotFound(f"{KIND} not found")
+    if not await repo.withdraw(ctx.db, application_id):
+        raise Conflict("This application can no longer be withdrawn")
+    await _audit(ctx, "application.withdraw", application_id, previous_status=row.status)
+
+
+async def record_check(
+    ctx: Ctx, application_id: UUID, person_id: UUID, check_type_key: str, body: CheckIn
+) -> CheckOut:
+    row = await get_visible(ctx, application_id, for_update=True)
+    if row.status not in OPEN_APPLICATION_STATUSES:
+        raise Conflict("Checks can only be recorded while the application is open")
+    if not await repo.person_in_application(ctx.db, application_id, person_id):
+        raise NotFound("person not found")
+    recorded = await repo.record_check(
+        ctx.db,
+        person_id=person_id,
+        check_type_key=check_type_key,
+        status=body.status,
+        checked_by=ctx.user_id,
+        note=body.note,
+        follow_up_on=body.follow_up_on,
+    )
+    if not recorded:
+        raise NotFound("This check does not apply to this person")
+    await repo.mark_under_review(ctx.db, application_id)
+    await _audit(
+        ctx,
+        "application.check",
+        application_id,
+        person_id=str(person_id),
+        check_type=check_type_key,
+        status=body.status,
+    )
+    check = next(
+        c
+        for c in await repo.list_checks(ctx.db, application_id)
+        if c.person_id == person_id and c.check_type_key == check_type_key
+    )
+    return CheckOut(
+        check_type_key=check.check_type_key,
+        name=check.name,
+        required=row.jurisdiction in check.required_in,
+        status=check.status,
+        checked_by_name=check.checked_by_name,
+        checked_at=check.checked_at,
+        note=check.note,
+        follow_up_on=check.follow_up_on,
+    )
+
+
+def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
+    if not cursor:
+        return None
+    ts, id_ = decode_cursor(cursor)
+    try:
+        return ts, UUID(id_)
+    except ValueError as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
+async def list_applications(
+    ctx: Ctx, *, property_id: UUID | None, status: str | None, limit: int, cursor: str | None
+) -> Page[ApplicationListItem]:
+    rows = await repo.list_applications(
+        ctx.db,
+        visible=visible_ids(ctx, KIND),
+        property_id=property_id,
+        status=status,
+        limit=limit + 1,
+        after=_cursor(cursor),
+    )
+    more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    applicant_view = ctx.has("applications.apply") and not ctx.has("applications.review")
+    items = [
+        ApplicationListItem(
+            id=r.id,
+            listing_id=r.listing_id,
+            property_id=r.property_id,
+            property_address=r.area_label if applicant_view else r.property_address,
+            headline=r.headline,
+            lead_name=r.lead_name,
+            status=r.status,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+    return Page[ApplicationListItem](items=items, next_cursor=next_cursor)
+
+
+async def list_check_types(user: UserCtx) -> list[CheckTypeOut]:
+    return [
+        CheckTypeOut(key=c.key, name=c.name, applies_to=c.applies_to, required_in=c.required_in)
+        for c in await repo.list_check_types(user.db)
+    ]
+```
+
+- [ ] **Step 6: Write the resolver**
+
+`backend/app/applications/resolver.py`:
+```python
+from uuid import UUID
+
+from sqlalchemy import Select, or_, select
+
+from app.applications.models import Application, ApplicationPerson
+from app.auth.deps import Ctx
+from app.properties.models import PropertyLandlord
+
+
+class ApplicationResolver:
+    """Agency-wide for `applications.review`; otherwise applications the caller is a person on
+    (applicants), plus applications for properties the caller is a landlord of."""
+
+    def visible_ids(self, ctx: Ctx) -> Select[tuple[UUID]] | None:
+        if ctx.has("applications.review"):
+            return None
+        as_person = select(ApplicationPerson.application_id).where(
+            ApplicationPerson.user_id == ctx.user_id
+        )
+        as_landlord = select(PropertyLandlord.property_id).where(
+            PropertyLandlord.user_id == ctx.user_id
+        )
+        return select(Application.id).where(
+            or_(Application.id.in_(as_person), Application.property_id.in_(as_landlord))
+        )
+
+    async def can_see(self, ctx: Ctx, resource_id: UUID) -> bool:
+        stmt = select(Application.id).where(Application.id == resource_id)
+        ids = self.visible_ids(ctx)
+        if ids is not None:
+            stmt = stmt.where(Application.id.in_(ids))
+        return (await ctx.db.execute(stmt)).first() is not None
+```
+
+- [ ] **Step 7: Write the router**
+
+`backend/app/applications/router.py`:
+```python
+import re
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+
+from app.applications import service
+from app.applications.schemas import (
+    ApplicationListItem,
+    ApplicationOut,
+    ApplicationStatus,
+    ApplyIn,
+    CheckIn,
+    CheckOut,
+    CheckTypeOut,
+)
+from app.auth.deps import Ctx, UserCtx, require, require_user
+from app.core.errors import NotFound
+from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
+from app.core.ratelimit import rate_limit
+
+router = APIRouter(prefix="/api/v1", tags=["applications"])
+SLUG = re.compile(r"[A-Za-z0-9]{12}")
+
+
+@router.post(
+    "/apply/{slug}",
+    response_model=ApplicationOut,
+    status_code=201,
+    dependencies=[Depends(rate_limit("apply", "rate_limit_auth_per_minute"))],
+)
+async def apply(
+    slug: str, body: ApplyIn, request: Request, user: UserCtx = Depends(require_user)
+) -> ApplicationOut:
+    """Works for a user-only session (no membership yet): the applicant membership is created
+    here, in the listing's agency."""
+    if not SLUG.fullmatch(slug):
+        raise NotFound("listing not found")
+    out = await service.apply(request, user, slug, body)
+    await user.db.commit()
+    return out
+
+
+@router.get("/applications", response_model=Page[ApplicationListItem])
+async def list_applications(
+    property_id: UUID | None = None,
+    status: ApplicationStatus | None = None,
+    limit: int = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    ctx: Ctx = Depends(require("applications.view")),
+) -> Page[ApplicationListItem]:
+    return await service.list_applications(
+        ctx, property_id=property_id, status=status, limit=clamp_limit(limit), cursor=cursor
+    )
+
+
+@router.get("/applications/{application_id}", response_model=ApplicationOut)
+async def get_application(
+    application_id: UUID, ctx: Ctx = Depends(require("applications.view"))
+) -> ApplicationOut:
+    return await service.get_application_detail(ctx, application_id)
+
+
+@router.post("/applications/{application_id}/withdraw", response_model=ApplicationOut)
+async def withdraw_application(
+    application_id: UUID, ctx: Ctx = Depends(require("applications.apply"))
+) -> ApplicationOut:
+    await service.withdraw(ctx, application_id)
+    out = await service.get_application_detail(ctx, application_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.put(
+    "/applications/{application_id}/people/{person_id}/checks/{check_type_key}",
+    response_model=CheckOut,
+)
+async def record_check(
+    application_id: UUID,
+    person_id: UUID,
+    check_type_key: str,
+    body: CheckIn,
+    ctx: Ctx = Depends(require("applications.review")),
+) -> CheckOut:
+    out = await service.record_check(ctx, application_id, person_id, check_type_key, body)
+    await ctx.db.commit()
+    return out
+
+
+@router.get("/check-types", response_model=list[CheckTypeOut])
+async def list_check_types(user: UserCtx = Depends(require_user)) -> list[CheckTypeOut]:
+    return await service.list_check_types(user)
+```
+
+- [ ] **Step 8: Register the router and the `application` resolver**
+
+`backend/app/main.py` (apply these insertions; each anchor line is unique in the file):
+
+Immediately after the line `from app.access.router import router as access_router` insert:
+```python
+from app.applications.resolver import ApplicationResolver
+from app.applications.router import router as applications_router
+```
+
+Immediately before the line `    return app` insert:
+```python
+    app.include_router(applications_router)
+    register_resolver("application", ApplicationResolver())
+```
+
+- [ ] **Step 9: Run the tests to verify they pass**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_apply_api.py tests/integration/test_applications_api.py`
+Expected: 32 passed.
+
+- [ ] **Step 10: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 11: Commit**
+
+```bash
+git add backend/tests/integration/test_apply_api.py backend/tests/integration/test_applications_api.py backend/app/applications/schemas.py backend/app/applications/repository.py backend/app/applications/service.py backend/app/applications/resolver.py backend/app/applications/router.py backend/app/main.py
+git commit -m "feat(backend): applications API with apply, reduced applicant view, withdraw and checks
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task B11: Decisions - approve/reject, decide rule, draft tenancy creation
+
+**Depends on:** B8, B10 (wave 6).
+
+**Files:**
+- Create: `backend/app/applications/decisions.py`
+- Modify: `backend/app/applications/schemas.py`, `backend/app/applications/router.py`
+- Test: `backend/tests/integration/test_decisions_api.py`
+
+**Interfaces:**
+- Consumes: `decide_allowed`, `get_visible`, `KIND`, applications repository (B10); `create_draft_tenancy`, `TenantSpec` (B8); `get_property_for_update`, `is_landlord_of` (B7); `audit`, `require`, `Ctx` (Foundation).
+- Produces:
+  - `POST /api/v1/applications/{application_id}/approve` (`applications.decide`) -> `ApproveOut`; `POST /api/v1/applications/{application_id}/reject` (`applications.decide`, `RejectIn`) -> `ApplicationOut`.
+  - `app.applications.decisions.approve(ctx, application_id) -> UUID`, `reject(ctx, application_id, reason) -> None`.
+  - Audit actions `application.approve` (`tenancy_id`), `application.reject` (`previous_status`; the reason is never in audit metadata), and denied rows for both with `{"reason": "approval_authority"}`.
+  - Module names (signatures as in the code below):
+    - `app.applications.decisions`: `DEFAULT_NOTICE_PERIOD_DAYS`, `async approve(ctx: Ctx, application_id: UUID) -> UUID`, `async reject(ctx: Ctx, application_id: UUID, reason: str) -> None`
+
+Rules implemented here. Both decisions check the resolver (404), lock the property, apply the decide rule, then lock the application. Decide rule: when the property's `approval_authority` is `agency`, callers with `applications.review` (agency admin and staff) decide; when it is `landlord`, only a landlord of the property decides. A caller with `applications.decide` who fails the rule gets 403 with a committed denied audit row. Only open applications can be decided (409). Approving needs every check whose type is required in the property's jurisdiction to be `passed` or `not_required` (409); optional checks never block. Approval sets `approved`, `decided_by`, `decided_at`, creates a draft tenancy through `create_draft_tenancy` (start = move-in date, rent and frequency from the listing, notice 30 days, `application_id` set) whose tenants are the lead (user, lead) and every joint applicant (their user when linked, else an invite row with name and email); occupiers are not tenants. The listing stops accepting applications; other open applications stay open and can still be decided. The status change is a conditional update on an open status under the row lock, so of two concurrent approvals exactly one wins and the other gets 409; everything rolls back if the draft cannot be created (for example an archived property, 409). Rejecting needs a reason of 1 to 2000 characters, stored as the internal decision reason.
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/integration/test_decisions_api.py`:
+```python
+import asyncio
+from datetime import date, timedelta
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import bearer_for_role
+from tests.factories import (
+    add_application_person,
+    audit_rows,
+    create_agency,
+    create_application,
+    create_application_check,
+    create_landlord_link,
+    create_listing,
+    create_membership,
+    create_property,
+    create_user,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeIssuer
+
+pytestmark = pytest.mark.integration
+MOVE_IN = date.today() + timedelta(days=45)
+
+
+async def _world(
+    engine: AsyncEngine,
+    *,
+    authority: str = "landlord",
+    jurisdiction: str = "england",
+    checks: str = "pending",
+) -> dict[str, Any]:
+    """An application with a lead (applicant member), a joint applicant and an occupier,
+    each with a Right to Rent check, plus optional affordability checks for applicants."""
+    agency = await create_agency(engine)
+    prop = await create_property(
+        engine, agency, approval_authority=authority, jurisdiction=jurisdiction
+    )
+    landlord = await create_user(engine, full_name="Lorna Landlord")
+    await create_membership(engine, agency, landlord, "landlord")
+    await create_landlord_link(engine, agency, prop, landlord)
+    listing = await create_listing(
+        engine, agency, prop, status="published", rent_pence=152000, rent_frequency="monthly"
+    )
+    lead = await create_user(engine, full_name="Amelia Grant")
+    await create_membership(engine, agency, lead, "applicant")
+    application = await create_application(
+        engine, agency, listing, lead, move_in_date=MOVE_IN, lead_full_name="Amelia Grant"
+    )
+    async with engine.connect() as conn:
+        lead_person = (
+            await conn.execute(
+                text("SELECT id FROM application_people WHERE application_id = :a"),
+                {"a": application},
+            )
+        ).scalar_one()
+    joint = await add_application_person(
+        engine,
+        agency,
+        application,
+        kind="joint_applicant",
+        full_name="Sam Grant",
+        email="sam@example.com",
+        employment_status="employed",
+    )
+    occupier = await add_application_person(
+        engine, agency, application, kind="occupier", full_name="Ben Grant"
+    )
+    for person in (lead_person, joint, occupier):
+        await create_application_check(
+            engine,
+            agency,
+            person,
+            "right_to_rent",
+            status=checks,
+            checked_by=landlord if checks != "pending" else None,
+        )
+    for person in (lead_person, joint):
+        await create_application_check(engine, agency, person, "affordability")
+    return {
+        "agency": agency,
+        "property": prop,
+        "landlord": landlord,
+        "listing": listing,
+        "application": application,
+        "lead": lead,
+        "people": {"lead": lead_person, "joint": joint, "occupier": occupier},
+    }
+
+
+async def _caller(
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    engine: AsyncEngine,
+    world: dict[str, Any],
+    who: str,
+) -> dict[str, str]:
+    if who == "landlord":
+        caller = await bearer_for_role(
+            issuer, idp, engine, "landlord", world["agency"], world["landlord"]
+        )
+    else:
+        caller = await bearer_for_role(issuer, idp, engine, who, world["agency"])
+    headers: dict[str, str] = caller["headers"]
+    return headers
+
+
+@pytest.mark.parametrize(
+    ("who", "authority", "allowed"),
+    [
+        ("landlord", "landlord", True),
+        ("landlord", "agency", False),
+        ("agency_staff", "agency", True),
+        ("agency_staff", "landlord", False),
+        ("agency_admin", "agency", True),
+        ("agency_admin", "landlord", False),
+    ],
+)
+@pytest.mark.parametrize("action", ["approve", "reject"])
+async def test_decide_rule_matrix(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+    who: str,
+    authority: str,
+    allowed: bool,
+    action: str,
+) -> None:
+    world = await _world(migrator_engine, authority=authority, checks="passed")
+    h = await _caller(issuer, idp, migrator_engine, world, who)
+    body = {"reason": "Income too low for the rent"} if action == "reject" else None
+    r = await client.post(
+        f"/api/v1/applications/{world['application']}/{action}", headers=h, json=body
+    )
+    if allowed:
+        assert r.status_code == 200, r.text
+    else:
+        assert r.status_code == 403, r.text
+        denied = await audit_rows(migrator_engine, world["agency"], f"application.{action}")
+        assert [(d["outcome"], d["metadata"]) for d in denied] == [
+            ("denied", {"reason": "approval_authority"})
+        ]
+
+
+async def test_landlord_of_another_property_cannot_see_or_decide(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, checks="passed")
+    stranger = await bearer_for_role(issuer, idp, migrator_engine, "landlord", world["agency"])
+    r = await client.post(
+        f"/api/v1/applications/{world['application']}/approve", headers=stranger["headers"]
+    )
+    assert r.status_code == 404
+
+
+async def test_approve_blocked_until_required_checks_pass(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine)
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", world["agency"])
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    url = f"/api/v1/applications/{world['application']}/approve"
+    blocked = await client.post(url, headers=h)
+    assert blocked.status_code == 409 and "required checks" in blocked.json()["detail"]
+    statuses = {"lead": "passed", "joint": "passed", "occupier": "not_required"}
+    for name, person in world["people"].items():
+        r = await client.put(
+            f"/api/v1/applications/{world['application']}/people/{person}/checks/right_to_rent",
+            headers=staff["headers"],
+            json={"status": statuses[name]},
+        )
+        assert r.status_code == 200, r.text
+    # Optional affordability checks are still pending: they do not block.
+    r = await client.post(url, headers=h)
+    assert r.status_code == 200, r.text
+
+
+async def test_right_to_rent_does_not_block_outside_england(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, jurisdiction="wales")
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    r = await client.post(f"/api/v1/applications/{world['application']}/approve", headers=h)
+    assert r.status_code == 200, r.text
+
+
+async def test_approve_creates_draft_tenancy_with_all_joint_applicants(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, checks="passed")
+    agency = world["agency"]
+    competing = await create_application(
+        migrator_engine, agency, world["listing"], await create_user(migrator_engine)
+    )
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    r = await client.post(f"/api/v1/applications/{world['application']}/approve", headers=h)
+    assert r.status_code == 200, r.text
+    tenancy_id = r.json()["tenancy_id"]
+
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", agency)
+    t = (await client.get(f"/api/v1/tenancies/{tenancy_id}", headers=staff["headers"])).json()
+    assert (t["status"], t["start_date"], t["end_date"]) == ("draft", MOVE_IN.isoformat(), None)
+    assert (t["rent_pence"], t["rent_frequency"], t["notice_period_days"]) == (
+        152000,
+        "monthly",
+        30,
+    )
+    assert t["application_id"] == str(world["application"])
+    tenants = [
+        (x["full_name"], x["user_id"], x["is_lead"], x["pending_invite"]) for x in t["tenants"]
+    ]
+    assert tenants == [
+        ("Amelia Grant", str(world["lead"]), True, False),
+        ("Sam Grant", None, False, True),  # joint applicant without an account: an invite row
+    ]  # the occupier is not a tenant
+    async with migrator_engine.connect() as conn:
+        listing = (
+            await conn.execute(
+                text("SELECT status, accepting_applications FROM listings WHERE id = :l"),
+                {"l": world["listing"]},
+            )
+        ).one()
+        decided = (
+            await conn.execute(
+                text("SELECT status, decided_by, decided_at FROM applications WHERE id = :a"),
+                {"a": world["application"]},
+            )
+        ).one()
+    assert tuple(listing) == ("published", False)
+    assert decided[0] == "approved" and decided[1] == world["landlord"] and decided[2]
+    approve = (await audit_rows(migrator_engine, agency, "application.approve"))[-1]
+    assert approve["metadata"] == {"tenancy_id": tenancy_id}
+    other = await client.get(f"/api/v1/applications/{competing}", headers=staff["headers"])
+    assert other.json()["status"] == "submitted"  # stays open until decided
+    detail = await client.get(f"/api/v1/applications/{world['application']}", headers=h)
+    assert detail.json()["tenancy_id"] == tenancy_id and detail.json()["can_decide"] is False
+
+
+async def test_concurrent_approve_exactly_one_wins(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, authority="agency", checks="passed")
+    a = await _caller(issuer, idp, migrator_engine, world, "agency_staff")
+    b = await _caller(issuer, idp, migrator_engine, world, "agency_admin")
+    url = f"/api/v1/applications/{world['application']}/approve"
+    results = await asyncio.gather(client.post(url, headers=a), client.post(url, headers=b))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    async with migrator_engine.connect() as conn:
+        tenancies = (
+            await conn.execute(
+                text("SELECT count(*) FROM tenancies WHERE application_id = :a"),
+                {"a": world["application"]},
+            )
+        ).scalar_one()
+    assert tenancies == 1
+
+
+async def test_reject_needs_reason_and_hides_it_from_applicant_and_audit(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, authority="agency")
+    staff = await _caller(issuer, idp, migrator_engine, world, "agency_staff")
+    url = f"/api/v1/applications/{world['application']}/reject"
+    assert (await client.post(url, headers=staff, json={"reason": "   "})).status_code == 422
+    r = await client.post(url, headers=staff, json={"reason": "References were poor"})
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "rejected"
+    assert r.json()["decision"]["reason"] == "References were poor"
+    rej = (await audit_rows(migrator_engine, world["agency"], "application.reject"))[-1]
+    assert rej["metadata"] == {"previous_status": "submitted"}
+    applicant = await bearer_for_role(
+        issuer, idp, migrator_engine, "applicant", world["agency"], world["lead"]
+    )
+    seen = (
+        await client.get(
+            f"/api/v1/applications/{world['application']}", headers=applicant["headers"]
+        )
+    ).json()
+    assert seen["status"] == "rejected" and seen["decision"]["reason"] is None
+    again = await client.post(url, headers=staff, json={"reason": "Twice"})
+    assert again.status_code == 409
+
+
+async def test_decisions_on_withdrawn_application_conflict_and_applicant_cannot_decide(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, authority="agency", checks="passed")
+    applicant = await bearer_for_role(
+        issuer, idp, migrator_engine, "applicant", world["agency"], world["lead"]
+    )
+    url = f"/api/v1/applications/{world['application']}"
+    assert (await client.post(f"{url}/approve", headers=applicant["headers"])).status_code == 403
+    assert (await client.post(f"{url}/withdraw", headers=applicant["headers"])).status_code == 200
+    staff = await _caller(issuer, idp, migrator_engine, world, "agency_staff")
+    assert (await client.post(f"{url}/approve", headers=staff)).status_code == 409
+    r = await client.post(f"{url}/reject", headers=staff, json={"reason": "x"})
+    assert r.status_code == 409
+
+
+async def test_approve_on_archived_property_conflicts(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, checks="passed")
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE properties SET archived_at = now() WHERE id = :p"),
+            {"p": world["property"]},
+        )
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    r = await client.post(f"/api/v1/applications/{world['application']}/approve", headers=h)
+    assert r.status_code == 409
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(
+                text("SELECT status FROM applications WHERE id = :a"), {"a": world["application"]}
+            )
+        ).scalar_one()
+    assert status == "submitted"  # the whole approval rolled back
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_decisions_api.py`
+Expected: FAIL - `POST /api/v1/applications/{application_id}/approve` and `/reject` return 404 (no routes yet).
+
+- [ ] **Step 3: Add the decision schemas**
+
+`backend/app/applications/schemas.py` (apply this change):
+```diff
+--- a/backend/app/applications/schemas.py
++++ b/backend/app/applications/schemas.py
+@@ -163,3 +163,18 @@
+     name: str
+     applies_to: AppliesTo
+     required_in: list[str]
++
++
++class RejectIn(BaseModel):
++    """Internal reason (never shown to the applicant, never put in audit metadata)."""
++
++    reason: str = Field(min_length=1, max_length=2000)
++
++    @field_validator("reason", mode="before")
++    @classmethod
++    def _strip(cls, value: str) -> str:
++        return value.strip() if isinstance(value, str) else value
++
++
++class ApproveOut(BaseModel):
++    tenancy_id: UUID
+```
+
+- [ ] **Step 4: Write the decisions module**
+
+`backend/app/applications/decisions.py`:
+```python
+"""Approve and reject (spec 5.2). Both lock the property, then the application, and change the
+status with a conditional update, so of two concurrent decisions exactly one wins."""
+
+from uuid import UUID
+
+from sqlalchemy import func, update
+
+from app.access.service import audit
+from app.applications import repository as repo
+from app.applications.models import OPEN_APPLICATION_STATUSES, Application
+from app.applications.service import KIND, decide_allowed, get_visible
+from app.auth.deps import Ctx
+from app.core.errors import Conflict, Forbidden
+from app.listings.models import Listing
+from app.properties import repository as property_repo
+from app.properties.service import get_property_for_update
+from app.tenancies.service import TenantSpec, create_draft_tenancy
+
+DEFAULT_NOTICE_PERIOD_DAYS = 30
+
+
+async def _decide_guard(ctx: Ctx, application_id: UUID, action: str) -> repo.ApplicationRow:
+    """Resolver check, property lock, decide rule (denials audited), application lock."""
+    row = await get_visible(ctx, application_id)
+    prop = await get_property_for_update(ctx, row.property_id)
+    is_landlord = await property_repo.is_landlord_of(ctx.db, row.property_id, ctx.user_id)
+    if not decide_allowed(ctx, approval_authority=prop.approval_authority, is_landlord=is_landlord):
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action=action,
+            outcome="denied",
+            target_type=KIND,
+            target_id=str(application_id),
+            metadata={"reason": "approval_authority"},
+        )
+        await ctx.db.commit()
+        raise Forbidden(
+            "Applications for this property are decided by the "
+            + ("landlord" if prop.approval_authority == "landlord" else "agency")
+        )
+    locked = await repo.get_application(ctx.db, application_id, for_update=True)
+    if locked is None or locked.status not in OPEN_APPLICATION_STATUSES:
+        raise Conflict("This application has already been decided or withdrawn")
+    return locked
+
+
+async def _set_decision(ctx: Ctx, application_id: UUID, status: str, reason: str | None) -> None:
+    stmt = (
+        update(Application)
+        .where(Application.id == application_id, Application.status.in_(OPEN_APPLICATION_STATUSES))
+        .values(
+            status=status,
+            decided_by=ctx.user_id,
+            decided_at=func.now(),
+            decision_reason=reason,
+            updated_at=func.now(),
+        )
+        .returning(Application.id)
+    )
+    if (await ctx.db.execute(stmt)).first() is None:  # pragma: no cover - row is locked
+        raise Conflict("This application has already been decided or withdrawn")
+
+
+async def approve(ctx: Ctx, application_id: UUID) -> UUID:
+    """Approve: required checks done, draft tenancy for the lead and every joint applicant,
+    listing stops accepting applications. Returns the new tenancy id."""
+    row = await _decide_guard(ctx, application_id, "application.approve")
+    checks = await repo.list_checks(ctx.db, application_id)
+    outstanding = [
+        c
+        for c in checks
+        if row.jurisdiction in c.required_in and c.status not in ("passed", "not_required")
+    ]
+    if outstanding:
+        raise Conflict("Complete the required checks before approving")
+    people = await repo.list_people(ctx.db, application_id)
+    tenants = [
+        TenantSpec(user_id=p.user_id, full_name=None, email=None, is_lead=p.kind == "lead")
+        if p.user_id is not None
+        else TenantSpec(user_id=None, full_name=p.full_name, email=p.email, is_lead=False)
+        for p in people
+        if p.kind in ("lead", "joint_applicant")
+    ]
+    await _set_decision(ctx, application_id, "approved", None)
+    tenancy_id = await create_draft_tenancy(
+        ctx,
+        property_id=row.property_id,
+        start_date=row.move_in_date,
+        end_date=None,
+        rent_pence=row.listing_rent_pence,
+        rent_frequency=row.listing_rent_frequency,
+        notice_period_days=DEFAULT_NOTICE_PERIOD_DAYS,
+        tenants=tenants,
+        application_id=application_id,
+    )
+    await ctx.db.execute(
+        update(Listing)
+        .where(Listing.id == row.listing_id)
+        .values(accepting_applications=False, updated_at=func.now())
+    )
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="application.approve",
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(application_id),
+        metadata={"tenancy_id": str(tenancy_id)},
+    )
+    return tenancy_id
+
+
+async def reject(ctx: Ctx, application_id: UUID, reason: str) -> None:
+    row = await _decide_guard(ctx, application_id, "application.reject")
+    await _set_decision(ctx, application_id, "rejected", reason)
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="application.reject",
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(application_id),
+        metadata={"previous_status": row.status},
+    )
+```
+
+- [ ] **Step 5: Add the routes**
+
+`backend/app/applications/router.py` (apply this change):
+```diff
+--- a/backend/app/applications/router.py
++++ b/backend/app/applications/router.py
+@@ -3,15 +3,17 @@
+ 
+ from fastapi import APIRouter, Depends, Request
+ 
+-from app.applications import service
++from app.applications import decisions, service
+ from app.applications.schemas import (
+     ApplicationListItem,
+     ApplicationOut,
+     ApplicationStatus,
+     ApplyIn,
++    ApproveOut,
+     CheckIn,
+     CheckOut,
+     CheckTypeOut,
++    RejectIn,
+ )
+ from app.auth.deps import Ctx, UserCtx, require, require_user
+ from app.core.errors import NotFound
+@@ -86,6 +88,25 @@
+     return out
+ 
+ 
++@router.post("/applications/{application_id}/approve", response_model=ApproveOut)
++async def approve_application(
++    application_id: UUID, ctx: Ctx = Depends(require("applications.decide"))
++) -> ApproveOut:
++    tenancy_id = await decisions.approve(ctx, application_id)
++    await ctx.db.commit()
++    return ApproveOut(tenancy_id=tenancy_id)
++
++
++@router.post("/applications/{application_id}/reject", response_model=ApplicationOut)
++async def reject_application(
++    application_id: UUID, body: RejectIn, ctx: Ctx = Depends(require("applications.decide"))
++) -> ApplicationOut:
++    await decisions.reject(ctx, application_id, body.reason)
++    out = await service.get_application_detail(ctx, application_id)
++    await ctx.db.commit()
++    return out
++
++
+ @router.get("/check-types", response_model=list[CheckTypeOut])
+ async def list_check_types(user: UserCtx = Depends(require_user)) -> list[CheckTypeOut]:
+     return await service.list_check_types(user)
+```
+
+- [ ] **Step 6: Run the tests to verify they pass**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_decisions_api.py`
+Expected: 20 passed.
+
+- [ ] **Step 7: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add backend/tests/integration/test_decisions_api.py backend/app/applications/decisions.py backend/app/applications/schemas.py backend/app/applications/router.py
+git commit -m "feat(backend): approve and reject applications with the decide rule and draft tenancy creation
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task B12: People record, erasure, `retry-erasure-disable`
+
+**Depends on:** B5, B10 (wave 6).
+
+**Files:**
+- Create: `backend/migrations/versions/0007_people.py`, `backend/app/people/__init__.py`, `backend/app/people/schemas.py`, `backend/app/people/repository.py`, `backend/app/people/erasure.py`, `backend/app/people/service.py`, `backend/app/people/router.py`
+- Modify: `backend/app/main.py`, `backend/app/cli.py`
+- Test: `backend/tests/integration/test_people_api.py`
+
+**Interfaces:**
+- Consumes: `disable_user` on `IdentityProvider`, `FakeIdentityProvider.disabled` / `.disable_failures` (B5); applications, tenancies, properties tables and models (B2, B3); `property_address_expr` (B8); `display_name`, `display_email` (B7); `set_db_scope`, `audit`, `require`, `Ctx` (Foundation); `app.state.idp`.
+- Produces:
+  - `GET /api/v1/people/{user_id}` (`people.view`) -> `PersonOut`; `POST /api/v1/people/{user_id}/erase` (`personal_data.erase`, `EraseIn`) -> `PersonOut` (the erased record).
+  - Overview contract: `blank_application_personal_data(db, *, application_ids)` (used by B13), `erase_person(ctx, idp, *, user_id, confirm_name)`.
+  - Migration `0007`: owner-only policy `memberships_owner_select` and `SECURITY DEFINER` function `person_other_agency_membership(uuid) -> boolean` (EXECUTE to `app_user`).
+  - CLI `python -m app.cli retry-erasure-disable <user_id>`; `cli._run(args, settings, idp=None)`; `APP_USER_COMMANDS` (commands that run as `app_user`).
+  - `erasure.RETRY_DELAYS_SECONDS`, `BLOCKER_TEXT`, `RetryRefused`, `disable_identity`, `retry_erasure_disable`, `erase_blockers`.
+  - Audit actions `person.erase` (counts only), `person.erase.idp_disable` (denied after the final failed attempt; allowed, with no agency, when the CLI retry succeeds).
+  - Module names (signatures as in the code below):
+    - `app.people.schemas`: `PersonMembershipOut`, `PersonTenancyOut`, `PersonApplicationOut`, `PersonOut`, `EraseIn`
+    - `app.people.repository`: `STAFF_PERMISSION`, `UserRecord`, `LinkRow`, `async is_known_to_agency(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool`, `async get_user_record(db: AsyncSession, user_id: UUID, *, for_update: bool=False) -> UserRecord | None`, `async memberships(db: AsyncSession, agency_id: UUID, user_id: UUID) -> list[tuple[str, str]]`, `async tenancies(db: AsyncSession, user_id: UUID) -> list[LinkRow]`, `async applications(db: AsyncSession, user_id: UUID) -> list[LinkRow]`, `async has_active_tenancy(db: AsyncSession, user_id: UUID) -> bool`, `async has_open_application(db: AsyncSession, user_id: UUID) -> bool`, `async has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool`, `async is_staff_member(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool`, `async led_application_ids(db: AsyncSession, user_id: UUID) -> list[UUID]`
+    - `app.people.erasure`: `RETRY_DELAYS_SECONDS`, `BLOCKER_TEXT`, `async blank_application_personal_data(db: AsyncSession, *, application_ids: list[UUID]) -> None`, `async erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]`, `async disable_identity(idp: IdentityProvider, sub: str) -> bool`, `async erase_person(ctx: Ctx, idp: IdentityProvider, *, user_id: UUID, confirm_name: str) -> None`, `RetryRefused`, `async retry_erasure_disable(db: AsyncSession, idp: IdentityProvider, user_id: UUID) -> None`
+    - `app.people.service`: `async get_person_detail(ctx: Ctx, user_id: UUID) -> PersonOut`
+    - `app.people.router`: `async get_person(user_id: UUID, ctx: Ctx=Depends(require('people.view'))) -> PersonOut`, `async erase_person(user_id: UUID, body: EraseIn, request: Request, ctx: Ctx=Depends(require('personal_data.erase'))) -> PersonOut`
+
+Rules implemented here. A person is visible to an agency when they have any membership row there (any status) or appear in its application people, tenancy tenants or property landlords; anyone else is 404 for both routes. The record lists this agency's non-removed memberships, tenancies and applications only. `erase_blockers` codes: `active_tenancy` (tenant of an active tenancy), `open_application` (person of an open application), `other_agency` (active or pending membership in any other agency, answered by the boolean function so no other agency's rows are read), `staff_member` (an active or pending membership whose role holds `people.view`), `already_erased` (alone). `can_erase` needs `personal_data.erase` and no blocker. Erase: blockers -> 409 with the reasons in words; `confirm_name` (trimmed) must equal the current full name exactly -> 400. Fields blanked in one transaction: `users` (full name '', phone NULL, email `erased+<id>@invalid`, `erased_at`); every application the person leads through `blank_application_personal_data` (all people's names, emails, employment and income; message, pets detail, check notes; decision reason '' when rejected else NULL; `erased_at`), including withdrawn ones; their own person rows on other applications (by user id or email); tenancy invite rows with their email (name and email ''; the draft then shows "Erased person" and cannot activate until the row is replaced); their memberships in this agency become `removed`. After the commit the identity-provider user is disabled: one attempt and three retries (`RETRY_DELAYS_SECONDS`); after the final failure the error is logged and a denied `person.erase.idp_disable` row is written for the operator, who runs `retry-erasure-disable`, which works as `app_user`, refuses unknown or not-erased users, and records an allowed row with no agency.
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/integration/test_people_api.py`:
+```python
+import argparse
+import json
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app import cli
+from app.core.config import Settings
+from app.people import erasure
+from tests.auth_helpers import bearer_for_role
+from tests.factories import (
+    add_application_person,
+    add_tenancy_tenant,
+    audit_rows,
+    create_agency,
+    create_application,
+    create_application_check,
+    create_listing,
+    create_membership,
+    create_property,
+    create_tenancy,
+    create_user,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeIssuer
+
+pytestmark = pytest.mark.integration
+NAME = "Amelia Grant"
+
+
+@pytest.fixture(autouse=True)
+def _no_retry_delay(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(erasure, "RETRY_DELAYS_SECONDS", (0.0, 0.0, 0.0))
+
+
+@pytest.fixture
+async def admin(
+    idp: FakeIdentityProvider, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> dict[str, Any]:
+    return await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+
+
+async def _person(engine: AsyncEngine, agency: UUID) -> dict[str, Any]:
+    """An applicant with a rejected and a withdrawn application, a joint-applicant row on
+    someone else's application, a row matching their email only, and a draft-tenancy invite."""
+    email = f"amelia-{uuid4().hex[:8]}@example.com"
+    sub = f"sub-{uuid4()}"
+    user = await create_user(engine, email=email, sub=sub, full_name=NAME)
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE users SET phone = '07700 900123' WHERE id = :u"), {"u": user}
+        )
+    await create_membership(engine, agency, user, "applicant")
+    prop = await create_property(engine, agency, address_line1="15 Alder Court")
+    listing = await create_listing(engine, agency, prop, status="published")
+    rejected = await create_application(
+        engine,
+        agency,
+        listing,
+        user,
+        status="rejected",
+        lead_full_name=NAME,
+        lead_email=email,
+        decision_reason="Poor references from a named landlord",
+    )
+    withdrawn = await create_application(
+        engine, agency, listing, user, status="withdrawn", lead_full_name=NAME, lead_email=email
+    )
+    joint = await add_application_person(
+        engine,
+        agency,
+        rejected,
+        kind="joint_applicant",
+        full_name="Sam Grant",
+        email="sam@example.com",
+        employment_status="employed",
+        annual_income_pence=3000000,
+    )
+    await create_application_check(
+        engine, agency, joint, "right_to_rent", status="failed", checked_by=user
+    )
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        await conn.execute(
+            text(
+                "UPDATE application_checks SET note = 'Visa expired' "
+                "WHERE application_person_id = :p"
+            ),
+            {"p": joint},
+        )
+        await conn.execute(
+            text("UPDATE applications SET message = 'Hello', pets_detail = 'A cat' WHERE id = :a"),
+            {"a": rejected},
+        )
+    someone = await create_user(engine)
+    other_app = await create_application(engine, agency, listing, someone, status="rejected")
+    as_joint = await add_application_person(
+        engine,
+        agency,
+        other_app,
+        kind="joint_applicant",
+        full_name=NAME,
+        user_id=user,
+        email=email,
+        employment_status="student",
+    )
+    by_email = await add_application_person(
+        engine, agency, other_app, kind="occupier", full_name="A. Grant", email=email.upper()
+    )
+    draft = await create_tenancy(engine, agency, await create_property(engine, agency))
+    invite = await add_tenancy_tenant(
+        engine, agency, draft, invite_full_name=NAME, invite_email=email, is_lead=True
+    )
+    return {
+        "user": user,
+        "sub": sub,
+        "email": email,
+        "rejected": rejected,
+        "withdrawn": withdrawn,
+        "joint": joint,
+        "as_joint": as_joint,
+        "by_email": by_email,
+        "invite": invite,
+        "other_app": other_app,
+    }
+
+
+async def test_person_record_lists_only_this_agency(
+    client: AsyncClient,
+    admin: dict[str, Any],
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = admin["agency"]
+    p = await _person(migrator_engine, agency)
+    other = await create_agency(migrator_engine)
+    await create_membership(migrator_engine, other, p["user"], "tenant", status="removed")
+    r = await client.get(f"/api/v1/people/{p['user']}", headers=admin["headers"])
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["full_name"], body["email"], body["phone"], body["erased"]) == (
+        NAME,
+        p["email"],
+        "07700 900123",
+        False,
+    )
+    assert body["memberships"] == [{"role_key": "applicant", "status": "active"}]
+    assert {a["id"] for a in body["applications"]} == {
+        str(p["rejected"]),
+        str(p["withdrawn"]),
+        str(p["other_app"]),
+    }
+    assert body["applications"][0]["property_address"].startswith("15 Alder Court")
+    assert body["tenancies"] == []
+    assert body["can_erase"] is True and body["erase_blockers"] == []
+
+
+async def test_unknown_or_other_agency_person_is_not_found(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    other = await create_agency(migrator_engine)
+    stranger = await create_user(migrator_engine)
+    await create_membership(migrator_engine, other, stranger, "tenant")
+    for user_id in (stranger, uuid4()):
+        assert (
+            await client.get(f"/api/v1/people/{user_id}", headers=admin["headers"])
+        ).status_code == 404
+        r = await client.post(
+            f"/api/v1/people/{user_id}/erase",
+            headers=admin["headers"],
+            json={"confirm_name": "Test User"},
+        )
+        assert r.status_code == 404
+
+
+async def test_staff_can_view_but_not_erase_and_landlord_cannot_view(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff")
+    agency = staff["agency"]
+    p = await _person(migrator_engine, agency)
+    seen = await client.get(f"/api/v1/people/{p['user']}", headers=staff["headers"])
+    assert seen.status_code == 200 and seen.json()["can_erase"] is False
+    r = await client.post(
+        f"/api/v1/people/{p['user']}/erase", headers=staff["headers"], json={"confirm_name": NAME}
+    )
+    assert r.status_code == 403
+    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord", agency)
+    assert (
+        await client.get(f"/api/v1/people/{p['user']}", headers=landlord["headers"])
+    ).status_code == 403
+    denied = {
+        d["action"] for d in await audit_rows(migrator_engine, agency) if d["outcome"] == "denied"
+    }
+    assert {"permission.personal_data.erase", "permission.people.view"} <= denied
+
+
+async def test_erase_blanks_every_listed_field(
+    client: AsyncClient,
+    admin: dict[str, Any],
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = admin["agency"]
+    p = await _person(migrator_engine, agency)
+    r = await client.post(
+        f"/api/v1/people/{p['user']}/erase",
+        headers=admin["headers"],
+        json={"confirm_name": f" {NAME} "},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["full_name"], body["email"], body["phone"], body["erased"]) == (
+        "Erased person",
+        None,
+        None,
+        True,
+    )
+    assert body["memberships"] == [] and body["erase_blockers"] == ["already_erased"]
+    assert body["can_erase"] is False
+
+    async with migrator_engine.connect() as conn:
+        user = (
+            await conn.execute(
+                text("SELECT full_name, phone, email::text, erased_at FROM users WHERE id = :u"),
+                {"u": p["user"]},
+            )
+        ).one()
+        people = (
+            await conn.execute(
+                text(
+                    "SELECT id, full_name, email, employment_status, annual_income_pence "
+                    "FROM application_people WHERE application_id = ANY(:a) OR user_id = :u "
+                    "OR id = :e"
+                ),
+                {"a": [p["rejected"], p["withdrawn"]], "u": p["user"], "e": p["by_email"]},
+            )
+        ).all()
+        apps = (
+            await conn.execute(
+                text(
+                    "SELECT id, message, pets_detail, decision_reason, erased_at, status "
+                    "FROM applications WHERE id = ANY(:a)"
+                ),
+                {"a": [p["rejected"], p["withdrawn"]]},
+            )
+        ).all()
+        note = (
+            await conn.execute(
+                text("SELECT note FROM application_checks WHERE application_person_id = :p"),
+                {"p": p["joint"]},
+            )
+        ).scalar_one()
+        invite = (
+            await conn.execute(
+                text("SELECT invite_full_name, invite_email FROM tenancy_tenants WHERE id = :i"),
+                {"i": p["invite"]},
+            )
+        ).one()
+        memberships = (
+            (
+                await conn.execute(
+                    text("SELECT status FROM memberships WHERE user_id = :u AND agency_id = :a"),
+                    {"u": p["user"], "a": agency},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert (user[0], user[1], user[2]) == ("", None, f"erased+{p['user']}@invalid") and user[3]
+    assert {row[0] for row in people} >= {p["joint"], p["as_joint"], p["by_email"]}
+    assert all(row[1:] == ("", None, None, None) for row in people)
+    for _id, message, pets, reason, erased_at, status in apps:
+        assert (message, pets) == (None, None) and erased_at is not None
+        assert reason == ("" if status == "rejected" else None)
+    assert note is None and tuple(invite) == ("", "")
+    assert set(memberships) == {"removed"}
+    assert idp.disabled == [p["sub"]]
+    erase = (await audit_rows(migrator_engine, agency, "person.erase"))[-1]
+    assert erase["target_id"] == str(p["user"]) and erase["target_type"] == "person"
+    assert erase["metadata"] == {
+        "applications_erased": 2,
+        "invites_erased": 1,
+        "memberships_removed": 1,
+    }
+    assert await audit_rows(migrator_engine, agency, "person.erase.idp_disable") == []
+    # Erased people render as "Erased person" in lists.
+    listed = await client.get("/api/v1/applications", headers=admin["headers"])
+    names = {i["id"]: i["lead_name"] for i in listed.json()["items"]}
+    assert names[str(p["rejected"])] == "Erased person"
+
+
+@pytest.mark.parametrize(
+    "blocker",
+    ["active_tenancy", "open_application", "other_agency", "other_agency_pending", "staff_member"],
+)
+async def test_erase_refusals(
+    client: AsyncClient,
+    admin: dict[str, Any],
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    blocker: str,
+) -> None:
+    agency = admin["agency"]
+    user = await create_user(migrator_engine, full_name=NAME)
+    await create_membership(migrator_engine, agency, user, "tenant")
+    if blocker == "active_tenancy":
+        tenancy = await create_tenancy(
+            migrator_engine, agency, await create_property(migrator_engine, agency), status="active"
+        )
+        await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=user, is_lead=True)
+    elif blocker == "open_application":
+        listing = await create_listing(
+            migrator_engine,
+            agency,
+            await create_property(migrator_engine, agency),
+            status="published",
+        )
+        await create_application(migrator_engine, agency, listing, user, status="under_review")
+    elif blocker.startswith("other_agency"):
+        status = "pending" if blocker.endswith("pending") else "active"
+        await create_membership(
+            migrator_engine, await create_agency(migrator_engine), user, "tenant", status=status
+        )
+    elif blocker == "staff_member":
+        await create_membership(migrator_engine, agency, user, "agency_staff", status="pending")
+    expected = "other_agency" if blocker.startswith("other_agency") else blocker
+    seen = (await client.get(f"/api/v1/people/{user}", headers=admin["headers"])).json()
+    assert seen["erase_blockers"] == [expected] and seen["can_erase"] is False
+    r = await client.post(
+        f"/api/v1/people/{user}/erase", headers=admin["headers"], json={"confirm_name": NAME}
+    )
+    assert r.status_code == 409
+    assert erasure.BLOCKER_TEXT[expected] in r.json()["detail"]
+    assert idp.disabled == []
+
+
+async def test_erase_needs_the_exact_current_name_and_only_once(
+    client: AsyncClient, admin: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    p = await _person(migrator_engine, admin["agency"])
+    url = f"/api/v1/people/{p['user']}/erase"
+    wrong = await client.post(url, headers=admin["headers"], json={"confirm_name": "amelia grant"})
+    assert wrong.status_code == 400
+    assert (
+        await client.post(url, headers=admin["headers"], json={"confirm_name": NAME})
+    ).status_code == 200
+    again = await client.post(url, headers=admin["headers"], json={"confirm_name": NAME})
+    assert again.status_code == 409
+    assert again.json()["detail"] == (
+        "This person's data can't be erased: their personal data has already been erased"
+    )
+
+
+async def test_identity_disable_is_retried_then_succeeds(
+    client: AsyncClient,
+    admin: dict[str, Any],
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    p = await _person(migrator_engine, admin["agency"])
+    idp.disable_failures = 3  # first attempt and two retries fail, the last retry works
+    r = await client.post(
+        f"/api/v1/people/{p['user']}/erase", headers=admin["headers"], json={"confirm_name": NAME}
+    )
+    assert r.status_code == 200
+    assert idp.disabled == [p["sub"]] and idp.disable_failures == 0
+    assert await audit_rows(migrator_engine, admin["agency"], "person.erase.idp_disable") == []
+
+
+async def test_identity_disable_final_failure_is_audited_and_retried_by_cli(
+    client: AsyncClient,
+    admin: dict[str, Any],
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    agency = admin["agency"]
+    p = await _person(migrator_engine, agency)
+    idp.disable_failures = 4
+    r = await client.post(
+        f"/api/v1/people/{p['user']}/erase", headers=admin["headers"], json={"confirm_name": NAME}
+    )
+    assert r.status_code == 200 and r.json()["erased"] is True  # the erasure itself committed
+    assert idp.disabled == []
+    failed = await audit_rows(migrator_engine, agency, "person.erase.idp_disable")
+    assert [(f["outcome"], f["target_id"]) for f in failed] == [("denied", str(p["user"]))]
+
+    await cli._run(
+        argparse.Namespace(command="retry-erasure-disable", user_id=p["user"]), settings, idp=idp
+    )
+    assert json.loads(capsys.readouterr().out) == {"user_id": str(p["user"]), "disabled": True}
+    assert idp.disabled == [p["sub"]]
+    async with migrator_engine.connect() as conn:
+        global_row = (
+            await conn.execute(
+                text(
+                    "SELECT outcome FROM audit_log WHERE agency_id IS NULL "
+                    "AND action = 'person.erase.idp_disable' AND target_id = :t"
+                ),
+                {"t": str(p["user"])},
+            )
+        ).scalar_one()
+    assert global_row == "allowed"
+
+
+async def test_cli_retry_refuses_a_person_who_was_not_erased(
+    migrator_engine: AsyncEngine, settings: Settings, idp: FakeIdentityProvider
+) -> None:
+    user = await create_user(migrator_engine)
+    with pytest.raises(erasure.RetryRefused, match="not been erased"):
+        await cli._run(
+            argparse.Namespace(command="retry-erasure-disable", user_id=user), settings, idp=idp
+        )
+    with pytest.raises(erasure.RetryRefused, match="no such user"):
+        await cli._run(
+            argparse.Namespace(command="retry-erasure-disable", user_id=uuid4()), settings, idp=idp
+        )
+
+
+def test_cli_main_reports_a_refused_retry_on_stderr(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    async def refuse(args: argparse.Namespace, s: Settings) -> None:
+        raise erasure.RetryRefused("this person has not been erased; nothing to retry")
+
+    monkeypatch.setattr(cli, "_run", refuse)
+    monkeypatch.setattr("sys.argv", ["app.cli", "retry-erasure-disable", str(uuid4())])
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    assert "not been erased" in capsys.readouterr().err
+
+
+async def test_other_agency_function_needs_scope_and_answers_only_a_boolean(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    a, b = await create_agency(migrator_engine), await create_agency(migrator_engine)
+    user = await create_user(migrator_engine)
+    await create_membership(migrator_engine, a, user, "applicant")
+    await create_membership(migrator_engine, b, user, "tenant", status="pending")
+    async with app_engine.begin() as conn:
+        unscoped = (
+            await conn.execute(text("SELECT person_other_agency_membership(:u)"), {"u": user})
+        ).scalar_one()
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(a)})
+        scoped = (
+            await conn.execute(text("SELECT person_other_agency_membership(:u)"), {"u": user})
+        ).scalar_one()
+        # app_user itself still cannot read agency B's memberships.
+        visible_b = (
+            await conn.execute(
+                text("SELECT count(*) FROM memberships WHERE agency_id = :b"), {"b": b}
+            )
+        ).scalar_one()
+    assert (unscoped, scoped, visible_b) == (False, True, 0)
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_people_api.py`
+Expected: FAIL - collection stops with `ModuleNotFoundError: No module named 'app.people'`.
+
+- [ ] **Step 3: Write migration 0007**
+
+`backend/migrations/versions/0007_people.py`:
+```python
+"""people: lookup of a person's memberships in other agencies (for the erasure refusal)
+
+Revision ID: 0007
+Revises: 0006
+"""
+
+from alembic import op
+
+revision = "0007"
+down_revision = "0006"
+branch_labels = None
+depends_on = None
+
+AGENCY = "nullif(current_setting('app.agency_id', true), '')::uuid"
+
+UPGRADE = [
+    # Lets the owner (and so the SECURITY DEFINER function below) read memberships across
+    # agencies. app_user never gets this policy.
+    "CREATE POLICY memberships_owner_select ON memberships FOR SELECT TO app_migrator USING (true)",
+    # True when the person holds an active or pending membership in an agency other than the
+    # caller's current scope. Returns only a boolean, and only for the scoped agency.
+    f"""
+    CREATE FUNCTION person_other_agency_membership(p_user uuid) RETURNS boolean
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+        SELECT {AGENCY} IS NOT NULL AND EXISTS (
+          SELECT 1 FROM memberships
+          WHERE user_id = p_user AND agency_id <> {AGENCY} AND status IN ('active', 'pending')
+        )
+    $fn$
+    """,  # noqa: S608 - constants only, no user input
+    "REVOKE ALL ON FUNCTION person_other_agency_membership(uuid) FROM PUBLIC",
+    "GRANT EXECUTE ON FUNCTION person_other_agency_membership(uuid) TO app_user",
+]
+
+
+def upgrade() -> None:
+    for stmt in UPGRADE:
+        op.execute(stmt)
+
+
+def downgrade() -> None:
+    op.execute("DROP FUNCTION person_other_agency_membership(uuid)")
+    op.execute("DROP POLICY memberships_owner_select ON memberships")
+```
+
+- [ ] **Step 4: Create the package**
+
+`backend/app/people/__init__.py`: an empty file.
+
+- [ ] **Step 5: Write the schemas**
+
+`backend/app/people/schemas.py`:
+```python
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.applications.schemas import ApplicationStatus
+from app.properties.schemas import MembershipStatusOut, TenancyStatus
+
+EraseBlocker = Literal[
+    "active_tenancy", "open_application", "other_agency", "staff_member", "already_erased"
+]
+
+
+class PersonMembershipOut(BaseModel):
+    role_key: str
+    status: MembershipStatusOut
+
+
+class PersonTenancyOut(BaseModel):
+    id: UUID
+    property_address: str
+    status: TenancyStatus
+
+
+class PersonApplicationOut(BaseModel):
+    id: UUID
+    property_address: str
+    status: ApplicationStatus
+
+
+class PersonOut(BaseModel):
+    """A person as this agency knows them. Never shows other agencies' data."""
+
+    user_id: UUID
+    full_name: str
+    email: str | None
+    phone: str | None
+    erased: bool
+    memberships: list[PersonMembershipOut]
+    tenancies: list[PersonTenancyOut]
+    applications: list[PersonApplicationOut]
+    can_erase: bool
+    erase_blockers: list[EraseBlocker]
+
+
+class EraseIn(BaseModel):
+    confirm_name: str = Field(min_length=1, max_length=200)
+```
+
+- [ ] **Step 6: Write the repository**
+
+`backend/app/people/repository.py`:
+```python
+"""Person lookups. Every query runs under the caller's agency scope (row-level security), so
+only this agency's rows are seen; other agencies are reached only through the boolean
+`person_other_agency_membership` function."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import exists, or_, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.models import Membership, Permission, Role, User, role_permissions
+from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
+from app.properties.address import property_address_expr
+from app.properties.models import Property, PropertyLandlord
+from app.tenancies.models import Tenancy, TenancyTenant
+
+STAFF_PERMISSION = "people.view"  # held only by agency staff roles
+
+
+@dataclass(frozen=True)
+class UserRecord:
+    id: UUID
+    cognito_sub: str
+    full_name: str
+    email: str
+    phone: str | None
+    erased_at: datetime | None
+
+
+@dataclass(frozen=True)
+class LinkRow:
+    id: UUID
+    property_address: str
+    status: str
+
+
+async def is_known_to_agency(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """Any membership (even removed), application person, tenancy tenant or landlord link."""
+    stmt = select(
+        or_(
+            exists().where(Membership.agency_id == agency_id, Membership.user_id == user_id),
+            exists().where(ApplicationPerson.user_id == user_id),
+            exists().where(TenancyTenant.user_id == user_id),
+            exists().where(PropertyLandlord.user_id == user_id),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def get_user_record(
+    db: AsyncSession, user_id: UUID, *, for_update: bool = False
+) -> UserRecord | None:
+    stmt = select(
+        User.id, User.cognito_sub, User.full_name, User.email, User.phone, User.erased_at
+    ).where(User.id == user_id)
+    if for_update:
+        stmt = stmt.with_for_update(of=User)
+    row = (await db.execute(stmt)).one_or_none()
+    return UserRecord(*row) if row else None
+
+
+async def memberships(db: AsyncSession, agency_id: UUID, user_id: UUID) -> list[tuple[str, str]]:
+    stmt = (
+        select(Role.key, Membership.status)
+        .join(Role, Role.id == Membership.role_id)
+        .where(
+            Membership.agency_id == agency_id,
+            Membership.user_id == user_id,
+            Membership.status != "removed",
+        )
+        .order_by(Role.id)
+    )
+    return [(r[0], r[1]) for r in await db.execute(stmt)]
+
+
+async def tenancies(db: AsyncSession, user_id: UUID) -> list[LinkRow]:
+    stmt = (
+        select(Tenancy.id, property_address_expr(), Tenancy.status)
+        .join(TenancyTenant, TenancyTenant.tenancy_id == Tenancy.id)
+        .join(Property, Property.id == Tenancy.property_id)
+        .where(TenancyTenant.user_id == user_id)
+        .order_by(Tenancy.start_date.desc(), Tenancy.id)
+    )
+    return [LinkRow(*r) for r in await db.execute(stmt)]
+
+
+async def applications(db: AsyncSession, user_id: UUID) -> list[LinkRow]:
+    stmt = (
+        select(Application.id, property_address_expr(), Application.status)
+        .join(ApplicationPerson, ApplicationPerson.application_id == Application.id)
+        .join(Property, Property.id == Application.property_id)
+        .where(ApplicationPerson.user_id == user_id)
+        .order_by(Application.created_at.desc(), Application.id)
+    )
+    return [LinkRow(*r) for r in await db.execute(stmt)]
+
+
+async def has_active_tenancy(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = select(
+        exists().where(
+            TenancyTenant.user_id == user_id,
+            TenancyTenant.tenancy_id == Tenancy.id,
+            Tenancy.status == "active",
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_open_application(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = select(
+        exists().where(
+            ApplicationPerson.user_id == user_id,
+            ApplicationPerson.application_id == Application.id,
+            Application.status.in_(OPEN_APPLICATION_STATUSES),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = text("SELECT person_other_agency_membership(:u)")
+    return bool((await db.execute(stmt, {"u": user_id})).scalar_one())
+
+
+async def is_staff_member(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """An active or pending membership whose role carries a staff-only permission."""
+    stmt = select(
+        exists().where(
+            Membership.agency_id == agency_id,
+            Membership.user_id == user_id,
+            Membership.status.in_(("active", "pending")),
+            role_permissions.c.role_id == Membership.role_id,
+            role_permissions.c.permission_id == Permission.id,
+            Permission.key == STAFF_PERMISSION,
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def led_application_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
+    stmt = select(Application.id).where(Application.lead_user_id == user_id)
+    return list((await db.execute(stmt)).scalars())
+```
+
+- [ ] **Step 7: Write the erasure module**
+
+`backend/app/people/erasure.py`:
+```python
+"""Personal-data erasure (spec 5.5) and the shared application blanking used by retention.
+
+Field list blanked by `erase_person`:
+- users: full_name -> '', phone -> NULL, email -> 'erased+<id>@invalid', erased_at set.
+- application_people rows of the person (by user id or matching email): full_name -> '',
+  email, employment_status, annual_income_pence -> NULL.
+- applications they lead, via `blank_application_personal_data` (all statuses, including
+  withdrawn): every person row as above, message and pets_detail -> NULL, decision_reason ->
+  '' (rejected) or NULL, check notes -> NULL, erased_at set.
+- tenancy invite rows with their email (only drafts have invite rows): invite_full_name and
+  invite_email -> ''. The draft then shows "Erased person" and cannot be activated until the
+  row is replaced.
+- memberships in this agency: removed.
+After the commit the identity-provider user is disabled (retried); a final failure is audited
+as `person.erase.idp_disable` (denied) for `python -m app.cli retry-erasure-disable <user_id>`.
+"""
+
+import asyncio
+import logging
+from uuid import UUID
+
+from botocore.exceptions import BotoCoreError, ClientError
+from sqlalchemy import case, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.models import Membership, User
+from app.access.service import audit
+from app.applications.models import Application, ApplicationCheck, ApplicationPerson
+from app.auth.deps import Ctx
+from app.auth.idp import IdentityProvider
+from app.core.db import set_db_scope
+from app.core.errors import BadRequest, Conflict, NotFound
+from app.people import repository as repo
+from app.tenancies.models import TenancyTenant
+
+log = logging.getLogger(__name__)
+
+# One attempt plus three retries.
+RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.0, 2.0)
+
+# Refusal reasons in words, for the 409 detail shown to the admin.
+BLOCKER_TEXT = {
+    "active_tenancy": "they have an active tenancy",
+    "open_application": "they have an open application",
+    "other_agency": "they have access to another agency",
+    "staff_member": "they are a member of agency staff",
+    "already_erased": "their personal data has already been erased",
+}
+
+
+async def blank_application_personal_data(db: AsyncSession, *, application_ids: list[UUID]) -> None:
+    """Blank the personal fields of these applications and all their people. Needs the agency
+    scope. Ids, statuses and dates stay so the history (and audit trail) still makes sense."""
+    if not application_ids:
+        return
+    people = select(ApplicationPerson.id).where(
+        ApplicationPerson.application_id.in_(application_ids)
+    )
+    await db.execute(
+        update(ApplicationPerson)
+        .where(ApplicationPerson.application_id.in_(application_ids))
+        .values(
+            full_name="",
+            email=None,
+            employment_status=None,
+            annual_income_pence=None,
+            updated_at=func.now(),
+        )
+    )
+    await db.execute(
+        update(ApplicationCheck)
+        .where(ApplicationCheck.application_person_id.in_(people))
+        .values(note=None)
+    )
+    await db.execute(
+        update(Application)
+        .where(Application.id.in_(application_ids))
+        .values(
+            message=None,
+            pets_detail=None,
+            decision_reason=case((Application.status == "rejected", ""), else_=None),
+            erased_at=func.now(),
+            updated_at=func.now(),
+        )
+    )
+
+
+async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
+    if user.erased_at is not None:
+        return ["already_erased"]
+    blockers = []
+    if await repo.has_active_tenancy(ctx.db, user.id):
+        blockers.append("active_tenancy")
+    if await repo.has_open_application(ctx.db, user.id):
+        blockers.append("open_application")
+    if await repo.has_other_agency_membership(ctx.db, user.id):
+        blockers.append("other_agency")
+    if await repo.is_staff_member(ctx.db, ctx.agency_id, user.id):
+        blockers.append("staff_member")
+    return blockers
+
+
+async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
+    """Disable the identity-provider user: one attempt plus retries. True on success."""
+    for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
+        try:
+            await idp.disable_user(sub)
+            return True
+        except (ClientError, BotoCoreError) as exc:
+            log.warning(
+                "identity provider disable failed",
+                extra={"fields": {"attempt": attempt + 1, "error_type": type(exc).__name__}},
+            )
+            if attempt < len(RETRY_DELAYS_SECONDS):
+                await asyncio.sleep(RETRY_DELAYS_SECONDS[attempt])
+    return False
+
+
+async def erase_person(
+    ctx: Ctx, idp: IdentityProvider, *, user_id: UUID, confirm_name: str
+) -> None:
+    """Erase in one transaction (committed here), then disable the identity-provider user.
+    On return the session is scoped to the caller's agency again, ready for reads."""
+    if not await repo.is_known_to_agency(ctx.db, ctx.agency_id, user_id):
+        raise NotFound("person not found")
+    user = await repo.get_user_record(ctx.db, user_id, for_update=True)
+    if user is None:  # pragma: no cover - known to the agency implies the row exists
+        raise NotFound("person not found")
+    blockers = await erase_blockers(ctx, user)
+    if blockers:
+        reasons = "; ".join(BLOCKER_TEXT[b] for b in blockers)
+        raise Conflict(f"This person's data can't be erased: {reasons}")
+    if confirm_name.strip() != user.full_name:
+        raise BadRequest("The name you typed does not match this person's current name")
+
+    email = user.email.lower()
+    led = await repo.led_application_ids(ctx.db, user_id)
+    await blank_application_personal_data(ctx.db, application_ids=led)
+    await ctx.db.execute(
+        update(ApplicationPerson)
+        .where(
+            (ApplicationPerson.user_id == user_id) | (func.lower(ApplicationPerson.email) == email)
+        )
+        .values(
+            full_name="",
+            email=None,
+            employment_status=None,
+            annual_income_pence=None,
+            updated_at=func.now(),
+        )
+    )
+    invites = (
+        await ctx.db.execute(
+            update(TenancyTenant)
+            .where(TenancyTenant.user_id.is_(None), TenancyTenant.invite_email == email)
+            .values(invite_full_name="", invite_email="")
+            .returning(TenancyTenant.id)
+        )
+    ).all()
+    removed = (
+        await ctx.db.execute(
+            update(Membership)
+            .where(
+                Membership.agency_id == ctx.agency_id,
+                Membership.user_id == user_id,
+                Membership.status != "removed",
+            )
+            .values(status="removed", updated_at=func.now())
+            .returning(Membership.id)
+        )
+    ).all()
+    await ctx.db.execute(
+        update(User)
+        .where(User.id == user_id)
+        .values(
+            full_name="",
+            phone=None,
+            email=f"erased+{user_id}@invalid",
+            erased_at=func.now(),
+            updated_at=func.now(),
+        )
+    )
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action="person.erase",
+        outcome="allowed",
+        target_type="person",
+        target_id=str(user_id),
+        metadata={
+            "applications_erased": len(led),
+            "invites_erased": len(invites),
+            "memberships_removed": len(removed),
+        },
+    )
+    await ctx.db.commit()
+
+    if not await disable_identity(idp, user.cognito_sub):
+        log.error(
+            "erased person's sign-in could not be disabled",
+            extra={"fields": {"user_id": str(user_id)}},
+        )
+        await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="person.erase.idp_disable",
+            outcome="denied",
+            target_type="person",
+            target_id=str(user_id),
+            metadata={"retry": "python -m app.cli retry-erasure-disable"},
+        )
+        await ctx.db.commit()
+    await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
+
+
+class RetryRefused(Exception):
+    """The retry cannot run: unknown or not-erased person, or the provider still fails."""
+
+
+async def retry_erasure_disable(db: AsyncSession, idp: IdentityProvider, user_id: UUID) -> None:
+    """Operator retry of the post-erasure disable. Audited with no agency (it is global)."""
+    user = await repo.get_user_record(db, user_id)
+    if user is None:
+        raise RetryRefused("no such user")
+    if user.erased_at is None:
+        raise RetryRefused("this person has not been erased; nothing to retry")
+    if not await disable_identity(idp, user.cognito_sub):
+        raise RetryRefused("the identity provider still refuses; try again later")
+    await audit(
+        db,
+        agency_id=None,
+        actor_user_id=None,
+        action="person.erase.idp_disable",
+        outcome="allowed",
+        target_type="person",
+        target_id=str(user_id),
+    )
+```
+
+- [ ] **Step 8: Write the service**
+
+`backend/app/people/service.py`:
+```python
+from uuid import UUID
+
+from app.auth.deps import Ctx
+from app.core.display import display_email, display_name
+from app.core.errors import NotFound
+from app.people import repository as repo
+from app.people.erasure import erase_blockers
+from app.people.schemas import (
+    PersonApplicationOut,
+    PersonMembershipOut,
+    PersonOut,
+    PersonTenancyOut,
+)
+
+
+async def get_person_detail(ctx: Ctx, user_id: UUID) -> PersonOut:
+    if not await repo.is_known_to_agency(ctx.db, ctx.agency_id, user_id):
+        raise NotFound("person not found")
+    user = await repo.get_user_record(ctx.db, user_id)
+    if user is None:  # pragma: no cover - known to the agency implies the row exists
+        raise NotFound("person not found")
+    erased = user.erased_at is not None
+    blockers = await erase_blockers(ctx, user)
+    return PersonOut(
+        user_id=user.id,
+        full_name=display_name(user.full_name, erased=erased),
+        email=display_email(user.email, erased=erased),
+        phone=None if erased else user.phone,
+        erased=erased,
+        memberships=[
+            PersonMembershipOut(role_key=role, status=status)
+            for role, status in await repo.memberships(ctx.db, ctx.agency_id, user_id)
+        ],
+        tenancies=[
+            PersonTenancyOut(id=t.id, property_address=t.property_address, status=t.status)
+            for t in await repo.tenancies(ctx.db, user_id)
+        ],
+        applications=[
+            PersonApplicationOut(id=a.id, property_address=a.property_address, status=a.status)
+            for a in await repo.applications(ctx.db, user_id)
+        ],
+        can_erase=ctx.has("personal_data.erase") and not blockers,
+        erase_blockers=blockers,
+    )
+```
+
+- [ ] **Step 9: Write the router**
+
+`backend/app/people/router.py`:
+```python
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Request
+
+from app.auth.deps import Ctx, require
+from app.people import erasure, service
+from app.people.schemas import EraseIn, PersonOut
+
+router = APIRouter(prefix="/api/v1/people", tags=["people"])
+
+
+@router.get("/{user_id}", response_model=PersonOut)
+async def get_person(user_id: UUID, ctx: Ctx = Depends(require("people.view"))) -> PersonOut:
+    return await service.get_person_detail(ctx, user_id)
+
+
+@router.post("/{user_id}/erase", response_model=PersonOut)
+async def erase_person(
+    user_id: UUID,
+    body: EraseIn,
+    request: Request,
+    ctx: Ctx = Depends(require("personal_data.erase")),
+) -> PersonOut:
+    """Commits inside the service (the identity-provider disable runs after the commit)."""
+    await erasure.erase_person(
+        ctx, request.app.state.idp, user_id=user_id, confirm_name=body.confirm_name
+    )
+    return await service.get_person_detail(ctx, user_id)
+```
+
+- [ ] **Step 10: Register the router**
+
+`backend/app/main.py` (apply these insertions; each anchor line is unique in the file):
+
+Immediately before the line `from app.properties.resolver import PropertyResolver` insert:
+```python
+from app.people.router import router as people_router
+```
+
+Immediately before the line `    return app` insert:
+```python
+    app.include_router(people_router)
+```
+
+- [ ] **Step 11: Add the `retry-erasure-disable` command**
+
+`backend/app/cli.py` (apply this change):
+```diff
+--- a/backend/app/cli.py
++++ b/backend/app/cli.py
+@@ -17,6 +17,7 @@
+ from app.auth.idp import CognitoIdentityProvider, IdentityProvider
+ from app.core.config import Settings, get_settings
+ from app.core.db import set_db_scope
++from app.people.erasure import RetryRefused, retry_erasure_disable
+ 
+ 
+ class SeedRefused(Exception):
+@@ -95,8 +96,19 @@
+     path.write_text(json.dumps(spec, indent=2, sort_keys=True) + "\n")
+ 
+ 
+-async def _run(args: argparse.Namespace, settings: Settings) -> None:
+-    engine = create_async_engine(settings.migrator_database_url, hide_parameters=True)
++# Maintenance commands run as the runtime role (subject to row-level security), not the owner.
++APP_USER_COMMANDS = frozenset({"retry-erasure-disable"})
++
++
++async def _run(
++    args: argparse.Namespace, settings: Settings, idp: IdentityProvider | None = None
++) -> None:
++    url = (
++        settings.database_url
++        if args.command in APP_USER_COMMANDS
++        else settings.migrator_database_url
++    )
++    engine = create_async_engine(url, hide_parameters=True)
+     try:
+         if args.command == "seed-agency":
+             agency_id, membership_id = await seed_agency(
+@@ -113,6 +125,12 @@
+                 raise SystemExit("PP_APP_USER_PASSWORD must be set (16+ characters)")
+             await set_app_user_password(engine, password)
+             print("app_user password updated")
++        elif args.command == "retry-erasure-disable":
++            async with engine.begin() as conn:
++                await retry_erasure_disable(
++                    AsyncSession(bind=conn), idp or CognitoIdentityProvider(settings), args.user_id
++                )
++            print(json.dumps({"user_id": str(args.user_id), "disabled": True}))
+     finally:
+         await engine.dispose()
+ 
+@@ -125,6 +143,8 @@
+     seed.add_argument("--admin-email", required=True)
+     seed.add_argument("--admin-name", required=True)
+     sub.add_parser("set-app-user-password")
++    retry = sub.add_parser("retry-erasure-disable")
++    retry.add_argument("user_id", type=UUID)
+     exp = sub.add_parser("export-openapi")
+     exp.add_argument("--out", required=True, type=Path)
+     args = parser.parse_args()
+@@ -133,7 +153,7 @@
+         return
+     try:
+         asyncio.run(_run(args, get_settings()))
+-    except SeedRefused as exc:
++    except (SeedRefused, RetryRefused) as exc:
+         print(f"error: {exc}", file=sys.stderr)
+         raise SystemExit(1) from None
+```
+
+- [ ] **Step 12: Run the tests to verify they pass**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_people_api.py`
+Expected: 15 passed.
+
+- [ ] **Step 13: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 14: Commit**
+
+```bash
+git add backend/tests/integration/test_people_api.py backend/migrations/versions/0007_people.py backend/app/people/__init__.py backend/app/people/schemas.py backend/app/people/repository.py backend/app/people/erasure.py backend/app/people/service.py backend/app/people/router.py backend/app/main.py backend/app/cli.py
+git commit -m "feat(backend): person record, personal-data erasure and retry-erasure-disable command
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task B13: Retention - `purge-applications`
+
+**Depends on:** B12 (wave 7).
+
+**Files:**
+- Create: `backend/migrations/versions/0008_retention.py`, `backend/app/people/retention.py`
+- Modify: `backend/app/cli.py`
+- Test: `backend/tests/integration/test_retention.py`
+
+**Interfaces:**
+- Consumes: `blank_application_personal_data` (B12); `remove_role_membership` (B5); `audit`, `set_db_scope` (Foundation); setting `application_retention_days`; `cli._run`, `APP_USER_COMMANDS` (B12).
+- Produces:
+  - CLI `python -m app.cli purge-applications` (prints `{"purged": n}`), run daily by the infra lane.
+  - `app.people.retention.purge_applications(engine, *, retention_days, now=None) -> int`, `purge_agency(db, agency_id, *, retention_days, now) -> int`.
+  - Migration `0008`: `SECURITY DEFINER` function `agencies_for_maintenance() RETURNS SETOF uuid` (EXECUTE to `app_user`).
+  - Audit action `application.purge` (no actor; metadata `retention_days` only).
+  - Module names (signatures as in the code below):
+    - `app.people.retention`: `async purge_agency(db: AsyncSession, agency_id: UUID, *, retention_days: int, now: datetime) -> int`, `async purge_applications(engine: AsyncEngine, *, retention_days: int, now: datetime | None=None) -> int`
+
+Rules implemented here. The job runs as `app_user` (row-level security applies). It gets the agency ids from `agencies_for_maintenance()` and handles each agency in its own transaction under that agency's scope. An application is purged when it is `rejected` (counted from `decided_at`) or `withdrawn` (counted from `withdrawn_at`), not yet erased, and older than `application_retention_days`. Purging applies the same blanking as erasure to the application rows only, writes one `application.purge` row per application, and removes the lead's `applicant` membership in that agency when they lead no other unerased application there. Users are never deleted. Running it again purges nothing (erased applications are skipped).
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/integration/test_retention.py`:
+```python
+import argparse
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app import cli
+from app.core.config import Settings
+from app.people.retention import purge_applications
+from tests.factories import (
+    add_application_person,
+    audit_rows,
+    create_agency,
+    create_application,
+    create_application_check,
+    create_listing,
+    create_membership,
+    create_property,
+    create_user,
+)
+
+pytestmark = pytest.mark.integration
+NOW = datetime(2027, 6, 1, 3, 0, tzinfo=UTC)
+DAYS = 180
+
+
+async def _ended(
+    engine: AsyncEngine, agency: UUID, listing: UUID, lead: UUID, status: str, age_days: int
+) -> UUID:
+    application = await create_application(
+        engine, agency, listing, lead, status=status, lead_full_name="Amelia Grant"
+    )
+    column = "decided_at" if status in ("rejected", "approved") else "withdrawn_at"
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(f"UPDATE applications SET {column} = :t, message = 'Hello' WHERE id = :a"),  # noqa: S608
+            {"t": NOW - timedelta(days=age_days), "a": application},
+        )
+    return application
+
+
+async def _world(engine: AsyncEngine) -> dict[str, Any]:
+    agency = await create_agency(engine)
+    listing = await create_listing(
+        engine, agency, await create_property(engine, agency), status="published"
+    )
+    old_lead = await create_user(engine)
+    await create_membership(engine, agency, old_lead, "applicant")
+    keeps_lead = await create_user(engine)
+    await create_membership(engine, agency, keeps_lead, "applicant")
+    old_rejected = await _ended(engine, agency, listing, old_lead, "rejected", DAYS + 1)
+    old_withdrawn = await _ended(engine, agency, listing, old_lead, "withdrawn", DAYS + 30)
+    joint = await add_application_person(
+        engine,
+        agency,
+        old_rejected,
+        kind="joint_applicant",
+        full_name="Sam Grant",
+        email="sam@example.com",
+        employment_status="employed",
+        annual_income_pence=100,
+    )
+    await create_application_check(
+        engine, agency, joint, "right_to_rent", status="failed", checked_by=old_lead
+    )
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE application_checks SET note = 'Visa expired' "
+                "WHERE application_person_id = :p"
+            ),
+            {"p": joint},
+        )
+    keeps_old = await _ended(engine, agency, listing, keeps_lead, "rejected", DAYS + 5)
+    keeps_recent = await _ended(engine, agency, listing, keeps_lead, "withdrawn", DAYS - 1)
+    approved_old = await _ended(engine, agency, listing, await create_user(engine), "approved", 900)
+    submitted = await create_application(engine, agency, listing, await create_user(engine))
+    return {
+        "agency": agency,
+        "old_lead": old_lead,
+        "keeps_lead": keeps_lead,
+        "purged": {old_rejected, old_withdrawn, keeps_old},
+        "kept": {keeps_recent, approved_old, submitted},
+        "old_rejected": old_rejected,
+    }
+
+
+async def _applications(engine: AsyncEngine, ids: set[UUID]) -> dict[UUID, tuple[Any, ...]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT a.id, a.erased_at IS NOT NULL, a.message, a.decision_reason, "
+                "array_agg(p.full_name ORDER BY p.kind) "
+                "FROM applications a JOIN application_people p ON p.application_id = a.id "
+                "WHERE a.id = ANY(:ids) GROUP BY a.id"
+            ),
+            {"ids": list(ids)},
+        )
+        return {r[0]: tuple(r[1:]) for r in rows}
+
+
+async def _applicant_status(engine: AsyncEngine, agency: UUID, user: UUID) -> str:
+    async with engine.connect() as conn:
+        status: str = (
+            await conn.execute(
+                text(
+                    "SELECT m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = 'applicant'"
+                ),
+                {"a": agency, "u": user},
+            )
+        ).scalar_one()
+    return status
+
+
+async def test_purge_blanks_only_expired_ended_applications(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    world = await _world(migrator_engine)
+    purged = await purge_applications(app_engine, retention_days=DAYS, now=NOW)
+    assert purged >= 3  # other tests' agencies may hold expired rows too
+    rows = await _applications(migrator_engine, world["purged"] | world["kept"])
+    for application in world["purged"]:
+        erased, message, reason, names = rows[application]
+        assert (erased, message) == (True, None) and set(names) == {""}
+        assert reason in ("", None)
+    for application in world["kept"]:
+        assert rows[application][0] is False and rows[application][1] in ("Hello", None)
+    async with migrator_engine.connect() as conn:
+        joint = (
+            await conn.execute(
+                text(
+                    "SELECT p.email, p.employment_status, p.annual_income_pence, c.note "
+                    "FROM application_people p JOIN application_checks c "
+                    "ON c.application_person_id = p.id WHERE p.application_id = :a"
+                ),
+                {"a": world["old_rejected"]},
+            )
+        ).one()
+    assert tuple(joint) == (None, None, None, None)
+    audits = await audit_rows(migrator_engine, world["agency"], "application.purge")
+    assert {a["target_id"] for a in audits} == {str(i) for i in world["purged"]}
+    assert all(a["actor_user_id"] is None for a in audits)
+    assert all(a["metadata"] == {"retention_days": DAYS} for a in audits)
+    # Lead with nothing left loses the applicant membership; the other lead keeps it.
+    assert await _applicant_status(migrator_engine, world["agency"], world["old_lead"]) == "removed"
+    assert (
+        await _applicant_status(migrator_engine, world["agency"], world["keeps_lead"]) == "active"
+    )
+    async with migrator_engine.connect() as conn:
+        users = (
+            await conn.execute(
+                text("SELECT count(*) FROM users WHERE id = ANY(:u)"),
+                {"u": [world["old_lead"], world["keeps_lead"]]},
+            )
+        ).scalar_one()
+    assert users == 2  # users are never deleted
+
+    again = await purge_applications(app_engine, retention_days=DAYS, now=NOW)
+    assert again == 0
+    assert len(await audit_rows(migrator_engine, world["agency"], "application.purge")) == 3
+
+
+async def test_cli_purge_applications_runs_as_app_user(
+    migrator_engine: AsyncEngine, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    agency = await create_agency(migrator_engine)
+    listing = await create_listing(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="published"
+    )
+    application = await _ended(
+        migrator_engine, agency, listing, await create_user(migrator_engine), "rejected", 10_000
+    )
+    await cli._run(argparse.Namespace(command="purge-applications"), settings)
+    assert json.loads(capsys.readouterr().out)["purged"] >= 1
+    rows = await _applications(migrator_engine, {application})
+    assert rows[application][0] is True
+    await cli._run(argparse.Namespace(command="purge-applications"), settings)
+    assert json.loads(capsys.readouterr().out) == {"purged": 0}
+
+
+async def test_maintenance_function_returns_ids_only_to_app_user(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    agency = await create_agency(migrator_engine)
+    async with app_engine.connect() as conn:
+        ids = set((await conn.execute(text("SELECT agencies_for_maintenance()"))).scalars())
+        visible = (await conn.execute(text("SELECT count(*) FROM agencies"))).scalar_one()
+    assert agency in ids and visible == 0
+```
+
+- [ ] **Step 2: Run the tests to verify they fail**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_retention.py`
+Expected: FAIL - collection stops with `ModuleNotFoundError: No module named 'app.people.retention'`.
+
+- [ ] **Step 3: Write migration 0008**
+
+`backend/migrations/versions/0008_retention.py`:
+```python
+"""retention: agency ids for maintenance jobs run as app_user (purge-applications)
+
+Revision ID: 0008
+Revises: 0007
+"""
+
+from alembic import op
+
+revision = "0008"
+down_revision = "0007"
+branch_labels = None
+depends_on = None
+
+UPGRADE = [
+    # app_user cannot list agencies (RLS). Jobs get the ids only, then scope each transaction
+    # to one agency so every row they touch is still filtered by row-level security.
+    """
+    CREATE FUNCTION agencies_for_maintenance() RETURNS SETOF uuid
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+        SELECT id FROM agencies ORDER BY id
+    $fn$
+    """,
+    "REVOKE ALL ON FUNCTION agencies_for_maintenance() FROM PUBLIC",
+    "GRANT EXECUTE ON FUNCTION agencies_for_maintenance() TO app_user",
+]
+
+
+def upgrade() -> None:
+    for stmt in UPGRADE:
+        op.execute(stmt)
+
+
+def downgrade() -> None:
+    op.execute("DROP FUNCTION agencies_for_maintenance()")
+```
+
+- [ ] **Step 4: Write the retention module**
+
+`backend/app/people/retention.py`:
+```python
+"""Application data retention (spec 5.6): `python -m app.cli purge-applications`, daily.
+
+Applications that ended `rejected` or `withdrawn` more than `application_retention_days` ago
+(from `decided_at` or `withdrawn_at`) get the same blanking as erasure, application rows only.
+A lead with no remaining (unerased) application in the agency loses their `applicant`
+membership there; users are never deleted. Idempotent: erased applications are skipped.
+"""
+
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import case, exists, select, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.access.service import audit, remove_role_membership
+from app.applications.models import Application
+from app.core.db import set_db_scope
+from app.people.erasure import blank_application_personal_data
+
+
+async def _expired(db: AsyncSession, cutoff: datetime) -> list[tuple[UUID, UUID]]:
+    ended_at = case(
+        (Application.status == "rejected", Application.decided_at),
+        else_=Application.withdrawn_at,
+    )
+    stmt = select(Application.id, Application.lead_user_id).where(
+        Application.status.in_(("rejected", "withdrawn")),
+        Application.erased_at.is_(None),
+        ended_at < cutoff,
+    )
+    return [(r[0], r[1]) for r in await db.execute(stmt)]
+
+
+async def _has_live_application(db: AsyncSession, user_id: UUID) -> bool:
+    stmt = select(
+        exists().where(Application.lead_user_id == user_id, Application.erased_at.is_(None))
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def purge_agency(
+    db: AsyncSession, agency_id: UUID, *, retention_days: int, now: datetime
+) -> int:
+    await set_db_scope(db, agency_id=agency_id)
+    expired = await _expired(db, now - timedelta(days=retention_days))
+    if not expired:
+        return 0
+    await blank_application_personal_data(db, application_ids=[a for a, _ in expired])
+    for application_id, _ in expired:
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=None,
+            action="application.purge",
+            outcome="allowed",
+            target_type="application",
+            target_id=str(application_id),
+            metadata={"retention_days": retention_days},
+        )
+    for lead in sorted({lead for _, lead in expired}):
+        if not await _has_live_application(db, lead):
+            await remove_role_membership(
+                db, agency_id=agency_id, user_id=lead, role_key="applicant"
+            )
+    return len(expired)
+
+
+async def purge_applications(
+    engine: AsyncEngine, *, retention_days: int, now: datetime | None = None
+) -> int:
+    """One transaction per agency; returns the number of applications purged."""
+    moment = now or datetime.now(UTC)
+    async with AsyncSession(engine) as db:
+        async with db.begin():
+            agencies = list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
+    total = 0
+    for agency_id in agencies:
+        async with AsyncSession(engine) as db:
+            async with db.begin():
+                total += await purge_agency(
+                    db, agency_id, retention_days=retention_days, now=moment
+                )
+    return total
+```
+
+- [ ] **Step 5: Add the `purge-applications` command**
+
+`backend/app/cli.py` (apply this change):
+```diff
+--- a/backend/app/cli.py
++++ b/backend/app/cli.py
+@@ -18,6 +18,7 @@
+ from app.core.config import Settings, get_settings
+ from app.core.db import set_db_scope
+ from app.people.erasure import RetryRefused, retry_erasure_disable
++from app.people.retention import purge_applications
+ 
+ 
+ class SeedRefused(Exception):
+@@ -97,7 +98,7 @@
+ 
+ 
+ # Maintenance commands run as the runtime role (subject to row-level security), not the owner.
+-APP_USER_COMMANDS = frozenset({"retry-erasure-disable"})
++APP_USER_COMMANDS = frozenset({"retry-erasure-disable", "purge-applications"})
+ 
+ 
+ async def _run(
+@@ -131,6 +132,11 @@
+                     AsyncSession(bind=conn), idp or CognitoIdentityProvider(settings), args.user_id
+                 )
+             print(json.dumps({"user_id": str(args.user_id), "disabled": True}))
++        elif args.command == "purge-applications":
++            purged = await purge_applications(
++                engine, retention_days=settings.application_retention_days
++            )
++            print(json.dumps({"purged": purged}))
+     finally:
+         await engine.dispose()
+ 
+@@ -145,6 +151,7 @@
+     sub.add_parser("set-app-user-password")
+     retry = sub.add_parser("retry-erasure-disable")
+     retry.add_argument("user_id", type=UUID)
++    sub.add_parser("purge-applications")
+     exp = sub.add_parser("export-openapi")
+     exp.add_argument("--out", required=True, type=Path)
+     args = parser.parse_args()
+```
+
+- [ ] **Step 6: Run the tests to verify they pass**
+
+Run: `cd backend && uv run pytest -q tests/integration/test_retention.py`
+Expected: 3 passed.
+
+- [ ] **Step 7: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 8: Commit**
+
+```bash
+git add backend/tests/integration/test_retention.py backend/migrations/versions/0008_retention.py backend/app/people/retention.py backend/app/cli.py
+git commit -m "feat(backend): purge-applications retention job
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
+
+---
+
+### Task B14: Isolation matrix extension, OpenAPI export, full backend gate
+
+**Depends on:** B11, B12, B13 (wave 8).
+
+**Files:**
+- Test: `backend/tests/isolation/test_isolation_matrix.py`
+
+**Interfaces:**
+- Consumes: Every route of B7 to B13; `login_with_role`, `bearer_for_role`, `login_as`, `me`, factories, `audit_rows` (part A test helpers).
+- Produces:
+  - Extended `tests/isolation/test_isolation_matrix.py`: a table of every record route (`RECORD_ENDPOINTS`, `LIST_ENDPOINTS`, `COLLECTION_ROUTES`) with a test that fails when a new lettings route is missing from it.
+  - Regenerated `frontend/openapi.json`.
+
+What the matrix checks, for agency admin, agency staff, landlord, tenant and applicant, each with a cookie session and with a bearer token: every record route aimed at another agency's records answers 404 when the role holds the route's permission and 403 (with a denied audit row) when it does not, and nothing in the other agency changes (properties, landlords, tenancies, tenants, listings, photos, applications, checks, users, no invites, no identity disable); every list, with and without a `property_id` filter for the other agency's property, never returns its rows; within one agency, a landlord, a tenant and an applicant see their own property, tenancy and application and get 404 for another person's; and a signed-in user with no membership gets 403 from every agency route. The route-coverage test reads the OpenAPI document, so adding a lettings route without adding it to the matrix fails the build.
+
+- [ ] **Step 1: Write the failing tests**
+
+`backend/tests/isolation/test_isolation_matrix.py` (apply this change):
+```diff
+--- a/backend/tests/isolation/test_isolation_matrix.py
++++ b/backend/tests/isolation/test_isolation_matrix.py
+@@ -1,13 +1,28 @@
++import re
++from datetime import date, timedelta
+ from typing import Any
+ from uuid import UUID, uuid4
+ 
+ import pytest
++from fastapi import FastAPI
+ from httpx import AsyncClient
+ from sqlalchemy import text
+ from sqlalchemy.ext.asyncio import AsyncEngine
+ 
+-from tests.auth_helpers import login_with_role
+-from tests.factories import create_agency, create_membership, create_user
++from tests.auth_helpers import bearer_for_role, login_as, login_with_role, me
++from tests.factories import (
++    add_tenancy_tenant,
++    audit_rows,
++    create_agency,
++    create_application,
++    create_landlord_link,
++    create_listing,
++    create_listing_photo,
++    create_membership,
++    create_property,
++    create_tenancy,
++    create_user,
++)
+ from tests.fakes import FakeIdentityProvider
+ from tests.oidc_fakes import FakeCognito, FakeIssuer
+ 
+@@ -275,3 +290,413 @@
+             )
+         ).one()
+     assert tuple(row) == ("Real Name", email)
++
++
++# ---------------------------------------------------------------------------------------------
++# Part B: every properties, tenancies, listings, applications and people endpoint.
++# ---------------------------------------------------------------------------------------------
++
++LETTINGS_ROLES = ["agency_admin", "agency_staff", "landlord", "tenant", "applicant"]
++AUTH_MODES = ["cookie", "bearer"]
++FUTURE = (date.today() + timedelta(days=60)).isoformat()
++
++
++async def _lettings_world(engine: AsyncEngine, agency: UUID | None = None) -> dict[str, UUID]:
++    """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
++    published listing with a photo, and an application whose lead is an applicant member."""
++    agency = agency or await create_agency(engine)
++    prop = await create_property(engine, agency, approval_authority="agency")
++    landlord = await create_user(engine, full_name="Lorna Landlord")
++    await create_membership(engine, agency, landlord, "landlord")
++    await create_landlord_link(engine, agency, prop, landlord)
++    tenant = await create_user(engine, full_name="Tom Tenant")
++    await create_membership(engine, agency, tenant, "tenant")
++    tenancy = await create_tenancy(engine, agency, prop)
++    await add_tenancy_tenant(engine, agency, tenancy, user_id=tenant, is_lead=True)
++    listing = await create_listing(engine, agency, prop, status="published")
++    photo = await create_listing_photo(engine, agency, listing)
++    applicant = await create_user(engine, full_name="Amelia Grant")
++    await create_membership(engine, agency, applicant, "applicant")
++    application = await create_application(
++        engine, agency, listing, applicant, lead_full_name="Amelia Grant"
++    )
++    async with engine.connect() as conn:
++        person = (
++            await conn.execute(
++                text("SELECT id FROM application_people WHERE application_id = :a"),
++                {"a": application},
++            )
++        ).scalar_one()
++    return {
++        "agency": agency,
++        "property": prop,
++        "landlord": landlord,
++        "tenant": tenant,
++        "tenancy": tenancy,
++        "listing": listing,
++        "photo": photo,
++        "applicant": applicant,
++        "application": application,
++        "person": person,
++    }
++
++
++# (method, path template, json body, permission checked by the route)
++RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
++    ("GET", "/api/v1/properties/{property}", None, "properties.view"),
++    ("PATCH", "/api/v1/properties/{property}", {"bedrooms": 3}, "properties.manage"),
++    ("POST", "/api/v1/properties/{property}/archive", None, "properties.manage"),
++    (
++        "PUT",
++        "/api/v1/properties/{property}/approval-authority",
++        {"approval_authority": "landlord"},
++        "properties.set_approval",
++    ),
++    (
++        "POST",
++        "/api/v1/properties/{property}/landlords",
++        {"invite": {"email": "new-landlord@example.com", "full_name": "New Landlord"}},
++        "properties.manage",
++    ),
++    ("DELETE", "/api/v1/properties/{property}/landlords/{landlord}", None, "properties.manage"),
++    (
++        "PUT",
++        "/api/v1/properties/{property}/landlords/{landlord}/primary",
++        None,
++        "properties.manage",
++    ),
++    (
++        "POST",
++        "/api/v1/properties/{property}/listing",
++        {
++            "headline": "Flat",
++            "description": "A flat.",
++            "area_label": "Bow",
++            "rent_pence": 100000,
++            "rent_frequency": "monthly",
++            "available_from": FUTURE,
++        },
++        "listings.manage",
++    ),
++    (
++        "POST",
++        "/api/v1/tenancies",
++        {
++            "property_id": "{property}",
++            "start_date": FUTURE,
++            "rent_pence": 100000,
++            "rent_frequency": "monthly",
++        },
++        "tenancies.manage",
++    ),
++    ("GET", "/api/v1/tenancies/{tenancy}", None, "tenancies.view"),
++    ("PATCH", "/api/v1/tenancies/{tenancy}", {"rent_pence": 120000}, "tenancies.manage"),
++    (
++        "PUT",
++        "/api/v1/tenancies/{tenancy}/tenants",
++        {"tenants": [{"user_id": "{tenant}", "is_lead": True}]},
++        "tenancies.manage",
++    ),
++    ("POST", "/api/v1/tenancies/{tenancy}/activate", None, "tenancies.manage"),
++    (
++        "POST",
++        "/api/v1/tenancies/{tenancy}/end",
++        {"ended_on": FUTURE, "end_reason": "other"},
++        "tenancies.manage",
++    ),
++    ("GET", "/api/v1/listings/{listing}", None, "listings.manage"),
++    ("PATCH", "/api/v1/listings/{listing}", {"headline": "Changed"}, "listings.manage"),
++    ("POST", "/api/v1/listings/{listing}/publish", None, "listings.manage"),
++    ("POST", "/api/v1/listings/{listing}/close", None, "listings.manage"),
++    ("POST", "/api/v1/listings/{listing}/photos", None, "listings.manage"),
++    ("POST", "/api/v1/listings/{listing}/photos/{photo}/complete", None, "listings.manage"),
++    (
++        "PUT",
++        "/api/v1/listings/{listing}/photos/order",
++        {"photo_ids": ["{photo}"]},
++        "listings.manage",
++    ),
++    ("DELETE", "/api/v1/listings/{listing}/photos/{photo}", None, "listings.manage"),
++    ("GET", "/api/v1/applications/{application}", None, "applications.view"),
++    ("POST", "/api/v1/applications/{application}/withdraw", None, "applications.apply"),
++    (
++        "PUT",
++        "/api/v1/applications/{application}/people/{person}/checks/{check_type_key}",
++        {"status": "passed"},
++        "applications.review",
++    ),
++    ("POST", "/api/v1/applications/{application}/approve", None, "applications.decide"),
++    (
++        "POST",
++        "/api/v1/applications/{application}/reject",
++        {"reason": "No"},
++        "applications.decide",
++    ),
++    ("GET", "/api/v1/people/{applicant}", None, "people.view"),
++    (
++        "POST",
++        "/api/v1/people/{applicant}/erase",
++        {"confirm_name": "Amelia Grant"},
++        "personal_data.erase",
++    ),
++]
++
++# Collection routes: checked by the list tests below instead of RECORD_ENDPOINTS.
++LIST_ENDPOINTS: list[tuple[str, str, str]] = [
++    ("/api/v1/properties", "properties.view", "property_id"),
++    ("/api/v1/tenancies", "tenancies.view", "property_id"),
++    ("/api/v1/listings", "listings.manage", "property_id"),
++    ("/api/v1/applications", "applications.view", "property_id"),
++]
++COLLECTION_ROUTES = {
++    ("GET", "/api/v1/properties"),
++    ("POST", "/api/v1/properties"),
++    ("GET", "/api/v1/tenancies"),
++    ("GET", "/api/v1/listings"),
++    ("GET", "/api/v1/applications"),
++}
++LETTINGS_PREFIXES = ("/properties", "/tenancies", "/listings", "/applications", "/people")
++
++
++def _fill(value: Any, world: dict[str, UUID]) -> Any:
++    if isinstance(value, str):
++        return value.format(check_type_key="right_to_rent", **{k: str(v) for k, v in world.items()})
++    if isinstance(value, list):
++        return [_fill(v, world) for v in value]
++    if isinstance(value, dict):
++        return {k: _fill(v, world) for k, v in value.items()}
++    return value
++
++
++def _template(path: str) -> str:
++    """'/api/v1/properties/{property}' -> '/api/v1/properties/{}' for route comparison."""
++    return re.sub(r"\{[a-z_]+\}", "{}", path)
++
++
++async def _role_permissions(engine: AsyncEngine, role: str) -> set[str]:
++    async with engine.connect() as conn:
++        rows = await conn.execute(
++            text(
++                "SELECT p.key FROM role_permissions rp JOIN roles r ON r.id = rp.role_id "
++                "JOIN permissions p ON p.id = rp.permission_id WHERE r.key = :r"
++            ),
++            {"r": role},
++        )
++        return {r[0] for r in rows}
++
++
++async def _caller(
++    mode: str,
++    role: str,
++    client: AsyncClient,
++    cognito: FakeCognito,
++    idp: FakeIdentityProvider,
++    issuer: FakeIssuer,
++    engine: AsyncEngine,
++    agency: UUID,
++) -> dict[str, str]:
++    if mode == "cookie":
++        me_a = await login_with_role(client, cognito, idp, engine, role, agency)
++        return {"X-CSRF-Token": me_a["csrf"]}
++    bearer = await bearer_for_role(issuer, idp, engine, role, agency)
++    client.cookies.clear()
++    headers: dict[str, str] = bearer["headers"]
++    return headers
++
++
++SNAPSHOT_SQL: list[tuple[str, str]] = [
++    ("SELECT archived_at, bedrooms, approval_authority FROM properties WHERE id = :id", "property"),
++    (
++        "SELECT count(*), bool_or(is_primary) FROM property_landlords WHERE property_id = :id",
++        "property",
++    ),
++    ("SELECT status, rent_pence FROM tenancies WHERE id = :id", "tenancy"),
++    ("SELECT count(*) FROM tenancy_tenants WHERE tenancy_id = :id", "tenancy"),
++    (
++        "SELECT status, headline, accepting_applications FROM listings WHERE id = :id",
++        "listing",
++    ),
++    ("SELECT count(*), max(status) FROM listing_photos WHERE listing_id = :id", "listing"),
++    ("SELECT status FROM applications WHERE id = :id", "application"),
++    (
++        "SELECT count(*) FROM application_checks WHERE application_person_id = :id "
++        "AND status <> 'pending'",
++        "person",
++    ),
++    ("SELECT full_name, erased_at FROM users WHERE id = :id", "applicant"),
++    ("SELECT count(*) FROM tenancies WHERE property_id = :id", "property"),
++    ("SELECT count(*) FROM listings WHERE property_id = :id", "property"),
++]
++
++
++async def _snapshot(engine: AsyncEngine, world: dict[str, UUID]) -> list[tuple[Any, ...]]:
++    """Everything the endpoints could change in one agency's world."""
++    rows = []
++    async with engine.connect() as conn:
++        for sql, key in SNAPSHOT_SQL:
++            rows.append(tuple((await conn.execute(text(sql), {"id": world[key]})).one()))
++    return rows
++
++
++def test_matrix_covers_every_lettings_route(app: FastAPI) -> None:
++    """A new lettings route fails this test until it is added to the matrix."""
++    routes = {
++        (method.upper(), _template(path))
++        for path, operations in app.openapi()["paths"].items()
++        if path.startswith(tuple(f"/api/v1{p}" for p in LETTINGS_PREFIXES))
++        for method in operations
++    }
++    covered = {(m, _template(p)) for m, p, _, _ in RECORD_ENDPOINTS} | COLLECTION_ROUTES
++    assert routes == covered
++
++
++@pytest.mark.parametrize("mode", AUTH_MODES)
++@pytest.mark.parametrize("role", LETTINGS_ROLES)
++async def test_lettings_records_of_other_agency_are_unreachable(
++    role: str,
++    mode: str,
++    client: AsyncClient,
++    cognito: FakeCognito,
++    idp: FakeIdentityProvider,
++    issuer: FakeIssuer,
++    migrator_engine: AsyncEngine,
++) -> None:
++    world_b = await _lettings_world(migrator_engine)
++    before = await _snapshot(migrator_engine, world_b)
++    agency_a = await create_agency(migrator_engine)
++    h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
++    permissions = await _role_permissions(migrator_engine, role)
++    invited_before = dict(idp.users)
++    got, expected = {}, {}
++    for method, path, body, permission in RECORD_ENDPOINTS:
++        r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
++        got[(method, path)] = r.status_code
++        expected[(method, path)] = 404 if permission in permissions else 403
++    assert got == expected
++    assert await _snapshot(migrator_engine, world_b) == before
++    assert idp.users == invited_before and idp.disabled == []  # no invite, no disable
++    if 403 in expected.values():
++        denied = await audit_rows(migrator_engine, agency_a)
++        assert any(d["outcome"] == "denied" for d in denied)
++
++
++@pytest.mark.parametrize("mode", AUTH_MODES)
++@pytest.mark.parametrize("role", LETTINGS_ROLES)
++async def test_lettings_lists_never_show_other_agency(
++    role: str,
++    mode: str,
++    client: AsyncClient,
++    cognito: FakeCognito,
++    idp: FakeIdentityProvider,
++    issuer: FakeIssuer,
++    migrator_engine: AsyncEngine,
++) -> None:
++    world_b = await _lettings_world(migrator_engine)
++    agency_a = await create_agency(migrator_engine)
++    h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
++    permissions = await _role_permissions(migrator_engine, role)
++    b_ids = {str(v) for v in world_b.values()}
++    for path, permission, filter_name in LIST_ENDPOINTS:
++        for url in (f"{path}?limit=100", f"{path}?{filter_name}={world_b['property']}"):
++            r = await client.get(url, headers=h)
++            if permission not in permissions:
++                assert r.status_code == 403, (url, r.text)
++                continue
++            assert r.status_code == 200, (url, r.text)
++            assert b_ids.isdisjoint({i["id"] for i in r.json()["items"]}), url
++
++
++@pytest.mark.parametrize("mode", AUTH_MODES)
++async def test_resolvers_keep_people_to_their_own_records(
++    mode: str,
++    client: AsyncClient,
++    cognito: FakeCognito,
++    idp: FakeIdentityProvider,
++    issuer: FakeIssuer,
++    migrator_engine: AsyncEngine,
++) -> None:
++    """Same agency: landlord, tenant and applicant A see their records; B's are not found."""
++    world_a = await _lettings_world(migrator_engine)
++    world_b = await _lettings_world(migrator_engine, world_a["agency"])
++    own = {
++        "landlord": [
++            f"/api/v1/properties/{world_a['property']}",
++            f"/api/v1/tenancies/{world_a['tenancy']}",
++            f"/api/v1/applications/{world_a['application']}",
++        ],
++        "tenant": [f"/api/v1/tenancies/{world_a['tenancy']}"],
++        "applicant": [f"/api/v1/applications/{world_a['application']}"],
++    }
++    lists = {
++        "landlord": ["/api/v1/properties", "/api/v1/tenancies", "/api/v1/applications"],
++        "tenant": ["/api/v1/tenancies"],
++        "applicant": ["/api/v1/applications"],
++    }
++    for role, paths in own.items():
++        if mode == "cookie":
++            await login_as(
++                client,
++                cognito,
++                sub=await _sub(migrator_engine, world_a[role]),
++                email=f"{role}-{uuid4().hex[:6]}@example.com",
++            )
++            h: dict[str, str] = {}
++        else:
++            client.cookies.clear()
++            bearer = await bearer_for_role(
++                issuer, idp, migrator_engine, role, world_a["agency"], world_a[role]
++            )
++            h = bearer["headers"]
++        for path in paths:
++            assert (await client.get(path, headers=h)).status_code == 200, (role, path)
++            other = path.replace(str(world_a[_kind(path)]), str(world_b[_kind(path)]))
++            assert (await client.get(other, headers=h)).status_code == 404, (role, other)
++        b_ids = {str(v) for v in world_b.values()}
++        for path in lists[role]:
++            items = (await client.get(path, headers=h)).json()["items"]
++            assert items and b_ids.isdisjoint({i["id"] for i in items}), (role, path)
++        landlord_only = f"/api/v1/applications/{world_a['application']}/approve"
++        if role == "applicant":
++            assert (await client.post(landlord_only, headers=h)).status_code == 403
++
++
++def _kind(path: str) -> str:
++    return {
++        "properties": "property",
++        "tenancies": "tenancy",
++        "applications": "application",
++    }[path.split("/")[3]]
++
++
++async def _sub(engine: AsyncEngine, user: UUID) -> str:
++    async with engine.connect() as conn:
++        sub: str = (
++            await conn.execute(text("SELECT cognito_sub FROM users WHERE id = :u"), {"u": user})
++        ).scalar_one()
++    return sub
++
++
++@pytest.mark.parametrize("mode", AUTH_MODES)
++async def test_signed_in_user_without_membership_reaches_no_agency_route(
++    mode: str,
++    client: AsyncClient,
++    cognito: FakeCognito,
++    issuer: FakeIssuer,
++    migrator_engine: AsyncEngine,
++) -> None:
++    world = await _lettings_world(migrator_engine)
++    sub = f"sub-{uuid4()}"
++    email = f"nobody-{uuid4().hex[:8]}@example.com"
++    if mode == "cookie":
++        await login_as(client, cognito, sub=sub, email=email)
++        h = {"X-CSRF-Token": (await me(client))["csrf_token"]}
++    else:
++        await create_user(migrator_engine, sub=sub, email=email)
++        h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
++    before = await _snapshot(migrator_engine, world)
++    for method, path, body, _ in RECORD_ENDPOINTS:
++        r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
++        assert r.status_code == 403, (method, path, r.text)
++    for path, _, _ in LIST_ENDPOINTS:
++        assert (await client.get(path, headers=h)).status_code == 403
++    assert await _snapshot(migrator_engine, world) == before
+```
+
+- [ ] **Step 2: Run the matrix**
+
+Run: `cd backend && uv run pytest -q tests/isolation/test_isolation_matrix.py`
+Expected: 37 passed. This task adds no production code: it checks the code of B7 to B13. A failure here is an isolation bug in the task that owns the endpoint; fix it there (and add a test in that task's file) before continuing. Do not weaken the matrix.
+
+- [ ] **Step 3: Lint and type-check**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app`
+Expected: no findings; `Success: no issues found`.
+
+- [ ] **Step 4: Full backend gate**
+
+Run: `cd backend && uv run ruff check . && uv run ruff format --check . && uv run mypy app && uv run pytest --cov=app --cov-fail-under=85 -q`
+Expected: 532 passed; total coverage about 96.90% (gate 85%).
+
+- [ ] **Step 5: Dependency audit**
+
+Run: `cd backend && uv run pip-audit` (or the Foundation CI audit step).
+Expected: no known vulnerabilities. Part B adds no dependencies; this re-checks the lockfile part A pinned.
+
+- [ ] **Step 6: Export the OpenAPI document for the frontend**
+
+Run: `cd backend && uv run python -m app.cli export-openapi --out ../frontend/openapi.json`
+Expected: the file is rewritten with 47 paths, including `/api/v1/tenancies`, `/api/v1/listings/{listing_id}/photos/{photo_id}/complete`, `/api/v1/public/listings/{slug}`, `/api/v1/apply/{slug}`, `/api/v1/applications/{application_id}/people/{person_id}/checks/{check_type_key}`, `/api/v1/people/{user_id}/erase`; the frontend lane regenerates `src/api/schema.d.ts` from it (the CI diff check compares the two).
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add backend/tests/isolation/test_isolation_matrix.py frontend/openapi.json
+git commit -m "test(backend): isolation matrix over every lettings endpoint; regenerate openapi.json
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+```
