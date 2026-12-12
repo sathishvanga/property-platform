@@ -75,6 +75,8 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
     ]
     if outstanding:
         raise Conflict("Complete the required checks before approving")
+    if await repo.applicant_membership_status(ctx.db, ctx.agency_id, row.lead_user_id) != "active":
+        raise Conflict("The lead applicant is no longer a member of this agency")
     people = await repo.list_people(ctx.db, application_id)
     tenants = [
         TenantSpec(user_id=p.user_id, full_name=None, email=None, is_lead=p.kind == "lead")

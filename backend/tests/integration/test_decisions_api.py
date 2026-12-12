@@ -345,3 +345,112 @@ async def test_approve_on_archived_property_conflicts(
             )
         ).scalar_one()
     assert status == "submitted"  # the whole approval rolled back
+
+
+async def test_landlord_cannot_decide_own_application_on_another_landlords_property(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, checks="passed")
+    agency = world["agency"]
+    me = world["landlord"]  # landlord of the first property, applies to a second one
+    other_landlord = await create_user(migrator_engine)
+    await create_membership(migrator_engine, agency, other_landlord, "landlord")
+    prop2 = await create_property(migrator_engine, agency, approval_authority="landlord")
+    await create_landlord_link(migrator_engine, agency, prop2, other_landlord)
+    listing2 = await create_listing(migrator_engine, agency, prop2, status="published")
+    await create_membership(migrator_engine, agency, me, "applicant")
+    mine = await create_application(migrator_engine, agency, listing2, me)
+    caller = await bearer_for_role(issuer, idp, migrator_engine, "landlord", agency, me)
+    h = caller["headers"]
+    detail = await client.get(f"/api/v1/applications/{mine}", headers=h)
+    assert detail.status_code == 200 and detail.json()["can_decide"] is False
+    # The property resolver hides the other landlord's property from them, so the decision is
+    # refused with 404 before the decide rule runs (the `is_landlord` check is a second line).
+    for action, body in (("approve", None), ("reject", {"reason": "Not suitable"})):
+        r = await client.post(f"/api/v1/applications/{mine}/{action}", headers=h, json=body)
+        assert r.status_code == 404, r.text
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(text("SELECT status FROM applications WHERE id = :a"), {"a": mine})
+        ).scalar_one()
+    assert status == "submitted"
+
+
+async def test_approve_refused_when_lead_membership_removed(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, checks="passed")
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE memberships SET status = 'removed' WHERE agency_id = :a AND user_id = :u"),
+            {"a": world["agency"], "u": world["lead"]},
+        )
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    r = await client.post(f"/api/v1/applications/{world['application']}/approve", headers=h)
+    assert r.status_code == 409
+    assert r.json()["detail"] == "The lead applicant is no longer a member of this agency"
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(
+                text("SELECT status FROM applications WHERE id = :a"), {"a": world["application"]}
+            )
+        ).scalar_one()
+        tenancies = (
+            await conn.execute(
+                text("SELECT count(*) FROM tenancies WHERE application_id = :a"),
+                {"a": world["application"]},
+            )
+        ).scalar_one()
+    assert (status, tenancies) == ("submitted", 0)
+
+
+async def test_reject_reason_length_bound(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, authority="agency")
+    staff = await _caller(issuer, idp, migrator_engine, world, "agency_staff")
+    url = f"/api/v1/applications/{world['application']}/reject"
+    assert (await client.post(url, headers=staff, json={"reason": "x" * 2001})).status_code == 422
+    assert (await client.post(url, headers=staff, json={"reason": "x" * 2000})).status_code == 200
+
+
+async def test_landlord_rejects_and_sees_reason(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, authority="landlord")
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    r = await client.post(
+        f"/api/v1/applications/{world['application']}/reject",
+        headers=h,
+        json={"reason": "Prefer a longer tenancy"},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "rejected"
+    assert r.json()["decision"]["reason"] == "Prefer a longer tenancy"
+
+
+async def test_other_agency_staff_get_404_on_decisions(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, authority="agency", checks="passed")
+    outsider = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff")
+    base = f"/api/v1/applications/{world['application']}"
+    r = await client.post(f"{base}/approve", headers=outsider["headers"])
+    assert r.status_code == 404
+    r = await client.post(f"{base}/reject", headers=outsider["headers"], json={"reason": "x"})
+    assert r.status_code == 404
