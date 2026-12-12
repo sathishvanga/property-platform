@@ -27,6 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000, retry: false });
   const me = query.data ?? null;
+  const refetch = query.refetch;
 
   useEffect(() => setCsrfToken(me?.csrf_token ?? null), [me?.csrf_token]);
 
@@ -36,13 +37,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       me,
       loading: query.isPending,
       error: query.isError,
-      retry: () => void query.refetch(),
+      retry: () => void refetch(),
       refresh: () => queryClient.invalidateQueries({ queryKey: ME_KEY }),
       activeMembership,
       role: activeMembership?.role ?? null,
       can: (permission) => me?.permissions.includes(permission) ?? false,
     };
-  }, [me, query.isPending, query.isError, query.refetch, queryClient]);
+  }, [me, query.isPending, query.isError, refetch, queryClient]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
