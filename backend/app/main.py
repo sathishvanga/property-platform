@@ -9,6 +9,8 @@ from fastapi.telemetry import TelemetryConfig
 
 from app.access.resources import register_resolver
 from app.access.router import router as access_router
+from app.applications.resolver import ApplicationResolver
+from app.applications.router import router as applications_router
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.auth.oidc import OidcClient
 from app.auth.router import router as auth_router
@@ -104,4 +106,6 @@ def create_app(
     app.include_router(listings_router)
     app.include_router(public_listings_router)
     register_resolver("listing", ListingResolver())
+    app.include_router(applications_router)
+    register_resolver("application", ApplicationResolver())
     return app
