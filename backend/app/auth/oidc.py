@@ -53,7 +53,7 @@ class OidcClient:
         self._http = http
         self._clock = clock
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._fetched_at = 0.0
+        self._last_attempt: float | None = None
 
     def authorize_url(self, state: str, code_challenge: str, nonce: str) -> str:
         params = {
@@ -81,13 +81,16 @@ class OidcClient:
             raise OidcError("token endpoint unreachable") from exc
         if r.status_code != 200:
             raise OidcError(f"token endpoint returned {r.status_code}")
-        body = r.json()
-        return TokenSet(
-            access_token=body["access_token"],
-            refresh_token=body.get("refresh_token"),
-            id_token=body.get("id_token"),
-            expires_in=int(body.get("expires_in", 3600)),
-        )
+        try:
+            body = r.json()
+            return TokenSet(
+                access_token=str(body["access_token"]),
+                refresh_token=body.get("refresh_token"),
+                id_token=body.get("id_token"),
+                expires_in=int(body.get("expires_in", 3600)),
+            )
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            raise OidcError("malformed token response") from exc
 
     async def exchange_code(self, code: str, verifier: str) -> TokenSet:
         return await self._token_request(
@@ -110,10 +113,14 @@ class OidcClient:
         )
 
     async def _fetch_jwks(self) -> None:
-        r = await self._http.get(f"{self._s.cognito_issuer}/.well-known/jwks.json", timeout=5.0)
-        r.raise_for_status()
-        self._keys = {k["kid"]: jwt.PyJWK(k) for k in r.json()["keys"]}
-        self._fetched_at = self._clock()
+        # Record the attempt first so a failing endpoint is also rate limited.
+        self._last_attempt = self._clock()
+        try:
+            r = await self._http.get(f"{self._s.cognito_issuer}/.well-known/jwks.json", timeout=5.0)
+            r.raise_for_status()
+            self._keys = {k["kid"]: jwt.PyJWK(k) for k in r.json()["keys"]}
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, jwt.PyJWTError) as exc:
+            raise InvalidToken("signing keys unavailable") from exc
 
     async def _key_for(self, token: str) -> jwt.PyJWK:
         try:
@@ -122,10 +129,11 @@ class OidcClient:
             raise InvalidToken("malformed token") from exc
         if not kid:
             raise InvalidToken("token has no kid")
-        # Fetch on first use; on an unknown kid (key rotation) re-fetch, at most once per
-        # JWKS_MIN_REFETCH_SECONDS so random kids cannot make us hammer the JWKS endpoint.
-        if not self._keys or (
-            kid not in self._keys and self._clock() - self._fetched_at >= JWKS_MIN_REFETCH_SECONDS
+        # Fetch on first use; on an unknown kid (rotation) or empty cache re-fetch, at most once
+        # per JWKS_MIN_REFETCH_SECONDS so bad kids or a failing endpoint cannot make us hammer it.
+        if kid not in self._keys and (
+            self._last_attempt is None
+            or self._clock() - self._last_attempt >= JWKS_MIN_REFETCH_SECONDS
         ):
             await self._fetch_jwks()
         key = self._keys.get(kid)
@@ -135,15 +143,23 @@ class OidcClient:
 
     async def _decode(self, token: str, **kwargs: Any) -> dict[str, Any]:
         key = await self._key_for(token)
+        options = {"require": ["exp", "iat", "iss", "sub"], **kwargs.pop("options", {})}
         try:
             claims: dict[str, Any] = jwt.decode(
-                token, key=key, algorithms=["RS256"], issuer=self._s.cognito_issuer, **kwargs
+                token,
+                key=key,
+                algorithms=["RS256"],
+                issuer=self._s.cognito_issuer,
+                options=options,
+                **kwargs,
             )
         except jwt.PyJWTError as exc:
             raise InvalidToken(str(exc)) from exc
         return claims
 
     async def validate_id_token(self, token: str, nonce: str) -> dict[str, Any]:
+        if not nonce:
+            raise InvalidToken("missing expected nonce")
         claims = await self._decode(token, audience=self._s.cognito_client_id)
         if claims.get("token_use") != "id":
             raise InvalidToken("not an id token")

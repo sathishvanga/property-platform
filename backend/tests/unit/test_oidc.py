@@ -135,3 +135,134 @@ def test_logout_url() -> None:
     q = parse_qs(urlparse(url).query)
     assert url.startswith("https://auth.test/logout?")
     assert q["client_id"] == ["client-1"] and q["logout_uri"] == ["https://app.test/"]
+
+
+@respx.mock
+async def test_signature_forged_with_other_key_but_known_kid_rejected(issuer: FakeIssuer) -> None:
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=issuer.jwks()))
+    other = FakeIssuer(SETTINGS.cognito_issuer, "client-1")
+    other.kid = issuer.kid
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_access_token(other.access_token("s"))
+
+
+@respx.mock
+async def test_hs256_token_keyed_with_public_key_rejected(issuer: FakeIssuer) -> None:
+    import json as _json
+    import time as _time
+
+    import jwt
+
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=issuer.jwks()))
+    now = int(_time.time())
+    claims = {
+        "sub": "s",
+        "client_id": "client-1",
+        "iss": SETTINGS.cognito_issuer,
+        "token_use": "access",
+        "iat": now,
+        "exp": now + 600,
+    }
+    secret = _json.dumps(issuer.jwks()["keys"][0]).encode() * 2
+    token = jwt.encode(claims, secret, algorithm="HS256", headers={"kid": issuer.kid})
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_access_token(token)
+
+
+@respx.mock
+async def test_token_without_kid_and_garbage_rejected(issuer: FakeIssuer) -> None:
+    import jwt
+
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=issuer.jwks()))
+    now = int(time.time())
+    nokid = jwt.encode(
+        {"sub": "s", "iss": SETTINGS.cognito_issuer, "iat": now, "exp": now + 60},
+        "k" * 40,
+        algorithm="HS256",
+    )
+    async with httpx.AsyncClient() as http:
+        oidc = OidcClient(SETTINGS, http)
+        for bad in (nokid, "not-a-jwt"):
+            with pytest.raises(InvalidToken):
+                await oidc.validate_access_token(bad)
+
+
+@respx.mock
+async def test_jwks_server_error_raises_invalid_token(issuer: FakeIssuer) -> None:
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(500))
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_access_token(issuer.access_token("s"))
+
+
+@respx.mock
+@pytest.mark.parametrize("body", [{"nokeys": 1}, {"keys": [{"kid": "x"}]}])
+async def test_jwks_malformed_raises_invalid_token(
+    issuer: FakeIssuer, body: dict[str, object]
+) -> None:
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=body))
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_access_token(issuer.access_token("s"))
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "resp",
+    [
+        httpx.Response(200, content=b"<html>nope"),
+        httpx.Response(200, json={"refresh_token": "r"}),
+        httpx.Response(200, json={"access_token": "a", "expires_in": "soon"}),
+    ],
+)
+async def test_token_endpoint_bad_body_raises_oidc_error(resp: httpx.Response) -> None:
+    respx.post("https://auth.test/oauth2/token").mock(return_value=resp)
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(OidcError):
+            await OidcClient(SETTINGS, http).exchange_code("c", "v")
+
+
+@respx.mock
+async def test_failing_jwks_is_not_refetched_within_interval(issuer: FakeIssuer) -> None:
+    now = [1000.0]
+    route = respx.get(JWKS_URL).mock(return_value=httpx.Response(500))
+    async with httpx.AsyncClient() as http:
+        oidc = OidcClient(SETTINGS, http, clock=lambda: now[0])
+        for _ in range(3):
+            with pytest.raises(InvalidToken):
+                await oidc.validate_access_token(issuer.access_token("s"))
+        assert route.call_count == 1
+        now[0] += 61
+        with pytest.raises(InvalidToken):
+            await oidc.validate_access_token(issuer.access_token("s"))
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_token_without_exp_rejected(issuer: FakeIssuer) -> None:
+    import jwt
+
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=issuer.jwks()))
+    claims = {
+        "sub": "s",
+        "client_id": "client-1",
+        "iss": SETTINGS.cognito_issuer,
+        "token_use": "access",
+        "iat": int(time.time()),
+    }
+    token = jwt.encode(claims, issuer._key, algorithm="RS256", headers={"kid": issuer.kid})
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_access_token(token)
+
+
+@respx.mock
+async def test_empty_expected_nonce_rejected(issuer: FakeIssuer) -> None:
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=issuer.jwks()))
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_id_token(
+                issuer.id_token("s", "a@b.test", ""), ""
+            )
