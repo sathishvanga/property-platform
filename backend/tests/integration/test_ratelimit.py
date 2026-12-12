@@ -1,0 +1,31 @@
+from collections.abc import AsyncIterator
+
+import pytest
+from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
+
+from app.core.config import Settings
+from app.main import create_app
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+async def limited(settings: Settings, cognito: FakeCognito) -> AsyncIterator[AsyncClient]:
+    s = settings.model_copy(update={"rate_limit_auth_per_minute": 3})
+    app = create_app(s, idp=FakeIdentityProvider(), http_transport=cognito.transport())
+    async with LifespanManager(app) as m:
+        # A distinct client address so other tests' counters do not interfere.
+        transport = ASGITransport(app=m.app, client=("10.9.9.9", 1234))
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            await app.state.redis.flushdb()
+            yield c
+
+
+async def test_login_is_rate_limited(limited: AsyncClient) -> None:
+    codes = [(await limited.get("/api/v1/auth/login")).status_code for _ in range(4)]
+    assert codes == [302, 302, 302, 429]
+    r = await limited.get("/api/v1/auth/login")
+    assert r.headers["retry-after"] == "60" and r.json()["type"] == "rate-limited"

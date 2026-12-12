@@ -74,6 +74,8 @@ def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
         cognito_user_pool_id="eu-west-2_test",
         cognito_client_id="test-client",
         cognito_domain="https://auth.test",
+        rate_limit_auth_per_minute=10_000,
+        rate_limit_invite_per_minute=10_000,
     )
 
 

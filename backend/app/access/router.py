@@ -10,6 +10,7 @@ from app.access.schemas import AuditOut, InviteIn, MemberOut
 from app.auth.deps import Ctx, require
 from app.core.errors import BadRequest
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit, decode_cursor, encode_cursor
+from app.core.ratelimit import rate_limit
 
 router = APIRouter(prefix="/api/v1", tags=["members"])
 
@@ -60,7 +61,12 @@ async def list_members(
     return Page[MemberOut](items=[_member_out(r) for r in rows], next_cursor=next_cursor)
 
 
-@router.post("/members/invite", response_model=MemberOut, status_code=201)
+@router.post(
+    "/members/invite",
+    response_model=MemberOut,
+    status_code=201,
+    dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
+)
 async def invite(
     body: InviteIn, request: Request, ctx: Ctx = Depends(require("staff.invite"))
 ) -> MemberOut:
@@ -75,7 +81,12 @@ async def invite(
     return _member_out(member)
 
 
-@router.post("/members/{membership_id}/resend-invite", status_code=204, response_class=Response)
+@router.post(
+    "/members/{membership_id}/resend-invite",
+    status_code=204,
+    response_class=Response,
+    dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
+)
 async def resend(
     membership_id: UUID, request: Request, ctx: Ctx = Depends(require("staff.invite"))
 ) -> Response:
