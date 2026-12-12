@@ -45,9 +45,12 @@ export function ApprovalToggle({ property }: { property: PropertyOut }) {
           aria-checked={delegated}
           aria-labelledby={labelId}
           aria-describedby={descriptionId}
-          disabled={update.isPending}
-          onClick={() => update.mutate(delegated ? "landlord" : "agency")}
-          className="flex h-11 w-14 shrink-0 items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
+          aria-disabled={update.isPending}
+          onClick={() => {
+            if (update.isPending) return;
+            update.mutate(delegated ? "landlord" : "agency");
+          }}
+          className="flex h-11 w-14 shrink-0 items-center justify-center rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 aria-disabled:opacity-60"
         >
           <span className={`relative inline-flex h-7 w-12 items-center rounded-full transition ${delegated ? "bg-primary" : "bg-line"}`}>
             <span className={`inline-block h-5 w-5 rounded-full bg-white shadow transition ${delegated ? "translate-x-6" : "translate-x-1"}`} />

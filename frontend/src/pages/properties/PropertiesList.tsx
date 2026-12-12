@@ -46,6 +46,8 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
   const [occupancy, setOccupancy] = useState<Occupancy>("");
   const [archivedOnly, setArchivedOnly] = useState(false);
 
+  const filtered = q !== "" || occupancy !== "" || archivedOnly;
+
   const list = useCursorList<PropertyListItem>(["properties", { q, occupancy, archivedOnly }], async (cursor) =>
     unwrap(
       await api.GET("/api/v1/properties", {
@@ -95,13 +97,17 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
       {canManage && <CheckboxField label="Show archived only" name="archived" checked={archivedOnly} onChange={setArchivedOnly} />}
       {list.isLoading ? (
         <Spinner />
-      ) : list.error ? (
+      ) : list.error && list.items.length === 0 ? (
         <EmptyState title="Couldn't load properties" text={errorText(list.error, "Please try again.")} />
       ) : list.items.length === 0 ? (
-        <EmptyState
-          title="No properties yet"
-          text={canManage ? "Add your first property to start letting it." : "Properties you own will appear here once your agency adds them."}
-        />
+        filtered ? (
+          <EmptyState title="No properties match your filters" text="Try a different search or clear the filters." />
+        ) : (
+          <EmptyState
+            title="No properties yet"
+            text={canManage ? "Add your first property to start letting it." : "Properties you own will appear here once your agency adds them."}
+          />
+        )
       ) : (
         <Card className="p-2 md:p-3">
           <ul className="divide-y divide-surface">
@@ -117,9 +123,14 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
               </li>
             ))}
           </ul>
+          {list.error && (
+            <p role="alert" className="mt-3 text-sm font-semibold text-red-700">
+              Couldn't load more properties. {errorText(list.error, "Please try again.")}
+            </p>
+          )}
           {list.hasMore && (
             <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
-              Load more
+              {list.error ? "Try again" : "Load more"}
             </Button>
           )}
         </Card>
