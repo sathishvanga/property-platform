@@ -1,0 +1,86 @@
+import { Link, useParams } from "react-router-dom";
+import type { components } from "@/api/schema";
+import { useAuth } from "@/auth/AuthProvider";
+import { formatDate, formatRent } from "@/lib/format";
+import { APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
+import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Forbidden } from "../Forbidden";
+import { ApprovalToggle } from "./ApprovalToggle";
+import { LandlordsCard } from "./LandlordsCard";
+import { usePropertyQuery } from "./queries";
+
+type PropertyOut = components["schemas"]["PropertyOut"];
+
+export function PropertyDetail() {
+  const { propertyId = "" } = useParams();
+  const { can } = useAuth();
+  if (!can("properties.view")) return <Forbidden />;
+  return <PropertyDetailBody propertyId={propertyId} />;
+}
+
+function fullAddress(p: PropertyOut): string {
+  return [p.address_line1, p.address_line2, p.town, p.postcode].filter(Boolean).join(", ");
+}
+
+function CurrentTenancyCard({ property, canOpen }: { property: PropertyOut; canOpen: boolean }) {
+  const t = property.current_tenancy;
+  return (
+    <Card title="Current tenancy">
+      {t ? (
+        <>
+          <KeyValue
+            rows={[
+              { label: "Rent", value: formatRent(t.rent_pence, t.rent_frequency) },
+              { label: "Term", value: `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}` },
+              { label: "Lead tenant", value: t.lead_tenant_name ?? "-" },
+              { label: "Status", value: <StatusBadge status={t.status} /> },
+            ]}
+          />
+          {canOpen && (
+            <Link to={`/tenancies/${t.id}`} className="mt-3 inline-flex h-11 items-center text-sm font-semibold text-primary">
+              View tenancy
+            </Link>
+          )}
+        </>
+      ) : (
+        <p className="text-sm text-body">No current tenancy.</p>
+      )}
+    </Card>
+  );
+}
+
+function PropertyDetailBody({ propertyId }: { propertyId: string }) {
+  const { can } = useAuth();
+  const query = usePropertyQuery(propertyId);
+  if (query.isPending) return <Spinner />;
+  if (query.isError) return <LoadError error={query.error} thing="property" />;
+  const p = query.data;
+  return (
+    <div className="space-y-4">
+      <PageHeader back="/properties" title={p.address_line1} subtitle={`${p.town} ${p.postcode}`} />
+      <div className="flex flex-wrap gap-2">
+        <StatusBadge status={p.occupancy} />
+        {p.archived_at && <StatusBadge status="archived" />}
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card title="Property details">
+          <KeyValue
+            rows={[
+              { label: "Reference", value: p.reference || "-" },
+              { label: "Address", value: fullAddress(p) },
+              { label: "Type", value: label(PROPERTY_TYPE_LABELS, p.property_type) },
+              { label: "Bedrooms", value: String(p.bedrooms) },
+              { label: "Bathrooms", value: String(p.bathrooms) },
+              { label: "Furnishing", value: label(FURNISHING_LABELS, p.furnishing) },
+              { label: "Jurisdiction", value: label(JURISDICTION_LABELS, p.jurisdiction) },
+              { label: "Applications", value: label(APPROVAL_AUTHORITY_LABELS, p.approval_authority) },
+            ]}
+          />
+        </Card>
+        <CurrentTenancyCard property={p} canOpen={can("tenancies.manage")} />
+        <LandlordsCard property={p} />
+        {p.can_set_approval && <ApprovalToggle property={p} />}
+      </div>
+    </div>
+  );
+}

@@ -48,3 +48,77 @@ export const MEMBERS: Schemas["MemberOut"][] = [
   member("u-amelia", "Amelia Grant", "amelia@example.test", "applicant"),
   member("u-gone", "Removed Landlord", "gone@example.test", "landlord", "removed"),
 ];
+
+// ---- Properties (F2) ----
+export const PROPERTY_LIST: Schemas["PropertyListItem"][] = [
+  {
+    id: "p-riverside",
+    address_line1: "24 Riverside Apartments",
+    town: "London",
+    postcode: "E14 2AB",
+    occupancy: "occupied",
+    rent_pence: 185000,
+    rent_frequency: "monthly",
+    lead_tenant_name: "Sarah Williams",
+    archived_at: null,
+  },
+  {
+    id: "p-alder",
+    address_line1: "15 Alder Court",
+    town: "London",
+    postcode: "E14 9XY",
+    occupancy: "vacant",
+    rent_pence: null,
+    rent_frequency: null,
+    lead_tenant_name: null,
+    archived_at: null,
+  },
+];
+
+export const LANDLORD_JAMES: Schemas["LandlordOut"] = {
+  user_id: "u-james",
+  full_name: "James Anderson",
+  email: "james@example.test",
+  is_primary: true,
+  membership_status: "active",
+};
+
+export const LANDLORD_OLIVIA: Schemas["LandlordOut"] = {
+  user_id: "u-olivia",
+  full_name: "Olivia Brown",
+  email: "olivia@example.test",
+  is_primary: false,
+  membership_status: "pending",
+};
+
+export function propertyFixture(overrides: Partial<Schemas["PropertyOut"]> = {}): Schemas["PropertyOut"] {
+  return {
+    id: "p-riverside",
+    reference: "RIV-24",
+    address_line1: "24 Riverside Apartments",
+    address_line2: null,
+    town: "London",
+    postcode: "E14 2AB",
+    jurisdiction: "england",
+    property_type: "flat",
+    bedrooms: 2,
+    bathrooms: 1,
+    furnishing: "furnished",
+    approval_authority: "landlord",
+    archived_at: null,
+    occupancy: "occupied",
+    current_tenancy: {
+      id: "t-riverside",
+      status: "active",
+      start_date: "2026-12-01",
+      end_date: "2027-11-30",
+      rent_pence: 185000,
+      rent_frequency: "monthly",
+      lead_tenant_name: "Sarah Williams",
+    },
+    landlords: [LANDLORD_JAMES],
+    can_manage: true,
+    can_set_approval: false,
+    ...overrides,
+  };
+}
