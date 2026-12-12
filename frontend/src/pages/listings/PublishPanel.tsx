@@ -26,6 +26,7 @@ export function PublishPanel({ listing }: { listing: ListingOut }) {
       await refresh();
       toast.show("Listing published");
     },
+    onError: () => void refresh(),
   });
 
   const close = useMutation({
@@ -39,6 +40,7 @@ export function PublishPanel({ listing }: { listing: ListingOut }) {
     onError: (e) => {
       setConfirmClose(false);
       toast.show(errorText(e, "Could not close the listing"), "error");
+      void refresh();
     },
   });
 

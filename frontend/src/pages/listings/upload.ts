@@ -14,7 +14,7 @@ export const s3Upload = {
     return new Promise((resolve, reject) => {
       const form = new FormData();
       for (const [name, value] of Object.entries(upload.fields)) form.append(name, value);
-      if (!("Content-Type" in upload.fields)) form.append("Content-Type", file.type);
+      if (!Object.keys(upload.fields).some((k) => k.toLowerCase() === "content-type")) form.append("Content-Type", file.type);
       form.append("file", file); // S3 ignores every field after the file, so it goes last
       const xhr = new XMLHttpRequest();
       xhr.open("POST", upload.url);
@@ -30,6 +30,8 @@ export const s3Upload = {
         }
       };
       xhr.onerror = () => reject(new UploadError("upload failed"));
+      xhr.onabort = () => reject(new UploadError("upload aborted"));
+      xhr.ontimeout = () => reject(new UploadError("upload timed out"));
       xhr.send(form);
     });
   },

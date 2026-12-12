@@ -10,13 +10,15 @@ export function ListingCard({ propertyId }: { propertyId: string }) {
     <Card title="Listing">
       {listing.isPending ? (
         <p className="text-sm text-body">Loading the listing</p>
+      ) : listing.isError ? (
+        <p className="text-sm text-body">Could not load the listing.</p>
       ) : l ? (
         <KeyValue
           rows={[
             { label: "Status", value: <StatusBadge status={l.status} /> },
             { label: "Rent", value: formatRent(l.rent_pence, l.rent_frequency) },
             { label: "Available from", value: formatDate(l.available_from) },
-            { label: "Photos", value: String(l.photos.length) },
+            { label: "Photos", value: String(l.photos.filter((x) => x.status !== "rejected").length) },
           ]}
         />
       ) : (

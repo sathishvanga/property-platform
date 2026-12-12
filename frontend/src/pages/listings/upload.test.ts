@@ -9,6 +9,8 @@ class FakeXhr {
   upload: { onprogress: ((e: { lengthComputable: boolean; loaded: number; total: number }) => void) | null } = { onprogress: null };
   onload: (() => void) | null = null;
   onerror: (() => void) | null = null;
+  onabort: (() => void) | null = null;
+  ontimeout: (() => void) | null = null;
   open(method: string, url: string) {
     this.method = method;
     this.url = url;
@@ -56,4 +58,14 @@ test("rejects on an error status or a network error", async () => {
   const offline = s3Upload.post({ url: "https://bucket.test/", fields: {} }, file, () => {});
   FakeXhr.last!.onerror?.();
   await expect(offline).rejects.toBeInstanceOf(UploadError);
+});
+
+test("rejects on abort and timeout, and honours a lower-case content-type field", async () => {
+  const aborted = s3Upload.post({ url: "https://bucket.test/", fields: { "content-type": "image/jpeg" } }, file, () => {});
+  expect([...FakeXhr.last!.body!.keys()]).toEqual(["content-type", "file"]);
+  FakeXhr.last!.onabort?.();
+  await expect(aborted).rejects.toBeInstanceOf(UploadError);
+  const slow = s3Upload.post({ url: "https://bucket.test/", fields: {} }, file, () => {});
+  FakeXhr.last!.ontimeout?.();
+  await expect(slow).rejects.toBeInstanceOf(UploadError);
 });

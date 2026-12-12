@@ -5,7 +5,7 @@ import { AppRoutes } from "@/routes";
 import { ALDER, listingFixture, meFixture, PHOTO_1, PHOTO_2, type Role, type Schemas } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
-import { s3Upload } from "./upload";
+import { s3Upload, UploadError } from "./upload";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -197,8 +197,8 @@ test("photos are reordered with buttons and deleted after confirmation", async (
     }),
   );
   renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
-  expect(await screen.findByRole("button", { name: "Move photo 1 earlier" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Move photo 2 later" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Move photo 1 earlier" })).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByRole("button", { name: "Move photo 2 later" })).toHaveAttribute("aria-disabled", "true");
   await userEvent.click(screen.getByRole("button", { name: "Move photo 2 earlier" }));
   await vi.waitFor(() => expect(order).toEqual({ photo_ids: ["ph-2", "ph-1"] }));
   await userEvent.click(screen.getByRole("button", { name: "Delete photo 1" }));
@@ -229,12 +229,238 @@ test("a rejected photo is flagged, cannot be moved and does not count towards th
   expect(screen.queryByRole("button", { name: "Move photo 2 earlier" })).not.toBeInTheDocument();
 });
 
-test("a closed listing is read-only", async () => {
+test("a closed listing is not editable: the editor offers a new draft", async () => {
   setup("agency_admin", listingFixture({ status: "closed" }));
   server.use(
     http.get("*/api/v1/listings", () => HttpResponse.json({ items: [listingFixture({ status: "closed" })], next_cursor: null })),
   );
   renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
   expect(await screen.findByRole("button", { name: "Create draft listing" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("Add photos")).not.toBeInTheDocument();
 });
 
+function photoHandlers(calls: string[], photoId = "ph-9", complete?: () => Response | ReturnType<typeof HttpResponse.json>) {
+  server.use(
+    http.post("*/api/v1/listings/l-alder/photos", () => {
+      calls.push("presign");
+      return HttpResponse.json({ photo_id: photoId, upload: { url: "https://bucket.test/", fields: {} } }, { status: 201 });
+    }),
+    http.post(`*/api/v1/listings/l-alder/photos/${photoId}/complete`, () => {
+      calls.push("complete");
+      return complete ? complete() : HttpResponse.json({ ...PHOTO_2, id: photoId });
+    }),
+  );
+}
+
+test("uploads run presign, then S3, then complete, and progress is shown", async () => {
+  const user = userEvent.setup();
+  setup("agency_admin", listingFixture());
+  const calls: string[] = [];
+  photoHandlers(calls);
+  let finish: () => void = () => {};
+  vi.spyOn(s3Upload, "post").mockImplementation(
+    (_u, _f, onProgress) =>
+      new Promise<void>((resolve) => {
+        calls.push("s3");
+        onProgress(40);
+        finish = resolve;
+      }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.upload(await screen.findByLabelText("Add photos"), new File(["x"], "a.jpg", { type: "image/jpeg" }));
+  const bar = await screen.findByRole("progressbar", { name: "Uploading a.jpg" });
+  expect(bar).toHaveAttribute("value", "40");
+  expect(screen.getByText("40%")).toBeInTheDocument();
+  finish();
+  expect(await screen.findByText("Uploaded")).toBeInTheDocument();
+  expect(calls).toEqual(["presign", "s3", "complete"]);
+});
+
+test("a failed S3 upload is shown against the file and complete is not called", async () => {
+  const user = userEvent.setup();
+  setup("agency_admin", listingFixture());
+  const calls: string[] = [];
+  photoHandlers(calls);
+  vi.spyOn(s3Upload, "post").mockRejectedValue(new UploadError("upload failed"));
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.upload(await screen.findByLabelText("Add photos"), new File(["x"], "a.jpg", { type: "image/jpeg" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("a.jpg: The upload failed. Please try again.");
+  expect(calls).toEqual(["presign"]);
+});
+
+test("a second batch chosen during an upload keeps the first rows and their errors", async () => {
+  const user = userEvent.setup();
+  setup("agency_admin", listingFixture());
+  const calls: string[] = [];
+  photoHandlers(calls);
+  let fail: (e: Error) => void = () => {};
+  const post = vi.spyOn(s3Upload, "post");
+  post.mockImplementationOnce(() => new Promise<void>((_r, reject) => (fail = reject)));
+  post.mockResolvedValue(undefined);
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  const input = await screen.findByLabelText("Add photos");
+  await user.upload(input, new File(["x"], "first.jpg", { type: "image/jpeg" }));
+  await screen.findByRole("progressbar", { name: "Uploading first.jpg" });
+  await user.upload(input, new File(["x"], "second.jpg", { type: "image/jpeg" }));
+  expect(screen.getByText("first.jpg")).toBeInTheDocument();
+  expect(screen.getByText("second.jpg")).toBeInTheDocument();
+  fail(new UploadError("boom"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("first.jpg: The upload failed. Please try again.");
+});
+
+test("a 422 from the presign step is not reported as an invalid image", async () => {
+  const user = userEvent.setup();
+  setup("agency_admin", listingFixture());
+  server.use(
+    http.post("*/api/v1/listings/l-alder/photos", () =>
+      HttpResponse.json({ type: "validation-error", title: "Too many photos", status: 422, detail: "A listing can have at most 20 photos" }, { status: 422 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.upload(await screen.findByLabelText("Add photos"), new File(["x"], "a.jpg", { type: "image/jpeg" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).not.toHaveTextContent("valid JPEG");
+  expect(alert).toHaveTextContent("A listing can have at most 20 photos");
+});
+
+test("the 20 photo cap disables the input and shows why", async () => {
+  const photos = Array.from({ length: 20 }, (_, i): Schemas["PhotoOut"] => ({ ...PHOTO_1, id: `ph-${i}`, position: i }));
+  setup("agency_admin", listingFixture({ photos }));
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  expect(await screen.findByLabelText("Add photos")).toBeDisabled();
+  expect(screen.getByText("This listing has the maximum of 20 photos.")).toBeInTheDocument();
+});
+
+test("files beyond the cap are refused with a message", async () => {
+  const user = userEvent.setup();
+  const many = Array.from({ length: 19 }, (_, i): Schemas["PhotoOut"] => ({ ...PHOTO_1, id: `ph-${i}`, position: i }));
+  setup("agency_admin", listingFixture({ photos: many }));
+  const calls: string[] = [];
+  photoHandlers(calls);
+  vi.spyOn(s3Upload, "post").mockResolvedValue(undefined);
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.upload(await screen.findByLabelText("Add photos"), [
+    new File(["x"], "one.jpg", { type: "image/jpeg" }),
+    new File(["x"], "two.jpg", { type: "image/jpeg" }),
+  ]);
+  expect(await screen.findByText("two.jpg: A listing can have at most 20 photos.")).toBeInTheDocument();
+  expect(calls.filter((c) => c === "presign")).toHaveLength(1);
+});
+
+test("a pending photo is labelled so it can be deleted and retried", async () => {
+  const pending: Schemas["PhotoOut"] = { ...PHOTO_2, status: "pending", thumb_url: null, large_url: null };
+  setup("agency_admin", listingFixture({ photos: [PHOTO_1, pending] }));
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  expect(await screen.findByText("Processing or failed - delete it to retry")).toBeInTheDocument();
+});
+
+test("publishing succeeds and shows the apply link", async () => {
+  const state = setup("agency_admin", listingFixture());
+  server.use(
+    http.post("*/api/v1/listings/l-alder/publish", () => {
+      state.listing = listingFixture({ status: "published", published_at: "2026-12-10T09:00:00Z" });
+      return HttpResponse.json(state.listing);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await userEvent.click(await screen.findByRole("button", { name: "Publish listing" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Listing published");
+  expect(await screen.findByLabelText("Apply link")).toBeInTheDocument();
+});
+
+test("a publish refusal naming a missing photo is shown and the listing is refetched", async () => {
+  const state = setup("agency_admin", listingFixture());
+  let gets = 0;
+  server.use(
+    http.get("*/api/v1/listings", () => {
+      gets += 1;
+      return HttpResponse.json({ items: [state.listing], next_cursor: null });
+    }),
+    http.post("*/api/v1/listings/l-alder/publish", () => {
+      state.listing = listingFixture({ photos: [PHOTO_1] });
+      return HttpResponse.json(
+        { type: "conflict", title: "Conflict", status: 409, detail: "photo ph-2 is missing from storage; delete it and upload it again" },
+        { status: 409 },
+      );
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await userEvent.click(await screen.findByRole("button", { name: "Publish listing" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("photo ph-2 is missing from storage");
+  await vi.waitFor(() => expect(gets).toBe(2));
+  await vi.waitFor(() => expect(screen.queryByRole("img", { name: "Photo 2" })).not.toBeInTheDocument());
+});
+
+test("closing succeeds with a toast and the dialog closes", async () => {
+  const user = userEvent.setup();
+  const state = setup("agency_admin", listingFixture({ status: "published", published_at: "2026-12-10T09:00:00Z" }));
+  server.use(
+    http.post("*/api/v1/listings/l-alder/close", () => {
+      const closed = listingFixture({ status: "closed" });
+      state.listing = null;
+      return HttpResponse.json(closed);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.click(await screen.findByRole("button", { name: "Close listing" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Close this listing?" })).getByRole("button", { name: "Close listing" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Listing closed");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("a close refused because the listing is already closed shows the error and refetches", async () => {
+  const user = userEvent.setup();
+  const state = setup("agency_admin", listingFixture({ status: "published", published_at: "2026-12-10T09:00:00Z" }));
+  server.use(
+    http.post("*/api/v1/listings/l-alder/close", () => {
+      state.listing = null;
+      return HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "This listing is closed" }, { status: 409 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.click(await screen.findByRole("button", { name: "Close listing" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Close this listing?" })).getByRole("button", { name: "Close listing" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("This listing is closed");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Create draft listing" })).toBeInTheDocument();
+});
+
+test("reordering updates the rendered order, keeps focus on a move button and announces the move", async () => {
+  const user = userEvent.setup();
+  const state = setup("agency_admin", listingFixture());
+  server.use(
+    http.put("*/api/v1/listings/l-alder/photos/order", () => {
+      state.listing = listingFixture({ photos: [{ ...PHOTO_2, position: 0 }, { ...PHOTO_1, position: 1 }] });
+      return HttpResponse.json(state.listing);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await user.click(await screen.findByRole("button", { name: "Move photo 2 earlier" }));
+  await vi.waitFor(() => expect(screen.getAllByRole("img").map((i) => i.getAttribute("src"))).toEqual([PHOTO_2.thumb_url, PHOTO_1.thumb_url]));
+  expect(screen.getByText("Photo moved to position 1 of 2")).toBeInTheDocument();
+  await vi.waitFor(() => expect(document.activeElement).toHaveAccessibleName("Move photo 1 later"));
+});
+
+test("a failed reorder shows a toast and refetches", async () => {
+  setup("agency_admin", listingFixture());
+  server.use(
+    http.put("*/api/v1/listings/l-alder/photos/order", () =>
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "This listing is closed" }, { status: 409 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  await userEvent.click(await screen.findByRole("button", { name: "Move photo 2 earlier" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("This listing is closed");
+});
+
+test("a listing that fails to load is reported on the property card", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/properties/p-alder", () => HttpResponse.json(ALDER)),
+    http.get("*/api/v1/listings", () => HttpResponse.json({ type: "internal", title: "Server error", status: 500 }, { status: 500 })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  const card = await screen.findByRole("region", { name: "Listing" });
+  expect(await within(card).findByText("Could not load the listing.")).toBeInTheDocument();
+  expect(within(card).queryByText("No open listing.")).not.toBeInTheDocument();
+});

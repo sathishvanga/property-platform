@@ -75,7 +75,10 @@ export function ListingForm({ propertyId, listing }: { propertyId: string; listi
       await queryClient.invalidateQueries({ queryKey: ["listings"] });
       toast.show(listing ? "Listing saved" : "Draft listing created");
     },
-    onError: () => setAttempt((a) => a + 1),
+    onError: () => {
+      setAttempt((a) => a + 1);
+      if (listing) void queryClient.invalidateQueries({ queryKey: ["listings"] });
+    },
   });
 
   const errors: FieldErrors = { ...fieldErrors(save.error), ...clientErrors };
