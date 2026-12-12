@@ -61,7 +61,7 @@ function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
 
   const known = properties.data ?? [];
   // An archived property, or one past the first 100, is missing from the options: name it from the rows instead.
-  const extra = propertyId && !known.some((o) => o.value === propertyId) ? [{ value: propertyId, label: list.items[0]?.property_address ?? "This property" }] : [];
+  const extra = propertyId && !known.some((o) => o.value === propertyId) ? [{ value: propertyId, label: list.items[0]?.property_address ?? "Selected property" }] : [];
   const propertyOptions = [{ value: "", label: "All properties" }, ...extra, ...known];
   const selected = propertyOptions.find((o) => o.value === propertyId);
 

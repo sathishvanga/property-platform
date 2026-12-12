@@ -131,6 +131,7 @@ test("filtering by a property missing from the options still names it", async ()
   listReturns();
   renderWithProviders(<AppRoutes />, { route: "/applications?property_id=p-archived" });
   expect(await screen.findByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
+  expect(screen.queryByText("This property")).toBeNull();
   await screen.findByRole("link", { name: /Amelia Grant/ });
   expect(screen.getByLabelText("Property")).toHaveValue("p-archived");
   expect(screen.getByText("15 Alder Court, London E14 9XY", { selector: "p" })).toBeInTheDocument();

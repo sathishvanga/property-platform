@@ -406,6 +406,7 @@ export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Sc
     applications: [{ id: "a-amelia", property_address: "15 Alder Court, London E14 9XY", status: "rejected" }],
     can_erase: true,
     erase_blockers: [],
+    erase_confirm_with: "full_name",
     ...overrides,
   };
 }
