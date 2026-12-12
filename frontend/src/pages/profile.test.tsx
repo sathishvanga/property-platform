@@ -75,3 +75,40 @@ test("wrong MFA code shows the error", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("that code did not match");
 });
+
+test("setup-only session can log out from the setup screen", async () => {
+  const go = vi.spyOn(externalRedirect, "go").mockImplementation(() => {});
+  let loggedOut = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff", { mfa_setup_required: true, permissions: [] }))),
+    http.post("*/api/v1/auth/mfa/setup", () => HttpResponse.json({ secret: "S", otpauth_uri: "otpauth://totp/x?secret=S" })),
+    http.post("*/api/v1/auth/logout", () => {
+      loggedOut = true;
+      return HttpResponse.json({ logout_url: "https://auth.test/logout?y=2" });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout?y=2"));
+  expect(loggedOut).toBe(true);
+});
+
+test("verify error is linked to the code input and cleared on edit", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff", { mfa_setup_required: true, permissions: [] }))),
+    http.post("*/api/v1/auth/mfa/setup", () => HttpResponse.json({ secret: "S", otpauth_uri: "otpauth://totp/x?secret=S" })),
+    http.post("*/api/v1/auth/mfa/verify", () =>
+      HttpResponse.json({ type: "bad-request", title: "Bad request", status: 400, detail: "that code did not match" }, { status: 400 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  const input = await screen.findByLabelText("6-digit code");
+  await userEvent.type(input, "000000");
+  await userEvent.click(screen.getByRole("button", { name: "Turn on" }));
+  const alert = await screen.findByRole("alert");
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(input).toHaveAttribute("aria-describedby", alert.id);
+  await userEvent.type(input, "{Backspace}");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(input).not.toHaveAttribute("aria-invalid", "true");
+});

@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { externalRedirect } from "@/auth/externalRedirect";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { Button, Card, Spinner, useToast } from "@/ui";
 
@@ -15,10 +16,17 @@ export function MfaSetup() {
   const [code, setCode] = useState("");
   const [done, setDone] = useState(false);
 
-  const setup = useMutation({ mutationFn: async () => unwrap(await api.POST("/api/v1/auth/mfa/setup")) });
+  const setup = useMutation({ gcTime: 0, mutationFn: async () => unwrap(await api.POST("/api/v1/auth/mfa/setup")) });
+  const logout = useMutation({
+    mutationFn: async () => unwrap(await api.POST("/api/v1/auth/logout")),
+    onSuccess: (data) => externalRedirect.go(data.logout_url),
+    onError: () => toast.show("Could not log out, please try again", "error"),
+  });
   const verify = useMutation({
+    gcTime: 0,
     mutationFn: async () => unwrap(await api.POST("/api/v1/auth/mfa/verify", { body: { code } })),
     onSuccess: async (data) => {
+      setup.reset();
       if (data.relogin_required) {
         setDone(true);
         return;
@@ -31,12 +39,20 @@ export function MfaSetup() {
 
   // Start once: each call creates a new secret in Cognito, and StrictMode runs effects twice in development.
   const started = useRef(false);
-  const { mutate: start } = setup;
+  const { mutate: start, reset: resetSetup } = setup;
+  const resetTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    start();
-  }, [start]);
+    // Drop the secret from the mutation cache on unmount. The reset is deferred so a StrictMode
+    // re-mount (which runs cleanup immediately) cancels it instead of discarding the in-flight result.
+    window.clearTimeout(resetTimer.current);
+    if (!started.current) {
+      started.current = true;
+      start();
+    }
+    return () => {
+      resetTimer.current = window.setTimeout(() => resetSetup(), 0);
+    };
+  }, [start, resetSetup]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -78,11 +94,16 @@ export function MfaSetup() {
               pattern="\d{6}"
               maxLength={6}
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              aria-invalid={verify.error ? true : undefined}
+              aria-describedby={verify.error ? "mfa-code-error" : undefined}
+              onChange={(e) => {
+                if (verify.error) verify.reset();
+                setCode(e.target.value.replace(/\D/g, ""));
+              }}
               className="h-11 w-full rounded-xl border border-line px-3 text-lg tracking-widest"
             />
             {verify.error && (
-              <p role="alert" className="text-sm text-red-700">
+              <p id="mfa-code-error" role="alert" className="text-sm text-red-700">
                 {verify.error instanceof ApiError ? verify.error.message : "Something went wrong"}
               </p>
             )}
@@ -90,6 +111,9 @@ export function MfaSetup() {
           </form>
         </Card>
       )}
+      <Button variant="ghost" className="w-full" loading={logout.isPending} onClick={() => logout.mutate()}>
+        Log out
+      </Button>
     </div>
   );
 }
