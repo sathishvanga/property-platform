@@ -100,7 +100,6 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
 
 export const COMING_SOON_ROUTES = [
   { path: "/agreements", title: "Agreements" },
-  { path: "/applications", title: "Applications" },
   { path: "/finance", title: "Finance" },
   { path: "/inspections", title: "Inspections" },
   { path: "/issues", title: "Issues and complaints" },

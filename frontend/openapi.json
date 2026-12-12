@@ -367,6 +367,20 @@
         "title": "ApprovalAuthorityIn",
         "type": "object"
       },
+      "ApproveOut": {
+        "properties": {
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenancy_id"
+        ],
+        "title": "ApproveOut",
+        "type": "object"
+      },
       "AuditOut": {
         "properties": {
           "action": {
@@ -2353,6 +2367,22 @@
         "title": "PublicPhoto",
         "type": "object"
       },
+      "RejectIn": {
+        "description": "Internal reason (never shown to the applicant, never put in audit metadata).",
+        "properties": {
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RejectIn",
+        "type": "object"
+      },
       "SwitchMembershipIn": {
         "properties": {
           "membership_id": {
@@ -3232,6 +3262,49 @@
         ]
       }
     },
+    "/api/v1/applications/{application_id}/approve": {
+      "post": {
+        "operationId": "approve_application_api_v1_applications__application_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Application",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
     "/api/v1/applications/{application_id}/people/{person_id}/checks/{check_type_key}": {
       "put": {
         "operationId": "record_check_api_v1_applications__application_id__people__person_id__checks__check_type_key__put",
@@ -3299,6 +3372,59 @@
           }
         },
         "summary": "Record Check",
+        "tags": [
+          "applications"
+        ]
+      }
+    },
+    "/api/v1/applications/{application_id}/reject": {
+      "post": {
+        "operationId": "reject_application_api_v1_applications__application_id__reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "application_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Application Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RejectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Application",
         "tags": [
           "applications"
         ]
