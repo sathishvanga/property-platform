@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import AsyncIterator, MutableMapping
 from contextlib import asynccontextmanager
 from typing import Any
@@ -20,6 +21,9 @@ from app.core.logging import configure_logging
 from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
+from app.listings.public_router import router as public_listings_router
+from app.listings.resolver import ListingResolver
+from app.listings.router import router as listings_router
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
 from app.tenancies.resolver import TenancyResolver
@@ -60,6 +64,8 @@ def create_app(
             app.state.redis, settings.session_idle_seconds, settings.session_absolute_seconds
         )
         app.state.idp = idp or CognitoIdentityProvider(settings)
+        # Caps concurrent photo decodes (memory); created here so it binds to the serving loop.
+        app.state.photo_slots = asyncio.Semaphore(2)
         if media is not None:
             app.state.media = media
         else:
@@ -95,4 +101,7 @@ def create_app(
     register_resolver("property", PropertyResolver())
     app.include_router(tenancies_router)
     register_resolver("tenancy", TenancyResolver())
+    app.include_router(listings_router)
+    app.include_router(public_listings_router)
+    register_resolver("listing", ListingResolver())
     return app

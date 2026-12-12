@@ -76,6 +76,7 @@ def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
         cognito_domain="https://auth.test",
         rate_limit_auth_per_minute=10_000,
         rate_limit_invite_per_minute=10_000,
+        rate_limit_public_per_minute=10_000,
         media_bucket="test-media",
         media_public_base_url="https://media.test/media",
     )

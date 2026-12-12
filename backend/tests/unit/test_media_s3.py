@@ -139,3 +139,8 @@ async def test_get_refuses_objects_over_max_bytes(store: S3MediaStore) -> None:
     assert await store.get("uploads/a/big", max_bytes=100) == b"x" * 100
     with pytest.raises(MediaTooLarge):
         await store.get("uploads/a/big", max_bytes=99)
+
+
+async def test_copy_of_a_missing_key_is_media_not_found(store: S3MediaStore) -> None:
+    with pytest.raises(MediaNotFound):
+        await store.copy("private/none.webp", "public/s/none.webp")

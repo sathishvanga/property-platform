@@ -10,6 +10,7 @@ from app.auth.idp import IdentityProvider
 from app.core.display import display_email, display_name
 from app.core.errors import BadRequest, Conflict, NotFound
 from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.listings import repository as listings_repo
 from app.properties import repository as repo
 from app.properties.repository import PropertyRow, occupancy_expr
 from app.properties.schemas import (
@@ -120,6 +121,8 @@ async def archive_property(ctx: Ctx, property_id: UUID) -> None:
     _not_archived(row)
     if await repo.has_open_tenancy(ctx.db, property_id):
         raise Conflict("End or cancel the draft or active tenancy before archiving")
+    if await listings_repo.has_published_listing(ctx.db, property_id):
+        raise Conflict("Close the published listing before archiving")
     await repo.archive_property(ctx.db, property_id)
     await _audit(ctx, "property.archive", property_id)
 

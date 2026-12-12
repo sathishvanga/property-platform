@@ -34,6 +34,7 @@ class Settings(BaseSettings):
 
     rate_limit_auth_per_minute: int = Field(30, ge=1)
     rate_limit_invite_per_minute: int = Field(20, ge=1)
+    rate_limit_public_per_minute: int = Field(60, ge=1)  # public listing payload, per IP
 
     # Number of trusted proxies appending to X-Forwarded-For (CloudFront + ALB = 2).
     trusted_proxy_hops: int = Field(0, ge=0)
