@@ -23,6 +23,25 @@ export async function deleteCognitoUser(email: string): Promise<void> {
     .catch((e: { name?: string }) => { if (e.name !== "UserNotFoundException") throw e; });
 }
 
+let lastTotp = "";
+
+/** A TOTP code that is valid for at least a few more seconds and differs from the previous one used. */
+async function freshTotp(secret: string): Promise<string> {
+  for (;;) {
+    const remainingMs = authenticator.timeRemaining() * 1000;
+    if (remainingMs < 3000) {
+      await new Promise((r) => setTimeout(r, remainingMs + 500));
+      continue;
+    }
+    const code = authenticator.generate(secret);
+    if (code !== lastTotp) {
+      lastTotp = code;
+      return code;
+    }
+    await new Promise((r) => setTimeout(r, remainingMs + 500));
+  }
+}
+
 function isAppRoot(url: URL): boolean {
   return url.origin === new URL(env.baseUrl).origin;
 }
@@ -43,7 +62,7 @@ export async function logIn(page: Page, email: string, password: string, totpSec
   if (totpSecret) {
     const code = page.locator('input[name="totpCode"]:visible, input#totpCode:visible').first();
     await code.waitFor();
-    await code.fill(authenticator.generate(totpSecret));
+    await code.fill(await freshTotp(totpSecret));
     await page.locator('button[type="submit"]:visible, input[type="submit"]:visible').first().click();
   }
   await page.waitForURL(isAppRoot);

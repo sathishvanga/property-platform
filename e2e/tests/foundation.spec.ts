@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { deleteCognitoUser, logIn, logOut, setPermanentPassword, TEST_PASSWORD } from "../support/cognito";
 import { env, testEmail } from "../support/env";
 
@@ -8,8 +8,12 @@ const landlord = testEmail("landlord");
 const tenant = testEmail("tenant");
 let admin: Page;
 
+const contexts: BrowserContext[] = [];
+
 async function newPage(browser: Browser): Promise<Page> {
-  return (await browser.newContext()).newPage();
+  const context = await browser.newContext();
+  contexts.push(context);
+  return context.newPage();
 }
 
 /** The toast is role=status; the loading spinner is too, so always match by text. */
@@ -39,9 +43,16 @@ test.beforeAll(async ({ browser }) => {
   admin = await newPage(browser);
 });
 
-// Always delete the Cognito users this run created, even when a test failed.
+// Always delete the Cognito users this run created, even when a test failed, and close contexts.
 test.afterAll(async () => {
-  await Promise.allSettled([deleteCognitoUser(landlord), deleteCognitoUser(tenant)]);
+  const emails = [landlord, tenant];
+  const results = await Promise.allSettled(emails.map((e) => deleteCognitoUser(e))); // ignores UserNotFoundException
+  await Promise.allSettled(contexts.map((c) => c.close()));
+  const leaked = emails.filter((_, i) => results[i].status === "rejected");
+  if (leaked.length > 0) {
+    console.error(`E2E cleanup failed, delete these Cognito users manually: ${leaked.join(", ")}`);
+    throw new Error(`Could not delete Cognito users: ${leaked.join(", ")}`);
+  }
 });
 
 test("agency admin logs in with MFA and sees the agency layout", async () => {
@@ -74,15 +85,24 @@ test("tenant with a second membership switches roles, and removal takes effect",
   await invite(admin, "E2E Tenant", tenant, "landlord"); // same person, second membership
 
   const page = await newPage(browser);
+  const mainNav = page.getByRole("navigation", { name: "Main" });
   await logIn(page, tenant, TEST_PASSWORD);
-  await page.goto("/profile");
-  await page.getByRole("button", { name: /Landlord/ }).click();
-  await expect(toast(page, "Now viewing as Landlord")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "My properties" })).toBeVisible();
+  // Login activates the first membership, ordered by agency name then role id; landlord (3) sorts
+  // before tenant (4), so this user starts as Landlord. Profile only lists the OTHER memberships.
+  await expect(mainNav.getByRole("link", { name: "My properties" })).toBeVisible();
 
-  await page.goto("/profile");
-  await page.getByRole("button", { name: /Tenant/ }).click();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "My tenancy" })).toBeVisible();
+  const switchTo = async (label: string) => {
+    await page.goto("/profile");
+    await page.getByRole("button", { name: new RegExp(label) }).click();
+    await expect(toast(page, `Now viewing as ${label}`)).toBeVisible();
+  };
+  await switchTo("Tenant");
+  await expect(mainNav.getByRole("link", { name: "My tenancy" })).toBeVisible();
+  await switchTo("Landlord");
+  await expect(mainNav.getByRole("link", { name: "My properties" })).toBeVisible();
+  // End on Tenant so the membership removed next is not the active one.
+  await switchTo("Tenant");
+  await expect(mainNav.getByRole("link", { name: "My tenancy" })).toBeVisible();
 
   // Admin removes the landlord membership; the user's next request no longer offers it.
   await admin.goto("/team");
