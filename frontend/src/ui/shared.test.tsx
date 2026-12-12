@@ -44,3 +44,11 @@ test("page header with back link and list row link", () => {
   expect(row).toHaveTextContent("No tenant");
   expect(row).toHaveTextContent("Vacant");
 });
+
+test("link row renders duplicate lines", () => {
+  const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+  render(<MemoryRouter><LinkRow to="/x" icon="building" title="T" lines={["same", "same"]} /></MemoryRouter>);
+  expect(screen.getAllByText("same")).toHaveLength(2);
+  expect(spy).not.toHaveBeenCalled();
+  spy.mockRestore();
+});

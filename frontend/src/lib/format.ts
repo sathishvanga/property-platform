@@ -4,6 +4,7 @@ const WITH_PENCE = new Intl.NumberFormat("en-GB", { style: "currency", currency:
 const LONDON = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const POUNDS = /^(\d{1,9})(?:\.(\d{1,2}))?$/;
+const GROUPED = /^\d{1,3}(,\d{3})+$/;
 
 export function formatMoney(pence: number): string {
   return pence % 100 === 0 ? WHOLE.format(pence / 100) : WITH_PENCE.format(pence / 100);
@@ -22,6 +23,8 @@ export function formatDate(iso: string): string {
     year = Number(dateOnly[1]);
     month = Number(dateOnly[2]);
     day = Number(dateOnly[3]);
+    const probe = new Date(Date.UTC(year, month - 1, day));
+    if (month < 1 || month > 12 || probe.getUTCMonth() !== month - 1 || probe.getUTCDate() !== day) return iso;
   } else {
     const when = new Date(iso);
     if (Number.isNaN(when.getTime())) return iso;
@@ -34,7 +37,10 @@ export function formatDate(iso: string): string {
 }
 
 export function poundsToPence(input: string): number | null {
-  const match = POUNDS.exec(input.replace(/[£,\s]/g, ""));
+  const stripped = input.replace(/[£\s]/g, "");
+  const [whole, ...fraction] = stripped.split(".");
+  if (whole.includes(",") && !GROUPED.test(whole)) return null;
+  const match = POUNDS.exec([whole.replace(/,/g, ""), ...fraction].join("."));
   if (!match) return null;
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }

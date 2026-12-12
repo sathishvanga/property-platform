@@ -48,3 +48,16 @@ test("todayIso uses the local calendar date", () => {
   expect(todayIso(new Date(2026, 11, 5, 23, 59))).toBe("2026-12-05");
   expect(todayIso(new Date(2027, 0, 9))).toBe("2027-01-09");
 });
+
+test("poundsToPence accepts commas only as thousands separators", () => {
+  expect(poundsToPence("1,85")).toBeNull();
+  expect(poundsToPence("12,34,567")).toBeNull();
+  expect(poundsToPence("1,850")).toBe(185000);
+  expect(poundsToPence("1,850.50")).toBe(185050);
+});
+
+test("formatDate returns impossible date-only values unchanged", () => {
+  expect(formatDate("2026-13-45")).toBe("2026-13-45");
+  expect(formatDate("2026-02-30")).toBe("2026-02-30");
+  expect(formatDate("2026-00-10")).toBe("2026-00-10");
+});

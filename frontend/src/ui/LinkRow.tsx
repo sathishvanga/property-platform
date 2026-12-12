@@ -10,8 +10,8 @@ export function LinkRow({ to, icon, title, lines, badge }: { to: string; icon: I
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-semibold text-navy">{title}</span>
-        {lines.map((line) => (
-          <span key={line} className="block truncate text-xs text-body">{line}</span>
+        {lines.map((line, i) => (
+          <span key={`${i}-${line}`} className="block truncate text-xs text-body">{line}</span>
         ))}
         {badge && <span className="mt-1 block">{badge}</span>}
       </span>
