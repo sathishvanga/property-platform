@@ -7,6 +7,7 @@ from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 from app.access import repository as repo
@@ -45,19 +46,28 @@ async def seed_agency(
         return agency_id, membership.id
 
 
+_ALTER_SQL = "SELECT format('ALTER ROLE app_user WITH LOGIN PASSWORD %L', CAST(:p AS text))"
+
+
 async def set_app_user_password(engine: AsyncEngine, password: str) -> None:
-    async with engine.begin() as conn:
-        # format(%L) quotes the literal server-side (ALTER ROLE takes no bind params).
-        stmt = (
-            await conn.execute(
-                text(
-                    "SELECT format('ALTER ROLE app_user WITH LOGIN PASSWORD %L', CAST(:p AS text))"
-                ),
-                {"p": password},
-            )
-        ).scalar_one()
-        # exec_driver_sql avoids text() treating ':' in the password as a bind parameter.
-        await conn.exec_driver_sql(stmt)
+    failure: str | None = None
+    try:
+        async with engine.begin() as conn:
+            # format(%L) quotes the literal server-side (ALTER ROLE takes no bind params).
+            stmt = (
+                await conn.execute(
+                    text(_ALTER_SQL),
+                    {"p": password},
+                )
+            ).scalar_one()
+            # exec_driver_sql avoids text() treating ':' in the password as a bind parameter.
+            await conn.exec_driver_sql(stmt)
+    except DBAPIError as exc:
+        # SQLAlchemy errors embed the statement and parameters, which contain the password.
+        failure = type(exc.orig).__name__
+    if failure is not None:
+        # Raised outside the except block so the original error is not kept as __context__.
+        raise RuntimeError(f"ALTER ROLE app_user failed: {failure}")
 
 
 def export_openapi(path: Path) -> None:
@@ -68,7 +78,7 @@ def export_openapi(path: Path) -> None:
 
 
 async def _run(args: argparse.Namespace, settings: Settings) -> None:
-    engine = create_async_engine(settings.migrator_database_url)
+    engine = create_async_engine(settings.migrator_database_url, hide_parameters=True)
     try:
         if args.command == "seed-agency":
             agency_id, membership_id = await seed_agency(

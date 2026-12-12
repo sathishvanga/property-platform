@@ -2,7 +2,9 @@ import uuid
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from app.cli import seed_agency, set_app_user_password
 from tests.fakes import FakeIdentityProvider
@@ -51,7 +53,35 @@ async def test_set_app_user_password(
         )  # other tests use the original password
 
 
-async def test_set_app_user_password_quotes_literal(migrator_engine: AsyncEngine) -> None:
-    tricky = "it's-a\"pa;ss--word"
+async def test_set_app_user_password_quotes_literal(
+    migrator_engine: AsyncEngine, migrated_db: dict[str, str]
+) -> None:
+    tricky = "it's\"a;b:c\\d%s--pw"
     await set_app_user_password(migrator_engine, tricky)
-    await set_app_user_password(migrator_engine, "app_user_test")
+    try:
+        url = make_url(migrated_db["app"]).set(password=tricky)
+        engine = create_async_engine(url)
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT current_user"))).scalar_one() == "app_user"
+        await engine.dispose()
+    finally:
+        await set_app_user_password(migrator_engine, "app_user_test")
+
+
+async def test_set_app_user_password_failure_does_not_leak(
+    migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret = "s3cret-leak-check-pw"
+
+    async def boom(self: AsyncConnection, statement: str, *a: object, **k: object) -> None:
+        raise DBAPIError(statement, (secret,), Exception("permission denied"))
+
+    monkeypatch.setattr(AsyncConnection, "exec_driver_sql", boom)
+    with pytest.raises(RuntimeError) as info:
+        await set_app_user_password(migrator_engine, secret)
+    exc: BaseException | None = info.value
+    while exc is not None:
+        assert secret not in str(exc)
+        assert secret not in repr(exc)
+        exc = exc.__cause__ or exc.__context__
+    assert "ALTER ROLE app_user failed" in str(info.value)
