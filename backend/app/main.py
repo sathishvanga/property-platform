@@ -20,6 +20,9 @@ from app.core.logging import configure_logging
 from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
+from app.listings.public_router import router as public_listings_router
+from app.listings.resolver import ListingResolver
+from app.listings.router import router as listings_router
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
 
@@ -91,4 +94,7 @@ def create_app(
     # One block per module: include its router(s) and register its per-record resolver.
     app.include_router(properties_router)
     register_resolver("property", PropertyResolver())
+    app.include_router(listings_router)
+    app.include_router(public_listings_router)
+    register_resolver("listing", ListingResolver())
     return app

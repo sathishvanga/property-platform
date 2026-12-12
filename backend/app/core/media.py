@@ -45,8 +45,10 @@ class MediaStore(Protocol):
     ) -> PresignedPost: ...
     def presign_get(self, key: str, *, expires: int = 300) -> str: ...
     async def get(self, key: str, *, max_bytes: int = MAX_GET_BYTES) -> bytes: ...
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...
-    async def copy(self, src: str, dst: str) -> None: ...
+    async def put(
+        self, key: str, data: bytes, content_type: str, *, cache_control: str | None = None
+    ) -> None: ...
+    async def copy(self, src: str, dst: str, *, cache_control: str | None = None) -> None: ...
     async def delete(self, key: str) -> None: ...
 
 
@@ -138,21 +140,34 @@ class S3MediaStore:
 
         return await asyncio.to_thread(_read)
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(
+        self, key: str, data: bytes, content_type: str, *, cache_control: str | None = None
+    ) -> None:
+        extra: dict[str, Any] = {"CacheControl": cache_control} if cache_control else {}
         await asyncio.to_thread(
             self._client.put_object,
             Bucket=self._bucket,
             Key=key,
             Body=data,
             ContentType=content_type,
+            **extra,
         )
 
-    async def copy(self, src: str, dst: str) -> None:
+    async def copy(self, src: str, dst: str, *, cache_control: str | None = None) -> None:
+        extra: dict[str, Any] = {}
+        if cache_control:
+            # S3 only changes metadata on copy with REPLACE, which also resets the content type.
+            extra = {
+                "MetadataDirective": "REPLACE",
+                "CacheControl": cache_control,
+                "ContentType": _response_type(dst),
+            }
         await asyncio.to_thread(
             self._client.copy_object,
             Bucket=self._bucket,
             Key=dst,
             CopySource={"Bucket": self._bucket, "Key": src},
+            **extra,
         )
 
     async def delete(self, key: str) -> None:

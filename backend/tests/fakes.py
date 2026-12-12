@@ -63,6 +63,7 @@ class FakeMediaStore:
     def __init__(self) -> None:
         self.objects: dict[str, tuple[bytes, str]] = {}
         self.posts: list[tuple[str, int, tuple[str, ...], int]] = []
+        self.cache_controls: dict[str, str | None] = {}
 
     def presign_post(
         self, key: str, *, max_bytes: int, content_types: tuple[str, ...], expires: int = 300
@@ -78,13 +79,17 @@ class FakeMediaStore:
             raise MediaNotFound(key)
         return self.objects[key][0]
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None:
+    async def put(
+        self, key: str, data: bytes, content_type: str, *, cache_control: str | None = None
+    ) -> None:
         self.objects[key] = (data, content_type)
+        self.cache_controls[key] = cache_control
 
-    async def copy(self, src: str, dst: str) -> None:
+    async def copy(self, src: str, dst: str, *, cache_control: str | None = None) -> None:
         if src not in self.objects:
             raise MediaNotFound(src)
         self.objects[dst] = self.objects[src]
+        self.cache_controls[dst] = cache_control
 
     async def delete(self, key: str) -> None:
         self.objects.pop(key, None)
