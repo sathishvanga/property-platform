@@ -10,6 +10,9 @@ import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
 import { PropertiesList } from "@/pages/properties/PropertiesList";
 import { PropertyDetail } from "@/pages/properties/PropertyDetail";
+import { MyTenancy } from "@/pages/tenancies/MyTenancy";
+import { TenancyDetail } from "@/pages/tenancies/TenancyDetail";
+import { TenancyNew } from "@/pages/tenancies/TenancyNew";
 import { Team } from "@/pages/Team";
 import { Welcome } from "@/pages/Welcome";
 import { Button, EmptyState, Spinner } from "@/ui";
@@ -48,6 +51,9 @@ export function AppRoutes() {
         <Route path="/team" element={<Team />} />
         <Route path="/properties" element={<PropertiesList />} />
         <Route path="/properties/:propertyId" element={<PropertyDetail />} />
+        <Route path="/tenancies/new" element={<TenancyNew />} />
+        <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
+        <Route path="/tenancy" element={<MyTenancy />} />
         <Route path="/mfa-setup" element={<MfaSetup />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />

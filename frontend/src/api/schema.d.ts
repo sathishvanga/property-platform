@@ -380,6 +380,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenancies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tenancies */
+        get: operations["list_tenancies_api_v1_tenancies_get"];
+        put?: never;
+        /** Create Tenancy */
+        post: operations["create_tenancy_api_v1_tenancies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tenancy */
+        get: operations["get_tenancy_api_v1_tenancies__tenancy_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Tenancy */
+        delete: operations["delete_tenancy_api_v1_tenancies__tenancy_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Tenancy */
+        patch: operations["update_tenancy_api_v1_tenancies__tenancy_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate Tenancy */
+        post: operations["activate_tenancy_api_v1_tenancies__tenancy_id__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End Tenancy */
+        post: operations["end_tenancy_api_v1_tenancies__tenancy_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/tenants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Tenants */
+        put: operations["set_tenants_api_v1_tenancies__tenancy_id__tenants_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -584,6 +672,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[TenancyListItem] */
+        Page_TenancyListItem_: {
+            /** Items */
+            items: components["schemas"]["TenancyListItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** PropertyIn */
         PropertyIn: {
             /** Address Line1 */
@@ -740,6 +835,144 @@ export interface components {
              */
             membership_id: string;
         };
+        /** TenancyEndIn */
+        TenancyEndIn: {
+            /**
+             * End Reason
+             * @enum {string}
+             */
+            end_reason: "notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other";
+            /**
+             * Ended On
+             * Format: date
+             */
+            ended_on: string;
+        };
+        /** TenancyIn */
+        TenancyIn: {
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * Notice Period Days
+             * @default 30
+             */
+            notice_period_days: number;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Tenants */
+            tenants?: components["schemas"]["TenantIn"][];
+        };
+        /** TenancyListItem */
+        TenancyListItem: {
+            /** End Date */
+            end_date: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lead Tenant Name */
+            lead_tenant_name: string | null;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "ended";
+        };
+        /** TenancyOut */
+        TenancyOut: {
+            /** Agency Name */
+            agency_name: string;
+            /** Application Id */
+            application_id: string | null;
+            /** Can Manage */
+            can_manage: boolean;
+            /** End Date */
+            end_date: string | null;
+            /** End Reason */
+            end_reason: ("notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other") | null;
+            /** Ended On */
+            ended_on: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Jurisdiction
+             * @enum {string}
+             */
+            jurisdiction: "england" | "wales" | "scotland" | "northern_ireland";
+            /** Landlord Names */
+            landlord_names: string[];
+            /** Notice Period Days */
+            notice_period_days: number;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Property Type
+             * @enum {string}
+             */
+            property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "active" | "ended";
+            /** Tenants */
+            tenants: components["schemas"]["TenancyTenantOut"][];
+        };
         /** TenancySummary */
         TenancySummary: {
             /** End Date */
@@ -768,6 +1001,62 @@ export interface components {
              * @enum {string}
              */
             status: "draft" | "active" | "ended";
+        };
+        /** TenancyTenantOut */
+        TenancyTenantOut: {
+            /** Email */
+            email: string | null;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Lead */
+            is_lead: boolean;
+            /** Pending Invite */
+            pending_invite: boolean;
+            /** User Id */
+            user_id: string | null;
+        };
+        /**
+         * TenancyUpdate
+         * @description Only the fields sent are changed. Send `end_date: null` to make a tenancy periodic.
+         */
+        TenancyUpdate: {
+            /** End Date */
+            end_date?: string | null;
+            /** Notice Period Days */
+            notice_period_days?: number | null;
+            /** Rent Frequency */
+            rent_frequency?: ("monthly" | "weekly") | null;
+            /** Rent Pence */
+            rent_pence?: number | null;
+            /** Start Date */
+            start_date?: string | null;
+        };
+        /**
+         * TenantIn
+         * @description An existing member (`user_id`), or a new person to invite at activation (name + email).
+         */
+        TenantIn: {
+            /** Email */
+            email?: string | null;
+            /** Full Name */
+            full_name?: string | null;
+            /**
+             * Is Lead
+             * @default false
+             */
+            is_lead: boolean;
+            /** User Id */
+            user_id?: string | null;
+        };
+        /** TenantsIn */
+        TenantsIn: {
+            /** Tenants */
+            tenants: components["schemas"]["TenantIn"][];
         };
         /** UserOut */
         UserOut: {
@@ -1488,6 +1777,269 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PropertyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tenancies_api_v1_tenancies_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                status?: ("draft" | "active" | "ended") | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_TenancyListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_tenancy_api_v1_tenancies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenancyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tenancy_api_v1_tenancies__tenancy_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_tenancy_api_v1_tenancies__tenancy_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_tenancy_api_v1_tenancies__tenancy_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenancyUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    activate_tenancy_api_v1_tenancies__tenancy_id__activate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    end_tenancy_api_v1_tenancies__tenancy_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenancyEndIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_tenants_api_v1_tenancies__tenancy_id__tenants_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TenantsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
                 };
             };
             /** @description Validation Error */

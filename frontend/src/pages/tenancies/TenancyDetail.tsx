@@ -1,0 +1,75 @@
+import { Link, useParams } from "react-router-dom";
+import type { components } from "@/api/schema";
+import { useAuth } from "@/auth/AuthProvider";
+import { formatDate, formatRent } from "@/lib/format";
+import { END_REASON_LABELS, JURISDICTION_LABELS, label } from "@/lib/labels";
+import { Badge, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Forbidden } from "../Forbidden";
+import { ActiveManagement } from "./ActiveManagement";
+import { DraftManagement } from "./DraftManagement";
+import { termText, useTenancyQuery } from "./queries";
+
+type TenancyOut = components["schemas"]["TenancyOut"];
+
+export function TenancyDetail() {
+  const { tenancyId = "" } = useParams();
+  const { can } = useAuth();
+  if (!can("tenancies.view")) return <Forbidden />;
+  return <TenancyDetailBody tenancyId={tenancyId} />;
+}
+
+function TenantsCard({ tenancy }: { tenancy: TenancyOut }) {
+  const { can } = useAuth();
+  return (
+    <Card title="Tenants">
+      <ul className="divide-y divide-surface">
+        {tenancy.tenants.map((t) => (
+          <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
+            <div className="min-w-0 flex-1">
+              {t.user_id && can("people.view") ? (
+                <Link to={`/people/${t.user_id}`} className="block truncate text-sm font-semibold text-primary">{t.full_name}</Link>
+              ) : (
+                <p className="truncate text-sm font-semibold text-navy">{t.full_name}</p>
+              )}
+              {t.email && <p className="truncate text-xs text-body">{t.email}</p>}
+            </div>
+            {t.is_lead && <Badge tone="blue">Lead</Badge>}
+            {t.pending_invite && <Badge tone="amber">Invite pending</Badge>}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
+  const query = useTenancyQuery(tenancyId);
+  if (query.isPending) return <Spinner />;
+  if (query.isError) return <LoadError error={query.error} thing="tenancy" />;
+  const t = query.data;
+  return (
+    <div className="space-y-4">
+      <PageHeader back={`/properties/${t.property_id}`} title={t.property_address} subtitle={termText(t, formatDate)} />
+      <StatusBadge status={t.status} />
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card title="Tenancy details">
+          <KeyValue
+            rows={[
+              { label: "Start", value: formatDate(t.start_date) },
+              { label: "End", value: t.end_date ? formatDate(t.end_date) : "Periodic (no fixed end)" },
+              { label: "Rent", value: formatRent(t.rent_pence, t.rent_frequency) },
+              { label: "Notice period", value: `${t.notice_period_days} days` },
+              { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
+              { label: "Landlord", value: t.landlord_names.join(", ") || "-" },
+              ...(t.ended_on ? [{ label: "Ended on", value: formatDate(t.ended_on) }] : []),
+              ...(t.end_reason ? [{ label: "End reason", value: label(END_REASON_LABELS, t.end_reason) }] : []),
+            ]}
+          />
+        </Card>
+        <TenantsCard tenancy={t} />
+      </div>
+      {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}
+      {t.can_manage && t.status === "active" && <ActiveManagement key={`${t.id}-active`} tenancy={t} />}
+    </div>
+  );
+}

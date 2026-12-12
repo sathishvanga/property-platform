@@ -107,7 +107,6 @@ export const COMING_SOON_ROUTES = [
   { path: "/messages", title: "Messages" },
   { path: "/documents", title: "Documents" },
   { path: "/activity", title: "Activity" },
-  { path: "/tenancy", title: "My tenancy" },
   { path: "/payments", title: "Payments" },
   { path: "/support", title: "Support" },
   { path: "/my-applications", title: "My applications" },

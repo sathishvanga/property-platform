@@ -122,3 +122,60 @@ export function propertyFixture(overrides: Partial<Schemas["PropertyOut"]> = {})
     ...overrides,
   };
 }
+
+// ---- Tenancies (F6) ----
+export const TENANT_SARAH: Schemas["TenancyTenantOut"] = {
+  id: "tt-sarah",
+  user_id: "u-sarah",
+  full_name: "Sarah Williams",
+  email: "sarah@example.test",
+  is_lead: true,
+  pending_invite: false,
+};
+
+export const TENANT_TOM_INVITE: Schemas["TenancyTenantOut"] = {
+  id: "tt-tom",
+  user_id: null,
+  full_name: "Tom Reid",
+  email: "tom@example.test",
+  is_lead: false,
+  pending_invite: true,
+};
+
+export function tenancyFixture(overrides: Partial<Schemas["TenancyOut"]> = {}): Schemas["TenancyOut"] {
+  return {
+    id: "t-riverside",
+    property_id: "p-riverside",
+    property_address: "24 Riverside Apartments, London E14 2AB",
+    property_type: "flat",
+    jurisdiction: "england",
+    application_id: null,
+    status: "active",
+    start_date: "2026-12-01",
+    end_date: "2027-11-30",
+    rent_pence: 185000,
+    rent_frequency: "monthly",
+    notice_period_days: 30,
+    ended_on: null,
+    end_reason: null,
+    tenants: [TENANT_SARAH],
+    landlord_names: ["James Anderson"],
+    agency_name: "Prime Property Management",
+    can_manage: true,
+    ...overrides,
+  };
+}
+
+export const TENANCY_LIST: Schemas["TenancyListItem"][] = [
+  {
+    id: "t-riverside",
+    property_id: "p-riverside",
+    property_address: "24 Riverside Apartments, London E14 2AB",
+    status: "active",
+    start_date: "2026-12-01",
+    end_date: "2027-11-30",
+    rent_pence: 185000,
+    rent_frequency: "monthly",
+    lead_tenant_name: "Sarah Williams",
+  },
+];
