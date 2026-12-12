@@ -220,7 +220,8 @@ async def require_user(
 
     A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
     `/auth/me/notices/dismiss`, `/auth/mfa/setup` and `/auth/mfa/verify` (own account only), and
-    `/apply/{slug}`; every agency route uses `require(...)`. The DB scope carries the user
+    `/apply/{slug}` and `GET /check-types` (global data, no personal data); every agency route
+    uses `require(...)`. The DB scope carries the user
     only, so row-level security hides all agency-owned rows until the route sets an agency.
     """
     if auth.mfa_setup_only:

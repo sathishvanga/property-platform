@@ -1,0 +1,369 @@
+import uuid
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import login_as, me
+from tests.factories import (
+    audit_rows,
+    create_agency,
+    create_listing,
+    create_membership,
+    create_property,
+    create_user,
+    random_slug,
+)
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+
+
+async def _published(engine: AsyncEngine, **kw: Any) -> dict[str, Any]:
+    agency = await create_agency(engine)
+    prop = await create_property(engine, agency, jurisdiction=kw.pop("jurisdiction", "england"))
+    slug = random_slug()
+    listing = await create_listing(
+        engine, agency, prop, slug=slug, status=kw.pop("status", "published"), **kw
+    )
+    return {"agency": agency, "property": prop, "listing": listing, "slug": slug}
+
+
+async def _applicant(client: AsyncClient, cognito: FakeCognito) -> dict[str, Any]:
+    """A brand-new self-signed-up user: a user-only session with no memberships."""
+    sub, email = f"sub-{uuid.uuid4()}", f"amelia-{uuid.uuid4().hex[:8]}@example.com"
+    r = await login_as(client, cognito, sub=sub, email=email, name="Amelia Grant")
+    assert r.status_code == 302
+    body = await me(client)
+    assert body["memberships"] == []
+    return {"sub": sub, "email": email, "h": {"X-CSRF-Token": body["csrf_token"]}}
+
+
+def _form(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "move_in_date": (date.today() + timedelta(days=30)).isoformat(),
+        "children_count": 1,
+        "has_pets": True,
+        "pets_detail": "One cat",
+        "message": "We would love to rent the flat.",
+        "lead": {
+            "full_name": "Amelia Grant",
+            "employment_status": "employed",
+            "annual_income_pence": 4200000,
+        },
+        "joint_applicants": [
+            {
+                "full_name": "Sam Grant",
+                "email": "Sam.Grant@Example.com",
+                "employment_status": "self_employed",
+                "annual_income_pence": 3100000,
+            }
+        ],
+        "occupiers": [{"full_name": "Ben Grant", "email": None}],
+    }
+    body.update(overrides)
+    return body
+
+
+async def _memberships(engine: AsyncEngine, agency: UUID, sub: str) -> list[tuple[str, str]]:
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        rows = await conn.execute(
+            text(
+                "SELECT r.key, m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
+                "JOIN users u ON u.id = m.user_id WHERE m.agency_id = :a AND u.cognito_sub = :s"
+            ),
+            {"a": agency, "s": sub},
+        )
+        return [(r[0], r[1]) for r in rows]
+
+
+async def test_user_only_session_applies_and_gets_reduced_view(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine, area_label="Canary Wharf")
+    who = await _applicant(client, cognito)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["status"] == "submitted" and body["property_address"] == "Canary Wharf"
+    assert (body["can_withdraw"], body["can_review"], body["can_decide"]) == (True, False, False)
+    assert body["tenancy_id"] is None and body["decision"] is None
+    people = [(p["kind"], p["full_name"], p["email"], p["checks"]) for p in body["people"]]
+    assert people == [
+        ("lead", "Amelia Grant", who["email"], []),
+        ("joint_applicant", "Sam Grant", "sam.grant@example.com", []),
+        ("occupier", "Ben Grant", None, []),
+    ]
+    assert await _memberships(migrator_engine, world["agency"], who["sub"]) == [
+        ("applicant", "active")
+    ]
+    async with migrator_engine.connect() as conn:
+        checks = (
+            await conn.execute(
+                text(
+                    "SELECT p.kind, ct.key, c.status FROM application_checks c "
+                    "JOIN application_people p ON p.id = c.application_person_id "
+                    "JOIN check_types ct ON ct.id = c.check_type_id WHERE p.application_id = :a"
+                ),
+                {"a": body["id"]},
+            )
+        ).all()
+    by_kind: dict[str, set[str]] = {}
+    for kind, key, status in checks:
+        assert status == "pending"
+        by_kind.setdefault(kind, set()).add(key)
+    applicant_checks = {"right_to_rent", "affordability", "previous_landlord_reference", "credit"}
+    assert by_kind == {
+        "lead": applicant_checks,
+        "joint_applicant": applicant_checks,
+        "occupier": {"right_to_rent"},  # every adult, but applicant-only checks skip occupiers
+    }
+    submit = (await audit_rows(migrator_engine, world["agency"], "application.submit"))[-1]
+    assert submit["target_id"] == body["id"]
+    assert submit["metadata"] == {"listing_id": str(world["listing"]), "people": 3, "checks": 9}
+    assert "Grant" not in str(submit["metadata"])
+
+
+async def test_applicant_switches_membership_and_lists_own_applications(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine, area_label="Bow")
+    who = await _applicant(client, cognito)
+    app_id = (
+        await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+    ).json()["id"]
+    membership = (await me(client))["memberships"][0]["id"]
+    r = await client.post(
+        "/api/v1/auth/switch-membership", headers=who["h"], json={"membership_id": membership}
+    )
+    assert r.status_code in (200, 204), r.text
+    items = (await client.get("/api/v1/applications")).json()["items"]
+    assert [(i["id"], i["property_address"], i["lead_name"]) for i in items] == [
+        (app_id, "Bow", "Amelia Grant")
+    ]
+    detail = (await client.get(f"/api/v1/applications/{app_id}")).json()
+    assert all(p["checks"] == [] for p in detail["people"]) and detail["can_withdraw"] is True
+
+
+@pytest.mark.parametrize(
+    ("case", "status"),
+    [
+        ("unknown_slug", 404),
+        ("bad_slug", 404),
+        ("draft_listing", 404),
+        ("closed_listing", 404),
+        ("not_accepting", 409),
+        ("second_open_application", 409),
+        ("move_in_past", 422),
+        ("too_many_people", 422),
+        ("duplicate_emails", 422),
+        ("lead_email_reused", 400),
+    ],
+)
+async def test_apply_refusals(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+    case: str,
+    status: int,
+) -> None:
+    listing_status = {"draft_listing": "draft", "closed_listing": "closed"}.get(case, "published")
+    world = await _published(
+        migrator_engine, status=listing_status, accepting_applications=case != "not_accepting"
+    )
+    who = await _applicant(client, cognito)
+    slug, body = world["slug"], _form()
+    if case == "unknown_slug":
+        slug = random_slug()
+    elif case == "bad_slug":
+        slug = "not-a-slug"
+    elif case == "second_open_application":
+        first = await client.post(f"/api/v1/apply/{slug}", headers=who["h"], json=_form())
+        assert first.status_code == 201
+    elif case == "move_in_past":
+        body["move_in_date"] = (date.today() - timedelta(days=1)).isoformat()
+    elif case == "too_many_people":
+        body["occupiers"] = [{"full_name": f"Person {i}"} for i in range(9)]
+    elif case == "duplicate_emails":
+        body["occupiers"] = [{"full_name": "Twin", "email": "sam.grant@example.com"}]
+    elif case == "lead_email_reused":
+        body["occupiers"] = [{"full_name": "Me Again", "email": who["email"].upper()}]
+    r = await client.post(f"/api/v1/apply/{slug}", headers=who["h"], json=body)
+    assert r.status_code == status, r.text
+
+
+async def test_apply_needs_a_session_and_csrf(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    assert (await client.post(f"/api/v1/apply/{world['slug']}", json=_form())).status_code == 401
+    await _applicant(client, cognito)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", json=_form())
+    assert r.status_code == 403 and r.json()["type"] == "csrf-failed"
+
+
+async def test_apply_is_rate_limited_per_user(
+    app: FastAPI, client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    app.state.settings.apply_rate_per_hour = 2
+    who = await _applicant(client, cognito)
+    codes = []
+    for _ in range(3):
+        world = await _published(migrator_engine)
+        r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+        codes.append(r.status_code)
+    assert codes == [201, 201, 429]
+
+
+async def test_bearer_user_without_membership_applies(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    await create_user(migrator_engine, sub=sub, email=f"b-{uuid.uuid4().hex[:8]}@example.com")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "active")]
+
+
+async def test_existing_tenant_also_gets_an_applicant_membership(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "tenant")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201
+    assert sorted(await _memberships(migrator_engine, world["agency"], sub)) == [
+        ("applicant", "active"),
+        ("tenant", "active"),
+    ]
+
+
+async def test_user_only_session_cannot_reach_agency_routes(
+    client: AsyncClient, cognito: FakeCognito
+) -> None:
+    await _applicant(client, cognito)
+    for path in ("/api/v1/applications", "/api/v1/properties", "/api/v1/listings"):
+        assert (await client.get(path)).status_code == 403
+    r = await client.get("/api/v1/check-types")
+    assert r.status_code == 200
+    assert [c["key"] for c in r.json()] == [
+        "right_to_rent",
+        "affordability",
+        "previous_landlord_reference",
+        "credit",
+    ]
+    assert r.json()[0] == {
+        "key": "right_to_rent",
+        "name": "Right to Rent",
+        "applies_to": "every_adult",
+        "required_in": ["england"],
+    }
+
+
+async def test_removed_applicant_membership_is_refused_and_stays_removed(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "removed")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == "You cannot apply to this agency"
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "removed")]
+    denied = (await audit_rows(migrator_engine, world["agency"], "application.submit"))[-1]
+    assert denied["outcome"] == "denied" and "Grant" not in str(denied["metadata"])
+
+
+async def test_pending_applicant_membership_proceeds(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "pending")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    assert (
+        await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    ).status_code == 201
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "active")]
+
+
+async def test_refused_attempts_do_not_use_the_hourly_quota(
+    app: FastAPI, client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    app.state.settings.apply_rate_per_hour = 1
+    who = await _applicant(client, cognito)
+    world = await _published(migrator_engine, accepting_applications=False)
+    refused = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+    assert refused.status_code == 409
+    ok = await _published(migrator_engine)
+    assert (
+        await client.post(f"/api/v1/apply/{ok['slug']}", headers=who["h"], json=_form())
+    ).status_code == 201
+    again = await _published(migrator_engine)
+    assert (
+        await client.post(f"/api/v1/apply/{again['slug']}", headers=who["h"], json=_form())
+    ).status_code == 429
+
+
+async def test_apply_is_rate_limited_per_ip(
+    app: FastAPI, client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    who = await _applicant(client, cognito)
+    app.state.settings.rate_limit_auth_per_minute = 1
+    app.state.settings.trusted_proxy_hops = 1
+    who["h"] = {
+        **who["h"],
+        "X-Forwarded-For": f"10.{uuid.uuid4().int % 250}.{uuid.uuid4().int % 250}.7",
+    }
+    codes = []
+    for _ in range(2):
+        world = await _published(migrator_engine)
+        r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+        codes.append(r.status_code)
+    assert codes == [201, 429]
+
+
+async def _bearer_user(issuer: FakeIssuer, engine: AsyncEngine) -> tuple[UUID, str, dict[str, str]]:
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(engine, sub=sub)
+    return user, sub, {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+
+
+async def test_memberships_in_other_agencies_do_not_affect_apply(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    other_a = await create_agency(migrator_engine)
+    other_b = await create_agency(migrator_engine)
+    # applicant in two other agencies applies to a third
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    await create_membership(migrator_engine, other_a, user, "applicant")
+    await create_membership(migrator_engine, other_b, user, "applicant")
+    world = await _published(migrator_engine)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    # removed in one agency, applies to another
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    await create_membership(migrator_engine, other_a, user, "applicant", "removed")
+    world = await _published(migrator_engine)
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text
+    # removed in the target agency itself
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    await create_membership(migrator_engine, other_a, user, "applicant")
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "removed")
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 403, r.text
