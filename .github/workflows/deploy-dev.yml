@@ -1,0 +1,114 @@
+name: Deploy dev
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never cancel a deploy that is already running; later runs queue behind it.
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-west-2
+      PP_ENV: dev
+      PP_AWS_ACCOUNT: ${{ vars.PP_AWS_ACCOUNT }}
+      PP_DOMAIN_NAME: ${{ vars.PP_DOMAIN_NAME }}
+      PP_HOSTED_ZONE_ID: ${{ vars.PP_HOSTED_ZONE_ID }}
+      PP_ALARM_EMAIL: ${{ vars.PP_ALARM_EMAIL }}
+      PP_GITHUB_REPO: ${{ github.repository }}
+      IMAGE_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PP_DEPLOY_ROLE_ARN }}
+          aws-region: eu-west-2
+          role-session-name: deploy-dev-${{ github.run_id }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image (linux/arm64, tag = commit SHA)
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          IMAGE="${REGISTRY}/pp-dev-api:${IMAGE_TAG}"
+          # Tags are immutable: a re-run of the same commit reuses the image already pushed.
+          if aws ecr describe-images --repository-name pp-dev-api --image-ids "imageTag=${IMAGE_TAG}" >/dev/null 2>&1; then
+            echo "Image ${IMAGE} already exists, skipping build"
+          else
+            docker buildx build --platform linux/arm64 -t "$IMAGE" --push backend
+          fi
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Run database migrations with the new image
+        run: scripts/run-migrations.sh "$IMAGE"
+
+      - name: Record image tag
+        run: aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$IMAGE_TAG" --overwrite
+
+      - uses: astral-sh/setup-uv@v4
+        with: { version: "0.5.11", enable-cache: true }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            infra/package-lock.json
+            frontend/package-lock.json
+
+      # No apiDesiredCount context here: steady-state deploys use the stack default (1).
+      - name: CDK deploy (infra and ECS rolling deploy)
+        working-directory: infra
+        run: |
+          uv sync --frozen
+          npm ci
+          npx cdk deploy 'Pp*-dev' --require-approval never --progress events
+
+      - name: Build and publish the web app
+        run: |
+          out() { aws cloudformation describe-stacks --stack-name PpWeb-dev \
+            --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+          BUCKET="$(out BucketName)"
+          DIST="$(out DistributionId)"
+          cd frontend
+          npm ci
+          npm run build
+          aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html \
+            --cache-control "public,max-age=31536000,immutable"
+          aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+          aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
+
+      - name: Smoke tests
+        run: |
+          for i in $(seq 1 24); do
+            if curl -fsS --max-time 10 "https://dev.${PP_DOMAIN_NAME}/api/health/ready"; then break; fi
+            if [ "$i" = 24 ]; then echo "API not ready" >&2; exit 1; fi
+            sleep 5
+          done
+          # The ALB only accepts CloudFront's IP ranges, so from a runner this either times out (000) or gets 403.
+          code="$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://origin.dev.${PP_DOMAIN_NAME}/api/health/ready" || true)"
+          case "$code" in 403|000) echo "origin protected ($code)";; *) echo "origin reachable without CloudFront (got $code)" >&2; exit 1;; esac
+          test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/team")" = "200"
