@@ -77,3 +77,10 @@ test("with two active tenancies the tenant can choose", async () => {
   const property = await screen.findByRole("region", { name: "Property information" });
   expect(await within(property).findByText("Flat 3, Canal House, London N1 7AA")).toBeInTheDocument();
 });
+
+test("a tenant who opens an agency tenancy URL is sent to My tenancy", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  await vi.waitFor(() => expect(screen.queryByRole("heading", { name: "You don't have access to this page" })).toBeNull());
+  expect(await screen.findByRole("heading", { level: 1, name: /tenancy/i })).toBeInTheDocument();
+});

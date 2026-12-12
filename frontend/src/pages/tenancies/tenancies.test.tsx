@@ -122,7 +122,7 @@ test("activation waits for unsaved edits and shows what will be locked", async (
   await userEvent.click(activate);
   const dialog = screen.getByRole("dialog", { name: "Activate this tenancy?" });
   expect(within(dialog).getByText("£1,850 / month")).toBeInTheDocument();
-  expect(within(dialog).getByText("Sarah Mills")).toBeInTheDocument();
+  expect(within(dialog).getByText("Sarah Williams")).toBeInTheDocument();
 });
 
 test("draft tenancy: edit terms, save tenants and activate", async () => {

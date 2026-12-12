@@ -80,3 +80,8 @@ test("FormError shows the problem detail, or a field hint for 422s, or nothing",
   rerender(<FormError error={new ApiError({ type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["body", "town"], msg: "bad" }] })} fallback="Could not save" />);
   expect(screen.getByRole("alert")).toHaveTextContent("Check the highlighted fields and try again.");
 });
+
+test("FormError lists body-level validation messages instead of the generic title", () => {
+  render(<FormError error={new ApiError({ type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["body"], msg: "The move-in date cannot be in the past" }] })} fallback="Could not save" />);
+  expect(screen.getByRole("alert")).toHaveTextContent("The move-in date cannot be in the past");
+});

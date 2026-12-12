@@ -126,6 +126,33 @@ test("agency records a check result", async () => {
   expect(within(lead).getByText("Follow up by 01 Jun 2027")).toBeInTheDocument();
 });
 
+test("filtering by a property missing from the options still names it", async () => {
+  signIn("agency_admin");
+  listReturns();
+  renderWithProviders(<AppRoutes />, { route: "/applications?property_id=p-archived" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
+  await screen.findByRole("link", { name: /Amelia Grant/ });
+  expect(screen.getByLabelText("Property")).toHaveValue("p-archived");
+  expect(screen.getByText("15 Alder Court, London E14 9XY", { selector: "p" })).toBeInTheDocument();
+});
+
+test("a failed load-more keeps the loaded applications on screen", async () => {
+  signIn("agency_admin");
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/applications", () => {
+      calls += 1;
+      if (calls === 1) return HttpResponse.json({ items: APPLICATION_LIST, next_cursor: "c2" });
+      return HttpResponse.json({ type: "x", title: "Server error", status: 500 }, { status: 500 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/applications" });
+  await screen.findByRole("link", { name: /Amelia Grant/ });
+  await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load more applications");
+  expect(screen.getByRole("link", { name: /Amelia Grant/ })).toBeInTheDocument();
+});
+
 test("a check result must be chosen: saving with no choice sends nothing", async () => {
   signIn("agency_staff");
   detailReturns(applicationFixture());
@@ -165,6 +192,7 @@ test("approve creates a draft tenancy and links to it", async () => {
   expect(await screen.findByRole("link", { name: "View draft tenancy" })).toHaveAttribute("href", "/tenancies/t-new");
   expect(screen.getByText("Approved")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
 });
 
 test("approve refusals are shown in the dialog", async () => {

@@ -13,7 +13,7 @@ export function useTenancyQuery(tenancyId: string, enabled = true) {
 
 export function useMembers() {
   return useQuery({
-    queryKey: ["members", "all"],
+    queryKey: ["members", "first100"],
     queryFn: async () => unwrap(await api.GET("/api/v1/members", { params: { query: { limit: 100 } } })).items,
   });
 }
