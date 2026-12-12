@@ -11,6 +11,7 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
+from app.access.models import MembershipStatus
 from app.access.service import ELEVATED_ROLES, audit, load_active_membership
 from app.auth.oidc import InvalidToken, OidcClient, OidcError
 from app.auth.sessions import SessionData, SessionStore
@@ -149,6 +150,13 @@ async def _require_totp_for_bearer(request: Request, access_token: str) -> None:
     await redis.set(key, "1", ex=MFA_CACHE_TTL_SECONDS)
 
 
+async def _has_elevated_membership(db: AsyncSession, user_id: UUID) -> bool:
+    return any(
+        m.status == MembershipStatus.active and m.role_key in ELEVATED_ROLES
+        for m in await repo.list_user_memberships(db, user_id)
+    )
+
+
 async def get_ctx(
     request: Request,
     auth: AuthState = Depends(current_auth),
@@ -163,7 +171,9 @@ async def get_ctx(
     )
     if active is None:
         raise Forbidden("membership is not active")
-    if auth.session is None and active.role_key in ELEVATED_ROLES:
+    if auth.session is None and await _has_elevated_membership(db, auth.user_id):
+        # Same rule as the cookie login path: any active elevated membership requires TOTP,
+        # whichever membership this request selected.
         await _require_totp_for_bearer(request, auth.access_token)
     await set_db_scope(db, agency_id=active.agency_id, user_id=auth.user_id)
     info = get_request_info()

@@ -278,3 +278,38 @@ async def test_bearer_non_elevated_role_does_not_call_idp(
     r = await c.get("/probe/view", headers=_bearer(issuer, sub, m))
     assert r.status_code == 403 and r.json()["type"] == "forbidden"
     assert calls[0] == 0
+
+
+async def test_bearer_requires_totp_when_any_active_membership_is_elevated(
+    c: AsyncClient, migrator_engine: AsyncEngine, issuer: FakeIssuer, idp: FakeIdentityProvider
+) -> None:
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(
+        migrator_engine, await create_agency(migrator_engine), user, "agency_staff"
+    )
+    landlord = await create_membership(
+        migrator_engine, await create_agency(migrator_engine), user, "landlord"
+    )
+    headers = _bearer(issuer, sub, landlord)
+    r = await c.get("/probe/view", headers=headers)
+    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
+    idp.totp_subs.add(sub)
+    r = await c.get("/probe/view", headers=headers)
+    assert r.status_code == 403 and r.json()["type"] == "forbidden"  # MFA ok, landlord lacks perm
+
+
+async def test_bearer_removed_elevated_membership_does_not_force_totp(
+    c: AsyncClient, migrator_engine: AsyncEngine, issuer: FakeIssuer, idp: FakeIdentityProvider
+) -> None:
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(
+        migrator_engine, await create_agency(migrator_engine), user, "agency_staff", "removed"
+    )
+    tenant = await create_membership(
+        migrator_engine, await create_agency(migrator_engine), user, "tenant"
+    )
+    calls = _count_totp_calls(idp)
+    r = await c.get("/probe/view", headers=_bearer(issuer, sub, tenant))
+    assert r.status_code == 403 and r.json()["type"] == "forbidden" and calls[0] == 0
