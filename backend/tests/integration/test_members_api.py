@@ -201,6 +201,8 @@ async def test_idp_failure_is_503_and_creates_nothing(
         json={"email": "x@example.com", "full_name": "X", "role": "tenant"},
     )
     assert r.status_code == 503 and "secret" not in r.text
+    listed = (await client.get("/api/v1/members")).json()
+    assert "x@example.com" not in {m["email"] for m in listed["items"]}
 
 
 async def test_permanent_idp_errors_on_resend_are_409(
