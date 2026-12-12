@@ -173,13 +173,16 @@ def downgrade() -> None:
         )
     )
     bind.execute(sa.text("DELETE FROM permissions WHERE key = ANY(:k)"), {"k": new_keys})
-    # Applicant memberships cannot outlive the role they point at.
+    # Applicant memberships cannot outlive the role they point at. memberships has FORCE
+    # ROW LEVEL SECURITY, which also binds the table owner, so lift it for this delete.
+    op.execute("ALTER TABLE memberships NO FORCE ROW LEVEL SECURITY")
     bind.execute(
         sa.text(
             "DELETE FROM memberships WHERE role_id IN "
             "(SELECT id FROM roles WHERE key = 'applicant')"
         )
     )
+    op.execute("ALTER TABLE memberships FORCE ROW LEVEL SECURITY")
     bind.execute(sa.text("DELETE FROM roles WHERE key = 'applicant'"))
     op.execute("ALTER TABLE agencies DROP CONSTRAINT agencies_slug_format")
     op.execute("ALTER TABLE agencies DROP CONSTRAINT agencies_slug_key")
