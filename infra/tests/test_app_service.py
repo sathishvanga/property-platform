@@ -1,8 +1,10 @@
+import json
+
 import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Match, Template
 
-from pp_infra.app_service import AppStack
+from pp_infra.app_service import PURGE_COMMAND, PURGE_TASK_GROUP, AppStack
 from pp_infra.auth import AuthStack
 from pp_infra.config import EnvConfig
 from pp_infra.data import DataStack
@@ -204,11 +206,12 @@ def test_api_trusted_proxy_hops_is_two(cfg: EnvConfig) -> None:
 def test_ingress_only_from_api_and_migrate_groups(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     ingress = t.find_resources("AWS::EC2::SecurityGroupIngress")
-    for port in (5432, 6379):
+    # Postgres: API, migrate and scheduled jobs. Redis: API and migrate only.
+    for port, groups in ((5432, 3), (6379, 2)):
         rules = [r["Properties"] for r in ingress.values() if r["Properties"].get("FromPort") == port]
-        assert len(rules) == 2
+        assert len(rules) == groups
         assert all("SourceSecurityGroupId" in r and "CidrIp" not in r for r in rules)
-        assert len({str(r["SourceSecurityGroupId"]) for r in rules}) == 2
+        assert len({str(r["SourceSecurityGroupId"]) for r in rules}) == groups
 
 
 def test_names_match_ci_role(cfg: EnvConfig) -> None:
@@ -277,3 +280,135 @@ def test_alb_egress_only_to_service_on_8000(cfg: EnvConfig) -> None:
     egress = t.find_resources("AWS::EC2::SecurityGroupEgress")
     rules = [r["Properties"] for r in egress.values() if r["Properties"].get("FromPort") == 8000]
     assert len(rules) == 1 and "DestinationSecurityGroupId" in rules[0]
+
+
+def _api_env(t: Template) -> dict[str, object]:
+    tds = t.find_resources("AWS::ECS::TaskDefinition", {"Properties": {"Family": "pp-dev-api"}})
+    (td,) = tds.values()
+    (container,) = td["Properties"]["ContainerDefinitions"]
+    return {e["Name"]: e["Value"] for e in container["Environment"]}
+
+
+def _role_statements(t: Template, role_logical_prefix: str) -> list[dict]:
+    out: list[dict] = []
+    for pol in t.find_resources("AWS::IAM::Policy").values():
+        roles = pol["Properties"]["Roles"]
+        if any(r["Ref"].startswith(role_logical_prefix) for r in roles):
+            out.extend(pol["Properties"]["PolicyDocument"]["Statement"])
+    return out
+
+
+def test_api_media_and_retention_environment(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    env = _api_env(t)
+    assert env["PP_MEDIA_PUBLIC_BASE_URL"] == "https://dev.example.com/media"
+    assert env["PP_APPLICATION_RETENTION_DAYS"] == "180"
+    assert "Fn::ImportValue" in json.dumps(env["PP_MEDIA_BUCKET"])
+    # migrations never touch media
+    (migrate,) = t.find_resources(
+        "AWS::ECS::TaskDefinition", {"Properties": {"Family": "pp-dev-migrate"}}
+    ).values()
+    names = {e["Name"] for e in migrate["Properties"]["ContainerDefinitions"][0]["Environment"]}
+    assert "PP_MEDIA_BUCKET" not in names
+
+
+def test_api_role_s3_scoped_to_three_prefixes(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    statements = _role_statements(t, "ApiTaskTaskRole")
+    s3_statements = [s for s in statements if "s3:" in json.dumps(s["Action"])]
+    assert len(s3_statements) == 1
+    st = s3_statements[0]
+    assert st["Action"] == ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
+    suffixes = sorted(r["Fn::Join"][1][1] for r in st["Resource"])
+    assert suffixes == ["/private/*", "/public/*", "/uploads/*"]
+    # no bucket-level or wildcard S3 actions anywhere in the template
+    for pol in t.find_resources("AWS::IAM::Policy").values():
+        for s in pol["Properties"]["PolicyDocument"]["Statement"]:
+            actions = [s["Action"]] if isinstance(s["Action"], str) else s["Action"]
+            assert not any(a in ("s3:*", "s3:ListBucket", "s3:PutBucketPolicy") for a in actions)
+
+
+def test_only_api_role_can_disable_cognito_users(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    disable = [
+        s for s in _role_statements(t, "ApiTaskTaskRole") if s["Action"] == "cognito-idp:AdminDisableUser"
+    ]
+    assert len(disable) == 1
+    assert "Fn::ImportValue" in json.dumps(disable[0]["Resource"])
+    assert "AdminDisableUser" not in json.dumps(_role_statements(t, "MigrateTaskTaskRole"))
+
+
+def test_purge_command_is_the_backend_cli() -> None:
+    assert PURGE_COMMAND == ["python", "-m", "app.cli", "purge-applications"]
+    assert PURGE_TASK_GROUP == "purge-applications"
+
+
+def test_purge_schedule_runs_api_task_daily_in_london(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties("AWS::Scheduler::ScheduleGroup", {"Name": "pp-dev-jobs"})
+    (schedule,) = t.find_resources("AWS::Scheduler::Schedule").values()
+    props = schedule["Properties"]
+    assert props["Name"] == "pp-dev-purge-applications"
+    assert props["GroupName"] == "pp-dev-jobs"
+    assert props["ScheduleExpression"] == "cron(0 3 * * ? *)"
+    assert props["ScheduleExpressionTimezone"] == "Europe/London"
+    assert props["FlexibleTimeWindow"] == {"Mode": "OFF"}
+    assert props["State"] == "ENABLED"
+    target = props["Target"]
+    assert target["Arn"]["Fn::GetAtt"][0].startswith("Cluster")
+    assert target["RoleArn"]["Fn::GetAtt"][0].startswith("PurgeScheduleRole")
+    assert json.loads(target["Input"]) == {"containerOverrides": [{"name": "api", "command": PURGE_COMMAND}]}
+    assert target["RetryPolicy"] == {"MaximumRetryAttempts": 2, "MaximumEventAgeInSeconds": 3600}
+    ecs_params = target["EcsParameters"]
+    assert ecs_params["LaunchType"] == "FARGATE"
+    assert ecs_params["TaskCount"] == 1
+    assert ecs_params["Group"] == PURGE_TASK_GROUP
+    assert ecs_params["TaskDefinitionArn"]["Ref"].startswith("ApiTask")
+    vpc = ecs_params["NetworkConfiguration"]["AwsvpcConfiguration"]
+    assert vpc["AssignPublicIp"] == "DISABLED"
+    (sg,) = vpc["SecurityGroups"]
+    assert sg["Fn::GetAtt"][0].startswith("JobsSg")
+    assert "DependsOn" in schedule and any(d.startswith("JobsGroup") for d in schedule["DependsOn"])
+
+
+def test_schedule_role_can_only_run_the_api_task_and_pass_its_roles(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties(
+        "AWS::IAM::Role",
+        {
+            "AssumeRolePolicyDocument": {
+                "Statement": [
+                    Match.object_like(
+                        {
+                            "Principal": {"Service": "scheduler.amazonaws.com"},
+                            "Condition": {"StringEquals": {"aws:SourceAccount": cfg.account}},
+                        }
+                    )
+                ]
+            }
+        },
+    )
+    statements = _role_statements(t, "PurgeScheduleRole")
+    assert sorted(json.dumps(s["Action"]) for s in statements) == ['"ecs:RunTask"', '"iam:PassRole"']
+    run = next(s for s in statements if s["Action"] == "ecs:RunTask")
+    assert "task-definition/pp-dev-api:*" in json.dumps(run["Resource"])
+    assert "ecs:cluster" in run["Condition"]["ArnEquals"]
+    pass_role = next(s for s in statements if s["Action"] == "iam:PassRole")
+    assert pass_role["Condition"] == {"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}}
+    refs = sorted(r["Fn::GetAtt"][0] for r in pass_role["Resource"])
+    assert len(refs) == 2
+    assert refs[0].startswith("ApiTaskExecutionRole") and refs[1].startswith("ApiTaskTaskRole")
+
+
+def test_jobs_security_group_reaches_database_only(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    (jobs_id,) = t.find_resources(
+        "AWS::EC2::SecurityGroup", {"Properties": {"GroupDescription": "Scheduled jobs - database only"}}
+    ).keys()
+    ingress = t.find_resources("AWS::EC2::SecurityGroupIngress")
+    from_jobs = [
+        r["Properties"]
+        for r in ingress.values()
+        if jobs_id in json.dumps(r["Properties"].get("SourceSecurityGroupId", ""))
+    ]
+    assert [r["FromPort"] for r in from_jobs] == [5432]

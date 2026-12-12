@@ -5,6 +5,8 @@ from aws_cdk import aws_cloudwatch as cw
 from aws_cdk import aws_cloudwatch_actions as cw_actions
 from aws_cdk import aws_ecs as ecs
 from aws_cdk import aws_elasticloadbalancingv2 as elbv2
+from aws_cdk import aws_events as events
+from aws_cdk import aws_events_targets as events_targets
 from aws_cdk import aws_rds as rds
 from aws_cdk import aws_sns as sns
 from aws_cdk import aws_sns_subscriptions as subs
@@ -27,6 +29,9 @@ class MonitoringStack(cdk.Stack):
         target_group: elbv2.ApplicationTargetGroup,
         service: ecs.FargateService,
         db: rds.DatabaseInstance,
+        cluster: ecs.ICluster,
+        jobs_schedule_group: str,
+        purge_task_group: str,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -94,4 +99,48 @@ class MonitoringStack(cdk.Stack):
             db.metric_free_storage_space(period=M5, statistic="Minimum"),
             2 * 1024**3,
             op=cw.ComparisonOperator.LESS_THAN_THRESHOLD,
+        )
+
+        # Scheduled purge: the schedule could not start the task after its retries...
+        alarm(
+            "purge-schedule-dropped",
+            cw.Metric(
+                namespace="AWS/Scheduler",
+                metric_name="InvocationDroppedCount",
+                dimensions_map={"ScheduleGroup": jobs_schedule_group},
+                period=M5,
+                statistic="Sum",
+            ),
+            1,
+        )
+        # ...or the task ran and failed (non-zero exit, or it never started). The message carries ids only.
+        events.Rule(
+            self,
+            "PurgeTaskFailed",
+            rule_name=f"{cfg.prefix}-purge-task-failed",
+            description="purge-applications task stopped with an error",
+            event_pattern=events.EventPattern(
+                source=["aws.ecs"],
+                detail_type=["ECS Task State Change"],
+                detail={
+                    "clusterArn": [cluster.cluster_arn],
+                    "group": [purge_task_group],
+                    "lastStatus": ["STOPPED"],
+                    "$or": [
+                        {"stopCode": ["TaskFailedToStart"]},
+                        {"containers": {"exitCode": [{"anything-but": 0}]}},
+                    ],
+                },
+            ),
+            targets=[
+                events_targets.SnsTopic(
+                    topic,
+                    message=events.RuleTargetInput.from_text(
+                        f"{cfg.prefix} purge-applications task failed: task "
+                        f"{events.EventField.from_path('$.detail.taskArn')}, stop code "
+                        f"{events.EventField.from_path('$.detail.stopCode')}. Check the /{cfg.prefix}/api "
+                        "log group, stream prefix api/api/."
+                    ),
+                )
+            ],
         )

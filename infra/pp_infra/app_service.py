@@ -1,3 +1,4 @@
+import json
 from typing import Any
 
 import aws_cdk as cdk
@@ -10,6 +11,7 @@ from aws_cdk import aws_iam as iam
 from aws_cdk import aws_logs as logs
 from aws_cdk import aws_route53 as route53
 from aws_cdk import aws_route53_targets as targets
+from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_secretsmanager as secretsmanager
 from aws_cdk import aws_ssm as ssm
 from aws_cdk import custom_resources as cr
@@ -17,9 +19,13 @@ from constructs import Construct
 
 from pp_infra.auth import AuthStack
 from pp_infra.config import EnvConfig
-from pp_infra.data import DataStack
+from pp_infra.data import MEDIA_PREFIXES, DataStack
 
 ORIGIN_HEADER = "X-Origin-Verify"
+APPLICATION_RETENTION_DAYS = 180
+PURGE_COMMAND = ["python", "-m", "app.cli", "purge-applications"]
+# ECS task group of the scheduled purge task; PpMonitoring matches stopped tasks on it.
+PURGE_TASK_GROUP = "purge-applications"
 
 
 class AppStack(cdk.Stack):
@@ -99,7 +105,12 @@ class AppStack(cdk.Stack):
             container_name="api",
             image=image,
             port_mappings=[ecs.PortMapping(container_port=8000)],
-            environment=common_env,
+            environment={
+                **common_env,
+                "PP_MEDIA_BUCKET": data.media_bucket.bucket_name,
+                "PP_MEDIA_PUBLIC_BASE_URL": f"https://{cfg.web_host}/media",
+                "PP_APPLICATION_RETENTION_DAYS": str(APPLICATION_RETENTION_DAYS),
+            },
             secrets={"PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret)},
             logging=ecs.LogDrivers.aws_logs(stream_prefix="api", log_group=log_group),
             # The slim image has no curl; liveness only (readiness needs the DB login, see desired count).
@@ -147,8 +158,37 @@ class AppStack(cdk.Stack):
                 )
             )
 
+        # Listing photos: object access on the three key prefixes only; no ListBucket, no bucket-level
+        # actions. Erasure disables the Cognito user after commit.
+        api_task.task_role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="MediaObjects",
+                actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+                resources=[data.media_bucket.arn_for_objects(f"{prefix}*") for prefix in MEDIA_PREFIXES],
+            )
+        )
+        api_task.task_role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="EraseDisablesUser",
+                actions=["cognito-idp:AdminDisableUser"],
+                resources=[auth.user_pool.user_pool_arn],
+            )
+        )
+
         service_sg = ec2.SecurityGroup(self, "ServiceSg", vpc=vpc, description="API tasks")
         migrate_sg = ec2.SecurityGroup(self, "MigrateSg", vpc=vpc, description="Migration task")
+
+        jobs_sg = ec2.SecurityGroup(self, "JobsSg", vpc=vpc, description="Scheduled jobs - database only")
+        ec2.CfnSecurityGroupIngress(
+            self,
+            "DbFromJobs",
+            group_id=data.db_sg.security_group_id,
+            source_security_group_id=jobs_sg.security_group_id,
+            ip_protocol="tcp",
+            from_port=5432,
+            to_port=5432,
+            description="Postgres from jobs",
+        )
         for name, sg in (("Service", service_sg), ("Migrate", migrate_sg)):
             ec2.CfnSecurityGroupIngress(
                 self,
@@ -287,10 +327,83 @@ class AppStack(cdk.Stack):
             target=route53.RecordTarget.from_alias(targets.LoadBalancerTarget(self.alb)),
         )
 
+        # --- Scheduled jobs --------------------------------------------------------------------------
+        # Daily retention purge (spec 5.6): the API task definition with the command overridden. It
+        # runs as a standalone task, so the container health check (which expects the web server)
+        # does not stop it.
+        self.jobs_schedule_group_name = f"{cfg.prefix}-jobs"
+        jobs_group = scheduler.CfnScheduleGroup(self, "JobsGroup", name=self.jobs_schedule_group_name)
+        schedule_role = iam.Role(
+            self,
+            "PurgeScheduleRole",
+            description="EventBridge Scheduler - run the purge-applications task",
+            assumed_by=iam.ServicePrincipal(
+                "scheduler.amazonaws.com",
+                conditions={"StringEquals": {"aws:SourceAccount": self.account}},
+            ),
+        )
+        schedule_role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["ecs:RunTask"],
+                resources=[
+                    f"arn:{self.partition}:ecs:{self.region}:{self.account}:task-definition/{cfg.prefix}-api:*"
+                ],
+                conditions={"ArnEquals": {"ecs:cluster": self.cluster.cluster_arn}},
+            )
+        )
+        assert api_task.execution_role is not None
+        schedule_role.add_to_policy(
+            iam.PolicyStatement(
+                actions=["iam:PassRole"],
+                resources=[api_task.task_role.role_arn, api_task.execution_role.role_arn],
+                conditions={"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}},
+            )
+        )
+        purge = scheduler.CfnSchedule(
+            self,
+            "PurgeApplications",
+            name=f"{cfg.prefix}-purge-applications",
+            group_name=self.jobs_schedule_group_name,
+            description="Daily erasure of personal data on expired rejected and withdrawn applications",
+            schedule_expression="cron(0 3 * * ? *)",
+            schedule_expression_timezone="Europe/London",
+            flexible_time_window=scheduler.CfnSchedule.FlexibleTimeWindowProperty(mode="OFF"),
+            state="ENABLED",
+            target=scheduler.CfnSchedule.TargetProperty(
+                arn=self.cluster.cluster_arn,
+                role_arn=schedule_role.role_arn,
+                input=json.dumps({"containerOverrides": [{"name": "api", "command": PURGE_COMMAND}]}),
+                retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(
+                    maximum_retry_attempts=2, maximum_event_age_in_seconds=3600
+                ),
+                ecs_parameters=scheduler.CfnSchedule.EcsParametersProperty(
+                    task_definition_arn=api_task.task_definition_arn,
+                    launch_type="FARGATE",
+                    platform_version="LATEST",
+                    task_count=1,
+                    group=PURGE_TASK_GROUP,
+                    network_configuration=scheduler.CfnSchedule.NetworkConfigurationProperty(
+                        awsvpc_configuration=scheduler.CfnSchedule.AwsVpcConfigurationProperty(
+                            subnets=vpc.select_subnets(
+                                subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS
+                            ).subnet_ids,
+                            security_groups=[jobs_sg.security_group_id],
+                            assign_public_ip="DISABLED",
+                        )
+                    ),
+                ),
+            ),
+        )
+        purge.add_dependency(jobs_group)
+
         cdk.CfnOutput(self, "ClusterName", value=self.cluster.cluster_name)
         cdk.CfnOutput(self, "ServiceName", value=self.service.service_name)
         cdk.CfnOutput(self, "MigrateTaskFamily", value=f"{cfg.prefix}-migrate")
         cdk.CfnOutput(self, "MigrateSecurityGroupId", value=migrate_sg.security_group_id)
+
+        cdk.CfnOutput(self, "ApiTaskFamily", value=f"{cfg.prefix}-api")
+        cdk.CfnOutput(self, "JobsSecurityGroupId", value=jobs_sg.security_group_id)
+        cdk.CfnOutput(self, "PurgeScheduleName", value=purge.name or "")
         cdk.CfnOutput(
             self,
             "PrivateSubnetIds",

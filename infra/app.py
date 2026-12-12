@@ -1,6 +1,6 @@
 import aws_cdk as cdk
 
-from pp_infra.app_service import AppStack
+from pp_infra.app_service import PURGE_TASK_GROUP, AppStack
 from pp_infra.auth import AuthStack
 from pp_infra.cicd import CicdStack
 from pp_infra.config import load_env_config
@@ -58,6 +58,9 @@ MonitoringStack(
     target_group=app_stack.target_group,
     service=app_stack.service,
     db=data.db,
+    cluster=app_stack.cluster,
+    jobs_schedule_group=app_stack.jobs_schedule_group_name,
+    purge_task_group=PURGE_TASK_GROUP,
     env=env,
 )
 CicdStack(app, f"PpCicd-{cfg.env}", cfg=cfg, env=env)
