@@ -220,6 +220,7 @@ async def test_withdraw_by_lead_applicant_only(
     r = await client.post(url, headers=applicant["headers"])
     assert r.status_code == 200, r.text
     assert r.json()["status"] == "withdrawn" and r.json()["can_withdraw"] is False
+    assert r.json()["tenancy_id"] is None
     w = (await audit_rows(migrator_engine, agency, "application.withdraw"))[-1]
     assert w["metadata"] == {"previous_status": "submitted"}
     assert (await client.post(url, headers=applicant["headers"])).status_code == 409
@@ -363,3 +364,37 @@ async def test_move_in_date_is_returned_as_iso_date(
     world = await _application(migrator_engine, staff["agency"])
     body = (await client.get(f"/api/v1/applications/{world['application']}")).json()
     assert date.fromisoformat(body["move_in_date"]) > date.today()
+
+
+async def test_linked_joint_applicant_sees_but_cannot_withdraw_and_strangers_see_nothing(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    lead = await bearer_for_role(issuer, idp, migrator_engine, "applicant")
+    agency = lead["agency"]
+    world = await _application(migrator_engine, agency, lead=lead["user"])
+    joint = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency)
+    stranger = await bearer_for_role(issuer, idp, migrator_engine, "applicant", agency)
+    await add_application_person(
+        migrator_engine,
+        agency,
+        world["application"],
+        kind="joint_applicant",
+        user_id=joint["user"],
+    )
+    url = f"/api/v1/applications/{world['application']}"
+    seen = await client.get(url, headers=joint["headers"])
+    assert seen.status_code == 200 and seen.json()["can_withdraw"] is False
+    assert seen.json()["tenancy_id"] is None
+    assert [
+        i["id"]
+        for i in (await client.get("/api/v1/applications", headers=joint["headers"])).json()[
+            "items"
+        ]
+    ] == [str(world["application"])]
+    assert (await client.get(url, headers=stranger["headers"])).status_code == 404
+    assert (await client.post(url + "/withdraw", headers=joint["headers"])).status_code == 404
+    assert (await client.post(url + "/withdraw", headers=stranger["headers"])).status_code == 404
+    assert await _status(migrator_engine, world["application"]) == "submitted"

@@ -13,6 +13,7 @@ from sqlalchemy import (
     insert,
     literal,
     select,
+    text,
     tuple_,
     update,
 )
@@ -403,3 +404,17 @@ async def mark_under_review(db: AsyncSession, application_id: UUID) -> None:
         .where(Application.id == application_id, Application.status == "submitted")
         .values(status="under_review", updated_at=func.now())
     )
+
+
+async def applicant_membership_status(db: AsyncSession, user_id: UUID) -> str | None:
+    """Status of the user's applicant membership in the scoped agency (None if there is none)."""
+    status: str | None = (
+        await db.execute(
+            text(
+                "SELECT m.status FROM memberships m JOIN roles r ON r.id = m.role_id "
+                "WHERE m.user_id = :u AND r.key = 'applicant'"
+            ),
+            {"u": user_id},
+        )
+    ).scalar_one_or_none()
+    return status

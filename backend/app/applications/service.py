@@ -24,7 +24,7 @@ from app.applications.schemas import (
 from app.auth.deps import Ctx, UserCtx
 from app.core.db import set_db_scope
 from app.core.display import display_email, display_name
-from app.core.errors import BadRequest, Conflict, NotFound, RateLimited
+from app.core.errors import BadRequest, Conflict, Forbidden, NotFound, RateLimited
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings import repository as listings_repo
 from app.properties import repository as property_repo
@@ -80,22 +80,31 @@ async def _audit(ctx: Ctx, action: str, application_id: UUID, **metadata: object
     )
 
 
-async def _apply_rate_limit(request: Request, user_id: UUID) -> None:
-    """At most `apply_rate_per_hour` submissions per user (on top of the per-IP limit)."""
+def _apply_key(user_id: UUID) -> str:
+    return f"rl:apply-user:{user_id}:{int(time.time() // APPLY_WINDOW_SECONDS)}"
+
+
+async def _check_apply_limit(request: Request, user_id: UUID) -> None:
+    """Refuse once the user has `apply_rate_per_hour` successful submissions this hour."""
     limit: int = request.app.state.settings.apply_rate_per_hour
-    key = f"rl:apply-user:{user_id}:{int(time.time() // APPLY_WINDOW_SECONDS)}"
+    used = await request.app.state.redis.get(_apply_key(user_id))
+    if used is not None and int(used) >= limit:
+        raise RateLimited(headers={"Retry-After": str(APPLY_WINDOW_SECONDS)})
+
+
+async def count_apply(request: Request, user_id: UUID) -> None:
+    """Count one successful submission (call after the commit; refusals do not use quota)."""
+    key = _apply_key(user_id)
     async with request.app.state.redis.pipeline(transaction=True) as pipe:
         pipe.incr(key)
         pipe.expire(key, APPLY_WINDOW_SECONDS)
-        count, _ = await pipe.execute()
-    if count > limit:
-        raise RateLimited(headers={"Retry-After": str(APPLY_WINDOW_SECONDS)})
+        await pipe.execute()
 
 
 async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> ApplicationOut:
     """One transaction: lock the listing, add the applicant membership, the application, its
     people and their pending checks, and audit. The caller commits."""
-    await _apply_rate_limit(request, user.user_id)
+    await _check_apply_limit(request, user.user_id)
     db = user.db
     agency_id = await listings_repo.published_listing_agency(db, slug)
     if agency_id is None:
@@ -116,6 +125,19 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     if lead_email in others:
         raise BadRequest("Another person on the application cannot use your email address")
 
+    if await repo.applicant_membership_status(db, user.user_id) == "removed":
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=user.user_id,
+            action="application.submit",
+            outcome="denied",
+            target_type="listing",
+            target_id=str(listing.id),
+            metadata={"reason": "membership_removed"},
+        )
+        await db.commit()
+        raise Forbidden("You cannot apply to this agency")
     await grant_membership(
         db, agency_id=agency_id, user_id=user.user_id, role_key="applicant", invited_by=None
     )
@@ -262,7 +284,7 @@ async def get_application_detail(ctx: Ctx, application_id: UUID) -> ApplicationO
 
 
 async def withdraw(ctx: Ctx, application_id: UUID) -> None:
-    row = await get_visible(ctx, application_id)
+    row = await get_visible(ctx, application_id, for_update=True)
     if row.lead_user_id != ctx.user_id:
         raise NotFound(f"{KIND} not found")
     if not await repo.withdraw(ctx.db, application_id):

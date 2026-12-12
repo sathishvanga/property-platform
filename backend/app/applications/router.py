@@ -37,6 +37,7 @@ async def apply(
         raise NotFound("listing not found")
     out = await service.apply(request, user, slug, body)
     await user.db.commit()
+    await service.count_apply(request, user.user_id)
     return out
 
 

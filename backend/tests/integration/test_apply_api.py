@@ -269,3 +269,69 @@ async def test_user_only_session_cannot_reach_agency_routes(
         "applies_to": "every_adult",
         "required_in": ["england"],
     }
+
+
+async def test_removed_applicant_membership_is_refused_and_stays_removed(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "removed")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == "You cannot apply to this agency"
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "removed")]
+    denied = (await audit_rows(migrator_engine, world["agency"], "application.submit"))[-1]
+    assert denied["outcome"] == "denied" and "Grant" not in str(denied["metadata"])
+
+
+async def test_pending_applicant_membership_proceeds(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "applicant", "pending")
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    assert (
+        await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    ).status_code == 201
+    assert await _memberships(migrator_engine, world["agency"], sub) == [("applicant", "active")]
+
+
+async def test_refused_attempts_do_not_use_the_hourly_quota(
+    app: FastAPI, client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    app.state.settings.apply_rate_per_hour = 1
+    who = await _applicant(client, cognito)
+    world = await _published(migrator_engine, accepting_applications=False)
+    refused = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+    assert refused.status_code == 409
+    ok = await _published(migrator_engine)
+    assert (
+        await client.post(f"/api/v1/apply/{ok['slug']}", headers=who["h"], json=_form())
+    ).status_code == 201
+    again = await _published(migrator_engine)
+    assert (
+        await client.post(f"/api/v1/apply/{again['slug']}", headers=who["h"], json=_form())
+    ).status_code == 429
+
+
+async def test_apply_is_rate_limited_per_ip(
+    app: FastAPI, client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    who = await _applicant(client, cognito)
+    app.state.settings.rate_limit_auth_per_minute = 1
+    app.state.settings.trusted_proxy_hops = 1
+    who["h"] = {
+        **who["h"],
+        "X-Forwarded-For": f"10.{uuid.uuid4().int % 250}.{uuid.uuid4().int % 250}.7",
+    }
+    codes = []
+    for _ in range(2):
+        world = await _published(migrator_engine)
+        r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form())
+        codes.append(r.status_code)
+    assert codes == [201, 429]
