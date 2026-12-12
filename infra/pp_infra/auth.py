@@ -6,8 +6,16 @@ from constructs import Construct
 
 
 class AuthStack(cdk.Stack):
-    def __init__(self, scope: Construct, construct_id: str, *, name: str, domain_prefix: str,
-                 app_base_urls: list[str], **kwargs: Any) -> None:
+    def __init__(
+        self,
+        scope: Construct,
+        construct_id: str,
+        *,
+        name: str,
+        domain_prefix: str,
+        app_base_urls: list[str],
+        **kwargs: Any,
+    ) -> None:
         super().__init__(scope, construct_id, **kwargs)
         self.user_pool = cognito.UserPool(
             self,
@@ -24,8 +32,12 @@ class AuthStack(cdk.Stack):
             mfa=cognito.Mfa.OPTIONAL,
             mfa_second_factor=cognito.MfaSecondFactor(sms=False, otp=True),
             password_policy=cognito.PasswordPolicy(
-                min_length=12, require_lowercase=True, require_uppercase=True, require_digits=True,
-                require_symbols=True, temp_password_validity=cdk.Duration.days(7),
+                min_length=12,
+                require_lowercase=True,
+                require_uppercase=True,
+                require_digits=True,
+                require_symbols=True,
+                temp_password_validity=cdk.Duration.days(7),
             ),
             account_recovery=cognito.AccountRecovery.EMAIL_ONLY,
             user_invitation=cognito.UserInvitationConfig(
@@ -49,8 +61,12 @@ class AuthStack(cdk.Stack):
             auth_flows=cognito.AuthFlow(user_srp=True),
             o_auth=cognito.OAuthSettings(
                 flows=cognito.OAuthFlows(authorization_code_grant=True),
-                scopes=[cognito.OAuthScope.OPENID, cognito.OAuthScope.EMAIL, cognito.OAuthScope.PROFILE,
-                        cognito.OAuthScope.COGNITO_ADMIN],
+                scopes=[
+                    cognito.OAuthScope.OPENID,
+                    cognito.OAuthScope.EMAIL,
+                    cognito.OAuthScope.PROFILE,
+                    cognito.OAuthScope.COGNITO_ADMIN,
+                ],
                 callback_urls=[f"{b}/api/v1/auth/callback" for b in app_base_urls],
                 logout_urls=[f"{b}/" for b in app_base_urls],
             ),

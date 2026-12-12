@@ -13,5 +13,7 @@ def test_vpc_shape(cfg: EnvConfig) -> None:
     t.resource_count_is("AWS::EC2::Subnet", 4)
     t.has_resource_properties("AWS::EC2::FlowLog", {"TrafficType": "REJECT"})
     t.has_resource_properties("AWS::Logs::LogGroup", {"RetentionInDays": 30})
-    t.has_resource_properties("AWS::EC2::VPC", {"EnableDnsHostnames": True, "Tags": Match.array_with(
-        [{"Key": "Name", "Value": "pp-dev-vpc"}])})
+    t.has_resource_properties(
+        "AWS::EC2::VPC",
+        {"EnableDnsHostnames": True, "Tags": Match.array_with([{"Key": "Name", "Value": "pp-dev-vpc"}])},
+    )

@@ -18,7 +18,10 @@ class DataStack(cdk.Stack):
         private = ec2.SubnetSelection(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS)
 
         self.db_sg = ec2.SecurityGroup(
-            self, "DbSg", vpc=vpc, description="Postgres - app and migration tasks only",
+            self,
+            "DbSg",
+            vpc=vpc,
+            description="Postgres - app and migration tasks only",
             allow_all_outbound=False,
         )
         self.redis_sg = ec2.SecurityGroup(
@@ -64,12 +67,14 @@ class DataStack(cdk.Stack):
             secret_name=f"{cfg.prefix}/db/app-user",
             description="Runtime database login for app_user",
             generate_secret_string=secretsmanager.SecretStringGenerator(
-                secret_string_template=cdk.Stack.of(self).to_json_string({
-                    "username": "app_user",
-                    "host": self.db.db_instance_endpoint_address,
-                    "port": self.db.db_instance_endpoint_port,
-                    "dbname": "pp",
-                }),
+                secret_string_template=cdk.Stack.of(self).to_json_string(
+                    {
+                        "username": "app_user",
+                        "host": self.db.db_instance_endpoint_address,
+                        "port": self.db.db_instance_endpoint_port,
+                        "dbname": "pp",
+                    }
+                ),
                 generate_string_key="password",
                 exclude_punctuation=True,
                 password_length=32,
@@ -77,7 +82,9 @@ class DataStack(cdk.Stack):
         )
 
         subnets = elasticache.CfnSubnetGroup(
-            self, "RedisSubnets", description="pp redis private subnets",
+            self,
+            "RedisSubnets",
+            description="pp redis private subnets",
             subnet_ids=vpc.select_subnets(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS).subnet_ids,
         )
         redis = elasticache.CfnReplicationGroup(
@@ -94,4 +101,6 @@ class DataStack(cdk.Stack):
             cache_subnet_group_name=subnets.ref,
             security_group_ids=[self.redis_sg.security_group_id],
         )
-        self.redis_url = f"rediss://{redis.attr_primary_end_point_address}:{redis.attr_primary_end_point_port}/0"
+        self.redis_url = (
+            f"rediss://{redis.attr_primary_end_point_address}:{redis.attr_primary_end_point_port}/0"
+        )
