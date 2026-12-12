@@ -55,3 +55,18 @@ def test_client_is_public_pkce_code_flow() -> None:
 
 def test_hosted_domain() -> None:
     build().has_resource_properties("AWS::Cognito::UserPoolDomain", {"Domain": "pp-dev-111122223333"})
+
+
+def test_hosted_ui_branding_attached_to_client_after_domain() -> None:
+    template = build()
+    resources = template.find_resources("AWS::Cognito::UserPoolUICustomizationAttachment")
+    assert len(resources) == 1
+    (attachment,) = resources.values()
+    props = attachment["Properties"]
+    assert props["ClientId"] == {"Ref": next(iter(template.find_resources("AWS::Cognito::UserPoolClient")))}
+    for colour in ("#14243A", "#356AE6", "#2450C4"):
+        assert colour in props["CSS"]
+    assert ".submitButton-customizable:hover" in props["CSS"]
+    domains = template.find_resources("AWS::Cognito::UserPoolDomain")
+    assert domains
+    assert set(domains) <= set(attachment["DependsOn"])
