@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
-import { penceToPounds, poundsToPence } from "@/lib/format";
+import { MAX_RENT_PENCE, penceToPounds, poundsToPence } from "@/lib/format";
 import { RENT_FREQUENCY_LABELS, toOptions } from "@/lib/labels";
 import { Button, Card, CheckboxField, DateField, FormError, SelectField, TextArea, TextField, useFocusFirstError, useToast } from "@/ui";
 
@@ -26,7 +26,7 @@ export function validateListing(v: Values): FieldErrors {
   if (!v.description.trim()) errors.description = "Enter a description";
   if (!v.area_label.trim()) errors.area_label = "Enter the area, for example Canary Wharf";
   const pence = poundsToPence(v.rent);
-  if (pence === null || pence <= 0) errors.rent_pence = "Enter the rent in pounds, like 1450";
+  if (pence === null || pence <= 0 || pence > MAX_RENT_PENCE) errors.rent_pence = "Enter the rent in pounds, like 1450";
   if (!v.available_from) errors.available_from = "Choose the date the property is available from";
   return errors;
 }

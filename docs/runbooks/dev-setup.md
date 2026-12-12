@@ -365,9 +365,11 @@ Both suites sign the admin in with a TOTP code, and Cognito refuses a code that 
 admin sign-in fails at the code step, wait 30 seconds and run that suite on its own.
 
 Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes its memberships in its
-last test; the lettings suite ends its tenancy (reason "Created in error") and archives its property, which removes the
-tenant membership. Its property, listing, application and tenancy rows stay in the dev database as synthetic history
-(address `<run id> E2E Street`). If a run is aborted, delete leftover users with
+last test; the lettings suite ends its tenancy (reason "Created in error"), which removes the tenant membership, and then
+archives its property. Its property, listing, application and tenancy rows stay in the dev database as synthetic history
+(address `<run id> E2E Street`). Two leftovers also stay after every lettings run: the invited landlord (`lettings-landlord`,
+shown as invited on the Team page, with its Cognito user deleted) and the applicant's user row and `applicant` membership.
+Remove the invited landlord on the Team page now and then, so real members stay easy to tell apart. If a run is aborted, delete leftover users with
 `aws cognito-idp admin-delete-user --user-pool-id "$E2E_USER_POOL_ID" --username <email>`, remove remaining members on the
 Team page, and end or archive leftover `E2E Street` tenancies and properties in the app. Test results and traces
 (`e2e/test-results`, `e2e/playwright-report`) can contain emails and screenshots, so do not share them.
@@ -387,7 +389,7 @@ here needs a manual deploy except `PpLocalDevAuth` (10.2).
 |---|---|
 | `PpData-dev` | Media bucket for listing photos (output `MediaBucketName`): private, all public access blocked, SSE-S3, TLS only, no versioning. `uploads/` objects expire after a day. CORS allows `POST` from `https://dev.<domain>` only. Its bucket policy lets CloudFront read `public/*` and nothing else |
 | `PpWeb-dev` | `/media/*` CloudFront behaviour reading the media bucket's `public/` prefix through origin access control (1-hour cache). The content security policy also allows the media bucket's own address, for photo uploads and staff previews |
-| `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (database access only) |
+| `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (the only group besides the API and migration ones allowed into Postgres; outbound is open because the task needs AWS APIs) |
 | `PpMonitoring-dev` | Alarm `pp-dev-purge-schedule-dropped` and EventBridge rule `pp-dev-purge-task-failed` (emails the alarm topic) |
 | `PpAuth-dev`, `PpLocalDevAuth` | Cognito self sign-up, with an emailed verification code |
 
@@ -397,13 +399,15 @@ here needs a manual deploy except `PpLocalDevAuth` (10.2).
 this order from `infra/` with the section 1 variables exported, because later stacks read values from earlier ones:
 
 1. `PpData-dev` (media bucket and its policy).
-2. `PpApp-dev` (settings, task role permissions, schedule group and the purge schedule).
-3. `PpWeb-dev` (the `/media/*` behaviour and the content security policy).
-4. `PpMonitoring-dev` (the purge alarm and failure rule).
-5. `PpAuth-dev` (self sign-up) and, by hand only, `PpLocalDevAuth` (10.2).
+2. `PpAuth-dev` (self sign-up). `PpApp-dev` reads the user pool from it, so it must come before `PpApp-dev`.
+3. `PpApp-dev` (settings, task role permissions, schedule group and the purge schedule).
+4. `PpWeb-dev` (the `/media/*` behaviour and the content security policy).
+5. `PpMonitoring-dev` (the purge alarm and failure rule).
+
+`PpLocalDevAuth` is separate and by hand only (10.2).
 
 ```bash
-npx cdk deploy PpData-dev PpApp-dev PpWeb-dev PpMonitoring-dev PpAuth-dev --require-approval broadening
+npx cdk deploy PpData-dev PpAuth-dev PpApp-dev PpWeb-dev PpMonitoring-dev --require-approval broadening
 ```
 
 Run database migrations before the API code that needs them (section 7, expand then contract). The bucket policy lives in
@@ -476,7 +480,7 @@ TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --
   --group manual-job \
   --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
   --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text)"
-aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
+until aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"; do :; done   # the waiter alone gives up after 10 minutes
 aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
   --query "tasks[0].containers[?name=='api'] | [0].exitCode" --output text   # expect 0
 aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "api/api/${TASK_ARN##*/}" \
@@ -492,8 +496,9 @@ the job container as unhealthy after about two minutes; ECS ignores that for one
 The purge runs every day at **03:00 Europe/London** (the schedule `pp-dev-purge-applications` in group `pp-dev-jobs`). It
 runs the command `python -m app.cli purge-applications` on the API task definition and erases applications that were
 rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` (180) days ago. The command has an overall time limit, so
-a hang exits non-zero instead of running on; a non-zero exit is what the failure alarm below reports. A failed or missed
-run is harmless because the next day's run erases everything that is due.
+a hang exits non-zero instead of running on; a non-zero exit is what the failure alarm below reports. The purge also
+removes the `applicant` membership of a lead who has no unerased application left, so that person disappears from the
+Team page.
 
 Two alerts cover failed runs, and both reach the alarm email:
 
@@ -512,6 +517,11 @@ data: the API grants an `applicant` membership only when the person submits an a
 - Cognito's built-in email sender is limited to **50 emails a day** per account, shared by sign-up codes, invites and
   password resets. Dev usage stays well under that; if it is ever reached, invites stop arriving until the next day.
   Moving to SES is a later change.
+- Outsiders can also use that quota, because the web client is public. If invites stop arriving, check the email limit
+  first. If an invite answers "This email can't be invited right now", look for an unconfirmed self sign-up with that
+  address (`aws cognito-idp admin-get-user --user-pool-id <id> --username <email>`, status UNCONFIRMED) and delete it
+  with `admin-delete-user`.
+- Before any environment other than dev enables self sign-up, put SES and Cognito threat protection or a WAF in front of it.
 - Watch the user count (`aws cognito-idp describe-user-pool --user-pool-id <id> --query UserPool.EstimatedNumberOfUsers`).
   To switch self sign-up off, set `self_sign_up_enabled=False` in `infra/pp_infra/auth.py` and merge it; a console change
   is drift that the next deploy reverts.

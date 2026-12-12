@@ -1,36 +1,29 @@
 import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "@/api/client";
-import { ApiError, unwrap } from "@/api/errors";
+import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { ROLE_LABELS } from "@/layout/nav";
 import { Button, Card, EmptyState, ListRow, useToast } from "@/ui";
 
 export function AccessChanged() {
-  const { me, refresh } = useAuth();
+  const { me, switchMembership, logout: signOut } = useAuth();
   const toast = useToast();
   const switchTo = useMutation({
-    mutationFn: async (membershipId: string) =>
-      unwrap(await api.POST("/api/v1/auth/switch-membership", { body: { membership_id: membershipId } })),
-    onSuccess: () => refresh(),
+    mutationFn: switchMembership,
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch role", "error"),
   });
   const navigate = useNavigate();
   const openApplications = useMutation({
-    mutationFn: async (membershipId: string) =>
-      unwrap(await api.POST("/api/v1/auth/switch-membership", { body: { membership_id: membershipId } })),
-    onSuccess: async () => {
-      navigate("/my-applications");
-      await refresh();
-    },
+    mutationFn: switchMembership,
+    onSuccess: () => navigate("/my-applications"),
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not open your applications", "error"),
   });
   const applicant = (me?.memberships ?? []).find((m) => m.role === "applicant");
   const logout = useMutation({
-    mutationFn: async () => unwrap(await api.POST("/api/v1/auth/logout")),
-    onSuccess: (data) => externalRedirect.go(data.logout_url),
+    mutationFn: signOut,
+    onSuccess: (logoutUrl) => externalRedirect.go(logoutUrl),
     onError: () => toast.show("Could not log out, please try again", "error"),
   });
   const heading = useRef<HTMLHeadingElement>(null);

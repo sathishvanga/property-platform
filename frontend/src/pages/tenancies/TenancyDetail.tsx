@@ -1,7 +1,8 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import type { components } from "@/api/schema";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatRent } from "@/lib/format";
+import { roleGroup } from "@/layout/nav";
 import { END_REASON_LABELS, JURISDICTION_LABELS, label } from "@/lib/labels";
 import { Badge, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
@@ -13,7 +14,8 @@ type TenancyOut = components["schemas"]["TenancyOut"];
 
 export function TenancyDetail() {
   const { tenancyId = "" } = useParams();
-  const { can } = useAuth();
+  const { can, role } = useAuth();
+  if (roleGroup(role) === "tenant") return <Navigate to="/tenancy" replace />;
   if (!can("tenancies.view")) return <Forbidden />;
   return <TenancyDetailBody tenancyId={tenancyId} />;
 }
@@ -47,9 +49,10 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
   if (query.isPending) return <Spinner />;
   if (query.isError) return <LoadError error={query.error} thing="tenancy" />;
   const t = query.data;
+  const addressParts = t.property_address.split(", ");
   return (
     <div className="space-y-4">
-      <PageHeader back={`/properties/${t.property_id}`} title={t.property_address} subtitle={termText(t, formatDate)} />
+      <PageHeader back={`/properties/${t.property_id}`} title={addressParts[0]} subtitle={[addressParts.slice(1).join(", "), termText(t, formatDate)].filter(Boolean).join(" · ")} />
       <StatusBadge status={t.status} />
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Tenancy details">

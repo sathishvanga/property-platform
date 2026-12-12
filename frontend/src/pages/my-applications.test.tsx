@@ -73,3 +73,23 @@ test("a signed-in user with no memberships is told how to continue", async () =>
   expect(screen.getByText(/open that link again to continue/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "My applications" })).toBeNull();
 });
+
+test("staff who open /my-applications are sent to the agency list", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff"))),
+    http.get("*/api/v1/applications", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-applications" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "My applications" })).toBeNull();
+});
+
+test("applicants who open an agency application URL are sent to My applications", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant"))),
+    http.get("*/api/v1/applications", () => HttpResponse.json({ items: MINE, next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
+  expect(await screen.findByRole("heading", { level: 1, name: "My applications" })).toBeInTheDocument();
+});

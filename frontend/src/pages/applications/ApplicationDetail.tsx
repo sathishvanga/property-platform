@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Navigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { roleGroup } from "@/layout/nav";
 import { formatDate, formatMoney } from "@/lib/format";
 import { EMPLOYMENT_STATUS_LABELS, PERSON_KIND_LABELS, label } from "@/lib/labels";
 import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
@@ -19,7 +20,8 @@ const OPEN = new Set(["submitted", "under_review"]);
 
 export function ApplicationDetail() {
   const { applicationId = "" } = useParams();
-  const { can } = useAuth();
+  const { can, role } = useAuth();
+  if (roleGroup(role) === "applicant") return <Navigate to="/my-applications" replace />;
   if (!can("applications.view")) return <Forbidden />;
   return <ApplicationDetailBody applicationId={applicationId} />;
 }

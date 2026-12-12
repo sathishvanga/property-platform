@@ -1,5 +1,5 @@
 import type { FieldErrors } from "@/api/errors";
-import { poundsToPence } from "@/lib/format";
+import { MAX_RENT_PENCE, poundsToPence } from "@/lib/format";
 import { RENT_FREQUENCY_LABELS, toOptions } from "@/lib/labels";
 import { DateField, SelectField, TextField } from "@/ui";
 
@@ -18,7 +18,7 @@ export function validateTerms(v: TermsValues): FieldErrors {
   if (!v.start_date) errors.start_date = "Choose a start date";
   if (v.end_date && v.start_date && v.end_date <= v.start_date) errors.end_date = "The end date must be after the start date";
   const pence = poundsToPence(v.rent);
-  if (pence === null || pence <= 0) errors.rent_pence = "Enter the rent in pounds, like 1850";
+  if (pence === null || pence <= 0 || pence > MAX_RENT_PENCE) errors.rent_pence = "Enter the rent in pounds, like 1850";
   return { ...errors, ...validateNotice(v.notice_period_days) };
 }
 

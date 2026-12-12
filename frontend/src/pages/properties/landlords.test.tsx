@@ -177,7 +177,7 @@ test("removing a landlord sends the request and confirms", async () => {
   server.use(
     http.delete("*/api/v1/properties/p-riverside/landlords/:userId", ({ params }) => {
       removed = String(params.userId);
-      return HttpResponse.json(propertyFixture());
+      return new HttpResponse(null, { status: 204 });
     }),
   );
   renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
@@ -194,7 +194,7 @@ test("cancelling the remove and archive dialogs sends no request", async () => {
   server.use(
     http.delete("*/api/v1/properties/p-riverside/landlords/:userId", () => {
       calls += 1;
-      return HttpResponse.json(propertyFixture());
+      return new HttpResponse(null, { status: 204 });
     }),
     http.post("*/api/v1/properties/p-riverside/archive", () => {
       calls += 1;

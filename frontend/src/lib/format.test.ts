@@ -34,7 +34,7 @@ test.each([
   expect(poundsToPence(input)).toBe(pence);
 });
 
-test.each(["", "abc", "1.234", "-5", "1e3", "12.", "1234567890"])("poundsToPence rejects %s", (input) => {
+test.each(["", "abc", "1 85", "185 50", "1.234", "-5", "1e3", "12.", "1234567890"])("poundsToPence rejects %s", (input) => {
   expect(poundsToPence(input)).toBeNull();
 });
 

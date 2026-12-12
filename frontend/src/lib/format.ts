@@ -36,8 +36,13 @@ export function formatDate(iso: string): string {
   return `${String(day).padStart(2, "0")} ${MONTHS[month - 1]} ${year}`;
 }
 
+/** Same ceilings as the API: rent per period £1,000,000, yearly income £100m. */
+export const MAX_RENT_PENCE = 100_000_000;
+export const MAX_INCOME_PENCE = 10_000_000_000;
+
 export function poundsToPence(input: string): number | null {
-  const stripped = input.replace(/[£\s]/g, "");
+  const stripped = input.trim().replace(/^£\s*/, "");
+  if (/\s/.test(stripped)) return null;
   const [whole, ...fraction] = stripped.split(".");
   if (whole.includes(",") && !GROUPED.test(whole)) return null;
   const match = POUNDS.exec([whole.replace(/,/g, ""), ...fraction].join("."));

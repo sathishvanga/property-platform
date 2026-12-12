@@ -112,3 +112,33 @@ test("verify error is linked to the code input and cleared on edit", async () =>
   expect(screen.queryByRole("alert")).toBeNull();
   expect(input).not.toHaveAttribute("aria-invalid", "true");
 });
+
+test("switching role drops cached data from the previous role", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(TWO)),
+    http.post("*/api/v1/auth/switch-membership", () => new HttpResponse(null, { status: 204 })),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/profile" });
+  await screen.findByText("emma.carter@example.test");
+  queryClient.setQueryData(["properties", { q: "" }], { items: [{ id: "agency-a-property" }] });
+  queryClient.setQueryData(["property", "p1"], { id: "p1" });
+  await userEvent.click(screen.getByRole("button", { name: /Tenant.*Riverside Lettings/ }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Now viewing as Tenant");
+  expect(queryClient.getQueryData(["properties", { q: "" }])).toBeUndefined();
+  expect(queryClient.getQueryData(["property", "p1"])).toBeUndefined();
+  expect(queryClient.getQueryData(["me"])).toBeDefined();
+});
+
+test("logging out drops all cached data", async () => {
+  const go = vi.spyOn(externalRedirect, "go").mockImplementation(() => {});
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(TWO)),
+    http.post("*/api/v1/auth/logout", () => HttpResponse.json({ logout_url: "https://auth.test/logout" })),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/profile" });
+  await screen.findByText("emma.carter@example.test");
+  queryClient.setQueryData(["tenancies", {}], { items: [] });
+  await userEvent.click(await screen.findByRole("button", { name: "Log out" }));
+  await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout"));
+  expect(queryClient.getQueryData(["tenancies", {}])).toBeUndefined();
+});

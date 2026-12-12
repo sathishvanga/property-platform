@@ -1,23 +1,20 @@
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { api } from "@/api/client";
-import { ApiError, unwrap } from "@/api/errors";
+import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { ROLE_LABELS } from "@/layout/nav";
 import { Button, Card, KeyValue, ListRow, useToast } from "@/ui";
 
 export function Profile() {
-  const { me, activeMembership, refresh, can } = useAuth();
+  const { me, activeMembership, switchMembership, logout: signOut, can } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
   const switchTo = useMutation({
-    mutationFn: async (membershipId: string) =>
-      unwrap(await api.POST("/api/v1/auth/switch-membership", { body: { membership_id: membershipId } })),
+    mutationFn: switchMembership,
     onSuccess: async (_d, membershipId) => {
       const role = me?.memberships.find((m) => m.id === membershipId)?.role ?? "";
-      await refresh();
       toast.show(`Now viewing as ${ROLE_LABELS[role] ?? role}`);
       navigate("/home");
     },
@@ -25,8 +22,8 @@ export function Profile() {
   });
 
   const logout = useMutation({
-    mutationFn: async () => unwrap(await api.POST("/api/v1/auth/logout")),
-    onSuccess: (data) => externalRedirect.go(data.logout_url),
+    mutationFn: signOut,
+    onSuccess: (logoutUrl) => externalRedirect.go(logoutUrl),
     onError: () => toast.show("Could not log out, please try again", "error"),
   });
 

@@ -7,7 +7,7 @@ import { ToastProvider } from "@/ui";
 
 export function renderWithProviders(ui: ReactElement, { route = "/" }: { route?: string } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(
+  const result = render(
     <QueryClientProvider client={client}>
       <ToastProvider>
         <AuthProvider>
@@ -16,4 +16,5 @@ export function renderWithProviders(ui: ReactElement, { route = "/" }: { route?:
       </ToastProvider>
     </QueryClientProvider>,
   );
+  return { ...result, queryClient: client };
 }

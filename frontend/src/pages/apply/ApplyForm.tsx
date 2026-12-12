@@ -4,7 +4,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
-import { poundsToPence, todayIso } from "@/lib/format";
+import { MAX_INCOME_PENCE, poundsToPence, todayIso } from "@/lib/format";
 import { EMPLOYMENT_STATUS_LABELS, toOptions } from "@/lib/labels";
 import { isEmail } from "@/lib/validation";
 import { Button, Card, CheckboxField, DateField, FormError, SelectField, TextArea, TextField, useFocusFirstError } from "@/ui";
@@ -26,7 +26,7 @@ export type ApplyValues = {
 };
 
 export const MAX_PEOPLE = 10;
-const EMPLOYMENT_OPTIONS = toOptions(EMPLOYMENT_STATUS_LABELS);
+const EMPLOYMENT_OPTIONS = [{ value: "", label: "Choose" }, ...toOptions(EMPLOYMENT_STATUS_LABELS)];
 const CHILDREN = /^\d{1,2}$/;
 let keyCounter = 0;
 const nextKey = () => `p${(keyCounter += 1)}`;
@@ -34,7 +34,7 @@ const nextKey = () => `p${(keyCounter += 1)}`;
 function incomeError(value: string): string | null {
   if (!value.trim()) return null;
   const pence = poundsToPence(value);
-  return pence === null ? "Enter an amount in pounds, like 32000" : null;
+  return pence === null || pence > MAX_INCOME_PENCE ? "Enter an amount in pounds, like 32000" : null;
 }
 
 export function validateApplication(v: ApplyValues, ctx: { today: string; myEmail: string }): FieldErrors {
@@ -44,6 +44,7 @@ export function validateApplication(v: ApplyValues, ctx: { today: string; myEmai
   if (!CHILDREN.test(v.children) || Number(v.children) > 20) errors.children_count = "Enter a number from 0 to 20";
   if (v.hasPets && !v.petsDetail.trim()) errors.pets_detail = "Tell us what pets you have";
   if (!v.lead.fullName.trim()) errors["lead.full_name"] = "Enter your full name";
+  if (!v.lead.employment) errors["lead.employment_status"] = "Choose your employment status";
   const leadIncome = incomeError(v.lead.income);
   if (leadIncome) errors["lead.annual_income_pence"] = leadIncome;
 
@@ -56,6 +57,7 @@ export function validateApplication(v: ApplyValues, ctx: { today: string; myEmai
   };
   v.joint.forEach((j, i) => {
     if (!j.fullName.trim()) errors[`joint_applicants.${i}.full_name`] = "Enter their full name";
+    if (!j.employment) errors[`joint_applicants.${i}.employment_status`] = "Choose their employment status";
     if (!isEmail(j.email)) errors[`joint_applicants.${i}.email`] = "Enter a valid email address, like name@example.com";
     else checkEmail(j.email, `joint_applicants.${i}.email`);
     const income = incomeError(j.income);
@@ -100,7 +102,7 @@ export function ApplyForm({ slug, onSubmitted }: { slug: string; onSubmitted: ()
     hasPets: false,
     petsDetail: "",
     message: "",
-    lead: { fullName: me?.user.full_name ?? "", employment: "employed", income: "" },
+    lead: { fullName: me?.user.full_name ?? "", employment: "", income: "" },
     joint: [],
     occupiers: [],
   }));
@@ -202,7 +204,7 @@ export function ApplyForm({ slug, onSubmitted }: { slug: string; onSubmitted: ()
           ))}
         </div>
         <div className="mt-3 flex flex-col gap-2 md:flex-row">
-          <Button type="button" variant="secondary" disabled={full} onClick={() => patch({ joint: [...values.joint, { key: nextKey(), fullName: "", email: "", employment: "employed", income: "" }] })}>
+          <Button type="button" variant="secondary" disabled={full} onClick={() => patch({ joint: [...values.joint, { key: nextKey(), fullName: "", email: "", employment: "", income: "" }] })}>
             Add a joint applicant
           </Button>
           <Button type="button" variant="secondary" disabled={full} onClick={() => patch({ occupiers: [...values.occupiers, { key: nextKey(), fullName: "", email: "" }] })}>

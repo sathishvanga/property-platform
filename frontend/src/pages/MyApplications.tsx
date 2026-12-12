@@ -3,7 +3,9 @@ import { useId, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { roleGroup } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button, Card, Dialog, EmptyState, PageHeader, Spinner, StatusBadge, useToast } from "@/ui";
@@ -13,7 +15,8 @@ type ApplicationListItem = components["schemas"]["ApplicationListItem"];
 const OPEN = new Set(["submitted", "under_review"]);
 
 export function MyApplications() {
-  const { can } = useAuth();
+  const { can, role } = useAuth();
+  if (roleGroup(role) !== "applicant") return <Navigate to="/applications" replace />;
   if (!can("applications.view")) return <Forbidden />;
   return <MyApplicationsBody canWithdraw={can("applications.apply")} />;
 }

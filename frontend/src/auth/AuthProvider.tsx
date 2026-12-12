@@ -9,6 +9,10 @@ type AuthApi = {
   error: boolean;
   retry: () => void;
   refresh: () => Promise<void>;
+  /** Switch role or agency. Drops every cached query except "me" so the old view never shows. */
+  switchMembership: (membershipId: string) => Promise<void>;
+  /** End the session and forget all cached data. Resolves to the identity provider's logout URL. */
+  logout: () => Promise<string>;
   activeMembership: Membership | null;
   role: string | null;
   can: (permission: string) => boolean;
@@ -39,6 +43,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       error: query.isError,
       retry: () => void refetch(),
       refresh: () => queryClient.invalidateQueries({ queryKey: ME_KEY }),
+      switchMembership: async (membershipId) => {
+        unwrap(await api.POST("/api/v1/auth/switch-membership", { body: { membership_id: membershipId } }));
+        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
+        await queryClient.invalidateQueries({ queryKey: ME_KEY });
+      },
+      logout: async () => {
+        const { logout_url } = unwrap(await api.POST("/api/v1/auth/logout"));
+        queryClient.clear();
+        return logout_url;
+      },
       activeMembership,
       role: activeMembership?.role ?? null,
       can: (permission) => me?.permissions.includes(permission) ?? false,

@@ -79,7 +79,7 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
 }
 
 function Submitted({ listing }: { listing: PublicListingOut }) {
-  const { me, refresh } = useAuth();
+  const { me, switchMembership } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -91,8 +91,7 @@ function Submitted({ listing }: { listing: PublicListingOut }) {
         memberships.find((m) => m.role === "applicant" && m.agency_name === listing.agency.name) ??
         memberships.find((m) => m.role === "applicant");
       if (target && me?.active_membership_id !== target.id) {
-        unwrap(await api.POST("/api/v1/auth/switch-membership", { body: { membership_id: target.id } }));
-        await refresh();
+        await switchMembership(target.id);
       }
     },
     onSuccess: () => navigate("/my-applications"),

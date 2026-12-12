@@ -39,7 +39,8 @@ test("agency sees the prototype applications list with filters", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
   const amelia = await screen.findByRole("link", { name: /Amelia Grant/ });
   expect(amelia).toHaveAttribute("href", "/applications/a-amelia");
-  expect(within(amelia).getByText("15 Alder Court, London E14 9XY · applied 27 Nov 2026")).toBeInTheDocument();
+  expect(within(amelia).getByText("15 Alder Court, London E14 9XY")).toBeInTheDocument();
+  expect(within(amelia).getByText("Applied 27 Nov 2026")).toBeInTheDocument();
   expect(within(amelia).getByText("Awaiting review")).toBeInTheDocument();
   expect(within(screen.getByRole("link", { name: /Noah Bennett/ })).getByText("Under review")).toBeInTheDocument();
   expect(screen.getByText("Agency approval applies only where the landlord has delegated it.")).toBeInTheDocument();
@@ -125,6 +126,48 @@ test("agency records a check result", async () => {
   expect(within(lead).getByText("Follow up by 01 Jun 2027")).toBeInTheDocument();
 });
 
+test("filtering by a property missing from the options still names it", async () => {
+  signIn("agency_admin");
+  listReturns();
+  renderWithProviders(<AppRoutes />, { route: "/applications?property_id=p-archived" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Applications" })).toBeInTheDocument();
+  await screen.findByRole("link", { name: /Amelia Grant/ });
+  expect(screen.getByLabelText("Property")).toHaveValue("p-archived");
+  expect(screen.getByText("15 Alder Court, London E14 9XY", { selector: "p" })).toBeInTheDocument();
+});
+
+test("a failed load-more keeps the loaded applications on screen", async () => {
+  signIn("agency_admin");
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/applications", () => {
+      calls += 1;
+      if (calls === 1) return HttpResponse.json({ items: APPLICATION_LIST, next_cursor: "c2" });
+      return HttpResponse.json({ type: "x", title: "Server error", status: 500 }, { status: 500 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/applications" });
+  await screen.findByRole("link", { name: /Amelia Grant/ });
+  await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't load more applications");
+  expect(screen.getByRole("link", { name: /Amelia Grant/ })).toBeInTheDocument();
+});
+
+test("a check result must be chosen: saving with no choice sends nothing", async () => {
+  signIn("agency_staff");
+  detailReturns(applicationFixture());
+  let puts = 0;
+  server.use(http.put("*/api/v1/applications/a-amelia/people/:personId/checks/:key", () => { puts += 1; return HttpResponse.json(checkFixture("right_to_rent")); }));
+  renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
+  await userEvent.click(await screen.findByRole("button", { name: "Record Right to Rent result for Amelia Grant" }));
+  const dialog = screen.getByRole("dialog", { name: "Right to Rent: Amelia Grant" });
+  expect(within(dialog).getByLabelText("Result")).toHaveValue("");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save result" }));
+  expect(within(dialog).getByLabelText("Result")).toHaveAccessibleDescription("Choose a result");
+  expect(within(dialog).getByLabelText("Result")).toHaveFocus();
+  expect(puts).toBe(0);
+});
+
 test("approve creates a draft tenancy and links to it", async () => {
   signIn("agency_admin");
   const state = detailReturns(applicationFixture({ status: "under_review" }));
@@ -149,6 +192,7 @@ test("approve creates a draft tenancy and links to it", async () => {
   expect(await screen.findByRole("link", { name: "View draft tenancy" })).toHaveAttribute("href", "/tenancies/t-new");
   expect(screen.getByText("Approved")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
 });
 
 test("approve refusals are shown in the dialog", async () => {

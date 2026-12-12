@@ -6,6 +6,7 @@ import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate } from "@/lib/format";
+import { focusPageHeading } from "@/pages/properties/focus";
 import { Button, Card, Dialog, KeyValue, TextArea, useFocusFirstError, useToast } from "@/ui";
 
 type ApplicationOut = components["schemas"]["ApplicationOut"];
@@ -35,6 +36,7 @@ export function DecisionPanel({ application }: { application: ApplicationOut }) 
       setDialog(null);
       await refresh();
       toast.show("Application approved. A draft tenancy has been created.");
+      focusPageHeading();
     },
   });
 
@@ -52,6 +54,7 @@ export function DecisionPanel({ application }: { application: ApplicationOut }) 
       setReason("");
       await refresh();
       toast.show("Application rejected");
+      focusPageHeading();
     },
     onError: () => setAttempt((a) => a + 1),
   });
