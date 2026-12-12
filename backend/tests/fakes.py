@@ -15,11 +15,16 @@ class FakeIdentityProvider:
         self.invites_resent: list[str] = []
         self.totp_subs: set[str] = set()  # users (by sub) with TOTP enabled and preferred
         self.valid_code = "123456"
+        # Existing-user attribute overrides: email -> (stored email, email_verified).
+        self.existing_attrs: dict[str, tuple[str, bool]] = {}
 
     async def create_user(self, email: str, full_name: str) -> CreatedUser:
         key = email.lower()
         if key in self.users:
-            return CreatedUser(sub=self.users[key], existed=True)
+            stored, verified = self.existing_attrs.get(key, (key, True))
+            return CreatedUser(
+                sub=self.users[key], existed=True, email=stored, email_verified=verified
+            )
         self.users[key] = f"sub-{uuid.uuid4()}"
         return CreatedUser(sub=self.users[key], existed=False)
 

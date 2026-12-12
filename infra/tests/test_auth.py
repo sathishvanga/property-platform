@@ -72,8 +72,28 @@ def test_hosted_ui_branding_attached_to_client_after_domain() -> None:
     assert set(domains) <= set(attachment["DependsOn"])
 
 
-def test_client_cannot_write_email_attributes() -> None:
+def test_client_write_attributes_limited_to_name() -> None:
+    # Only narrows optional attributes; email is required so it is protected by keep_original.
     clients = build().find_resources("AWS::Cognito::UserPoolClient")
-    write = next(iter(clients.values()))["Properties"]["WriteAttributes"]
-    assert write == ["name"]
-    assert "email" not in write and "email_verified" not in write
+    assert next(iter(clients.values()))["Properties"]["WriteAttributes"] == ["name"]
+
+
+def test_email_change_requires_verification_before_update() -> None:
+    build().has_resource_properties(
+        "AWS::Cognito::UserPool",
+        {
+            "UserAttributeUpdateSettings": {"AttributesRequireVerificationBeforeUpdate": ["email"]},
+            "AutoVerifiedAttributes": ["email"],
+        },
+    )
+
+
+def test_hosted_ui_css_uses_only_documented_properties() -> None:
+    css = next(iter(build().find_resources("AWS::Cognito::UserPoolUICustomizationAttachment").values()))[
+        "Properties"
+    ]["CSS"]
+    for banned in ("font-family", "border-radius"):
+        assert banned not in css
+    for line in css.splitlines():
+        if line.startswith((".inputField-customizable {", ".submitButton-customizable {")):
+            assert "border-color" not in line

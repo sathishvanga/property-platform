@@ -97,8 +97,11 @@ async def callback(
     try:
         response = await _finish_callback(request, code, state, error, store, db)
     except Exception as exc:  # the binding cookie must go on every outcome, including crashes
-        await db.rollback()
-        log.error("login failed", extra={"fields": {"reason": type(exc).__name__}})
+        log.error("login crashed", exc_info=exc)  # the formatter scrubs exception text
+        try:
+            await db.rollback()
+        except Exception:
+            log.error("rollback failed after login crash", exc_info=True)
         response = _app_redirect(settings, "/?login_error=failed")
     response.delete_cookie(
         settings.oauth_cookie_name,

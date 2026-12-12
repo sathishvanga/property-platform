@@ -155,6 +155,19 @@ async def invite_member(
     email = email.strip().lower()
     async with _idp_errors():
         created = await idp.create_user(email, full_name)
+    if created.existed and not (created.email_verified and created.email.lower() == email):
+        # Never attach an agency invite to an identity whose provider email is unverified or
+        # differs from the invited address.
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="member.invite",
+            outcome="denied",
+            metadata={"reason": "existing_identity_email_mismatch"},
+        )
+        await ctx.db.commit()
+        raise Conflict("This email can't be invited right now")
     user = await repo.find_or_create_user(
         ctx.db, sub=created.sub, email=email, full_name=full_name, email_verified=True
     )

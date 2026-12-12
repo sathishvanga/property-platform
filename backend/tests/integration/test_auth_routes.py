@@ -292,10 +292,13 @@ async def test_login_with_unverified_email_of_existing_user_is_refused_and_audit
     agency = await create_agency(migrator_engine)
     victim = await create_user(migrator_engine, sub=victim_sub, email=email, full_name="Victim")
     await create_membership(migrator_engine, agency, victim, "agency_admin")
+    async with migrator_engine.connect() as conn:
+        started = (await conn.execute(text("SELECT clock_timestamp()"))).scalar_one()
     r = await client.get("/api/v1/auth/login")
     q = parse_qs(urlparse(r.headers["location"]).query)
+    attacker_sub = f"sub-{uuid.uuid4()}"
     code = cognito.authorize(
-        nonce=q["nonce"][0], sub=f"sub-{uuid.uuid4()}", email=email, email_verified=False
+        nonce=q["nonce"][0], sub=attacker_sub, email=email, email_verified=False
     )
     r = await client.get("/api/v1/auth/callback", params={"code": code, "state": q["state"][0]})
     assert r.headers["location"] == "http://test/?login_error=failed"
@@ -308,11 +311,13 @@ async def test_login_with_unverified_email_of_existing_user_is_refused_and_audit
             await conn.execute(
                 text(
                     "SELECT count(*) FROM audit_log WHERE action = 'auth.login' AND outcome = "
-                    "'denied' AND metadata->>'reason' = 'email_unverified_conflict'"
-                )
+                    "'denied' AND metadata->>'reason' = 'email_unverified_conflict' "
+                    "AND created_at >= :t"
+                ),
+                {"t": started},
             )
         ).scalar_one()
-    assert sub_now == victim_sub and denied >= 1
+    assert sub_now == victim_sub and denied == 1
 
 
 async def test_binding_cookie_cleared_even_when_callback_crashes(
@@ -332,6 +337,37 @@ async def test_binding_cookie_cleared_even_when_callback_crashes(
     cookies = r.headers.get_list("set-cookie")
     assert any(c.startswith("oauth=") and "Max-Age=0" in c for c in cookies)
     assert not any(c.startswith("session=") for c in cookies)
+
+
+async def test_cookie_cleared_even_when_rollback_also_fails(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    code, state = await _prepared_login(client, cognito, migrator_engine)
+
+    async def crash(*_: object, **__: object) -> None:
+        raise RuntimeError("unexpected")
+
+    original = AsyncSession.rollback
+    calls = [0]
+
+    async def bad_rollback(self: AsyncSession) -> None:
+        calls[0] += 1
+        if calls[0] == 1:  # the handler's call; later teardown calls must still work
+            raise RuntimeError("rollback broke")
+        await original(self)
+
+    monkeypatch.setattr("app.auth.router.finish_login", crash)
+    monkeypatch.setattr(AsyncSession, "rollback", bad_rollback)
+    r = await client.get("/api/v1/auth/callback", params={"code": code, "state": state})
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    assert any(
+        c.startswith("oauth=") and "Max-Age=0" in c for c in r.headers.get_list("set-cookie")
+    )
 
 
 async def test_secure_binding_cookie_uses_host_prefix(

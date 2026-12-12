@@ -14,6 +14,9 @@ TOTP = "SOFTWARE_TOKEN_MFA"
 class CreatedUser:
     sub: str
     existed: bool
+    # What the provider holds for an already-existing user (invited values for a new one).
+    email: str = ""
+    email_verified: bool = True
 
 
 class IdentityProvider(Protocol):
@@ -22,6 +25,10 @@ class IdentityProvider(Protocol):
     async def totp_enabled(self, access_token: str) -> bool: ...
     async def start_totp(self, access_token: str) -> str: ...
     async def verify_totp(self, access_token: str, code: str) -> bool: ...
+
+
+def _attr(attributes: list[dict[str, str]], name: str) -> str:
+    return next((a["Value"] for a in attributes if a["Name"] == name), "")
 
 
 def _sub(attributes: list[dict[str, str]]) -> str:
@@ -50,12 +57,18 @@ class CognitoIdentityProvider:
                 ],
                 DesiredDeliveryMediums=["EMAIL"],
             )
-            return CreatedUser(sub=_sub(r["User"]["Attributes"]), existed=False)
+            return CreatedUser(sub=_sub(r["User"]["Attributes"]), existed=False, email=email)
         except ClientError as exc:
             if exc.response["Error"]["Code"] != "UsernameExistsException":
                 raise
         r = await self._call("admin_get_user", UserPoolId=self._pool, Username=email)
-        return CreatedUser(sub=_sub(r["UserAttributes"]), existed=True)
+        attrs = r["UserAttributes"]
+        return CreatedUser(
+            sub=_sub(attrs),
+            existed=True,
+            email=_attr(attrs, "email"),
+            email_verified=_attr(attrs, "email_verified").lower() == "true",
+        )
 
     async def resend_invite(self, email: str) -> None:
         await self._call(

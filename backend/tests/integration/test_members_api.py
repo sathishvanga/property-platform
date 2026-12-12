@@ -289,3 +289,55 @@ async def test_reinvite_after_cognito_user_deleted_relinks_instead_of_500(
     assert row[0] == old_id
     assert row[1] == idp.users[email] and not row[1].startswith("old-")
     assert row[2] == "Gone Person"
+
+
+async def test_invite_existing_identity_with_matching_verified_email_succeeds(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    email = f"exists-{uuid.uuid4().hex[:8]}@example.com"
+    idp.users[email] = f"sub-{uuid.uuid4()}"
+    r = await _invite(client, admin["csrf"], email.upper(), "Typed")
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize(
+    "stored,verified",
+    [("other@example.com", True), ("{email}", False)],
+    ids=["mismatch", "unverified"],
+)
+async def test_invite_existing_identity_refused_when_email_unverified_or_different(
+    stored: str,
+    verified: bool,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    from sqlalchemy import text
+
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    email = f"exists-{uuid.uuid4().hex[:8]}@example.com"
+    idp.users[email] = f"sub-{uuid.uuid4()}"
+    idp.existing_attrs[email] = (stored.format(email=email), verified)
+    r = await _invite(client, admin["csrf"], email, "Typed")
+    assert r.status_code == 409 and r.json()["type"] == "conflict"
+    assert r.json()["detail"] == "This email can't be invited right now"
+    async with migrator_engine.connect() as conn:
+        n_users = (
+            await conn.execute(text("SELECT count(*) FROM users WHERE email = :e"), {"e": email})
+        ).scalar_one()
+        denied = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM audit_log WHERE agency_id = :a "
+                    "AND action = 'member.invite' AND outcome = 'denied' "
+                    "AND metadata->>'reason' = 'existing_identity_email_mismatch'"
+                ),
+                {"a": admin["agency"]},
+            )
+        ).scalar_one()
+    assert n_users == 0 and denied == 1
