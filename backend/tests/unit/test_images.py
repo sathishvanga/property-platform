@@ -5,7 +5,16 @@ from PIL import Image
 
 from app.core import images
 from app.core.images import InvalidImage, process_image
-from tests.image_factory import has_gps, image_bytes, jpeg_with_gps_and_orientation
+from tests.image_factory import (
+    PNG_TEXT_MARKER,
+    XMP_MARKER,
+    has_gps,
+    image_bytes,
+    jpeg_with_gps_and_orientation,
+    jpeg_with_icc_and_xmp,
+    mpo_bytes,
+    png_with_text,
+)
 
 
 def _open(data: bytes) -> Image.Image:
@@ -87,3 +96,44 @@ def test_animated_images_rejected() -> None:
     frames[0].save(out, format="WEBP", save_all=True, append_images=frames[1:])
     with pytest.raises(InvalidImage, match="Animated"):
         process_image(out.getvalue())
+
+
+def test_mpo_jpeg_is_accepted_as_single_primary_image() -> None:
+    src = mpo_bytes(80, 60)
+    with Image.open(BytesIO(src)) as probe:
+        assert probe.format == "MPO" and getattr(probe, "n_frames", 1) == 2
+    result = process_image(src)
+    assert (result.width, result.height) == (80, 60)
+    assert _open(result.large).format == "WEBP"
+
+
+def test_xmp_icc_and_png_text_markers_never_reach_outputs() -> None:
+    for src, marker in (
+        (jpeg_with_icc_and_xmp(), XMP_MARKER),
+        (jpeg_with_icc_and_xmp(), b"acsp"),  # ICC profile signature
+        (png_with_text(), PNG_TEXT_MARKER.encode()),
+    ):
+        assert marker in src  # the fixture really carries it
+        result = process_image(src)
+        for out in (result.large, result.thumb):
+            assert marker not in out
+            im = _open(out)
+            assert "icc_profile" not in im.info and "xmp" not in im.info
+
+
+def test_icc_profile_is_converted_to_srgb_before_stripping(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from PIL import ImageCms
+
+    calls: list[object] = []
+    real = ImageCms.profileToProfile
+
+    def spy(*args: object, **kwargs: object) -> object:
+        calls.append(args)
+        return real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(ImageCms, "profileToProfile", spy)
+    result = process_image(jpeg_with_icc_and_xmp())
+    assert len(calls) == 1
+    assert "icc_profile" not in _open(result.large).info

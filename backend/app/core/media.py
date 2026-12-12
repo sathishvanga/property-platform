@@ -24,6 +24,10 @@ class PresignedPost:
     fields: dict[str, str]
 
 
+class MediaTooLarge(Exception):
+    """The stored object is larger than the caller allows; it was not read."""
+
+
 class MediaNotFound(Exception):
     """The object does not exist (e.g. the browser never finished the upload).
 
@@ -31,6 +35,7 @@ class MediaNotFound(Exception):
     instead of 404 NoSuchKey; both mean "not there" to callers."""
 
 
+MAX_GET_BYTES = 10 * 1024 * 1024  # same as the upload limit (images.MAX_UPLOAD_BYTES)
 _MISSING_CODES = frozenset({"NoSuchKey", "404", "AccessDenied", "403"})
 
 
@@ -39,7 +44,7 @@ class MediaStore(Protocol):
         self, key: str, *, max_bytes: int, content_types: tuple[str, ...], expires: int = 300
     ) -> PresignedPost: ...
     def presign_get(self, key: str, *, expires: int = 300) -> str: ...
-    async def get(self, key: str) -> bytes: ...
+    async def get(self, key: str, *, max_bytes: int = MAX_GET_BYTES) -> bytes: ...
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
     async def copy(self, src: str, dst: str) -> None: ...
     async def delete(self, key: str) -> None: ...
@@ -56,6 +61,10 @@ def _content_type_condition(content_types: tuple[str, ...]) -> list[str]:
     if not prefix:
         raise ValueError("content types share no common prefix")
     return ["starts-with", "$Content-Type", prefix]
+
+
+def _response_type(key: str) -> str:
+    return "image/webp" if key.startswith(("private/", "public/")) else "application/octet-stream"
 
 
 def s3_client_kwargs(settings: Settings) -> dict[str, Any]:
@@ -101,11 +110,19 @@ class S3MediaStore:
     def presign_get(self, key: str, *, expires: int = 300) -> str:
         return str(
             self._client.generate_presigned_url(
-                "get_object", Params={"Bucket": self._bucket, "Key": key}, ExpiresIn=expires
+                "get_object",
+                Params={
+                    "Bucket": self._bucket,
+                    "Key": key,
+                    # Never serve a stored Content-Type: processed output is always WebP and
+                    # anything else (an unprocessed upload) is an opaque download.
+                    "ResponseContentType": _response_type(key),
+                },
+                ExpiresIn=expires,
             )
         )
 
-    async def get(self, key: str) -> bytes:
+    async def get(self, key: str, *, max_bytes: int = MAX_GET_BYTES) -> bytes:
         def _read() -> bytes:
             try:
                 obj = self._client.get_object(Bucket=self._bucket, Key=key)
@@ -113,6 +130,9 @@ class S3MediaStore:
                 if exc.response.get("Error", {}).get("Code") in _MISSING_CODES:
                     raise MediaNotFound(key) from exc
                 raise
+            if int(obj.get("ContentLength", 0)) > max_bytes:
+                obj["Body"].close()
+                raise MediaTooLarge(key)
             data: bytes = obj["Body"].read()
             return data
 

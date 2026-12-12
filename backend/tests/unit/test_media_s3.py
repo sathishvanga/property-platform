@@ -10,7 +10,7 @@ from botocore.stub import Stubber
 from moto import mock_aws
 
 from app.core.config import Settings
-from app.core.media import MediaNotFound, S3MediaStore, s3_client_kwargs
+from app.core.media import MediaNotFound, MediaTooLarge, S3MediaStore, s3_client_kwargs
 
 BUCKET = "unit-media"
 
@@ -126,3 +126,16 @@ def test_local_endpoint_uses_path_style() -> None:
     )
     post = store.presign_post("uploads/a/p", max_bytes=10, content_types=("image/png",))
     assert post.url == "http://moto:5050/pp-local-media"
+
+
+def test_presigned_get_pins_response_content_type(store: S3MediaStore) -> None:
+    assert "response-content-type=image%2Fwebp" in store.presign_get("private/a/b/c/large.webp")
+    assert "response-content-type=image%2Fwebp" in store.presign_get("public/s/p/thumb.webp")
+    assert "response-content-type=application%2Foctet-stream" in store.presign_get("uploads/a/p")
+
+
+async def test_get_refuses_objects_over_max_bytes(store: S3MediaStore) -> None:
+    await store.put("uploads/a/big", b"x" * 100, "image/png")
+    assert await store.get("uploads/a/big", max_bytes=100) == b"x" * 100
+    with pytest.raises(MediaTooLarge):
+        await store.get("uploads/a/big", max_bytes=99)

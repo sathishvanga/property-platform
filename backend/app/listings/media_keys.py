@@ -25,6 +25,8 @@ def _slug(slug: str) -> str:
     return slug
 
 
+# uploads/ objects are raw, unprocessed client bytes (any image/* Content-Type, e.g. SVG). They are
+# only ever read server-side by process_image; never presign them for GET or publish them.
 def upload_key(agency_id: UUID, photo_id: UUID) -> str:
     return f"uploads/{_id(agency_id)}/{_id(photo_id)}"
 

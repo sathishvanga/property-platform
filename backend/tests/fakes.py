@@ -61,7 +61,7 @@ class FakeMediaStore:
     def presign_get(self, key: str, *, expires: int = 300) -> str:
         return f"https://media.test/get/{key}?expires={expires}"
 
-    async def get(self, key: str) -> bytes:
+    async def get(self, key: str, *, max_bytes: int = 10 * 1024 * 1024) -> bytes:
         if key not in self.objects:
             raise MediaNotFound(key)
         return self.objects[key][0]

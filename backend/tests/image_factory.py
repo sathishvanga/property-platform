@@ -31,3 +31,41 @@ def jpeg_with_gps_and_orientation(width: int = 200, height: int = 100) -> bytes:
 def has_gps(data: bytes) -> bool:
     with Image.open(BytesIO(data)) as im:
         return bool(im.getexif().get_ifd(ExifTags.IFD.GPSInfo))
+
+
+ICC_MARKER = b"TESTICCMARK"
+XMP_MARKER = b"TESTXMPMARK"
+PNG_TEXT_MARKER = "TESTPNGTEXT"
+
+
+def jpeg_with_icc_and_xmp(width: int = 64, height: int = 48) -> bytes:
+    from PIL import ImageCms
+
+    out = BytesIO()
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    im = Image.new("RGB", (width, height), color=(30, 90, 200))
+    im.save(
+        out,
+        format="JPEG",
+        icc_profile=profile,
+        xmp=b"<x:xmpmeta>" + XMP_MARKER + b"</x:xmpmeta>",
+    )
+    return out.getvalue()
+
+
+def png_with_text(width: int = 32, height: int = 32) -> bytes:
+    from PIL import PngImagePlugin
+
+    info = PngImagePlugin.PngInfo()
+    info.add_text("Comment", PNG_TEXT_MARKER)
+    out = BytesIO()
+    Image.new("RGB", (width, height), color=(5, 5, 5)).save(out, format="PNG", pnginfo=info)
+    return out.getvalue()
+
+
+def mpo_bytes(width: int = 80, height: int = 60) -> bytes:
+    out = BytesIO()
+    first = Image.new("RGB", (width, height), (200, 0, 0))
+    second = Image.new("RGB", (width, height), (0, 200, 0))
+    first.save(out, format="MPO", save_all=True, append_images=[second])
+    return out.getvalue()
