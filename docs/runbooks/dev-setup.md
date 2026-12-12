@@ -100,11 +100,15 @@ The repository `pp-dev-api` has immutable tags and is ARM64-only.
 ```bash
 cd ..    # repo root
 REGISTRY="$PP_AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
-test -z "$(git status --porcelain)" || { echo "commit or stash your changes first" >&2; exit 1; }
-TAG="$(git rev-parse HEAD)"
-aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
-docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-api:$TAG" --push backend
-aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG"
+TAG="$(git rev-parse HEAD)"    # REGISTRY and TAG are used again in 3d
+# The subshell stops at the first failure without closing your terminal.
+(
+  set -euo pipefail
+  test -z "$(git status --porcelain)" || { echo "commit or stash your changes first" >&2; exit 1; }
+  aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+  docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-api:$TAG" --push backend
+  aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG"
+)
 ```
 
 Build from a **clean checkout**: the tag is the commit SHA, tags are immutable, and `Deploy dev` skips rebuilding a tag that
@@ -186,19 +190,22 @@ by `Deploy dev`. Until you do this, `https://dev.<domain>` shows nothing useful 
 the "Build and publish the web app" step of `deploy-dev.yml`, using your own session:
 
 ```bash
-out() { aws cloudformation describe-stacks --stack-name PpWeb-dev \
-  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-BUCKET="$(out BucketName)"
-DIST="$(out DistributionId)"
-case "$BUCKET" in ppweb-dev-site*) ;; *) echo "unexpected bucket $BUCKET" >&2; exit 1;; esac
-cd frontend
-npm ci
-npm run build
-aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html \
-  --cache-control "public,max-age=31536000,immutable"
-aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
-aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
-cd ..
+# The subshell stops at the first failure without closing your terminal (run from the repo root).
+(
+  set -euo pipefail
+  out() { aws cloudformation describe-stacks --stack-name PpWeb-dev \
+    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+  BUCKET="$(out BucketName)"
+  DIST="$(out DistributionId)"
+  case "$BUCKET" in ppweb-dev-site*) ;; *) echo "unexpected bucket $BUCKET" >&2; exit 1;; esac
+  cd frontend
+  npm ci
+  npm run build
+  aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html \
+    --cache-control "public,max-age=31536000,immutable"
+  aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+  aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
+)
 ```
 
 ### 3g. Check the origin is protected
