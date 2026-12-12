@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local-only development passwords used by docker compose and tests"
+regexes = ['''app_migrator_local''', '''app_user_local_password''', '''app_user_test''']
+paths = ['''frontend/package-lock\.json''', '''backend/uv\.lock''', '''infra/package-lock\.json''']
