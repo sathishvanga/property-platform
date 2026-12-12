@@ -1,0 +1,122 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { AppRoutes } from "@/routes";
+import { meFixture, personFixture, type Role, type Schemas } from "@/test/fixtures";
+import { renderWithProviders } from "@/test/render";
+import { server } from "@/test/server";
+
+function setup(role: Role, person: Schemas["PersonOut"] = personFixture()) {
+  const state = { person };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture(role))),
+    http.get("*/api/v1/people/u-amelia", () => HttpResponse.json(state.person)),
+  );
+  return state;
+}
+
+test("landlords cannot open person records", async () => {
+  setup("landlord");
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
+});
+
+test("staff see the record but cannot erase", async () => {
+  setup("agency_staff", personFixture({ tenancies: [{ id: "t-riverside", property_address: "24 Riverside Apartments, London E14 2AB", status: "ended" }] }));
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Amelia Grant" })).toBeInTheDocument();
+  const contact = screen.getByRole("region", { name: "Contact details" });
+  expect(within(contact).getByText("amelia@example.test")).toBeInTheDocument();
+  expect(within(contact).getByText("07700 900123")).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Access in this agency" })).getByText("Applicant")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /24 Riverside Apartments/ })).toHaveAttribute("href", "/tenancies/t-riverside");
+  expect(screen.getByRole("link", { name: /15 Alder Court/ })).toHaveAttribute("href", "/applications/a-amelia");
+  expect(screen.queryByRole("region", { name: "Personal data" })).toBeNull();
+});
+
+test("admin erases personal data after typing the exact name", async () => {
+  const state = setup("agency_admin");
+  let body: unknown = null;
+  server.use(
+    http.post("*/api/v1/people/u-amelia/erase", async ({ request }) => {
+      body = await request.json();
+      state.person = personFixture({
+        full_name: "Erased person",
+        email: null,
+        phone: null,
+        erased: true,
+        memberships: [],
+        can_erase: false,
+        erase_blockers: ["already_erased"],
+      });
+      return HttpResponse.json(state.person);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const section = await screen.findByRole("region", { name: "Personal data" });
+  const open = within(section).getByRole("button", { name: "Erase personal data" });
+  await userEvent.click(open);
+  const dialog = screen.getByRole("dialog", { name: "Erase Amelia Grant's personal data?" });
+  const confirm = within(dialog).getByLabelText('Type "Amelia Grant" to confirm');
+  expect(confirm).toHaveFocus();
+  const erase = within(dialog).getByRole("button", { name: "Erase personal data" });
+  expect(erase).toBeDisabled();
+  await userEvent.type(confirm, "amelia grant");
+  expect(erase).toBeDisabled();
+  await userEvent.clear(confirm);
+  await userEvent.type(confirm, " Amelia Grant ");
+  expect(erase).toBeEnabled();
+  await userEvent.click(erase);
+  expect(await screen.findByRole("status")).toHaveTextContent("Personal data erased");
+  expect(body).toEqual({ confirm_name: "Amelia Grant" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Erased person" })).toBeInTheDocument();
+  expect(screen.getByText("Erased")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Erase personal data" })).toBeNull();
+});
+
+test("server refusals stay in the dialog", async () => {
+  setup("agency_admin");
+  server.use(
+    http.post("*/api/v1/people/u-amelia/erase", () =>
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "the person has an open application" }, { status: 409 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  await userEvent.click(await screen.findByRole("button", { name: "Erase personal data" }));
+  const dialog = screen.getByRole("dialog");
+  await userEvent.type(within(dialog).getByLabelText('Type "Amelia Grant" to confirm'), "Amelia Grant");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Erase personal data" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("the person has an open application");
+});
+
+test("blockers are explained when erasure is not possible", async () => {
+  setup("agency_admin", personFixture({ can_erase: false, erase_blockers: ["active_tenancy", "other_agency"] }));
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const section = await screen.findByRole("region", { name: "Personal data" });
+  expect(within(section).getByText("They have an active tenancy with your agency.")).toBeInTheDocument();
+  expect(within(section).getByText("They have access to another agency.")).toBeInTheDocument();
+  expect(within(section).queryByRole("button")).toBeNull();
+});
+
+test("unknown people show not found", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people/nobody", () => HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/nobody" });
+  expect(await screen.findByText("Person not found")).toBeInTheDocument();
+});
+
+test("cancel closes the dialog and sends nothing", async () => {
+  setup("agency_admin");
+  let posted = false;
+  server.use(http.post("*/api/v1/people/u-amelia/erase", () => { posted = true; return HttpResponse.json(personFixture()); }));
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const open = await screen.findByRole("button", { name: "Erase personal data" });
+  await userEvent.click(open);
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("This can't be undone.")).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(posted).toBe(false);
+});

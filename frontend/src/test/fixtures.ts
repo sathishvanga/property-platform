@@ -306,3 +306,20 @@ export function myApplicationOut(overrides: Partial<Schemas["ApplicationOut"]> =
     ...overrides,
   };
 }
+
+// ---- People (F8) ----
+export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Schemas["PersonOut"] {
+  return {
+    user_id: "u-amelia",
+    full_name: "Amelia Grant",
+    email: "amelia@example.test",
+    phone: "07700 900123",
+    erased: false,
+    memberships: [{ role_key: "applicant", status: "active" }],
+    tenancies: [],
+    applications: [{ id: "a-amelia", property_address: "15 Alder Court, London E14 9XY", status: "rejected" }],
+    can_erase: true,
+    erase_blockers: [],
+    ...overrides,
+  };
+}
