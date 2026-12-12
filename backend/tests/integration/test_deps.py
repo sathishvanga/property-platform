@@ -247,7 +247,11 @@ async def test_bearer_negative_result_is_not_cached(
 
 
 async def test_bearer_idp_error_fails_closed_without_aws_text(
-    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
+    c: AsyncClient,
+    admin: dict[str, object],
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     from botocore.exceptions import ClientError
 
@@ -258,6 +262,9 @@ async def test_bearer_idp_error_fails_closed_without_aws_text(
     r = await c.get("/probe/view", headers=_bearer(issuer, admin["sub"], admin["membership"]))
     assert r.status_code in (401, 403)
     assert "secret-aws-text" not in r.text
+    assert any(
+        getattr(rec, "fields", {}).get("error_type") == "ClientError" for rec in caplog.records
+    )
 
 
 async def test_bearer_non_elevated_role_does_not_call_idp(

@@ -140,7 +140,9 @@ async def _require_totp_for_bearer(request: Request, access_token: str) -> None:
     try:
         enabled = await request.app.state.idp.totp_enabled(access_token)
     except Exception as exc:  # fail closed; never surface provider text
-        log.warning("totp status lookup failed", extra={"error_type": type(exc).__name__})
+        log.warning(
+            "totp status lookup failed", extra={"fields": {"error_type": type(exc).__name__}}
+        )
         raise Forbidden("could not verify two-factor status") from exc
     if not enabled:
         raise MfaSetupRequired()

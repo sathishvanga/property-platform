@@ -27,3 +27,11 @@ def test_non_local_env_requires_cognito_settings() -> None:
 def test_session_timeouts_are_bounded() -> None:
     with pytest.raises(ValidationError):
         Settings(session_idle_seconds=10)
+
+
+def test_engine_hides_sql_parameters() -> None:
+    from app.core.config import Settings
+    from app.core.db import build_engine
+
+    engine = build_engine("postgresql+asyncpg://u:p@localhost/db", Settings())
+    assert engine.sync_engine.hide_parameters is True

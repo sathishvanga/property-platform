@@ -123,13 +123,19 @@ async def _idp_errors() -> AsyncIterator[None]:
     except ClientError as exc:
         code = exc.response.get("Error", {}).get("Code")
         if code in _PERMANENT_IDP_ERRORS:
-            log.warning("identity provider rejected request", extra={"error_code": code})
+            log.warning(
+                "identity provider rejected request", extra={"fields": {"error_code": code}}
+            )
             raise Conflict(_PERMANENT_IDP_ERRORS[code]) from exc
-        log.warning("identity provider call failed", extra={"error_type": type(exc).__name__})
+        log.warning(
+            "identity provider call failed", extra={"fields": {"error_type": type(exc).__name__}}
+        )
         raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
     except BotoCoreError as exc:
         # Provider text can contain addresses; log the type only.
-        log.warning("identity provider call failed", extra={"error_type": type(exc).__name__})
+        log.warning(
+            "identity provider call failed", extra={"fields": {"error_type": type(exc).__name__}}
+        )
         raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
 
 
