@@ -1,0 +1,160 @@
+import base64
+import hashlib
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+import jwt
+
+from app.core.config import Settings
+
+SCOPES = "openid email profile aws.cognito.signin.user.admin"
+JWKS_MIN_REFETCH_SECONDS = 60
+
+
+class OidcError(Exception):
+    pass
+
+
+class InvalidToken(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Pkce:
+    verifier: str
+    challenge: str
+
+
+def new_pkce() -> Pkce:
+    verifier = secrets.token_urlsafe(64)  # 86 chars, within RFC 7636's 43-128
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    return Pkce(verifier, challenge)
+
+
+@dataclass(frozen=True)
+class TokenSet:
+    access_token: str
+    refresh_token: str | None
+    id_token: str | None
+    expires_in: int
+
+
+class OidcClient:
+    def __init__(
+        self, settings: Settings, http: httpx.AsyncClient, clock: Callable[[], float] = time.time
+    ) -> None:
+        self._s = settings
+        self._http = http
+        self._clock = clock
+        self._keys: dict[str, jwt.PyJWK] = {}
+        self._fetched_at = 0.0
+
+    def authorize_url(self, state: str, code_challenge: str, nonce: str) -> str:
+        params = {
+            "response_type": "code",
+            "client_id": self._s.cognito_client_id,
+            "redirect_uri": self._s.callback_url,
+            "scope": SCOPES,
+            "state": state,
+            "nonce": nonce,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        }
+        return f"{self._s.cognito_domain}/oauth2/authorize?{urlencode(params)}"
+
+    def logout_url(self) -> str:
+        params = {"client_id": self._s.cognito_client_id, "logout_uri": f"{self._s.app_base_url}/"}
+        return f"{self._s.cognito_domain}/logout?{urlencode(params)}"
+
+    async def _token_request(self, form: dict[str, str]) -> TokenSet:
+        try:
+            r = await self._http.post(
+                f"{self._s.cognito_domain}/oauth2/token", data=form, timeout=10.0
+            )
+        except httpx.HTTPError as exc:
+            raise OidcError("token endpoint unreachable") from exc
+        if r.status_code != 200:
+            raise OidcError(f"token endpoint returned {r.status_code}")
+        body = r.json()
+        return TokenSet(
+            access_token=body["access_token"],
+            refresh_token=body.get("refresh_token"),
+            id_token=body.get("id_token"),
+            expires_in=int(body.get("expires_in", 3600)),
+        )
+
+    async def exchange_code(self, code: str, verifier: str) -> TokenSet:
+        return await self._token_request(
+            {
+                "grant_type": "authorization_code",
+                "client_id": self._s.cognito_client_id,
+                "code": code,
+                "redirect_uri": self._s.callback_url,
+                "code_verifier": verifier,
+            }
+        )
+
+    async def refresh(self, refresh_token: str) -> TokenSet:
+        return await self._token_request(
+            {
+                "grant_type": "refresh_token",
+                "client_id": self._s.cognito_client_id,
+                "refresh_token": refresh_token,
+            }
+        )
+
+    async def _fetch_jwks(self) -> None:
+        r = await self._http.get(f"{self._s.cognito_issuer}/.well-known/jwks.json", timeout=5.0)
+        r.raise_for_status()
+        self._keys = {k["kid"]: jwt.PyJWK(k) for k in r.json()["keys"]}
+        self._fetched_at = self._clock()
+
+    async def _key_for(self, token: str) -> jwt.PyJWK:
+        try:
+            kid = jwt.get_unverified_header(token).get("kid")
+        except jwt.PyJWTError as exc:
+            raise InvalidToken("malformed token") from exc
+        if not kid:
+            raise InvalidToken("token has no kid")
+        # Fetch on first use; on an unknown kid (key rotation) re-fetch, at most once per
+        # JWKS_MIN_REFETCH_SECONDS so random kids cannot make us hammer the JWKS endpoint.
+        if not self._keys or (
+            kid not in self._keys and self._clock() - self._fetched_at >= JWKS_MIN_REFETCH_SECONDS
+        ):
+            await self._fetch_jwks()
+        key = self._keys.get(kid)
+        if key is None:
+            raise InvalidToken("unknown signing key")
+        return key
+
+    async def _decode(self, token: str, **kwargs: Any) -> dict[str, Any]:
+        key = await self._key_for(token)
+        try:
+            claims: dict[str, Any] = jwt.decode(
+                token, key=key, algorithms=["RS256"], issuer=self._s.cognito_issuer, **kwargs
+            )
+        except jwt.PyJWTError as exc:
+            raise InvalidToken(str(exc)) from exc
+        return claims
+
+    async def validate_id_token(self, token: str, nonce: str) -> dict[str, Any]:
+        claims = await self._decode(token, audience=self._s.cognito_client_id)
+        if claims.get("token_use") != "id":
+            raise InvalidToken("not an id token")
+        if not secrets.compare_digest(str(claims.get("nonce", "")), nonce):
+            raise InvalidToken("nonce mismatch")
+        return claims
+
+    async def validate_access_token(self, token: str) -> dict[str, Any]:
+        claims = await self._decode(token, options={"verify_aud": False})
+        if claims.get("token_use") != "access":
+            raise InvalidToken("not an access token")
+        if claims.get("client_id") != self._s.cognito_client_id:
+            raise InvalidToken("wrong client")
+        return claims
