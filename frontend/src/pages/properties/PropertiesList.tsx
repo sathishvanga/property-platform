@@ -123,7 +123,7 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
               </li>
             ))}
           </ul>
-          {list.error && (
+          {list.error != null && (
             <p role="alert" className="mt-3 text-sm font-semibold text-red-700">
               Couldn't load more properties. {errorText(list.error, "Please try again.")}
             </p>
