@@ -44,7 +44,15 @@ if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
 fi
 echo "Migration task: $TASK_ARN"
 
-aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
+# The waiter gives up after ~10 minutes; retry so a slow migration is awaited (up to ~30 minutes)
+# instead of failing the deploy while the task keeps running.
+for attempt in 1 2 3; do
+  if aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"; then break; fi
+  if [ "$attempt" = 3 ]; then
+    echo "Migration task $TASK_ARN did not stop within the wait budget" >&2
+    exit 1
+  fi
+done
 
 TASK_ID="${TASK_ARN##*/}"
 LOG_GROUP="/pp-${ENV_NAME}/api"

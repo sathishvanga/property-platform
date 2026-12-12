@@ -104,11 +104,11 @@ jobs:
       - name: Smoke tests
         run: |
           for i in $(seq 1 24); do
-            if curl -fsS "https://dev.${PP_DOMAIN_NAME}/api/health/ready"; then break; fi
+            if curl -fsS --max-time 10 "https://dev.${PP_DOMAIN_NAME}/api/health/ready"; then break; fi
             if [ "$i" = 24 ]; then echo "API not ready" >&2; exit 1; fi
             sleep 5
           done
           # The ALB only accepts CloudFront's IP ranges, so from a runner this either times out (000) or gets 403.
           code="$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://origin.dev.${PP_DOMAIN_NAME}/api/health/ready" || true)"
           case "$code" in 403|000) echo "origin protected ($code)";; *) echo "origin reachable without CloudFront (got $code)" >&2; exit 1;; esac
-          test "$(curl -s -o /dev/null -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/team")" = "200"
+          test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/team")" = "200"
