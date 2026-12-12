@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
@@ -90,11 +91,25 @@ async def audit(
     )
 
 
+# Permanent provider rejections: retrying will not help, so they are 409, not 503.
+_PERMANENT_IDP_ERRORS = {
+    "UnsupportedUserStateException": "this person already has an account and can sign in",
+    "UserNotFoundException": "the invited account no longer exists",
+}
+
+
 @asynccontextmanager
 async def _idp_errors() -> AsyncIterator[None]:
     try:
         yield
-    except (ClientError, BotoCoreError) as exc:
+    except ClientError as exc:
+        code = exc.response.get("Error", {}).get("Code")
+        if code in _PERMANENT_IDP_ERRORS:
+            log.warning("identity provider rejected request", extra={"error_code": code})
+            raise Conflict(_PERMANENT_IDP_ERRORS[code]) from exc
+        log.warning("identity provider call failed", extra={"error_type": type(exc).__name__})
+        raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
+    except BotoCoreError as exc:
         # Provider text can contain addresses; log the type only.
         log.warning("identity provider call failed", extra={"error_type": type(exc).__name__})
         raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
@@ -159,6 +174,11 @@ async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) 
 
 
 async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
+    # Serialize removals per agency so two concurrent removals cannot each see "another admin
+    # remains" and together leave the agency with none. Released at commit/rollback.
+    await ctx.db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:a, 0))"), {"a": str(ctx.agency_id)}
+    )
     m = await _membership_in_agency(ctx, membership_id)
     if (
         m.status == MembershipStatus.active

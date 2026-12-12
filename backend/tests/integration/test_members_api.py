@@ -201,3 +201,40 @@ async def test_idp_failure_is_503_and_creates_nothing(
         json={"email": "x@example.com", "full_name": "X", "role": "tenant"},
     )
     assert r.status_code == 503 and "secret" not in r.text
+
+
+async def test_permanent_idp_errors_on_resend_are_409(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    h = {"X-CSRF-Token": admin["csrf"]}
+    pending = await create_membership(
+        migrator_engine, admin["agency"], await create_user(migrator_engine), "tenant", "pending"
+    )
+    for code in ("UnsupportedUserStateException", "UserNotFoundException"):
+        err = {"Error": {"Code": code, "Message": "secret@x aws text"}}
+
+        async def boom(*_: object, err: dict[str, dict[str, str]] = err) -> None:
+            raise ClientError(err, "op")  # type: ignore[arg-type]
+
+        idp.resend_invite = boom  # type: ignore[method-assign,assignment]
+        r = await client.post(f"/api/v1/members/{pending}/resend-invite", headers=h)
+        assert r.status_code == 409 and r.json()["type"] == "conflict", r.text
+        assert "secret" not in r.text and "aws text" not in r.text
+
+
+async def test_can_remove_admin_when_another_exists(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    second = await create_membership(
+        migrator_engine, admin["agency"], await create_user(migrator_engine), "agency_admin"
+    )
+    r = await client.delete(f"/api/v1/members/{second}", headers={"X-CSRF-Token": admin["csrf"]})
+    assert r.status_code == 204
