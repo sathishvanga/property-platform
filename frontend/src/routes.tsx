@@ -1,11 +1,13 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { ApplyPage } from "@/pages/apply/ApplyPage";
 import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
 import { MfaSetup } from "@/pages/MfaSetup";
+import { MyApplications } from "@/pages/MyApplications";
 import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
 import { ListingEditor } from "@/pages/listings/ListingEditor";
@@ -20,7 +22,7 @@ import { Welcome } from "@/pages/Welcome";
 import { Button, EmptyState, Spinner } from "@/ui";
 
 export function AppRoutes() {
-  const { me, loading, error, retry, role } = useAuth();
+  const { me, loading, error, retry } = useAuth();
   if (loading) return <Spinner />;
   if (error && !me) {
     return (
@@ -29,6 +31,18 @@ export function AppRoutes() {
       </div>
     );
   }
+  // The apply page sits outside the sign-in branches so it works signed out, without memberships,
+  // and stays mounted while /me changes after an application is sent.
+  return (
+    <Routes>
+      <Route path="/apply/:slug" element={me?.mfa_setup_required ? <MfaSetup /> : <ApplyPage />} />
+      <Route path="*" element={<MainRoutes />} />
+    </Routes>
+  );
+}
+
+function MainRoutes() {
+  const { me, role } = useAuth();
   if (!me) {
     return (
       <Routes>
@@ -59,6 +73,7 @@ export function AppRoutes() {
         <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
         <Route path="/tenancy" element={<MyTenancy />} />
         <Route path="/properties/:propertyId/listing" element={<ListingEditor />} />
+        <Route path="/my-applications" element={<MyApplications />} />
         <Route path="/mfa-setup" element={<MfaSetup />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />

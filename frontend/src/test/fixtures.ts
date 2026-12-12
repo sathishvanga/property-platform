@@ -230,3 +230,79 @@ export function listingFixture(overrides: Partial<Schemas["ListingOut"]> = {}): 
     ...overrides,
   };
 }
+
+// ---- Apply (F7) ----
+export const PUBLIC_LISTING: Schemas["PublicListingOut"] = {
+  slug: "k3J9xQ2mP0aZ",
+  agency: { name: "Prime Property Management", slug: "prime-property-management" },
+  headline: "Bright two-bed flat near the river",
+  description: "A bright flat with a balcony and river views.\nFive minutes from the station.",
+  area_label: "Canary Wharf",
+  postcode_district: "E14",
+  property_type: "flat",
+  bedrooms: 2,
+  bathrooms: 1,
+  furnishing: "furnished",
+  rent_pence: 145000,
+  rent_frequency: "monthly",
+  available_from: "2027-01-15",
+  accepting_applications: true,
+  photos: [
+    {
+      large_url: "https://cdn.test/media/k3J9xQ2mP0aZ/ph-1/large.webp",
+      thumb_url: "https://cdn.test/media/k3J9xQ2mP0aZ/ph-1/thumb.webp",
+      width: 1600,
+      height: 1067,
+    },
+  ],
+};
+
+// An applicant's own applications (F5 has its own staff-side APPLICATION_LIST; F7 does not depend on F5).
+export const MY_APPLICATIONS: Schemas["ApplicationListItem"][] = [
+  {
+    id: "a-amelia",
+    listing_id: "l-alder",
+    property_id: "p-alder",
+    property_address: "Canary Wharf",
+    headline: "Bright two-bed flat near the river",
+    lead_name: "Emma Carter",
+    status: "submitted",
+    created_at: "2026-11-27T10:00:00Z",
+  },
+  {
+    id: "a-old",
+    listing_id: "l-battersea",
+    property_id: "p-battersea",
+    property_address: "Battersea",
+    headline: "Garden flat",
+    lead_name: "Emma Carter",
+    status: "rejected",
+    created_at: "2026-10-02T10:00:00Z",
+  },
+];
+
+// The applicant's view of one application (no checks, no decision reason, area label only).
+export function myApplicationOut(overrides: Partial<Schemas["ApplicationOut"]> = {}): Schemas["ApplicationOut"] {
+  const item = MY_APPLICATIONS[0];
+  return {
+    id: item.id,
+    listing_id: item.listing_id,
+    property_id: item.property_id,
+    property_address: item.property_address,
+    headline: item.headline,
+    status: item.status,
+    created_at: item.created_at,
+    move_in_date: "2027-02-01",
+    children_count: 0,
+    has_pets: false,
+    pets_detail: null,
+    message: null,
+    people: [],
+    decision: null,
+    tenancy_id: null,
+    can_review: false,
+    can_decide: false,
+    can_withdraw: true,
+    ...overrides,
+  };
+}

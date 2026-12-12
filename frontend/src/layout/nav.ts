@@ -109,5 +109,4 @@ export const COMING_SOON_ROUTES = [
   { path: "/activity", title: "Activity" },
   { path: "/payments", title: "Payments" },
   { path: "/support", title: "Support" },
-  { path: "/my-applications", title: "My applications" },
 ];

@@ -38,6 +38,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Applications */
+        get: operations["list_applications_api_v1_applications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Application */
+        get: operations["get_application_api_v1_applications__application_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/people/{person_id}/checks/{check_type_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Record Check */
+        put: operations["record_check_api_v1_applications__application_id__people__person_id__checks__check_type_key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/applications/{application_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Application */
+        post: operations["withdraw_application_api_v1_applications__application_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/apply/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply
+         * @description Works for a user-only session (no membership yet): the applicant membership is created
+         *     here, in the listing's agency.
+         */
+        post: operations["apply_api_v1_apply__slug__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -185,6 +274,23 @@ export interface paths {
         put?: never;
         /** Switch Membership */
         post: operations["switch_membership_api_v1_auth_switch_membership_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/check-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Check Types */
+        get: operations["list_check_types_api_v1_check_types_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -643,6 +749,146 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ApplicationListItem */
+        ApplicationListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Headline */
+            headline: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lead Name */
+            lead_name: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "submitted" | "under_review" | "approved" | "rejected" | "withdrawn";
+        };
+        /** ApplicationOut */
+        ApplicationOut: {
+            /** Can Decide */
+            can_decide: boolean;
+            /** Can Review */
+            can_review: boolean;
+            /** Can Withdraw */
+            can_withdraw: boolean;
+            /** Children Count */
+            children_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            decision: components["schemas"]["DecisionOut"] | null;
+            /** Has Pets */
+            has_pets: boolean;
+            /** Headline */
+            headline: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Message */
+            message: string | null;
+            /**
+             * Move In Date
+             * Format: date
+             */
+            move_in_date: string;
+            /** People */
+            people: components["schemas"]["ApplicationPersonOut"][];
+            /** Pets Detail */
+            pets_detail: string | null;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "submitted" | "under_review" | "approved" | "rejected" | "withdrawn";
+            /** Tenancy Id */
+            tenancy_id: string | null;
+        };
+        /** ApplicationPersonOut */
+        ApplicationPersonOut: {
+            /** Annual Income Pence */
+            annual_income_pence: number | null;
+            /** Checks */
+            checks: components["schemas"]["CheckOut"][];
+            /** Email */
+            email: string | null;
+            /** Employment Status */
+            employment_status: ("employed" | "self_employed" | "student" | "retired" | "unemployed" | "other") | null;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "lead" | "joint_applicant" | "occupier";
+        };
+        /** ApplyIn */
+        ApplyIn: {
+            /**
+             * Children Count
+             * @default 0
+             */
+            children_count: number;
+            /**
+             * Has Pets
+             * @default false
+             */
+            has_pets: boolean;
+            /** Joint Applicants */
+            joint_applicants?: components["schemas"]["JointApplicantIn"][];
+            lead: components["schemas"]["LeadApplicantIn"];
+            /** Message */
+            message?: string | null;
+            /**
+             * Move In Date
+             * Format: date
+             */
+            move_in_date: string;
+            /** Occupiers */
+            occupiers?: components["schemas"]["OccupierIn"][];
+            /** Pets Detail */
+            pets_detail?: string | null;
+        };
         /** ApprovalAuthorityIn */
         ApprovalAuthorityIn: {
             /**
@@ -671,6 +917,66 @@ export interface components {
             /** Target Type */
             target_type: string | null;
         };
+        /** CheckIn */
+        CheckIn: {
+            /** Follow Up On */
+            follow_up_on?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "passed" | "failed" | "not_required";
+        };
+        /** CheckOut */
+        CheckOut: {
+            /** Check Type Key */
+            check_type_key: string;
+            /** Checked At */
+            checked_at: string | null;
+            /** Checked By Name */
+            checked_by_name: string | null;
+            /** Follow Up On */
+            follow_up_on: string | null;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            /** Required */
+            required: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "passed" | "failed" | "not_required";
+        };
+        /** CheckTypeOut */
+        CheckTypeOut: {
+            /**
+             * Applies To
+             * @enum {string}
+             */
+            applies_to: "every_adult" | "applicants";
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
+            /** Required In */
+            required_in: string[];
+        };
+        /** DecisionOut */
+        DecisionOut: {
+            /**
+             * Decided At
+             * Format: date-time
+             */
+            decided_at: string;
+            /** Decided By Name */
+            decided_by_name: string | null;
+            /** Reason */
+            reason: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -690,6 +996,23 @@ export interface components {
              * @enum {string}
              */
             role: "agency_admin" | "agency_staff" | "landlord" | "tenant";
+        };
+        /** JointApplicantIn */
+        JointApplicantIn: {
+            /** Annual Income Pence */
+            annual_income_pence?: number | null;
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /**
+             * Employment Status
+             * @enum {string}
+             */
+            employment_status: "employed" | "self_employed" | "student" | "retired" | "unemployed" | "other";
+            /** Full Name */
+            full_name: string;
         };
         /**
          * LandlordAddIn
@@ -728,6 +1051,21 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /**
+         * LeadApplicantIn
+         * @description The signed-in applicant. Their email comes from their account, never from the form.
+         */
+        LeadApplicantIn: {
+            /** Annual Income Pence */
+            annual_income_pence?: number | null;
+            /**
+             * Employment Status
+             * @enum {string}
+             */
+            employment_status: "employed" | "self_employed" | "student" | "retired" | "unemployed" | "other";
+            /** Full Name */
+            full_name: string;
         };
         /** ListingIn */
         ListingIn: {
@@ -917,6 +1255,23 @@ export interface components {
             id: string;
             /** Role */
             role: string;
+        };
+        /**
+         * OccupierIn
+         * @description Another adult who will live in the property (a Right to Rent subject).
+         */
+        OccupierIn: {
+            /** Email */
+            email?: string | null;
+            /** Full Name */
+            full_name: string;
+        };
+        /** Page[ApplicationListItem] */
+        Page_ApplicationListItem_: {
+            /** Items */
+            items: components["schemas"]["ApplicationListItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
         };
         /** Page[AuditOut] */
         Page_AuditOut_: {
@@ -1521,6 +1876,174 @@ export interface operations {
             };
         };
     };
+    list_applications_api_v1_applications_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                status?: ("submitted" | "under_review" | "approved" | "rejected" | "withdrawn") | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ApplicationListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_application_api_v1_applications__application_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_check_api_v1_applications__application_id__people__person_id__checks__check_type_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+                person_id: string;
+                check_type_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_application_api_v1_applications__application_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                application_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_api_v1_apply__slug__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_audit_api_v1_audit_get: {
         parameters: {
             query?: {
@@ -1751,6 +2274,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_check_types_api_v1_check_types_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckTypeOut"][];
                 };
             };
         };
