@@ -296,7 +296,7 @@ Then, in a browser (the web app must already be published, step 3f):
 ## 6. Verify the Definition of Done
 
 1. `https://dev.<domain>` loads, and the last deployment came from GitHub Actions (the `Deploy dev` run for `main` is green).
-2. Run the end-to-end suite (section 8).
+2. Run the end-to-end suites (section 8), including `tests/lettings.spec.ts` once the properties release is deployed.
 3. The tenant-isolation matrix passes in CI (`backend` job, `tests/isolation`).
 4. CloudWatch Logs Insights on `/pp-dev/api`:
    `fields @timestamp, request_id, status, duration_ms, path | sort @timestamp desc | limit 20` shows JSON fields, and no
@@ -315,6 +315,7 @@ Then, in a browser (the web app must already be published, step 3f):
   config in an earlier deploy (expand), then use it from code in a later one. If it must ship in a single change, run
   `cdk deploy PpApp-dev` first and migrate afterwards.
 - **Dev holds synthetic data only.** Never put real tenant or landlord personal data in dev.
+- **Photos are written only by the API.** The media bucket has no human or pipeline write path; do not add one to the deploy role. Hand-run jobs use section 10.3.
 - **Secrets live in Secrets Manager only:** `pp-dev/db/migrator`, `pp-dev/db/app-user`, `pp-dev/origin-verify`. Never
   print secret values or commit them.
 - **Rotating the app user password:** put a new `password` into `pp-dev/db/app-user` (keep the other JSON keys), then run
@@ -330,13 +331,20 @@ Then, in a browser (the web app must already be published, step 3f):
 
 ## 8. Running the end-to-end tests (operator only, not in CI)
 
-The Playwright project lives in `e2e/` in this repository. It is not part of CI.
+The Playwright project lives in `e2e/` in this repository. It is not part of CI. It has two suites, run in file order:
 
-It **creates real Cognito users and sends real email**: the admin invites a landlord and a tenant, and Cognito emails
-invitations to `E2E_INBOX`. It also uses AWS credentials (default credential chain, region `eu-west-2`) to set a permanent
-password for, and delete, those test users, so the session needs `cognito-idp:AdminSetUserPassword` and
-`cognito-idp:AdminDeleteUser` on the dev user pool. Use an inbox that supports `+` addressing; test addresses are
-`local+e2e-<run>-landlord@domain` and `...-tenant@domain`.
+- `tests/foundation.spec.ts`: admin login with MFA, invites, role switching and removal.
+- `tests/lettings.spec.ts`: the applicant-to-tenant journey. The admin adds a property (inviting a landlord), creates a
+  listing with a generated photo and publishes it, and checks the photo is served through `/media/`; an applicant signs up
+  through the Cognito page from the apply link and applies; the admin records Right to Rent, approves, and activates the
+  tenancy; the applicant, now a tenant, sees **My tenancy**. It then ends the tenancy and archives the property.
+
+Both **create real Cognito users and send real email** to `E2E_INBOX` (invitations, and Cognito's sign-up code for the
+applicant, which the suite does not need to read). They use AWS credentials (default credential chain, region `eu-west-2`)
+to manage those test users, so the session needs these actions on the dev user pool:
+`cognito-idp:AdminSetUserPassword`, `cognito-idp:AdminDeleteUser`, `cognito-idp:AdminConfirmSignUp` and
+`cognito-idp:AdminUpdateUserAttributes`. Use an inbox that supports `+` addressing; test addresses are
+`local+e2e-<run>-<label>@domain` (labels `landlord`, `tenant`, `lettings-landlord`, `applicant`).
 
 ```bash
 export E2E_BASE_URL="https://dev.$PP_DOMAIN_NAME"
@@ -350,19 +358,188 @@ export E2E_USER_POOL_ID="$(aws cloudformation describe-stacks --stack-name PpAut
 cd e2e
 npm ci
 npx playwright install chromium     # Playwright 1.66 needs its own Chromium download
-npm run test:headed                 # or: npm test
+npm run test:headed                 # or: npm test; one suite only: npx playwright test tests/lettings.spec.ts
 ```
 
-Cleanup: the suite deletes the two Cognito users in `afterAll` and removes the memberships in its last test. If a run is
-aborted, delete leftovers with `aws cognito-idp admin-delete-user --user-pool-id "$E2E_USER_POOL_ID" --username <email>`
-and remove any remaining members on the Team page. Test results and traces (`e2e/test-results`, `e2e/playwright-report`)
-can contain emails and screenshots, so do not share them.
+Both suites sign the admin in with a TOTP code, and Cognito refuses a code that was already used. If the second suite's
+admin sign-in fails at the code step, wait 30 seconds and run that suite on its own.
+
+Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes its memberships in its
+last test; the lettings suite ends its tenancy (reason "Created in error") and archives its property, which removes the
+tenant membership. Its property, listing, application and tenancy rows stay in the dev database as synthetic history
+(address `<run id> E2E Street`). If a run is aborted, delete leftover users with
+`aws cognito-idp admin-delete-user --user-pool-id "$E2E_USER_POOL_ID" --username <email>`, remove remaining members on the
+Team page, and end or archive leftover `E2E Street` tenancies and properties in the app. Test results and traces
+(`e2e/test-results`, `e2e/playwright-report`) can contain emails and screenshots, so do not share them.
 
 ## 9. Local development
 
 `AWS_PROFILE` is not forwarded into Docker Compose and `~/.aws` is not mounted. To run `seed-agency` locally, export
 temporary credentials into the shell as described in [local-dev.md](local-dev.md) (`aws configure export-credentials`).
 Do not duplicate those steps here; use that file as the source of truth.
+
+## 10. Listings, applications and scheduled jobs
+
+The properties and tenancies release adds these resources. They arrive through `Deploy dev` like any other change; nothing
+here needs a manual deploy except `PpLocalDevAuth` (10.2).
+
+| Stack | What is new |
+|---|---|
+| `PpData-dev` | Media bucket for listing photos (output `MediaBucketName`): private, all public access blocked, SSE-S3, TLS only, no versioning. `uploads/` objects expire after a day. CORS allows `POST` from `https://dev.<domain>` only. Its bucket policy lets CloudFront read `public/*` and nothing else |
+| `PpWeb-dev` | `/media/*` CloudFront behaviour reading the media bucket's `public/` prefix through origin access control (1-hour cache). The content security policy also allows the media bucket's own address, for photo uploads and staff previews |
+| `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (database access only) |
+| `PpMonitoring-dev` | Alarm `pp-dev-purge-schedule-dropped` and EventBridge rule `pp-dev-purge-task-failed` (emails the alarm topic) |
+| `PpAuth-dev`, `PpLocalDevAuth` | Cognito self sign-up, with an emailed verification code |
+
+### 10.0 Deploy order (operator only)
+
+`Deploy dev` normally does all of this. If you deploy by hand (operator only; agents and CI never run these commands), use
+this order from `infra/` with the section 1 variables exported, because later stacks read values from earlier ones:
+
+1. `PpData-dev` (media bucket and its policy).
+2. `PpApp-dev` (settings, task role permissions, schedule group and the purge schedule).
+3. `PpWeb-dev` (the `/media/*` behaviour and the content security policy).
+4. `PpMonitoring-dev` (the purge alarm and failure rule).
+5. `PpAuth-dev` (self sign-up) and, by hand only, `PpLocalDevAuth` (10.2).
+
+```bash
+npx cdk deploy PpData-dev PpApp-dev PpWeb-dev PpMonitoring-dev PpAuth-dev --require-approval broadening
+```
+
+Run database migrations before the API code that needs them (section 7, expand then contract). The bucket policy lives in
+`PpData-dev` on purpose, so `PpData-dev` never depends on `PpWeb-dev` or `PpApp-dev`.
+
+The GitHub deploy role (`pp-dev-github-deploy`) needs no new permissions: CloudFormation creates these resources through
+the CDK roles, and the workflow never reads or writes photos.
+
+### 10.1 Checks after the first deploy that includes this release
+
+Run from the repo root with the section 1 variables exported.
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name "$1" \
+  --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+MEDIA="$(out PpData-dev MediaBucketName)"
+
+# All four settings must be true.
+aws s3api get-public-access-block --bucket "$MEDIA" --query PublicAccessBlockConfiguration
+# One rule expiring uploads/ after 1 day, one aborting incomplete multipart uploads.
+aws s3api get-bucket-lifecycle-configuration --bucket "$MEDIA" --query 'Rules[].{id:ID,prefix:Prefix,days:Expiration.Days}'
+# POST from https://dev.<domain> only.
+aws s3api get-bucket-cors --bucket "$MEDIA"
+
+# CloudFront reaches the bucket but there is nothing to read yet: expect 403 (not 200, not 502).
+curl -s -o /dev/null -w '%{http_code}\n' "https://dev.$PP_DOMAIN_NAME/media/none/none/large.webp"
+
+# The schedule exists, is enabled and runs at 03:00 Europe/London.
+aws scheduler get-schedule --group-name pp-dev-jobs --name pp-dev-purge-applications \
+  --query '{state:State,expression:ScheduleExpression,timezone:ScheduleExpressionTimezone}'
+```
+
+Then open `https://dev.<domain>`, choose **Log in**, and check the Cognito page shows a **Sign up** link.
+
+**Check the browser content security policy on the first real photo upload.** On a listing page, add a photo with the
+browser's developer tools open (Console and Network). The upload request must go to
+`https://<MediaBucketName>.s3.eu-west-2.amazonaws.com/` and succeed, and the staff preview must load from the same host.
+A "Refused to connect" or "Refused to load the image" CSP error means the API signed a different S3 address than the one
+`PpWeb-dev` allows in `connect-src` and `img-src`; fix the address (do not widen the policy) and redeploy. The e2e suite
+exercises the same path, but this one-time manual look shows the exact violation if there is one.
+
+### 10.2 Local-dev user pool
+
+`'Pp*-dev'` does not match `PpLocalDevAuth`, so the pipeline never updates it. To get self sign-up locally, deploy it by
+hand once from `infra/`:
+
+```bash
+npx cdk deploy PpLocalDevAuth --require-approval broadening
+```
+
+The pool id, client id and domain do not change.
+
+### 10.3 Running a job by hand (purge now, or retry an erasure)
+
+Both commands run on the API task definition in the jobs security group. `purge-applications` is safe to repeat: it only
+erases applications that were rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` days ago.
+`retry-erasure-disable <user_id>` is the follow-up when an erasure could not disable the person's Cognito user (an audit
+row `person.erase.idp_disable` with outcome `denied` records it, and the API logs an error).
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name PpApp-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+CLUSTER="$(out ClusterName)"; FAMILY="$(out ApiTaskFamily)"
+SG="$(out JobsSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
+
+COMMAND='["python","-m","app.cli","purge-applications"]'
+# or: COMMAND='["python","-m","app.cli","retry-erasure-disable","<user id>"]'
+OVERRIDES="$(jq -n --argjson c "$COMMAND" '{containerOverrides:[{name:"api",command:$c}]}')"
+TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type FARGATE \
+  --group manual-job \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
+  --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text)"
+aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
+aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+  --query "tasks[0].containers[?name=='api'] | [0].exitCode" --output text   # expect 0
+aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "api/api/${TASK_ARN##*/}" \
+  --query 'events[].message' --output text
+```
+
+`--group manual-job` keeps hand-run tasks out of the `purge-applications` failure rule, so a failed manual run does not
+email the alarm topic; read its exit code instead. The task definition's health check expects the web server and reports
+the job container as unhealthy after about two minutes; ECS ignores that for one-off tasks and the job carries on.
+
+### 10.4 The daily purge and its alerts
+
+The purge runs every day at **03:00 Europe/London** (the schedule `pp-dev-purge-applications` in group `pp-dev-jobs`). It
+runs the command `python -m app.cli purge-applications` on the API task definition and erases applications that were
+rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` (180) days ago. The command has an overall time limit, so
+a hang exits non-zero instead of running on; a non-zero exit is what the failure alarm below reports. A failed or missed
+run is harmless because the next day's run erases everything that is due.
+
+Two alerts cover failed runs, and both reach the alarm email:
+
+- **`pp-dev-purge-schedule-dropped` alarm:** EventBridge Scheduler could not start the task after three attempts (for
+  example the task definition or roles were changed by hand, or Fargate capacity was unavailable). Check
+  `aws scheduler get-schedule ...` (10.1) and the most recent `Deploy dev` run, then run the purge by hand (10.3).
+- **"pp-dev purge-applications task failed" email:** the task started and exited non-zero, or failed to start. The email
+  gives the task ARN and stop code only. Read the log stream `api/api/<task id>` in `/pp-dev/api`, fix the cause, then run
+  the purge by hand (10.3). A missed day is harmless: the next run erases everything that is due.
+
+### 10.5 Cognito self sign-up
+
+Anyone with the link to the Cognito page can now create an account. An account on its own gives no access to any agency
+data: the API grants an `applicant` membership only when the person submits an application to a published listing.
+
+- Cognito's built-in email sender is limited to **50 emails a day** per account, shared by sign-up codes, invites and
+  password resets. Dev usage stays well under that; if it is ever reached, invites stop arriving until the next day.
+  Moving to SES is a later change.
+- Watch the user count (`aws cognito-idp describe-user-pool --user-pool-id <id> --query UserPool.EstimatedNumberOfUsers`).
+  To switch self sign-up off, set `self_sign_up_enabled=False` in `infra/pp_infra/auth.py` and merge it; a console change
+  is drift that the next deploy reverts.
+
+### 10.6 Creating a listing and sharing the apply link
+
+The public listings pages are not built yet (blocked on a business decision), so the apply page is the only public page and
+staff share its link directly.
+
+1. Sign in as agency staff or admin. **Properties**, **Add property**: enter the address, choose who decides applications
+   (the landlord, or the agency where the landlord has delegated it) and add the landlord (an existing landlord member, or
+   invite one).
+2. Open the property and go to its **listing** page: fill in the headline, description, area, rent, frequency and
+   available-from date, tick **Accepting applications**, and save.
+3. Add photos (JPEG, PNG or WebP, up to 10 MB each, up to 20). Each is checked and resized by the API; a photo that is not
+   a real image is rejected.
+4. **Publish.** This needs at least one ready photo and the property must be vacant on the available-from date.
+5. **Copy apply link** gives `https://dev.<domain>/apply/<12 characters>`. Send that link to applicants. They create an
+   account (or sign in) from that page and come straight back to the form.
+6. Closing the listing (or activating a tenancy on the property) stops new applications and removes the public photo
+   copies; CloudFront may keep serving a removed photo for up to an hour.
+
+### 10.7 Photos and personal data
+
+- Dev holds synthetic data only (section 7). Do not upload photos showing people, documents or house numbers.
+- Published photos (`public/` in the media bucket) are on the open internet through `https://dev.<domain>/media/...`;
+  unpublished ones (`private/`) are only reachable through 5-minute links the API signs for staff.
+- The media bucket is emptied and deleted if `PpData-dev` is destroyed.
 
 ## Cost control (dev)
 

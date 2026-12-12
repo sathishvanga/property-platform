@@ -1,6 +1,8 @@
 import {
+  AdminConfirmSignUpCommand,
   AdminDeleteUserCommand,
   AdminSetUserPasswordCommand,
+  AdminUpdateUserAttributesCommand,
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { expect, type Page } from "@playwright/test";
@@ -21,6 +23,19 @@ export async function setPermanentPassword(email: string): Promise<void> {
 export async function deleteCognitoUser(email: string): Promise<void> {
   await client.send(new AdminDeleteUserCommand({ UserPoolId: env.userPoolId, Username: email }))
     .catch((e: { name?: string }) => { if (e.name !== "UserNotFoundException") throw e; });
+}
+
+/**
+ * Confirm a self-signed-up user without reading the emailed code, and mark the email verified:
+ * the backend only creates a user row for a verified email (spec section 4).
+ */
+export async function confirmSelfSignUp(email: string): Promise<void> {
+  await client.send(new AdminConfirmSignUpCommand({ UserPoolId: env.userPoolId, Username: email }));
+  await client.send(new AdminUpdateUserAttributesCommand({
+    UserPoolId: env.userPoolId,
+    Username: email,
+    UserAttributes: [{ Name: "email_verified", Value: "true" }],
+  }));
 }
 
 let lastTotp = "";
@@ -55,10 +70,7 @@ function isAppRoot(url: URL): boolean {
 export async function logIn(page: Page, email: string, password: string, totpSecret?: string): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
-  await page.waitForURL(/amazoncognito\.com/);
-  await page.locator('input[name="username"]:visible').fill(email);
-  await page.locator('input[name="password"]:visible').fill(password);
-  await page.locator('input[name="signInSubmitButton"]:visible').click();
+  await signInOnHostedUi(page, email, password);
   if (totpSecret) {
     const code = page.locator('input[name="totpCode"]:visible, input#totpCode:visible').first();
     await code.waitFor();
@@ -75,4 +87,27 @@ export async function logOut(page: Page): Promise<void> {
   // The app redirects to the Cognito logout endpoint, which returns to the app root.
   await page.waitForURL((url) => isAppRoot(url) && url.pathname === "/");
   await expect(page.getByRole("button", { name: "Log in", exact: true })).toBeVisible();
+}
+
+/** Fill the Cognito hosted UI sign-in form the page has been redirected to (no MFA step). */
+export async function signInOnHostedUi(page: Page, email: string, password: string): Promise<void> {
+  await page.waitForURL(/amazoncognito\.com/);
+  await page.locator('input[name="username"]:visible').fill(email);
+  await page.locator('input[name="password"]:visible').fill(password);
+  await page.locator('input[name="signInSubmitButton"]:visible').click();
+}
+
+/**
+ * From the Cognito hosted UI sign-in page, follow "Sign up", create the account and stop at the
+ * verification-code screen. Like the sign-in selectors, these match the classic hosted UI and can
+ * only be confirmed on the first real run.
+ */
+export async function signUpOnHostedUi(page: Page, email: string, password: string): Promise<void> {
+  await page.waitForURL(/amazoncognito\.com/);
+  await page.locator("a:visible", { hasText: "Sign up" }).first().click();
+  await page.waitForURL(/\/signup/);
+  await page.locator('input[name="username"]:visible, input[name="requiredAttributes[email]"]:visible').first().fill(email);
+  await page.locator('input[name="password"]:visible').fill(password);
+  await page.locator('button[name="signUpButton"]:visible, button[type="submit"]:visible').first().click();
+  await page.locator('input[name="code"]:visible, input#code:visible').first().waitFor();
 }
