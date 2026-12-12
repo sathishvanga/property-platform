@@ -1,0 +1,51 @@
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.repository import MembershipRow
+from app.access.service import ELEVATED_ROLES, audit, complete_login
+from app.auth.idp import IdentityProvider
+from app.core.db import set_db_scope
+
+
+@dataclass(frozen=True)
+class LoginOutcome:
+    user_id: UUID
+    membership: MembershipRow | None
+    mfa_setup_only: bool
+
+
+async def finish_login(
+    db: AsyncSession, idp: IdentityProvider, *, id_claims: dict[str, Any], access_token: str
+) -> LoginOutcome:
+    result = await complete_login(
+        db,
+        sub=str(id_claims["sub"]),
+        email=str(id_claims["email"]),
+        full_name=str(id_claims.get("name", "")),
+    )
+    if not result.memberships:
+        await audit(
+            db,
+            agency_id=None,
+            actor_user_id=result.user.id,
+            action="auth.login",
+            outcome="denied",
+            metadata={"reason": "no_membership"},
+        )
+        return LoginOutcome(result.user.id, None, False)
+    chosen = result.memberships[0]
+    needs_mfa = any(m.role_key in ELEVATED_ROLES for m in result.memberships)
+    mfa_setup_only = needs_mfa and not await idp.totp_enabled(access_token)
+    await set_db_scope(db, agency_id=chosen.agency_id)
+    await audit(
+        db,
+        agency_id=chosen.agency_id,
+        actor_user_id=result.user.id,
+        action="auth.login",
+        outcome="allowed",
+        metadata={"mfa_setup_only": mfa_setup_only},
+    )
+    return LoginOutcome(result.user.id, chosen, mfa_setup_only)

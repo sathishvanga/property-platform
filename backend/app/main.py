@@ -6,6 +6,7 @@ from fastapi import FastAPI
 
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.auth.oidc import OidcClient
+from app.auth.router import router as auth_router
 from app.auth.sessions import SessionStore
 from app.core.config import Settings, get_settings
 from app.core.db import build_engine, build_sessionmaker
@@ -54,4 +55,5 @@ def create_app(
     app.add_middleware(RequestContextMiddleware)
     register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(auth_router)
     return app

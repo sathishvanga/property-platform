@@ -1,0 +1,227 @@
+import uuid
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from botocore.exceptions import ClientError
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import login_as, me
+from tests.factories import create_agency, create_membership, create_user
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+
+
+def _ids() -> tuple[str, str]:
+    return f"sub-{uuid.uuid4()}", f"u-{uuid.uuid4().hex[:10]}@example.test"
+
+
+async def test_login_redirects_to_cognito_with_pkce(client: AsyncClient) -> None:
+    r = await client.get("/api/v1/auth/login")
+    assert r.status_code == 302
+    loc = urlparse(r.headers["location"])
+    q = parse_qs(loc.query)
+    assert f"{loc.scheme}://{loc.netloc}{loc.path}" == "https://auth.test/oauth2/authorize"
+    assert q["code_challenge_method"] == ["S256"] and q["state"] and q["nonce"]
+
+
+async def test_invited_landlord_logs_in_and_membership_activates(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine, "Prime Test")
+    user = await create_user(migrator_engine, sub=sub, email=email, full_name="")
+    await create_membership(migrator_engine, agency, user, "landlord", status="pending")
+
+    r = await login_as(client, cognito, sub=sub, email=email, name="James Anderson")
+    assert r.status_code == 302 and r.headers["location"] == "http://test/"
+    cookie = r.headers["set-cookie"]
+    assert "session=" in cookie and "HttpOnly" in cookie
+    assert "samesite=lax" in cookie.lower() and "Path=/" in cookie
+
+    body = await me(client)
+    assert body["user"]["full_name"] == "James Anderson"
+    assert [m["role"] for m in body["memberships"]] == ["landlord"]
+    assert body["permissions"] == ["profile.view"]
+    assert body["csrf_token"] and body["mfa_setup_required"] is False
+
+
+async def test_state_cannot_be_reused(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine, agency, await create_user(migrator_engine, sub=sub, email=email), "tenant"
+    )
+    r = await client.get("/api/v1/auth/login")
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    code = cognito.authorize(nonce=q["nonce"][0], sub=sub, email=email)
+    await client.get("/api/v1/auth/callback", params={"code": code, "state": q["state"][0]})
+    code2 = cognito.authorize(nonce=q["nonce"][0], sub=sub, email=email)
+    r2 = await client.get("/api/v1/auth/callback", params={"code": code2, "state": q["state"][0]})
+    assert r2.headers["location"] == "http://test/?login_error=expired"
+
+
+async def test_callback_cancelled_and_failed_exchange(
+    client: AsyncClient, cognito: FakeCognito
+) -> None:
+    r = await client.get("/api/v1/auth/callback", params={"error": "access_denied"})
+    assert r.headers["location"] == "http://test/?login_error=cancelled"
+
+    login = await client.get("/api/v1/auth/login")
+    q = parse_qs(urlparse(login.headers["location"]).query)
+    r = await client.get("/api/v1/auth/callback", params={"code": "bogus", "state": q["state"][0]})
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    assert "set-cookie" not in r.headers
+
+
+async def test_idp_failure_redirects_failed_without_leaking(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine,
+        agency,
+        await create_user(migrator_engine, sub=sub, email=email),
+        "agency_admin",
+    )
+
+    async def boom(access_token: str) -> bool:
+        raise ClientError(
+            {"Error": {"Code": "Boom", "Message": "secret-aws-text"}}, "GetUserPoolMfaConfig"
+        )
+
+    idp.totp_enabled = boom  # type: ignore[method-assign]
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    assert "set-cookie" not in r.headers
+    assert "secret-aws-text" not in r.text
+
+
+async def test_user_without_membership_is_refused_and_audited(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.headers["location"] == "http://test/?login_error=no_access"
+    assert "set-cookie" not in r.headers
+    async with migrator_engine.connect() as conn:
+        outcome = (
+            await conn.execute(
+                text(
+                    "SELECT a.outcome FROM audit_log a JOIN users u ON u.id = a.actor_user_id "
+                    "WHERE u.cognito_sub = :s AND a.action = 'auth.login'"
+                ),
+                {"s": sub},
+            )
+        ).scalar_one()
+    assert outcome == "denied"
+
+
+async def test_staff_without_totp_gets_mfa_setup_session(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine,
+        agency,
+        await create_user(migrator_engine, sub=sub, email=email),
+        "agency_staff",
+    )
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.headers["location"] == "http://test/mfa-setup"
+    body = await me(client)
+    assert body["mfa_setup_required"] is True and body["permissions"] == []
+
+
+async def test_admin_with_totp_gets_full_session(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    sub, email = _ids()
+    idp.totp_subs.add(sub)
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine,
+        agency,
+        await create_user(migrator_engine, sub=sub, email=email),
+        "agency_admin",
+    )
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.headers["location"] == "http://test/"
+    assert "staff.invite" in (await me(client))["permissions"]
+
+
+async def test_switch_membership(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    a1, a2 = (
+        await create_agency(migrator_engine, "A One"),
+        await create_agency(migrator_engine, "B Two"),
+    )
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await create_membership(migrator_engine, a1, user, "landlord")
+    tenant_m = await create_membership(migrator_engine, a2, user, "tenant")
+    other = await create_membership(
+        migrator_engine, a2, await create_user(migrator_engine), "tenant"
+    )
+    await login_as(client, cognito, sub=sub, email=email)
+    body = await me(client)
+    csrf = {"X-CSRF-Token": body["csrf_token"]}
+    assert len(body["memberships"]) == 2
+
+    r = await client.post(
+        "/api/v1/auth/switch-membership", json={"membership_id": str(tenant_m)}, headers=csrf
+    )
+    assert r.status_code == 204
+    assert (await me(client))["active_membership_id"] == str(tenant_m)
+
+    r = await client.post(
+        "/api/v1/auth/switch-membership", json={"membership_id": str(other)}, headers=csrf
+    )
+    assert r.status_code == 403
+
+
+async def test_logout_ends_session(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine, agency, await create_user(migrator_engine, sub=sub, email=email), "tenant"
+    )
+    await login_as(client, cognito, sub=sub, email=email)
+    csrf = (await me(client))["csrf_token"]
+    r = await client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": csrf})
+    assert r.status_code == 200
+    assert r.json()["logout_url"].startswith("https://auth.test/logout?")
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+async def test_login_rotates_existing_session(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine, agency, await create_user(migrator_engine, sub=sub, email=email), "tenant"
+    )
+    await login_as(client, cognito, sub=sub, email=email)
+    first = client.cookies.get("session")
+    await login_as(client, cognito, sub=sub, email=email)
+    second = client.cookies.get("session")
+    assert first and second and first != second
+    client.cookies.set("session", first)
+    assert (await client.get("/api/v1/auth/me")).status_code == 401

@@ -1,10 +1,14 @@
 import secrets
 import time
+from typing import Any
+from urllib.parse import parse_qs, urlparse
 from uuid import UUID
 
 from fastapi import FastAPI
+from httpx import AsyncClient, Response
 
 from app.auth.sessions import SessionData, SessionStore
+from tests.oidc_fakes import FakeCognito
 
 
 async def make_session(
@@ -36,3 +40,20 @@ async def make_session(
         )
     )
     return sid, csrf
+
+
+async def login_as(
+    client: AsyncClient, cognito: FakeCognito, *, sub: str, email: str, name: str = "Test User"
+) -> Response:
+    r = await client.get("/api/v1/auth/login")
+    assert r.status_code == 302, r.text
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    code = cognito.authorize(nonce=q["nonce"][0], sub=sub, email=email, name=name)
+    return await client.get("/api/v1/auth/callback", params={"code": code, "state": q["state"][0]})
+
+
+async def me(client: AsyncClient) -> dict[str, Any]:
+    r = await client.get("/api/v1/auth/me")
+    assert r.status_code == 200, r.text
+    body: dict[str, Any] = r.json()
+    return body
