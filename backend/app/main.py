@@ -16,6 +16,7 @@ from app.core.db import build_engine, build_sessionmaker
 from app.core.errors import register_error_handlers
 from app.core.health import health_router
 from app.core.logging import configure_logging
+from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
 
@@ -38,6 +39,7 @@ def create_app(
     *,
     idp: IdentityProvider | None = None,
     http_transport: httpx.AsyncBaseTransport | None = None,
+    media: MediaStore | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -53,6 +55,13 @@ def create_app(
             app.state.redis, settings.session_idle_seconds, settings.session_absolute_seconds
         )
         app.state.idp = idp or CognitoIdentityProvider(settings)
+        if media is not None:
+            app.state.media = media
+        else:
+            store = S3MediaStore(settings)
+            if settings.env == "local" and settings.s3_endpoint_url and settings.media_bucket:
+                await store.ensure_bucket()
+            app.state.media = store
         try:
             yield
         finally:

@@ -35,3 +35,22 @@ def test_engine_hides_sql_parameters() -> None:
 
     engine = build_engine("postgresql+asyncpg://u:p@localhost/db", Settings())
     assert engine.sync_engine.hide_parameters is True
+
+
+def test_media_settings_defaults() -> None:
+    s = Settings(media_public_base_url="https://cdn.test/media/")
+    assert s.media_bucket == "" and s.s3_endpoint_url is None
+    assert s.media_public_base_url == "https://cdn.test/media"
+    assert s.application_retention_days == 180 and s.apply_rate_per_hour == 5
+
+
+def test_s3_endpoint_override_only_locally() -> None:
+    assert Settings(s3_endpoint_url="http://moto:5050").s3_endpoint_url == "http://moto:5050"
+    with pytest.raises(ValidationError):
+        Settings(
+            env="dev",
+            cognito_user_pool_id="p",
+            cognito_client_id="c",
+            cognito_domain="https://auth.test",
+            s3_endpoint_url="http://moto:5050",
+        )

@@ -13,6 +13,12 @@ services:
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+  moto:
+    # Local stand-in for the S3 media bucket. Port 5050 because macOS uses 5000 for AirPlay.
+    image: motoserver/moto:5.2.7
+    environment:
+      MOTO_PORT: "5050"
+    ports: ["5050:5050"]
   migrate:
     build: ./backend
     command: ["sh", "-c", "alembic upgrade head && python -m app.cli set-app-user-password"]
@@ -33,7 +39,11 @@ services:
     environment:
       PP_DATABASE_URL: postgresql+asyncpg://app_user:app_user_local_password@postgres:5432/pp
       PP_REDIS_URL: redis://redis:6379/0
+      PP_S3_ENDPOINT_URL: http://moto:5050
+      PP_MEDIA_BUCKET: pp-local-media
+      PP_MEDIA_PUBLIC_BASE_URL: http://moto:5050/pp-local-media/public
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
+      moto: { condition: service_started }

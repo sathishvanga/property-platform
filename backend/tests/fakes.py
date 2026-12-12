@@ -3,6 +3,7 @@ import uuid
 import jwt
 
 from app.auth.idp import CreatedUser
+from app.core.media import MediaNotFound, PresignedPost
 
 
 def _sub(access_token: str) -> str:
@@ -42,3 +43,39 @@ class FakeIdentityProvider:
             return False
         self.totp_subs.add(_sub(access_token))
         return True
+
+
+class FakeMediaStore:
+    """In-memory MediaStore: objects are (bytes, content_type) by key."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, tuple[bytes, str]] = {}
+        self.posts: list[tuple[str, int, tuple[str, ...], int]] = []
+
+    def presign_post(
+        self, key: str, *, max_bytes: int, content_types: tuple[str, ...], expires: int = 300
+    ) -> PresignedPost:
+        self.posts.append((key, max_bytes, content_types, expires))
+        return PresignedPost(url="https://media.test/upload", fields={"key": key})
+
+    def presign_get(self, key: str, *, expires: int = 300) -> str:
+        return f"https://media.test/get/{key}?expires={expires}"
+
+    async def get(self, key: str) -> bytes:
+        if key not in self.objects:
+            raise MediaNotFound(key)
+        return self.objects[key][0]
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        self.objects[key] = (data, content_type)
+
+    async def copy(self, src: str, dst: str) -> None:
+        if src not in self.objects:
+            raise MediaNotFound(src)
+        self.objects[dst] = self.objects[src]
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
+
+    def keys(self, prefix: str = "") -> set[str]:
+        return {k for k in self.objects if k.startswith(prefix)}

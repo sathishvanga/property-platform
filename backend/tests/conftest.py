@@ -15,7 +15,7 @@ from testcontainers.redis import RedisContainer
 
 from app.core.config import Settings
 from app.main import create_app
-from tests.fakes import FakeIdentityProvider
+from tests.fakes import FakeIdentityProvider, FakeMediaStore
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -76,6 +76,8 @@ def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
         cognito_domain="https://auth.test",
         rate_limit_auth_per_minute=10_000,
         rate_limit_invite_per_minute=10_000,
+        media_bucket="test-media",
+        media_public_base_url="https://media.test/media",
     )
 
 
@@ -95,8 +97,15 @@ def idp() -> FakeIdentityProvider:
 
 
 @pytest.fixture
-def app(settings: Settings, idp: FakeIdentityProvider, cognito: FakeCognito) -> FastAPI:
-    return create_app(settings, idp=idp, http_transport=cognito.transport())
+def media() -> FakeMediaStore:
+    return FakeMediaStore()
+
+
+@pytest.fixture
+def app(
+    settings: Settings, idp: FakeIdentityProvider, cognito: FakeCognito, media: FakeMediaStore
+) -> FastAPI:
+    return create_app(settings, idp=idp, http_transport=cognito.transport(), media=media)
 
 
 @pytest.fixture
