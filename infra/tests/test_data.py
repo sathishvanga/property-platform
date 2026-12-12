@@ -73,3 +73,87 @@ def test_redis_encrypted(cfg: EnvConfig) -> None:
             "AtRestEncryptionEnabled": True,
         },
     )
+
+
+def _media(t: Template) -> tuple[str, dict]:
+    buckets = t.find_resources("AWS::S3::Bucket")
+    assert len(buckets) == 1
+    ((logical_id, bucket),) = buckets.items()
+    return logical_id, bucket["Properties"]
+
+
+def _media_policy_statements(t: Template) -> list[dict]:
+    (policy,) = t.find_resources("AWS::S3::BucketPolicy").values()
+    return policy["Properties"]["PolicyDocument"]["Statement"]
+
+
+def test_media_bucket_is_private_and_encrypted(cfg: EnvConfig) -> None:
+    t = build(cfg)
+    _, props = _media(t)
+    assert props["PublicAccessBlockConfiguration"] == {
+        "BlockPublicAcls": True,
+        "BlockPublicPolicy": True,
+        "IgnorePublicAcls": True,
+        "RestrictPublicBuckets": True,
+    }
+    assert props["BucketEncryption"] == {
+        "ServerSideEncryptionConfiguration": [{"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]
+    }
+    assert props["OwnershipControls"] == {"Rules": [{"ObjectOwnership": "BucketOwnerEnforced"}]}
+    assert "VersioningConfiguration" not in props
+    t.has_output("MediaBucketName", {})
+
+
+def test_media_bucket_enforces_ssl(cfg: EnvConfig) -> None:
+    deny = [s for s in _media_policy_statements(build(cfg)) if s["Effect"] == "Deny"]
+    assert len(deny) == 1
+    assert deny[0]["Action"] == "s3:*"
+    assert deny[0]["Condition"] == {"Bool": {"aws:SecureTransport": "false"}}
+
+
+def test_media_uploads_expire_after_one_day(cfg: EnvConfig) -> None:
+    _, props = _media(build(cfg))
+    rules = {r["Id"]: r for r in props["LifecycleConfiguration"]["Rules"]}
+    assert rules["expire-uploads"] == {
+        "Id": "expire-uploads",
+        "Prefix": "uploads/",
+        "ExpirationInDays": 1,
+        "Status": "Enabled",
+    }
+    assert rules["abort-incomplete-multipart"]["AbortIncompleteMultipartUpload"] == {"DaysAfterInitiation": 1}
+    # nothing outside uploads/ ever expires
+    assert [r for r in rules.values() if "ExpirationInDays" in r] == [rules["expire-uploads"]]
+
+
+def test_media_cors_allows_post_from_web_origin_only(cfg: EnvConfig) -> None:
+    _, props = _media(build(cfg))
+    assert props["CorsConfiguration"] == {
+        "CorsRules": [
+            {
+                "AllowedMethods": ["POST"],
+                "AllowedOrigins": ["https://dev.example.com"],
+                "AllowedHeaders": ["*"],
+                "MaxAge": 3000,
+            }
+        ]
+    }
+
+
+def test_cloudfront_reads_public_prefix_only(cfg: EnvConfig) -> None:
+    t = build(cfg)
+    logical_id, _ = _media(t)
+    statements = _media_policy_statements(t)
+    cloudfront = [s for s in statements if s.get("Principal") == {"Service": "cloudfront.amazonaws.com"}]
+    assert len(cloudfront) == 1
+    st = cloudfront[0]
+    assert st["Effect"] == "Allow"
+    assert st["Action"] == "s3:GetObject"
+    assert st["Resource"] == {"Fn::Join": ["", [{"Fn::GetAtt": [logical_id, "Arn"]}, "/public/*"]]}
+    assert st["Condition"]["StringEquals"] == {"AWS:SourceAccount": cfg.account}
+    assert st["Condition"]["ArnLike"]["AWS:SourceArn"] == {
+        "Fn::Join": ["", ["arn:", {"Ref": "AWS::Partition"}, f":cloudfront::{cfg.account}:distribution/*"]]
+    }
+    # No statement grants anyone (other than the auto-delete custom resource, on destroy) more.
+    for s in statements:
+        if s["Effect"] == "Allow" and s is not st:
+            assert "CustomS3AutoDeleteObjects" in str(s["Principal"])

@@ -13,10 +13,18 @@ from constructs import Construct
 from pp_infra.app_service import ORIGIN_HEADER
 from pp_infra.config import EnvConfig
 
-CSP = (
-    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-    "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://*.amazoncognito.com"
-)
+MEDIA_BEHAVIOUR = "/media/*"
+MEDIA_ORIGIN_PATH = "/public"
+
+
+def content_security_policy(media_origin: str) -> str:
+    """media_origin is https://<media bucket regional domain>: the browser POSTs photo uploads there
+    (connect-src) and staff previews load presigned private photos from it (img-src)."""
+    return (
+        f"default-src 'self'; img-src 'self' data: {media_origin}; style-src 'self' 'unsafe-inline'; "
+        f"font-src 'self'; connect-src 'self' {media_origin}; frame-ancestors 'none'; base-uri 'self'; "
+        "form-action 'self' https://*.amazoncognito.com"
+    )
 
 
 def _zone(scope: Construct, cfg: EnvConfig) -> route53.IHostedZone:
@@ -47,9 +55,22 @@ class WebStack(cdk.Stack):
         cfg: EnvConfig,
         cert: acm.ICertificate,
         origin_secret: secretsmanager.ISecret,
+        media_bucket: s3.IBucket,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        # Re-imported by attributes so the OAC origin below does not try to edit the bucket policy,
+        # which lives in PpData (see data.py: that avoids a PpData <-> PpWeb dependency cycle).
+        media = s3.Bucket.from_bucket_attributes(
+            self,
+            "MediaBucket",
+            bucket_arn=media_bucket.bucket_arn,
+            bucket_regional_domain_name=media_bucket.bucket_regional_domain_name,
+        )
+        cdk.Annotations.of(self).acknowledge_warning(
+            "@aws-cdk/aws-cloudfront-origins:updateImportedBucketPolicyOac",
+            "The media bucket policy is defined in PpData and allows CloudFront to read public/* only",
+        )
         # Logical id "Site" keeps the bucket name under ppweb-<env>-site*, which the CI role targets.
         self.bucket = s3.Bucket(
             self,
@@ -80,7 +101,10 @@ class WebStack(cdk.Stack):
                     frame_option=cloudfront.HeadersFrameOption.DENY, override=True
                 ),
                 content_security_policy=cloudfront.ResponseHeadersContentSecurityPolicy(
-                    content_security_policy=CSP, override=True
+                    content_security_policy=content_security_policy(
+                        f"https://{media_bucket.bucket_regional_domain_name}"
+                    ),
+                    override=True,
                 ),
             ),
         )
@@ -96,6 +120,35 @@ class WebStack(cdk.Stack):
                 "  return event.request;\n"
                 "}"
             ),
+        )
+        # /media/<slug>/<photo>/<size>.webp -> s3://<media>/public/<slug>/<photo>/<size>.webp: the
+        # origin path adds /public, this function removes the /media prefix CloudFront would forward.
+        media_rewrite = cloudfront.Function(
+            self,
+            "MediaRewrite",
+            function_name=f"{cfg.prefix}-media-rewrite",
+            runtime=cloudfront.FunctionRuntime.JS_2_0,
+            code=cloudfront.FunctionCode.from_inline(
+                "function handler(event) {\n"
+                "  var request = event.request;\n"
+                "  request.uri = request.uri.replace(/^\\/media\\//, '/');\n"
+                "  return request;\n"
+                "}"
+            ),
+        )
+        # Short default TTL: a closed listing's photos are deleted from public/ and should stop being
+        # served within the hour, not after the managed policy's one-day default.
+        media_cache = cloudfront.CachePolicy(
+            self,
+            "MediaCache",
+            cache_policy_name=f"{cfg.prefix}-media",
+            comment="Published listing photos",
+            default_ttl=cdk.Duration.hours(1),
+            min_ttl=cdk.Duration.seconds(0),
+            max_ttl=cdk.Duration.hours(1),
+            cookie_behavior=cloudfront.CacheCookieBehavior.none(),
+            header_behavior=cloudfront.CacheHeaderBehavior.none(),
+            query_string_behavior=cloudfront.CacheQueryStringBehavior.none(),
         )
         api_origin = origins.HttpOrigin(
             cfg.origin_host,
@@ -132,6 +185,23 @@ class WebStack(cdk.Stack):
                     cache_policy=cloudfront.CachePolicy.CACHING_DISABLED,
                     origin_request_policy=cloudfront.OriginRequestPolicy.ALL_VIEWER_EXCEPT_HOST_HEADER,
                     response_headers_policy=headers,
+                ),
+                MEDIA_BEHAVIOUR: cloudfront.BehaviorOptions(
+                    origin=origins.S3BucketOrigin.with_origin_access_control(
+                        media,
+                        origin_path=MEDIA_ORIGIN_PATH,
+                        origin_access_levels=[cloudfront.AccessLevel.READ],
+                    ),
+                    viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                    allowed_methods=cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+                    cache_policy=media_cache,
+                    response_headers_policy=headers,
+                    compress=False,
+                    function_associations=[
+                        cloudfront.FunctionAssociation(
+                            function=media_rewrite, event_type=cloudfront.FunctionEventType.VIEWER_REQUEST
+                        )
+                    ],
                 ),
             },
         )
