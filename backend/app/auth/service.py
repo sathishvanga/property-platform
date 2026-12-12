@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +16,7 @@ class LoginOutcome:
     membership: MembershipRow | None
     mfa_setup_only: bool
     refused: bool = False
+    new_membership_ids: list[UUID] = field(default_factory=list)
 
 
 async def finish_login(
@@ -61,4 +62,8 @@ async def finish_login(
         outcome="allowed",
         metadata={"mfa_setup_only": mfa_setup_only},
     )
-    return LoginOutcome(result.user.id, chosen, mfa_setup_only)
+    # A brand-new user (nothing active before this login) needs no "new role" notice.
+    had_active_before = len(result.memberships) > len(result.activated)
+    # The membership chosen for this login is already announced by the login itself.
+    new_ids = [i for i in result.activated if i != chosen.id] if had_active_before else []
+    return LoginOutcome(result.user.id, chosen, mfa_setup_only, new_membership_ids=new_ids)

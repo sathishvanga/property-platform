@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
@@ -35,6 +36,7 @@ export function AppRoutes() {
       </Routes>
     );
   }
+  if (!me.active_membership_id) return <AccessChanged />;
   return (
     <Routes>
       <Route path="/" element={<Navigate to="/home" replace />} />

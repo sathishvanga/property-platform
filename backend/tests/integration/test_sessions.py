@@ -90,3 +90,18 @@ async def test_oauth_state_is_single_use(redis: Redis) -> None:
     await store.put_oauth_state("st", "verifier", "nonce", "binding")
     assert await store.pop_oauth_state("st") == ("verifier", "nonce", hash_binding("binding"))
     assert await store.pop_oauth_state("st") is None
+
+
+async def test_get_ignores_unknown_keys_and_defaults_missing_ones(redis: Redis) -> None:
+    import json
+
+    clock = Clock()
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)
+    sid = await store.create(_data(clock))
+    key = f"sess:{hashlib.sha256(sid.encode()).hexdigest()}"
+    stored = json.loads(await redis.get(key))
+    stored["from_a_newer_build"] = 1
+    del stored["new_membership_ids"]  # session written by an older build
+    await redis.set(key, json.dumps(stored))
+    got = await store.get(sid)
+    assert got is not None and got.user_id == "u1" and got.new_membership_ids == []

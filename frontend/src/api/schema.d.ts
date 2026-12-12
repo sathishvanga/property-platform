@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/me/notices/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Notices */
+        post: operations["dismiss_notices_api_v1_auth_me_notices_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/mfa/setup": {
         parameters: {
             query?: never;
@@ -301,6 +318,8 @@ export interface components {
             memberships: components["schemas"]["MembershipOut"][];
             /** Mfa Setup Required */
             mfa_setup_required: boolean;
+            /** New Memberships */
+            new_memberships: components["schemas"]["NewMembershipOut"][];
             /** Permissions */
             permissions: string[];
             user: components["schemas"]["UserOut"];
@@ -364,6 +383,18 @@ export interface components {
         MfaVerifyOut: {
             /** Relogin Required */
             relogin_required: boolean;
+        };
+        /** NewMembershipOut */
+        NewMembershipOut: {
+            /** Agency Name */
+            agency_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role */
+            role: string;
         };
         /** Page[AuditOut] */
         Page_AuditOut_: {
@@ -583,6 +614,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MeOut"];
                 };
+            };
+        };
+    };
+    dismiss_notices_api_v1_auth_me_notices_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
