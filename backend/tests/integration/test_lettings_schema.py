@@ -124,21 +124,24 @@ async def test_composite_foreign_keys_block_cross_agency_links(
     migrator_engine: AsyncEngine, two: dict[str, dict[str, UUID]], sql: str
 ) -> None:
     a, b = two["a"], two["b"]
+    # agency b property with no listing: only the composite FK can reject the insert
+    b_bare_property = await create_property(migrator_engine, b["agency"])
     params = {
         "a": a["agency"],
         "user": a["lead"],
         "slug": random_slug(),
-        "other_property": b["property"],
+        "other_property": b_bare_property if "INTO listings" in sql else b["property"],
         "other_listing": b["listing"],
         "other_application": b["application"],
         "other_person": b["person"],
     }
-    with pytest.raises(IntegrityError):
+    with pytest.raises(IntegrityError) as exc:
         async with migrator_engine.begin() as conn:
             await conn.execute(
                 text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(a["agency"])}
             )
             await conn.execute(text(sql), {k: v for k, v in params.items() if f":{k}" in sql})
+    assert exc.value.orig.sqlstate == "23503"  # type: ignore[union-attr]
 
 
 async def test_application_property_must_match_listing(migrator_engine: AsyncEngine) -> None:
@@ -211,8 +214,10 @@ async def test_photo_positions_unique_but_swappable_in_one_transaction(
     async with migrator_engine.begin() as conn:
         await conn.execute(text("UPDATE listing_photos SET position = 1 WHERE id = :i"), {"i": p0})
         await conn.execute(text("UPDATE listing_photos SET position = 0 WHERE id = :i"), {"i": p1})
-    with pytest.raises(IntegrityError):
-        await create_listing_photo(migrator_engine, agency, listing, status="ready", width=None)
+    with pytest.raises(IntegrityError, match="listing_photos_ready_size"):
+        await create_listing_photo(
+            migrator_engine, agency, listing, position=10, status="ready", width=None
+        )
 
 
 async def test_one_open_application_per_listing_and_lead(migrator_engine: AsyncEngine) -> None:
@@ -319,7 +324,8 @@ async def test_published_listing_agency_function(
     agency = await create_agency(migrator_engine)
     prop = await create_property(migrator_engine, agency)
     published_slug, draft_slug = random_slug(), random_slug()
-    await create_listing(migrator_engine, agency, prop, status="closed", slug=random_slug())
+    closed_slug = random_slug()
+    await create_listing(migrator_engine, agency, prop, status="closed", slug=closed_slug)
     await create_listing(migrator_engine, agency, prop, status="published", slug=published_slug)
     other = await create_property(migrator_engine, agency)
     await create_listing(migrator_engine, agency, other, status="draft", slug=draft_slug)
@@ -333,8 +339,11 @@ async def test_published_listing_agency_function(
         unknown = (
             await conn.execute(text("SELECT published_listing_agency(:s)"), {"s": "nosuchslug12"})
         ).scalar_one()
+        closed = (
+            await conn.execute(text("SELECT published_listing_agency(:s)"), {"s": closed_slug})
+        ).scalar_one()
         visible = (await conn.execute(text("SELECT count(*) FROM listings"))).scalar_one()
-    assert (found, draft, unknown, visible) == (agency, None, None, 0)
+    assert (found, draft, unknown, closed, visible) == (agency, None, None, None, 0)
 
 
 async def test_check_types_are_not_agency_scoped(app_engine: AsyncEngine) -> None:
@@ -379,6 +388,16 @@ async def test_app_user_writes_are_scoped_to_the_owner_agency(
             text("DELETE FROM listing_photos WHERE id = :i"), {"i": b["photo"]}
         )
         assert foreign_del.rowcount == 0
+        person_up = await conn.execute(
+            text("UPDATE application_people SET full_name = 'Renamed' WHERE id = :i"),
+            {"i": a["person"]},
+        )
+        assert person_up.rowcount == 1
+        check_up = await conn.execute(
+            text("UPDATE application_checks SET note = 'n' WHERE application_person_id = :i"),
+            {"i": a["person"]},
+        )
+        assert check_up.rowcount == 1
         app_up = await conn.execute(
             text("UPDATE applications SET message = 'hi' WHERE id = :i"), {"i": a["application"]}
         )
@@ -398,3 +417,56 @@ async def test_app_user_cannot_delete_where_no_grant(
         params={"a": two["a"]["agency"]},
         expect="permission denied",
     )
+
+
+async def test_published_listing_agency_works_for_a_non_superuser_owner(
+    migrator_engine: AsyncEngine,
+) -> None:
+    """On RDS the function owner is not a superuser: listings_owner_select must carry it."""
+    agency = await create_agency(migrator_engine)
+    slug = random_slug()
+    await create_listing(
+        migrator_engine,
+        agency,
+        await create_property(migrator_engine, agency),
+        status="published",
+        slug=slug,
+    )
+    call = text("SELECT published_listing_agency(:s)")
+    async with migrator_engine.connect() as conn:
+        trans = await conn.begin()
+        try:
+            cat = (
+                await conn.execute(
+                    text(
+                        "SELECT p.prosecdef, p.proconfig, pol.polcmd::text, "
+                        "(SELECT array_agg(r.rolname) FROM pg_roles r "
+                        " WHERE r.oid = ANY(pol.polroles)) "
+                        "FROM pg_proc p, pg_policy pol "
+                        "WHERE p.proname = 'published_listing_agency' "
+                        "AND pol.polname = 'listings_owner_select'"
+                    )
+                )
+            ).one()
+            assert cat[0] is True
+            assert "search_path=public, pg_temp" in cat[1]
+            assert cat[2] == "r"
+            assert cat[3] == ["app_migrator"]
+
+            await conn.execute(text("CREATE ROLE b3_fn_owner NOSUPERUSER NOBYPASSRLS NOLOGIN"))
+            await conn.execute(text("GRANT app_migrator TO b3_fn_owner"))
+            await conn.execute(text("GRANT SELECT ON listings TO b3_fn_owner"))
+            await conn.execute(text("GRANT USAGE ON SCHEMA public TO b3_fn_owner"))
+            await conn.execute(
+                text("ALTER FUNCTION published_listing_agency(text) OWNER TO b3_fn_owner")
+            )
+            await conn.execute(text("SET LOCAL ROLE app_user"))
+            assert (await conn.execute(call, {"s": slug})).scalar_one() == agency
+
+            # RED: without the policy the non-superuser owner sees no rows
+            await conn.execute(text("RESET ROLE"))
+            await conn.execute(text("DROP POLICY listings_owner_select ON listings"))
+            await conn.execute(text("SET LOCAL ROLE app_user"))
+            assert (await conn.execute(call, {"s": slug})).scalar_one() is None
+        finally:
+            await trans.rollback()

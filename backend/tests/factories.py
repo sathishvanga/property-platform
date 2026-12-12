@@ -383,7 +383,7 @@ async def create_application_check(
 ) -> None:
     async with engine.begin() as conn:
         await _scoped(conn, agency_id)
-        await conn.execute(
+        result = await conn.execute(
             text(
                 "INSERT INTO application_checks (agency_id, application_person_id, "
                 "check_type_id, status, checked_by, checked_at) SELECT :a, :p, ct.id, :s, :by, "
@@ -391,3 +391,4 @@ async def create_application_check(
             ),
             {"a": agency_id, "p": person_id, "s": status, "by": checked_by, "k": check_type_key},
         )
+        assert result.rowcount == 1, f"unknown check type {check_type_key}"
