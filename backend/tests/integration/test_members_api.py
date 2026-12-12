@@ -1,0 +1,242 @@
+import pytest
+from botocore.exceptions import ClientError
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.auth_helpers import login_with_role
+from tests.factories import create_membership, create_user
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+
+
+async def test_admin_invites_lists_resends_and_removes(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    h = {"X-CSRF-Token": admin["csrf"]}
+
+    r = await client.post(
+        "/api/v1/members/invite",
+        headers=h,
+        json={"email": "New.Landlord@Example.com", "full_name": "New Landlord", "role": "landlord"},
+    )
+    assert r.status_code == 201, r.text
+    invited = r.json()
+    assert invited["status"] == "pending" and invited["role"] == "landlord"
+    assert invited["email"] == "new.landlord@example.com"
+    assert "new.landlord@example.com" in idp.users
+
+    again = await client.post(
+        "/api/v1/members/invite",
+        headers=h,
+        json={"email": "new.landlord@example.com", "full_name": "New Landlord", "role": "landlord"},
+    )
+    assert again.status_code == 201 and again.json()["membership_id"] == invited["membership_id"]
+
+    listed = (await client.get("/api/v1/members")).json()
+    assert {m["membership_id"] for m in listed["items"]} >= {invited["membership_id"]}
+
+    r = await client.post(f"/api/v1/members/{invited['membership_id']}/resend-invite", headers=h)
+    assert r.status_code == 204 and idp.invites_resent == ["new.landlord@example.com"]
+
+    r = await client.delete(f"/api/v1/members/{invited['membership_id']}", headers=h)
+    assert r.status_code == 204
+    listed = (await client.get("/api/v1/members")).json()
+    assert invited["membership_id"] not in {m["membership_id"] for m in listed["items"]}
+
+    actions = [a["action"] for a in (await client.get("/api/v1/audit?limit=100")).json()["items"]]
+    assert {"member.invite", "member.resend_invite", "member.remove"} <= set(actions)
+
+
+async def test_resend_only_for_pending(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    active = await create_membership(
+        migrator_engine, admin["agency"], await create_user(migrator_engine), "tenant"
+    )
+    r = await client.post(
+        f"/api/v1/members/{active}/resend-invite", headers={"X-CSRF-Token": admin["csrf"]}
+    )
+    assert r.status_code == 409
+
+
+async def test_cannot_remove_last_admin(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    r = await client.delete(
+        f"/api/v1/members/{admin['membership']}", headers={"X-CSRF-Token": admin["csrf"]}
+    )
+    assert r.status_code == 409 and r.json()["type"] == "conflict"
+
+
+async def test_staff_can_list_but_not_invite(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    staff = await login_with_role(client, cognito, idp, migrator_engine, "agency_staff")
+    assert (await client.get("/api/v1/members")).status_code == 200
+    r = await client.post(
+        "/api/v1/members/invite",
+        headers={"X-CSRF-Token": staff["csrf"]},
+        json={"email": "x@example.com", "full_name": "X", "role": "tenant"},
+    )
+    assert r.status_code == 403
+
+
+async def test_tenant_cannot_list_members(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    await login_with_role(client, cognito, idp, migrator_engine, "tenant")
+    assert (await client.get("/api/v1/members")).status_code == 403
+
+
+async def test_members_pagination(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    for _ in range(2):
+        await create_membership(
+            migrator_engine, admin["agency"], await create_user(migrator_engine), "tenant"
+        )
+    first = (await client.get("/api/v1/members?limit=2")).json()
+    assert len(first["items"]) == 2 and first["next_cursor"]
+    second = (await client.get(f"/api/v1/members?limit=2&cursor={first['next_cursor']}")).json()
+    assert len(second["items"]) == 1 and second["next_cursor"] is None
+
+
+async def test_invalid_role_is_422(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    r = await client.post(
+        "/api/v1/members/invite",
+        headers={"X-CSRF-Token": admin["csrf"]},
+        json={"email": "x@example.com", "full_name": "X", "role": "superuser"},
+    )
+    assert r.status_code == 422
+
+
+async def test_membership_in_another_agency_is_404_even_if_own(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    from tests.factories import create_agency
+
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    h = {"X-CSRF-Token": admin["csrf"]}
+    other_agency = await create_agency(migrator_engine)
+    own_elsewhere = await create_membership(
+        migrator_engine, other_agency, admin["user"], "agency_admin"
+    )
+    someone_else = await create_membership(
+        migrator_engine, other_agency, await create_user(migrator_engine), "tenant", "pending"
+    )
+    for mid in (own_elsewhere, someone_else):
+        assert (await client.delete(f"/api/v1/members/{mid}", headers=h)).status_code == 404
+        assert (
+            await client.post(f"/api/v1/members/{mid}/resend-invite", headers=h)
+        ).status_code == 404
+    assert idp.invites_resent == []
+
+
+async def test_bad_cursor_ids_are_400(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    from datetime import UTC, datetime
+
+    from app.core.pagination import encode_cursor
+
+    await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    bad = encode_cursor(datetime.now(UTC), "not-an-id")
+    assert (await client.get(f"/api/v1/members?cursor={bad}")).status_code == 400
+    assert (await client.get(f"/api/v1/audit?cursor={bad}")).status_code == 400
+
+
+async def test_idp_failure_is_503_and_creates_nothing(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+
+    async def boom(*_: object) -> None:
+        raise ClientError(
+            {"Error": {"Code": "InternalErrorException", "Message": "secret@x"}}, "op"
+        )
+
+    idp.create_user = boom  # type: ignore[method-assign,assignment]
+    r = await client.post(
+        "/api/v1/members/invite",
+        headers={"X-CSRF-Token": admin["csrf"]},
+        json={"email": "x@example.com", "full_name": "X", "role": "tenant"},
+    )
+    assert r.status_code == 503 and "secret" not in r.text
+    listed = (await client.get("/api/v1/members")).json()
+    assert "x@example.com" not in {m["email"] for m in listed["items"]}
+
+
+async def test_permanent_idp_errors_on_resend_are_409(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    h = {"X-CSRF-Token": admin["csrf"]}
+    pending = await create_membership(
+        migrator_engine, admin["agency"], await create_user(migrator_engine), "tenant", "pending"
+    )
+    for code in ("UnsupportedUserStateException", "UserNotFoundException"):
+        err = {"Error": {"Code": code, "Message": "secret@x aws text"}}
+
+        async def boom(*_: object, err: dict[str, dict[str, str]] = err) -> None:
+            raise ClientError(err, "op")  # type: ignore[arg-type]
+
+        idp.resend_invite = boom  # type: ignore[method-assign,assignment]
+        r = await client.post(f"/api/v1/members/{pending}/resend-invite", headers=h)
+        assert r.status_code == 409 and r.json()["type"] == "conflict", r.text
+        assert "secret" not in r.text and "aws text" not in r.text
+
+
+async def test_can_remove_admin_when_another_exists(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    second = await create_membership(
+        migrator_engine, admin["agency"], await create_user(migrator_engine), "agency_admin"
+    )
+    r = await client.delete(f"/api/v1/members/{second}", headers={"X-CSRF-Token": admin["csrf"]})
+    assert r.status_code == 204

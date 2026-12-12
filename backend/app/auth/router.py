@@ -28,6 +28,7 @@ from app.auth.sessions import SessionData, SessionStore
 from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
 from app.core.errors import BadRequest, Forbidden, ServiceUnavailable, Unauthorized
+from app.core.ratelimit import rate_limit
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -48,7 +49,12 @@ def _app_redirect(settings: Settings, path: str = "/") -> RedirectResponse:
     return RedirectResponse(f"{settings.app_base_url}{path}", status_code=302)
 
 
-@router.get("/login", response_class=RedirectResponse, status_code=302)
+@router.get(
+    "/login",
+    response_class=RedirectResponse,
+    status_code=302,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
 async def login(request: Request, store: SessionStore = Depends(get_store)) -> RedirectResponse:
     pkce = new_pkce()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
@@ -56,7 +62,12 @@ async def login(request: Request, store: SessionStore = Depends(get_store)) -> R
     return RedirectResponse(_oidc(request).authorize_url(state, pkce.challenge, nonce), 302)
 
 
-@router.get("/callback", response_class=RedirectResponse, status_code=302)
+@router.get(
+    "/callback",
+    response_class=RedirectResponse,
+    status_code=302,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
 async def callback(
     request: Request,
     code: str | None = None,
@@ -218,7 +229,11 @@ async def logout(
     return LogoutOut(logout_url=_oidc(request).logout_url())
 
 
-@router.post("/mfa/setup", response_model=MfaSetupOut)
+@router.post(
+    "/mfa/setup",
+    response_model=MfaSetupOut,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
 async def mfa_setup(
     request: Request, auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)
 ) -> MfaSetupOut:
@@ -236,7 +251,11 @@ async def mfa_setup(
     return MfaSetupOut(secret=secret, otpauth_uri=uri)
 
 
-@router.post("/mfa/verify", response_model=MfaVerifyOut)
+@router.post(
+    "/mfa/verify",
+    response_model=MfaVerifyOut,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
 async def mfa_verify(
     request: Request,
     response: Response,

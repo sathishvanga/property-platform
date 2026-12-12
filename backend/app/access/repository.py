@@ -205,6 +205,20 @@ async def list_members(
     return [MemberRow(*r) for r in rows]
 
 
+async def get_member(session: AsyncSession, membership_id: UUID) -> MemberRow | None:
+    row = (
+        await session.execute(
+            text(
+                "SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at "
+                "FROM memberships m JOIN users u ON u.id = m.user_id "
+                "JOIN roles r ON r.id = m.role_id WHERE m.id = :id"
+            ),
+            {"id": membership_id},
+        )
+    ).one_or_none()
+    return MemberRow(*row) if row else None
+
+
 async def insert_audit(
     session: AsyncSession,
     *,
