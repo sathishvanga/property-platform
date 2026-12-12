@@ -1,4 +1,5 @@
 import aws_cdk as cdk
+import pytest
 from aws_cdk.assertions import Match, Template
 
 from pp_infra.app_service import AppStack
@@ -9,8 +10,8 @@ from pp_infra.network import NetworkStack
 from pp_infra.registry import RegistryStack
 
 
-def build(cfg: EnvConfig) -> tuple[Template, Template]:
-    app = cdk.App()
+def build(cfg: EnvConfig, context: dict[str, object] | None = None) -> tuple[Template, Template]:
+    app = cdk.App(context=context)
     env = cdk.Environment(account=cfg.account, region=cfg.region)
     net = NetworkStack(app, "Net", cfg=cfg, env=env)
     data = DataStack(app, "Data", cfg=cfg, vpc=net.vpc, env=env)
@@ -215,3 +216,64 @@ def test_names_match_ci_role(cfg: EnvConfig) -> None:
     t.has_resource_properties("AWS::Logs::LogGroup", {"LogGroupName": "/pp-dev/api"})
     roles = t.find_resources("AWS::IAM::Role")
     assert roles
+
+
+def test_desired_count_defaults_to_one(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties("AWS::ECS::Service", {"DesiredCount": 1})
+
+
+@pytest.mark.parametrize("value", [0, "0"])
+def test_desired_count_zero_for_first_install(cfg: EnvConfig, value: object) -> None:
+    t, _ = build(cfg, {"apiDesiredCount": value})
+    t.has_resource_properties("AWS::ECS::Service", {"DesiredCount": 0})
+
+
+@pytest.mark.parametrize("value", [-1, "abc", "1.5"])
+def test_desired_count_invalid_fails(cfg: EnvConfig, value: object) -> None:
+    with pytest.raises(ValueError, match="apiDesiredCount"):
+        build(cfg, {"apiDesiredCount": value})
+
+
+def test_api_container_health_check_uses_live_endpoint(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties(
+        "AWS::ECS::TaskDefinition",
+        {
+            "Family": "pp-dev-api",
+            "ContainerDefinitions": [
+                Match.object_like(
+                    {
+                        "HealthCheck": Match.object_like(
+                            {
+                                "Command": [
+                                    "CMD",
+                                    "python",
+                                    "-c",
+                                    Match.string_like_regexp(r"urllib.*8000/api/health/live"),
+                                ],
+                                "Interval": 30,
+                                "Retries": 3,
+                                "StartPeriod": 60,
+                                "Timeout": 5,
+                            }
+                        )
+                    }
+                )
+            ],
+        },
+    )
+
+
+def test_alb_egress_only_to_service_on_8000(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    sgs = t.find_resources(
+        "AWS::EC2::SecurityGroup", {"Properties": {"GroupDescription": Match.string_like_regexp("^ALB")}}
+    )
+    assert len(sgs) == 1
+    props = next(iter(sgs.values()))["Properties"]
+    # the default allow-all rule must be gone (CDK renders it as 255.255.255.255/32 when disabled)
+    assert all(r.get("CidrIp") != "0.0.0.0/0" for r in props.get("SecurityGroupEgress", []))
+    egress = t.find_resources("AWS::EC2::SecurityGroupEgress")
+    rules = [r["Properties"] for r in egress.values() if r["Properties"].get("FromPort") == 8000]
+    assert len(rules) == 1 and "DestinationSecurityGroupId" in rules[0]

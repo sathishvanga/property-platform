@@ -36,6 +36,15 @@ class AppStack(cdk.Stack):
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
+        # First install: app_user is NOLOGIN until the migrate task runs, so the readiness check
+        # cannot pass. Deploy with `-c apiDesiredCount=0`, run the migration, then deploy normally.
+        raw_count = self.node.try_get_context("apiDesiredCount")
+        try:
+            desired_count = 1 if raw_count is None else int(str(raw_count))
+        except ValueError:
+            desired_count = -1
+        if desired_count < 0:
+            raise ValueError(f"apiDesiredCount must be an integer >= 0, got {raw_count!r}")
         private = ec2.SubnetSelection(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS)
         zone = route53.HostedZone.from_hosted_zone_attributes(
             self, "Zone", hosted_zone_id=cfg.hosted_zone_id, zone_name=cfg.domain_name
@@ -93,6 +102,20 @@ class AppStack(cdk.Stack):
             environment=common_env,
             secrets={"PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret)},
             logging=ecs.LogDrivers.aws_logs(stream_prefix="api", log_group=log_group),
+            # The slim image has no curl; liveness only (readiness needs the DB login, see desired count).
+            health_check=ecs.HealthCheck(
+                command=[
+                    "CMD",
+                    "python",
+                    "-c",
+                    "import urllib.request;"
+                    " urllib.request.urlopen('http://127.0.0.1:8000/api/health/live', timeout=3)",
+                ],
+                interval=cdk.Duration.seconds(30),
+                timeout=cdk.Duration.seconds(5),
+                retries=3,
+                start_period=cdk.Duration.seconds(60),
+            ),
         )
 
         migrate_task = ecs.FargateTaskDefinition(
@@ -154,7 +177,7 @@ class AppStack(cdk.Stack):
             service_name=f"{cfg.prefix}-api",
             cluster=self.cluster,
             task_definition=api_task,
-            desired_count=1,
+            desired_count=desired_count,
             vpc_subnets=private,
             security_groups=[service_sg],
             assign_public_ip=False,
@@ -187,7 +210,14 @@ class AppStack(cdk.Stack):
             ),
             install_latest_aws_sdk=False,
         )
-        alb_sg = ec2.SecurityGroup(self, "AlbSg", vpc=vpc, description="ALB - CloudFront origin-facing only")
+        alb_sg = ec2.SecurityGroup(
+            self,
+            "AlbSg",
+            vpc=vpc,
+            description="ALB - CloudFront origin-facing only",
+            allow_all_outbound=False,
+        )
+        alb_sg.add_egress_rule(service_sg, ec2.Port.tcp(8000), "API tasks only")
         ec2.CfnSecurityGroupIngress(
             self,
             "AlbFromCloudFront",
