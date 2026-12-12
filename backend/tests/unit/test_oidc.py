@@ -266,3 +266,12 @@ async def test_empty_expected_nonce_rejected(issuer: FakeIssuer) -> None:
             await OidcClient(SETTINGS, http).validate_id_token(
                 issuer.id_token("s", "a@b.test", ""), ""
             )
+
+
+@respx.mock
+async def test_token_signed_with_1024_bit_key_rejected(issuer: FakeIssuer) -> None:
+    issuer.rotate(key_size=1024)
+    respx.get(JWKS_URL).mock(return_value=httpx.Response(200, json=issuer.jwks()))
+    async with httpx.AsyncClient() as http:
+        with pytest.raises(InvalidToken):
+            await OidcClient(SETTINGS, http).validate_access_token(issuer.access_token("s"))

@@ -1,8 +1,10 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, MutableMapping
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 from fastapi import FastAPI
+from fastapi.telemetry import TelemetryConfig
 
 from app.access.router import router as access_router
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
@@ -16,6 +18,19 @@ from app.core.health import health_router
 from app.core.logging import configure_logging
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
+
+AUTH_PATH_PREFIX = "/api/v1/auth"
+
+
+def _exclude_from_telemetry(scope: MutableMapping[str, Any]) -> bool:
+    """Skip FastAPI native OpenTelemetry for auth routes (OAuth code/state in the query)."""
+    path = str(scope.get("path", ""))
+    return path == AUTH_PATH_PREFIX or path.startswith(AUTH_PATH_PREFIX + "/")
+
+
+# FastAPI has no switch to drop url.query, so auth routes are excluded entirely and
+# exception/validation-failure recording (messages, original inputs) is disabled.
+TELEMETRY_CONFIG: TelemetryConfig = {"exclude": _exclude_from_telemetry, "logs": False}
 
 
 def create_app(
@@ -51,6 +66,7 @@ def create_app(
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
         lifespan=lifespan,
+        telemetry=TELEMETRY_CONFIG,
     )
     app.state.settings = settings
     app.add_middleware(RequestContextMiddleware)

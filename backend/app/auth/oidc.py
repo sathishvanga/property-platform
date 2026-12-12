@@ -144,7 +144,7 @@ class OidcClient:
 
     async def _decode(self, token: str, **kwargs: Any) -> dict[str, Any]:
         key = await self._key_for(token)
-        options = JwtOptions(require=["exp", "iat", "iss", "sub"])
+        options = JwtOptions(require=["exp", "iat", "iss", "sub"], enforce_minimum_key_length=True)
         options.update(kwargs.pop("options", {}))
         try:
             claims: dict[str, Any] = jwt.decode(

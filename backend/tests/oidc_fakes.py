@@ -17,9 +17,9 @@ class FakeIssuer:
         self.client_id = client_id
         self.rotate()
 
-    def rotate(self) -> None:
+    def rotate(self, key_size: int = 2048) -> None:
         self.kid = uuid.uuid4().hex
-        self._key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self._key = rsa.generate_private_key(public_exponent=65537, key_size=key_size)
 
     def jwks(self) -> dict[str, Any]:
         jwk: dict[str, Any] = RSAAlgorithm.to_jwk(self._key.public_key(), as_dict=True)
