@@ -38,14 +38,24 @@ async def assert_agency_isolated(
 
 
 async def assert_write_rejected(
-    app_engine: AsyncEngine, *, scope: UUID, sql: str, params: dict[str, Any]
+    app_engine: AsyncEngine,
+    *,
+    scope: UUID,
+    sql: str,
+    params: dict[str, Any],
+    expect: str = "row-level security",
 ) -> None:
-    with pytest.raises(DBAPIError):
+    """The write fails, and the database error text contains `expect`.
+
+    Use "row-level security" for policy rejections and "permission denied" for missing grants.
+    """
+    with pytest.raises(DBAPIError) as exc:
         async with app_engine.begin() as conn:
             await conn.execute(
                 text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(scope)}
             )
             await conn.execute(text(sql), params)
+    assert expect in str(exc.value.orig)
 
 
 async def forced_rls_tables(app_engine: AsyncEngine, tables: list[str]) -> set[str]:

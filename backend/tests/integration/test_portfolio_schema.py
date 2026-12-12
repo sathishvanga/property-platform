@@ -3,7 +3,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.factories import (
@@ -146,6 +146,7 @@ async def test_app_user_cannot_delete_properties_or_tenancies(
             scope=two["a"]["agency"],
             sql=f"DELETE FROM {table}",  # noqa: S608
             params={},
+            expect="permission denied",
         )
 
 
@@ -163,10 +164,20 @@ async def test_active_tenancies_on_one_property_cannot_overlap(
         start_date=start,
         end_date=date(2027, 12, 31),
     )
-    # Ending on the last day of the first tenancy overlaps (inclusive range).
+    # Starting on the last day of the first tenancy overlaps (inclusive range).
     with pytest.raises(IntegrityError):
         await create_tenancy(
             migrator_engine, agency, prop, status="active", start_date=date(2027, 12, 31)
+        )
+    # Ending on the first tenancy's start date overlaps too (inclusive on both sides).
+    with pytest.raises(IntegrityError):
+        await create_tenancy(
+            migrator_engine,
+            agency,
+            prop,
+            status="active",
+            start_date=date(2026, 6, 1),
+            end_date=start,
         )
     # Periodic (no end date) starting inside the first one overlaps too.
     with pytest.raises(IntegrityError):
@@ -220,7 +231,14 @@ async def test_one_lead_per_tenancy_and_unique_tenants(migrator_engine: AsyncEng
 
 @pytest.mark.parametrize(
     ("user", "name", "email"),
-    [(False, None, None), (False, "Only Name", None), (True, "Both", "both@x.test")],
+    [
+        (False, None, None),
+        (False, "Only Name", None),
+        (True, "Both", "both@x.test"),
+        (False, None, "only@x.test"),
+        (True, "Name", None),
+        (True, None, "e@x.test"),
+    ],
 )
 async def test_tenant_is_either_a_user_or_an_invite(
     migrator_engine: AsyncEngine, user: bool, name: str | None, email: str | None
@@ -285,8 +303,69 @@ async def test_ended_tenancy_requires_end_fields(migrator_engine: AsyncEngine) -
         status="active",
         start_date=date.today() - timedelta(days=30),
     )
-    with pytest.raises(DBAPIError):
+    with pytest.raises(IntegrityError):
         async with migrator_engine.begin() as conn:
             await conn.execute(
                 text("UPDATE tenancies SET status = 'ended' WHERE id = :t"), {"t": tenancy}
             )
+
+
+async def test_app_user_can_write_own_agency_rows(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """Guards the grants: the runtime role can do every write the services will need."""
+    agency = await create_agency(migrator_engine)
+    landlord, tenant = await create_user(migrator_engine), await create_user(migrator_engine)
+    async with app_engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        prop = (
+            await conn.execute(
+                text(
+                    "INSERT INTO properties (agency_id, address_line1, town, postcode, "
+                    "jurisdiction, property_type, bedrooms, bathrooms, furnishing) VALUES "
+                    "(:a, '1 X St', 'Leeds', 'LS1 1AA', 'england', 'flat', 1, 1, 'furnished') "
+                    "RETURNING id"
+                ),
+                {"a": agency},
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO property_landlords (agency_id, property_id, user_id) "
+                "VALUES (:a, :p, :u)"
+            ),
+            {"a": agency, "p": prop, "u": landlord},
+        )
+        tenancy = (
+            await conn.execute(
+                text(
+                    "INSERT INTO tenancies (agency_id, property_id, start_date, rent_pence, "
+                    "rent_frequency) VALUES (:a, :p, current_date, 1000, 'monthly') RETURNING id"
+                ),
+                {"a": agency, "p": prop},
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO tenancy_tenants (agency_id, tenancy_id, user_id) VALUES (:a, :t, :u)"
+            ),
+            {"a": agency, "t": tenancy, "u": tenant},
+        )
+        updated = [
+            await conn.execute(
+                text("UPDATE properties SET town = 'York' WHERE id = :p"), {"p": prop}
+            ),
+            await conn.execute(
+                text("UPDATE tenancies SET rent_pence = 2000 WHERE id = :t"), {"t": tenancy}
+            ),
+        ]
+        assert [r.rowcount for r in updated] == [1, 1]
+        deleted = [
+            await conn.execute(
+                text("DELETE FROM property_landlords WHERE property_id = :p"), {"p": prop}
+            ),
+            await conn.execute(
+                text("DELETE FROM tenancy_tenants WHERE tenancy_id = :t"), {"t": tenancy}
+            ),
+        ]
+        assert [r.rowcount for r in deleted] == [1, 1]
