@@ -38,6 +38,13 @@ class Settings(BaseSettings):
     # Number of trusted proxies appending to X-Forwarded-For (CloudFront + ALB = 2).
     trusted_proxy_hops: int = Field(0, ge=0)
 
+    # Listing photos (S3). The endpoint override exists only for local moto and tests.
+    media_bucket: str = ""
+    media_public_base_url: str = ""  # e.g. https://dev.example.co.uk/media (no trailing /)
+    s3_endpoint_url: str | None = None
+    application_retention_days: int = Field(180, ge=1, le=3650)
+    apply_rate_per_hour: int = Field(5, ge=1)
+
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
     log_level: str = "INFO"
@@ -69,6 +76,13 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"missing settings for env={self.env}: {', '.join(missing)}")
+        return self
+
+    @model_validator(mode="after")
+    def _no_s3_endpoint_override_outside_local(self) -> Self:
+        if self.env != "local" and self.s3_endpoint_url:
+            raise ValueError("s3_endpoint_url is only allowed when env=local")
+        self.media_public_base_url = self.media_public_base_url.rstrip("/")
         return self
 
     @property
