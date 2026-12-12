@@ -1,5 +1,6 @@
+import secrets
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy import text
@@ -199,3 +200,194 @@ async def add_tenancy_tenant(
                 },
             )
         ).scalar_one()
+
+
+def random_slug() -> str:
+    return secrets.token_hex(6)
+
+
+async def create_listing(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    *,
+    status: str = "draft",
+    slug: str | None = None,
+    headline: str = "Bright two-bed flat near the river",
+    description: str = "A bright flat with a balcony.",
+    area_label: str = "Canary Wharf",
+    rent_pence: int = 145000,
+    rent_frequency: str = "monthly",
+    available_from: date | None = None,
+    accepting_applications: bool = True,
+) -> UUID:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        return (
+            await conn.execute(
+                text(
+                    "INSERT INTO listings (agency_id, property_id, slug, status, headline, "
+                    "description, area_label, rent_pence, rent_frequency, available_from, "
+                    "accepting_applications, published_at, closed_at) VALUES (:a, :p, :slug, :s, "
+                    ":h, :d, :area, :rent, :freq, :af, :acc, "
+                    "CASE WHEN :s IN ('published', 'closed') THEN now() END, "
+                    "CASE WHEN :s = 'closed' THEN now() END) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "p": property_id,
+                    "slug": slug or random_slug(),
+                    "s": status,
+                    "h": headline,
+                    "d": description,
+                    "area": area_label,
+                    "rent": rent_pence,
+                    "freq": rent_frequency,
+                    "af": available_from or date.today(),
+                    "acc": accepting_applications,
+                },
+            )
+        ).scalar_one()
+
+
+async def create_listing_photo(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    listing_id: UUID,
+    *,
+    position: int = 0,
+    status: str = "ready",
+    width: int | None = 1600,
+    height: int | None = 1067,
+) -> UUID:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        return (
+            await conn.execute(
+                text(
+                    "INSERT INTO listing_photos (agency_id, listing_id, position, status, width, "
+                    "height) VALUES (:a, :l, :pos, :s, :w, :h) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "l": listing_id,
+                    "pos": position,
+                    "s": status,
+                    "w": width if status == "ready" else None,
+                    "h": height if status == "ready" else None,
+                },
+            )
+        ).scalar_one()
+
+
+async def create_application(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    listing_id: UUID,
+    lead_user_id: UUID,
+    *,
+    status: str = "submitted",
+    move_in_date: date | None = None,
+    lead_full_name: str = "Lead Applicant",
+    lead_email: str | None = None,
+    decided_by: UUID | None = None,
+    decision_reason: str | None = None,
+) -> UUID:
+    """An application with its lead person row (kind='lead')."""
+    decided = status in ("approved", "rejected")
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        application_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO applications (agency_id, listing_id, property_id, lead_user_id, "
+                    "status, move_in_date, decided_by, decided_at, decision_reason, withdrawn_at) "
+                    "SELECT :a, l.id, l.property_id, :lead, :s, :mid, :by, "
+                    "CASE WHEN :decided THEN now() END, :reason, "
+                    "CASE WHEN :s = 'withdrawn' THEN now() END "
+                    "FROM listings l WHERE l.id = :l RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "l": listing_id,
+                    "lead": lead_user_id,
+                    "s": status,
+                    "mid": move_in_date or date.today() + timedelta(days=30),
+                    "by": (decided_by or lead_user_id) if decided else None,
+                    "decided": decided,
+                    "reason": decision_reason
+                    or ("Did not meet criteria" if status == "rejected" else None),
+                },
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO application_people (agency_id, application_id, kind, user_id, "
+                "full_name, email, employment_status) "
+                "VALUES (:a, :app, 'lead', :u, :n, :e, 'employed')"
+            ),
+            {
+                "a": agency_id,
+                "app": application_id,
+                "u": lead_user_id,
+                "n": lead_full_name,
+                "e": lead_email or f"lead-{uuid.uuid4().hex[:8]}@example.test",
+            },
+        )
+        return application_id
+
+
+async def add_application_person(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    application_id: UUID,
+    *,
+    kind: str,
+    full_name: str = "Joint Applicant",
+    email: str | None = None,
+    user_id: UUID | None = None,
+    employment_status: str | None = None,
+    annual_income_pence: int | None = None,
+) -> UUID:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        return (
+            await conn.execute(
+                text(
+                    "INSERT INTO application_people (agency_id, application_id, kind, user_id, "
+                    "full_name, email, employment_status, annual_income_pence) "
+                    "VALUES (:a, :app, :k, :u, :n, :e, :emp, :inc) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "app": application_id,
+                    "k": kind,
+                    "u": user_id,
+                    "n": full_name,
+                    "e": email,
+                    "emp": employment_status,
+                    "inc": annual_income_pence,
+                },
+            )
+        ).scalar_one()
+
+
+async def create_application_check(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    person_id: UUID,
+    check_type_key: str,
+    *,
+    status: str = "pending",
+    checked_by: UUID | None = None,
+) -> None:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text(
+                "INSERT INTO application_checks (agency_id, application_person_id, "
+                "check_type_id, status, checked_by, checked_at) SELECT :a, :p, ct.id, :s, :by, "
+                "CASE WHEN :s <> 'pending' THEN now() END FROM check_types ct WHERE ct.key = :k"
+            ),
+            {"a": agency_id, "p": person_id, "s": status, "by": checked_by, "k": check_type_key},
+        )
