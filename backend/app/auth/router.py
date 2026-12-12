@@ -1,3 +1,4 @@
+import hmac
 import logging
 import secrets
 import time
@@ -24,7 +25,7 @@ from app.auth.schemas import (
     UserOut,
 )
 from app.auth.service import finish_login
-from app.auth.sessions import SessionData, SessionStore
+from app.auth.sessions import OAUTH_STATE_TTL, SessionData, SessionStore, hash_binding
 from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
 from app.core.errors import BadRequest, Forbidden, ServiceUnavailable, Unauthorized
@@ -58,8 +59,22 @@ def _app_redirect(settings: Settings, path: str = "/") -> RedirectResponse:
 async def login(request: Request, store: SessionStore = Depends(get_store)) -> RedirectResponse:
     pkce = new_pkce()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
-    await store.put_oauth_state(state, pkce.verifier, nonce)
-    return RedirectResponse(_oidc(request).authorize_url(state, pkce.challenge, nonce), 302)
+    binding = secrets.token_urlsafe(32)
+    await store.put_oauth_state(state, pkce.verifier, nonce, binding)
+    settings = _settings(request)
+    response = RedirectResponse(_oidc(request).authorize_url(state, pkce.challenge, nonce), 302)
+    # Binds the OAuth state to this browser so a victim cannot be logged in with an
+    # attacker-initiated authorization code (login CSRF).
+    response.set_cookie(
+        settings.oauth_cookie_name,
+        binding,
+        max_age=OAUTH_STATE_TTL,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return response
 
 
 @router.get(
@@ -76,13 +91,37 @@ async def callback(
     store: SessionStore = Depends(get_store),
     db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
+    settings = _settings(request)
+    response = await _finish_callback(request, code, state, error, store, db)
+    response.delete_cookie(
+        settings.oauth_cookie_name,
+        path="/",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+async def _finish_callback(
+    request: Request,
+    code: str | None,
+    state: str | None,
+    error: str | None,
+    store: SessionStore,
+    db: AsyncSession,
+) -> RedirectResponse:
     settings, oidc = _settings(request), _oidc(request)
     if error or not code or not state:
         return _app_redirect(settings, "/?login_error=cancelled")
     popped = await store.pop_oauth_state(state)
     if popped is None:
         return _app_redirect(settings, "/?login_error=expired")
-    verifier, nonce = popped
+    verifier, nonce, binding_hash = popped
+    presented = request.cookies.get(settings.oauth_cookie_name, "")
+    if not presented or not hmac.compare_digest(hash_binding(presented), binding_hash):
+        log.warning("login failed", extra={"fields": {"reason": "state_not_bound"}})
+        return _app_redirect(settings, "/?login_error=failed")
     try:
         tokens = await oidc.exchange_code(code, verifier)
         id_claims = await oidc.validate_id_token(tokens.id_token or "", nonce)

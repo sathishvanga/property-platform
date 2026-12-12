@@ -76,7 +76,7 @@ async def test_callback_cancelled_and_failed_exchange(
     q = parse_qs(urlparse(login.headers["location"]).query)
     r = await client.get("/api/v1/auth/callback", params={"code": "bogus", "state": q["state"][0]})
     assert r.headers["location"] == "http://test/?login_error=failed"
-    assert "set-cookie" not in r.headers
+    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
 
 
 async def test_idp_failure_redirects_failed_without_leaking(
@@ -102,7 +102,7 @@ async def test_idp_failure_redirects_failed_without_leaking(
     idp.totp_enabled = boom  # type: ignore[method-assign]
     r = await login_as(client, cognito, sub=sub, email=email)
     assert r.headers["location"] == "http://test/?login_error=failed"
-    assert "set-cookie" not in r.headers
+    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
     assert "secret-aws-text" not in r.text
 
 
@@ -112,7 +112,7 @@ async def test_user_without_membership_is_refused_and_audited(
     sub, email = _ids()
     r = await login_as(client, cognito, sub=sub, email=email)
     assert r.headers["location"] == "http://test/?login_error=no_access"
-    assert "set-cookie" not in r.headers
+    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
     async with migrator_engine.connect() as conn:
         outcome = (
             await conn.execute(
@@ -225,3 +225,60 @@ async def test_login_rotates_existing_session(
     assert first and second and first != second
     client.cookies.set("session", first)
     assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+async def _prepared_login(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> tuple[str, str]:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    await create_membership(
+        migrator_engine, agency, await create_user(migrator_engine, sub=sub, email=email), "tenant"
+    )
+    r = await client.get("/api/v1/auth/login")
+    q = parse_qs(urlparse(r.headers["location"]).query)
+    return cognito.authorize(nonce=q["nonce"][0], sub=sub, email=email), q["state"][0]
+
+
+async def test_login_sets_short_lived_binding_cookie(client: AsyncClient) -> None:
+    r = await client.get("/api/v1/auth/login")
+    cookie = r.headers["set-cookie"]
+    assert cookie.startswith("oauth=")
+    assert "HttpOnly" in cookie and "Max-Age=600" in cookie and "Path=/" in cookie
+    assert "samesite=lax" in cookie.lower()
+
+
+async def test_callback_without_binding_cookie_is_refused(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    code, state = await _prepared_login(client, cognito, migrator_engine)
+    client.cookies.clear()  # the victim's browser never started this login
+    r = await client.get("/api/v1/auth/callback", params={"code": code, "state": state})
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+async def test_callback_with_wrong_binding_cookie_is_refused(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    code, state = await _prepared_login(client, cognito, migrator_engine)
+    client.cookies.set("oauth", "attacker-chosen-value")
+    r = await client.get("/api/v1/auth/callback", params={"code": code, "state": state})
+    assert r.headers["location"] == "http://test/?login_error=failed"
+    assert (await client.get("/api/v1/auth/me")).status_code == 401
+    assert any(
+        c.startswith("oauth=") and "Max-Age=0" in c for c in r.headers.get_list("set-cookie")
+    )
+
+
+async def test_binding_cookie_cleared_after_successful_callback(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    code, state = await _prepared_login(client, cognito, migrator_engine)
+    r = await client.get("/api/v1/auth/callback", params={"code": code, "state": state})
+    assert r.headers["location"] == "http://test/"
+    cookies = r.headers.get_list("set-cookie")
+    assert any(c.startswith("session=") for c in cookies)
+    assert any(c.startswith("oauth=") and "Max-Age=0" in c for c in cookies)
+    assert (await client.get("/api/v1/auth/me")).status_code == 200

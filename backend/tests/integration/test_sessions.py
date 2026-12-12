@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator
 import pytest
 from redis.asyncio import Redis
 
-from app.auth.sessions import SessionData, SessionStore
+from app.auth.sessions import SessionData, SessionStore, hash_binding
 from app.core.redis import build_redis
 
 pytestmark = pytest.mark.integration
@@ -87,6 +87,6 @@ async def test_delete(redis: Redis) -> None:
 
 async def test_oauth_state_is_single_use(redis: Redis) -> None:
     store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200)
-    await store.put_oauth_state("st", "verifier", "nonce")
-    assert await store.pop_oauth_state("st") == ("verifier", "nonce")
+    await store.put_oauth_state("st", "verifier", "nonce", "binding")
+    assert await store.pop_oauth_state("st") == ("verifier", "nonce", hash_binding("binding"))
     assert await store.pop_oauth_state("st") is None

@@ -76,6 +76,10 @@ class Settings(BaseSettings):
         return "__Host-session" if self.cookie_secure else "session"
 
     @property
+    def oauth_cookie_name(self) -> str:
+        return "__Host-oauth" if self.cookie_secure else "oauth"
+
+    @property
     def callback_url(self) -> str:
         return f"{self.app_base_url}/api/v1/auth/callback"
 

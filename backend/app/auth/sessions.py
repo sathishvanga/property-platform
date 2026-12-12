@@ -24,6 +24,10 @@ class SessionData:
     mfa_setup_only: bool = False
 
 
+def hash_binding(binding: str) -> str:
+    return hashlib.sha256(binding.encode()).hexdigest()
+
+
 def _key(session_id: str) -> str:
     return "sess:" + hashlib.sha256(session_id.encode()).hexdigest()
 
@@ -71,12 +75,15 @@ class SessionStore:
     async def delete(self, session_id: str) -> None:
         await self._redis.delete(_key(session_id))
 
-    async def put_oauth_state(self, state: str, verifier: str, nonce: str) -> None:
-        await self._redis.set(f"oauth:{state}", json.dumps([verifier, nonce]), ex=OAUTH_STATE_TTL)
+    async def put_oauth_state(self, state: str, verifier: str, nonce: str, binding: str) -> None:
+        """Store the login state; only a SHA-256 of the browser-binding value is kept."""
+        record = json.dumps([verifier, nonce, hash_binding(binding)])
+        await self._redis.set(f"oauth:{state}", record, ex=OAUTH_STATE_TTL)
 
-    async def pop_oauth_state(self, state: str) -> tuple[str, str] | None:
+    async def pop_oauth_state(self, state: str) -> tuple[str, str, str] | None:
+        """Consume a login state: (verifier, nonce, binding_hash)."""
         raw = await self._redis.getdel(f"oauth:{state}")
         if raw is None:
             return None
-        verifier, nonce = json.loads(raw)
-        return verifier, nonce
+        verifier, nonce, binding_hash = json.loads(raw)
+        return verifier, nonce, binding_hash
