@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
+from jwt.types import Options as JwtOptions
 
 from app.core.config import Settings
 
@@ -143,7 +144,8 @@ class OidcClient:
 
     async def _decode(self, token: str, **kwargs: Any) -> dict[str, Any]:
         key = await self._key_for(token)
-        options = {"require": ["exp", "iat", "iss", "sub"], **kwargs.pop("options", {})}
+        options = JwtOptions(require=["exp", "iat", "iss", "sub"])
+        options.update(kwargs.pop("options", {}))
         try:
             claims: dict[str, Any] = jwt.decode(
                 token,
