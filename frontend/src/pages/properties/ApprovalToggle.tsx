@@ -3,6 +3,7 @@ import { useId } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
+import { useSelfManaged } from "@/auth/workspace";
 import { Card, useToast } from "@/ui";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
@@ -11,6 +12,7 @@ type Authority = PropertyOut["approval_authority"];
 export function ApprovalToggle({ property }: { property: PropertyOut }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const selfManaged = useSelfManaged();
   const labelId = useId();
   const descriptionId = useId();
   const delegated = property.approval_authority === "agency";
@@ -32,10 +34,12 @@ export function ApprovalToggle({ property }: { property: PropertyOut }) {
     <Card title="Application decisions">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p id={labelId} className="text-sm font-semibold text-navy">Let the agency decide applications</p>
+          <p id={labelId} className="text-sm font-semibold text-navy">{selfManaged ? "Let someone else decide applications" : "Let the agency decide applications"}</p>
           <p id={descriptionId} className="text-xs text-body">
             {delegated
-              ? "The agency approves or rejects applications for this property."
+              ? selfManaged
+                ? "Someone else approves or rejects applications for this property."
+                : "The agency approves or rejects applications for this property."
               : "You approve or reject applications for this property."}
           </p>
         </div>

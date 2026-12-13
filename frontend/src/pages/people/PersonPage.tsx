@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
 import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
@@ -18,6 +19,13 @@ const BLOCKERS: Record<string, string> = {
   other_agency: "They have access to another agency.",
   staff_member: "They are a member of agency staff.",
   already_erased: "Their personal data has already been erased.",
+};
+
+// Owners never see "agency" (overview global constraints); staff_member cannot occur in their workspace.
+const OWNER_BLOCKERS: Record<string, string> = {
+  ...BLOCKERS,
+  active_tenancy: "They have an active tenancy at your properties.",
+  other_agency: "They also have access to properties managed by someone else.",
 };
 
 export function PersonPage() {
@@ -45,6 +53,7 @@ function LinkList({ items, to }: { items: { id: string; property_address: string
 
 function PersonalDataCard({ person }: { person: PersonOut }) {
   const [open, setOpen] = useState(false);
+  const blockers = useSelfManaged() ? OWNER_BLOCKERS : BLOCKERS;
   return (
     <Card title="Personal data">
       {person.can_erase ? (
@@ -57,7 +66,7 @@ function PersonalDataCard({ person }: { person: PersonOut }) {
         <>
           <p className="text-sm text-body">Personal data can't be erased yet:</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-navy">
-            {person.erase_blockers.map((b) => <li key={b}>{BLOCKERS[b] ?? b}</li>)}
+            {person.erase_blockers.map((b) => <li key={b}>{blockers[b] ?? b}</li>)}
           </ul>
         </>
       )}
@@ -66,6 +75,7 @@ function PersonalDataCard({ person }: { person: PersonOut }) {
 }
 
 function PersonBody({ userId, canErase }: { userId: string; canErase: boolean }) {
+  const selfManaged = useSelfManaged();
   const query = useQuery({
     queryKey: ["person", userId],
     queryFn: async () => unwrap(await api.GET("/api/v1/people/{user_id}", { params: { path: { user_id: userId } } })),
@@ -86,7 +96,7 @@ function PersonBody({ userId, canErase }: { userId: string; canErase: boolean })
         <Card title="Contact details">
           <KeyValue rows={[{ label: "Email", value: p.email ?? "-" }, { label: "Phone", value: p.phone ?? "-" }]} />
         </Card>
-        <Card title="Access in this agency">
+        <Card title={selfManaged ? "Access to your properties" : "Access in this agency"}>
           {p.memberships.length === 0 ? (
             <p className="text-sm text-body">No current access.</p>
           ) : (

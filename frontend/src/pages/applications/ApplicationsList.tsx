@@ -3,6 +3,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { Icon } from "@/layout/Icon";
 import { roleGroup } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
@@ -28,11 +29,14 @@ export function ApplicationsList() {
   const group = roleGroup(role);
   if (group === "applicant") return <Navigate to="/my-applications" replace />;
   if (!can("applications.view")) return <Forbidden />;
-  return <ApplicationsListBody landlordView={group === "landlord"} />;
+  return <ApplicationsListBody landlordView={group === "landlord"} ownerView={group === "owner"} />;
 }
 
-function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
+function ApplicationsListBody({ landlordView, ownerView }: { landlordView: boolean; ownerView: boolean }) {
   const [params, setParams] = useSearchParams();
+  // Co-owners are landlords in a self-managed workspace: they decide too, and never see "agency".
+  const selfManaged = useSelfManaged();
+  const decidesAll = ownerView || selfManaged;
   const propertyId = params.get("property_id") ?? "";
   const status = params.get("status") ?? "";
   const properties = usePropertyOptions();
@@ -111,9 +115,11 @@ function ApplicationsListBody({ landlordView }: { landlordView: boolean }) {
         <div>
           <p className="text-sm font-semibold text-muted">Approval authority</p>
           <p className="text-sm text-navy">
-            {landlordView
-              ? "You decide applications for your properties unless you have let the agency decide."
-              : "Agency approval applies only where the landlord has delegated it."}
+            {decidesAll
+              ? "You decide every application for your properties."
+              : landlordView
+                ? "You decide applications for your properties unless you have let the agency decide."
+                : "Agency approval applies only where the landlord has delegated it."}
           </p>
         </div>
       </aside>

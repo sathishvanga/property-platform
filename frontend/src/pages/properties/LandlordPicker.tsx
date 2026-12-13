@@ -10,6 +10,8 @@ type MemberOut = components["schemas"]["MemberOut"];
 
 export type LandlordChoice = { mode: "existing"; userId: string } | { mode: "invite"; fullName: string; email: string };
 export const EMPTY_LANDLORD: LandlordChoice = { mode: "existing", userId: "" };
+type InviteChoice = Extract<LandlordChoice, { mode: "invite" }>;
+export const EMPTY_INVITE: InviteChoice = { mode: "invite", fullName: "", email: "" };
 
 export function landlordBody(c: LandlordChoice): LandlordAddIn {
   return c.mode === "existing"
@@ -26,9 +28,11 @@ export function validateLandlord(c: LandlordChoice, prefix: string): FieldErrors
   return errors;
 }
 
-export function useAgencyMembers() {
+/** Reads GET /members, which needs staff.view: owners do not hold it, so they pass enabled=false. */
+export function useAgencyMembers(enabled = true) {
   return useQuery({
     queryKey: ["members", "all"],
+    enabled,
     queryFn: async () => {
       const all: MemberOut[] = [];
       let cursor: string | null = null;
@@ -43,14 +47,30 @@ export function useAgencyMembers() {
 }
 
 export function LandlordPicker({
-  value, onChange, errors, prefix, excludeUserIds = [],
-}: { value: LandlordChoice; onChange: (c: LandlordChoice) => void; errors: FieldErrors; prefix: string; excludeUserIds?: string[] }) {
-  const members = useAgencyMembers();
+  value, onChange, errors, prefix, excludeUserIds = [], inviteOnly = false,
+}: {
+  value: LandlordChoice;
+  onChange: (c: LandlordChoice) => void;
+  errors: FieldErrors;
+  prefix: string;
+  excludeUserIds?: string[];
+  /** Owners cannot list members (no staff.view): they can only invite, by name and email. */
+  inviteOnly?: boolean;
+}) {
+  const members = useAgencyMembers(!inviteOnly);
   const p = prefix ? `${prefix}.` : "";
   const landlords = (members.data ?? []).filter(
     (m) => m.role === "landlord" && m.status !== "removed" && !excludeUserIds.includes(m.user_id),
   );
   const placeholder = members.isPending ? "Loading landlords" : members.isError ? "Landlords unavailable" : landlords.length > 0 ? "Choose a landlord" : "No landlords yet - invite one instead";
+  if (inviteOnly) {
+    return (
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-semibold text-navy">Landlord</legend>
+        <InviteFields value={value.mode === "invite" ? value : EMPTY_INVITE} onChange={onChange} errors={errors} p={p} />
+      </fieldset>
+    );
+  }
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm font-semibold text-navy">Landlord</legend>
@@ -58,7 +78,7 @@ export function LandlordPicker({
         label="How to add the landlord"
         name={`${p}mode`}
         value={value.mode}
-        onChange={(mode) => onChange(mode === "invite" ? { mode: "invite", fullName: "", email: "" } : { mode: "existing", userId: "" })}
+        onChange={(mode) => onChange(mode === "invite" ? EMPTY_INVITE : EMPTY_LANDLORD)}
         options={[
           { value: "existing", label: "Choose an existing landlord" },
           { value: "invite", label: "Invite a new landlord" },
@@ -80,31 +100,37 @@ export function LandlordPicker({
           required
         />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
-          <TextField
-            label="Landlord's full name"
-            name={`${p}invite.full_name`}
-            value={value.fullName}
-            onChange={(fullName) => onChange({ ...value, fullName })}
-            error={errors[`${p}invite.full_name`]}
-            maxLength={200}
-            autoComplete="off"
-            required
-          />
-          <TextField
-            label="Landlord's email"
-            name={`${p}invite.email`}
-            type="email"
-            inputMode="email"
-            value={value.email}
-            onChange={(email) => onChange({ ...value, email })}
-            error={errors[`${p}invite.email`]}
-            hint="They will get an invitation to sign in."
-            autoComplete="off"
-            required
-          />
-        </div>
+        <InviteFields value={value} onChange={onChange} errors={errors} p={p} />
       )}
     </fieldset>
+  );
+}
+
+function InviteFields({ value, onChange, errors, p }: { value: InviteChoice; onChange: (c: LandlordChoice) => void; errors: FieldErrors; p: string }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <TextField
+        label="Landlord's full name"
+        name={`${p}invite.full_name`}
+        value={value.fullName}
+        onChange={(fullName) => onChange({ ...value, fullName })}
+        error={errors[`${p}invite.full_name`]}
+        maxLength={200}
+        autoComplete="off"
+        required
+      />
+      <TextField
+        label="Landlord's email"
+        name={`${p}invite.email`}
+        type="email"
+        inputMode="email"
+        value={value.email}
+        onChange={(email) => onChange({ ...value, email })}
+        error={errors[`${p}invite.email`]}
+        hint="They will get an invitation to sign in."
+        autoComplete="off"
+        required
+      />
+    </div>
   );
 }

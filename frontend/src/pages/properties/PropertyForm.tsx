@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import {
   APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, toOptions,
 } from "@/lib/labels";
@@ -17,6 +18,8 @@ import { usePropertyQuery } from "./queries";
 type PropertyIn = components["schemas"]["PropertyIn"];
 type PropertyOut = components["schemas"]["PropertyOut"];
 type PropertyUpdate = components["schemas"]["PropertyUpdate"];
+// Until S-F4 regenerates the schema, PropertyIn.landlord cannot be null (S-B4 makes it optional).
+type PropertyCreateIn = Omit<PropertyIn, "landlord"> & { landlord: PropertyIn["landlord"] | null };
 
 export type PropertyValues = {
   reference: string;
@@ -115,6 +118,8 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const toast = useToast();
+  // Clarification 4: in the owner's own workspace the owner is the landlord and always decides.
+  const selfManaged = useSelfManaged();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState(initial);
   const [landlord, setLandlord] = useState<LandlordChoice>(EMPTY_LANDLORD);
@@ -127,12 +132,17 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
   const save = useMutation({
     mutationFn: async (): Promise<PropertyOut> => {
       if (mode === "create") {
-        const body: PropertyIn = {
-          ...baseBody(values),
-          approval_authority: values.approval_authority as PropertyIn["approval_authority"],
-          landlord: landlordBody(landlord),
-        };
-        return unwrap(await api.POST("/api/v1/properties", { body }));
+        // Self-managed (clarification 4): no landlord means "the owner as primary landlord", and the
+        // owner always decides. Explicit values keep the body valid whichever way the regenerated type
+        // marks these fields.
+        const body: PropertyCreateIn = selfManaged
+          ? { ...baseBody(values), approval_authority: "landlord", landlord: null }
+          : {
+              ...baseBody(values),
+              approval_authority: values.approval_authority as PropertyIn["approval_authority"],
+              landlord: landlordBody(landlord),
+            };
+        return unwrap(await api.POST("/api/v1/properties", { body: body as PropertyIn }));
       }
       const body: PropertyUpdate = baseBody(values);
       return unwrap(await api.PATCH("/api/v1/properties/{property_id}", { params: { path: { property_id: propertyId } }, body }));
@@ -154,7 +164,7 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = { ...validateProperty(values), ...(mode === "create" ? validateLandlord(landlord, "landlord") : {}) };
+    const found = { ...validateProperty(values), ...(mode === "create" && !selfManaged ? validateLandlord(landlord, "landlord") : {}) };
     setClientErrors(found);
     if (Object.keys(found).length > 0) {
       setAttempt((a) => a + 1);
@@ -172,7 +182,7 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
           <TextField label="Town or city" name="town" value={values.town} onChange={set("town")} error={errors.town} maxLength={100} autoComplete="address-level2" required />
           <TextField label="Postcode" name="postcode" value={values.postcode} onChange={set("postcode")} error={errors.postcode} maxLength={10} autoComplete="postal-code" required />
           <SelectField label="Jurisdiction" name="jurisdiction" value={values.jurisdiction} onChange={set("jurisdiction")} options={toOptions(JURISDICTION_LABELS)} error={errors.jurisdiction} hint="Decides which legal checks apply, for example Right to Rent in England." />
-          <TextField label="Your reference (optional)" name="reference" value={values.reference} onChange={set("reference")} error={errors.reference} maxLength={40} hint="Your agency's own reference for this property." />
+          <TextField label="Your reference (optional)" name="reference" value={values.reference} onChange={set("reference")} error={errors.reference} maxLength={40} hint={selfManaged ? "Your own reference for this property." : "Your agency's own reference for this property."} />
         </div>
       </Card>
       <Card title="About the property">
@@ -183,7 +193,7 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
           <TextField label="Bathrooms" name="bathrooms" value={values.bathrooms} onChange={set("bathrooms")} error={errors.bathrooms} inputMode="numeric" maxLength={2} required />
         </div>
       </Card>
-      {mode === "create" && (
+      {mode === "create" && !selfManaged && (
         <Card title="Landlord and applications">
           <div className="space-y-4">
             <LandlordPicker value={landlord} onChange={setLandlord} errors={errors} prefix="landlord" />

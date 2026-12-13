@@ -1,6 +1,8 @@
 import { useId } from "react";
 import type { components } from "@/api/schema";
 import type { FieldErrors } from "@/api/errors";
+import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { isEmail } from "@/lib/validation";
 import { Button, SelectField, TextField } from "@/ui";
 import { useMembers } from "./queries";
@@ -11,9 +13,14 @@ type TenantIn = components["schemas"]["TenantIn"];
 export type TenantRow = { key: string; mode: "existing" | "new"; userId: string; fullName: string; email: string; isLead: boolean; label?: string };
 
 let rowCounter = 0;
-export function newTenantRow(isLead = false): TenantRow {
+export function newTenantRow(isLead = false, mode: TenantRow["mode"] = "existing"): TenantRow {
   rowCounter += 1;
-  return { key: `row-${rowCounter}`, mode: "existing", userId: "", fullName: "", email: "", isLead };
+  return { key: `row-${rowCounter}`, mode, userId: "", fullName: "", email: "", isLead };
+}
+
+/** Choosing an existing person reads GET /members (staff.view). Without it, new rows start as "a new person". */
+export function useCanPickExisting(): boolean {
+  return useAuth().can("staff.view");
 }
 
 export function rowsFromTenancy(t: TenancyOut): TenantRow[] {
@@ -57,7 +64,9 @@ export function validateTenants(rows: TenantRow[]): FieldErrors {
 
 export function TenantsEditor({ rows, onChange, errors }: { rows: TenantRow[]; onChange: (rows: TenantRow[]) => void; errors: FieldErrors }) {
   const leadName = useId();
-  const members = useMembers();
+  const canPick = useCanPickExisting();
+  const existingLabel = useSelfManaged() ? "Someone already on the platform" : "Someone already in the agency";
+  const members = useMembers(canPick);
   const people = new Map<string, string>();
   for (const m of members.data ?? []) {
     if ((m.role === "tenant" || m.role === "applicant") && m.status !== "removed" && !people.has(m.user_id)) {
@@ -77,7 +86,7 @@ export function TenantsEditor({ rows, onChange, errors }: { rows: TenantRow[]; o
       <legend className="text-sm font-semibold text-navy">Tenants</legend>
       {errors.tenants && <p id={`${leadName}-error`} role="alert" className="text-xs font-semibold text-red-700">{errors.tenants}</p>}
       {rows.map((r, i) => {
-        const options = [{ value: "", label: members.isPending ? "Loading people" : "Choose a person" }, ...[...people].map(([value, text]) => ({ value, label: text }))];
+        const options = [{ value: "", label: canPick && members.isPending ? "Loading people" : "Choose a person" }, ...[...people].map(([value, text]) => ({ value, label: text }))];
         if (r.userId && !people.has(r.userId)) options.push({ value: r.userId, label: r.label ?? r.fullName });
         return (
           <fieldset key={r.key} className="space-y-3 rounded-xl border border-line p-3">
@@ -88,7 +97,7 @@ export function TenantsEditor({ rows, onChange, errors }: { rows: TenantRow[]; o
               value={r.mode}
               onChange={(mode) => update(i, { mode: mode as TenantRow["mode"], userId: "", label: undefined })}
               options={[
-                { value: "existing", label: "Someone already in the agency" },
+                ...(canPick || r.mode === "existing" ? [{ value: "existing", label: existingLabel }] : []),
                 { value: "new", label: "A new person (invited when the tenancy starts)" },
               ]}
             />
@@ -114,7 +123,7 @@ export function TenantsEditor({ rows, onChange, errors }: { rows: TenantRow[]; o
         type="button"
         variant="secondary"
         className="w-full md:w-auto"
-        onClick={() => onChange([...rows, newTenantRow(rows.length === 0)])}
+        onClick={() => onChange([...rows, newTenantRow(rows.length === 0, canPick ? "existing" : "new")])}
       >
         Add tenant
       </Button>

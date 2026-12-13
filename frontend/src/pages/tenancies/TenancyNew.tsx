@@ -9,7 +9,7 @@ import { poundsToPence } from "@/lib/format";
 import { Button, Card, FormError, LoadError, PageHeader, SelectField, Spinner, useFocusFirstError, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { usePropertyOptions, usePropertyQuery } from "../properties/queries";
-import { TenantsEditor, newTenantRow, toTenantIn, validateTenants, type TenantRow } from "./TenantsEditor";
+import { TenantsEditor, newTenantRow, useCanPickExisting, toTenantIn, validateTenants, type TenantRow } from "./TenantsEditor";
 import { EMPTY_TERMS, TermsFields, validateTerms, type TermsValues } from "./TermsFields";
 
 type TenancyIn = components["schemas"]["TenancyIn"];
@@ -57,7 +57,8 @@ function TenancyNewForm({ fixed }: { fixed?: PropertyOut }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [propertyId, setPropertyId] = useState(fixedProperty);
   const [terms, setTerms] = useState<TermsValues>(EMPTY_TERMS);
-  const [rows, setRows] = useState<TenantRow[]>(() => [newTenantRow(true)]);
+  const canPick = useCanPickExisting();
+  const [rows, setRows] = useState<TenantRow[]>(() => [newTenantRow(true, canPick ? "existing" : "new")]);
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const [attempt, setAttempt] = useState(0);
   useFocusFirstError(formRef, attempt);

@@ -1,6 +1,6 @@
 import type { IconName } from "./Icon";
 
-export type RoleGroup = "agency" | "landlord" | "tenant" | "applicant";
+export type RoleGroup = "agency" | "owner" | "landlord" | "tenant" | "applicant";
 export type NavItem = { label: string; to: string; icon: IconName; permission?: string };
 
 export const ROLE_LABELS: Record<string, string> = {
@@ -16,6 +16,7 @@ export function roleGroup(role: string | null): RoleGroup {
   if (role === "landlord") return "landlord";
   if (role === "tenant") return "tenant";
   if (role === "applicant") return "applicant";
+  if (role === "owner_landlord") return "owner";
   return "agency";
 }
 
@@ -35,6 +36,13 @@ export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
     { label: "Properties", to: "/properties", icon: "building" },
     { label: "Agreements", to: "/agreements", icon: "file" },
     { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  owner: [
+    { label: "Home", to: "/home", icon: "home" },
+    { label: "Properties", to: "/properties", icon: "building" },
+    { label: "Applications", to: "/applications", icon: "users" },
+    { label: "Tenancies", to: "/tenancies", icon: "file" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   landlord: [
@@ -70,6 +78,16 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Documents", to: "/documents", icon: "receipt" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Team", to: "/team", icon: "team", permission: "staff.view" },
+    { label: "Profile", to: "/profile", icon: "user" },
+  ],
+  // Self-managing landlords: no Team (co-owners are added from a property's Landlords card).
+  owner: [
+    { label: "Dashboard", to: "/home", icon: "home" },
+    { label: "Properties", to: "/properties", icon: "building" },
+    { label: "Listings", to: "/listings", icon: "photo" },
+    { label: "Applications", to: "/applications", icon: "users" },
+    { label: "Tenancies", to: "/tenancies", icon: "file" },
+    { label: "People", to: "/people", icon: "team" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   landlord: [

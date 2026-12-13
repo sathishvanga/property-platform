@@ -13,6 +13,15 @@ export function useSelfManaged(): boolean {
   return me ? isSelfManaged(me) : false;
 }
 
+export type WorkspaceWords = { withUs: string; here: string };
+
+/** Wording that names the organisation: owners never see "agency" (overview global constraints). */
+export function useWorkspaceWords(): WorkspaceWords {
+  return useSelfManaged()
+    ? { withUs: "at your properties", here: "your properties" }
+    : { withUs: "with your agency", here: "this agency" };
+}
+
 /** The user's own workspace membership, if they have started one. */
 export function ownWorkspaceMembership(me: Me | null): Membership | null {
   return me?.memberships.find((m) => m.agency_kind === "self_managed" && m.role === "owner_landlord") ?? null;

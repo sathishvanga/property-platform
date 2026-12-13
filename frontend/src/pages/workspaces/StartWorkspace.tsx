@@ -72,6 +72,7 @@ export function StartWorkspace() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (create.isPending) return;
     const found = validateWorkspace(values);
     setClientErrors(found);
     if (Object.keys(found).length > 0) {

@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
 import { focusPageHeading } from "@/pages/properties/focus";
 import { Button, Card, Dialog, KeyValue, TextArea, useFocusFirstError, useToast } from "@/ui";
@@ -14,6 +15,7 @@ const OPEN = new Set(["submitted", "under_review"]);
 
 export function DecisionPanel({ application }: { application: ApplicationOut }) {
   const { can } = useAuth();
+  const selfManaged = useSelfManaged();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [dialog, setDialog] = useState<"approve" | "reject" | null>(null);
@@ -69,7 +71,11 @@ export function DecisionPanel({ application }: { application: ApplicationOut }) 
   const submitReject = (e: FormEvent) => {
     e.preventDefault();
     if (!reason.trim()) {
-      setReasonError("Enter the reason for rejecting. Only your agency and the landlord see it.");
+      setReasonError(
+        selfManaged
+          ? "Enter the reason for rejecting. Only you and the property's landlords see it."
+          : "Enter the reason for rejecting. Only your agency and the landlord see it.",
+      );
       setAttempt((a) => a + 1);
       return;
     }

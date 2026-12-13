@@ -3,6 +3,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
+import { useWorkspaceWords } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
 import { END_REASON_LABELS, toOptions } from "@/lib/labels";
 import { Button, Card, DateField, Dialog, FormError, SelectField, TextField, useFocusFirstError, useToast } from "@/ui";
@@ -112,6 +113,7 @@ function LeadCard({ tenancy }: { tenancy: TenancyOut }) {
 }
 
 function EndCard({ tenancy }: { tenancy: TenancyOut }) {
+  const words = useWorkspaceWords();
   const toast = useToast();
   const refresh = useRefresh(tenancy);
   const formRef = useRef<HTMLFormElement>(null);
@@ -154,12 +156,12 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   const errors = { ...fieldErrors(end.error), ...clientErrors };
   return (
     <Card title="End the tenancy">
-      <p className="text-sm text-body">Tenants lose access when they have no other active tenancy with your agency.</p>
+      <p className="text-sm text-body">Tenants lose access when they have no other active tenancy {words.withUs}.</p>
       <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setOpen(true)}>End tenancy</Button>
       <Dialog open={open} title="End this tenancy?" onClose={close}>
         <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
           <p className="font-semibold text-navy">
-            This can't be undone. Tenants who have no other active tenancy with your agency lose access straight away.
+            This can't be undone. Tenants who have no other active tenancy {words.withUs} lose access straight away.
           </p>
           <DateField label="Last day of the tenancy" name="ended_on" value={endedOn} onChange={setEndedOn} min={tenancy.start_date} error={errors.ended_on} required />
           <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={[{ value: "", label: "Choose a reason" }, ...toOptions(END_REASON_LABELS)]} error={errors.end_reason} required />

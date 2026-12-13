@@ -4,6 +4,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { Icon } from "@/layout/Icon";
 import { roleGroup } from "@/layout/nav";
 import { formatRent } from "@/lib/format";
@@ -41,6 +42,7 @@ export function PropertiesList() {
 }
 
 function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean; canManage: boolean }) {
+  const selfManaged = useSelfManaged();
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
   const [occupancy, setOccupancy] = useState<Occupancy>("");
@@ -105,7 +107,7 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
         ) : (
           <EmptyState
             title="No properties yet"
-            text={canManage ? "Add your first property to start letting it." : "Properties you own will appear here once your agency adds them."}
+            text={canManage ? "Add your first property to start letting it." : selfManaged ? "Properties you own will appear here once they are added." : "Properties you own will appear here once your agency adds them."}
           />
         )
       ) : (

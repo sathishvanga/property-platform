@@ -1,8 +1,9 @@
 import { Link } from "react-router-dom";
 import { errorText, isNotFound } from "@/api/errors";
+import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 
-export function LoadError({ error, thing }: { error: unknown; thing: string }) {
+export function LoadError({ error, thing, onRetry }: { error: unknown; thing: string; onRetry?: () => void }) {
   if (isNotFound(error)) {
     const title = `${thing.charAt(0).toUpperCase()}${thing.slice(1)} not found`;
     return (
@@ -13,5 +14,11 @@ export function LoadError({ error, thing }: { error: unknown; thing: string }) {
       />
     );
   }
-  return <EmptyState title={`Couldn't load this ${thing}`} text={errorText(error, "Please try again.")} />;
+  return (
+    <EmptyState
+      title={`Couldn't load this ${thing}`}
+      text={errorText(error, "Please try again.")}
+      action={onRetry && <Button onClick={onRetry}>Retry</Button>}
+    />
+  );
 }
