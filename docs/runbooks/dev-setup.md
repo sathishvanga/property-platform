@@ -399,7 +399,7 @@ here needs a manual deploy.
 
 | Stack | What is new |
 |---|---|
-| `PpData-dev` | Media bucket for listing photos (output `MediaBucketName`): private, all public access blocked, SSE-S3, TLS only, no versioning. `uploads/` objects expire after a day. CORS allows `POST` from `https://dev.<domain>` only. Its bucket policy lets CloudFront read `public/*` and nothing else |
+| `PpData-dev` | Media bucket for listing photos (output `MediaBucketName`): private, all public access blocked, SSE-S3, TLS only, no versioning. `uploads/` objects expire after a day. CORS allows `POST` from `https://dev.<domain>` and, in dev, the local app origin (`http://localhost:5173`) only. Its bucket policy lets CloudFront read `public/*` and nothing else |
 | `PpWeb-dev` | `/media/*` CloudFront behaviour reading the media bucket's `public/` prefix through origin access control (1-hour cache). The content security policy also allows the media bucket's own address, for photo uploads and staff previews |
 | `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (the only group besides the API and migration ones allowed into Postgres; outbound is open because the task needs AWS APIs) |
 | `PpMonitoring-dev` | Alarm `pp-dev-purge-schedule-dropped` and EventBridge rule `pp-dev-purge-task-failed` (emails the alarm topic) |
@@ -459,12 +459,12 @@ A "Refused to connect" or "Refused to load the image" CSP error means the API si
 `PpWeb-dev` allows in `connect-src` and `img-src`; fix the address (do not widen the policy) and redeploy. The e2e suite
 exercises the same path, but this one-time manual look shows the exact violation if there is one.
 
-### 10.2 Laptop app against dev
+### 10.2 Laptop app with the dev pool and bucket
 
-The laptop app uses the dev pool (client `LocalClient`, output `PpAuth-dev.LocalClientId`), the dev media bucket and, only
-when you set `PP_DB_ALLOWED_CIDRS`, the dev database over a public, IP-restricted, TLS-only endpoint (output
-`PpData-dev.DbEndpoint`). There is no separate local pool stack. Steps and warnings are in
-[local-dev.md](local-dev.md#running-the-laptop-app-against-dev).
+The laptop app can use the dev pool (client `LocalClient`, output `PpAuth-dev.LocalClientId`) and the dev media bucket
+(its CORS allows the local origin). The database stays local; dev RDS stays private and is changed only by the deploy
+pipeline. There is no separate local pool stack. Steps are in
+[local-dev.md](local-dev.md#using-the-dev-cognito-pool-and-s3-bucket-from-your-laptop).
 
 ### 10.3 Running a job by hand (purge now, or retry an erasure)
 

@@ -54,39 +54,33 @@
 
 Running the retention purge by hand: `docker compose run --rm api python -m app.cli purge-applications`.
 
-## Running the laptop app against dev
+## Using the dev Cognito pool and S3 bucket from your laptop
 
-This mode runs only the API and Redis on your laptop and uses the dev environment's real resources: the dev Cognito pool
-(through `LocalClient`), the dev media S3 bucket and the dev RDS database. Sessions are throwaway (local Redis). Everything
-stays in eu-west-2. It never runs migrations: schema changes reach dev only through the deploy pipeline (`Deploy dev`).
+Optional. The normal local stack (Postgres, Redis, migrations, API from `docker-compose.yml`) runs as usual, but the API
+uses the dev environment's **Cognito user pool** (through the `LocalClient` app client) and its **media S3 bucket** instead
+of moto. Everything stays in eu-west-2. The **database stays local**: the dev RDS database remains private and is never
+reachable from your laptop, and migrations reach dev only through the deploy pipeline (`Deploy dev`), never from here.
+Sessions are throwaway (local Redis).
 
-**Warning: the dev database becomes reachable from the internet** at the addresses you allow (TCP 5432, TLS required, login
-required, but still public). Allow only your own `/32`, and remove it (step 1, then redeploy) when you do not need it. If
-your home IP changes, update the value and redeploy, otherwise you are locked out.
-
-1. Find your public IPv4 address, for example `curl -4 https://checkip.amazonaws.com`. Set (operator shell, from `infra/`,
-   with the usual variables from [dev-setup.md](dev-setup.md) section 1):
-   ```bash
-   export PP_DB_ALLOWED_CIDRS="<your-ip>/32"        # comma-separated; each entry must be /24 or narrower
-   # optional: export PP_LOCAL_APP_ORIGIN="http://localhost:5173"   # the default
-   ```
-   `PP_DB_ALLOWED_CIDRS` is only accepted when `PP_ENV=dev`. Unset or empty means no laptop access.
-2. Deploy (operator only; agents and CI do not run this): `npx cdk deploy PpData-dev PpAuth-dev --require-approval broadening`.
-   The first time, the database stays the same instance (its subnet group is already public in dev) and only the
-   security group and the public flag change. Note the outputs `PpData-dev.DbEndpoint` (`host:port`),
-   `PpData-dev.MediaBucketName`, `PpAuth-dev.UserPoolId`, `PpAuth-dev.LocalClientId` and `PpAuth-dev.DomainUrl`.
-3. `cp backend/.env.dev-aws.example backend/.env.dev-aws` (git-ignored) and fill in the placeholders. The `app_user`
-   password is in Secrets Manager secret `pp-dev/db/app-user`: in the AWS console open Secrets Manager, choose that secret,
-   then **Retrieve secret value**, and copy the `password` into `PP_DATABASE_URL` (percent-encode special characters).
-   Do not fetch it with a script or an agent. Keep `PP_ENV=local` (so the cookie works over http) and leave
-   `PP_S3_ENDPOINT_URL` unset so the API talks to real S3 and never creates buckets. The dev CloudFront media URL is
-   `https://dev.<domain>/media`.
-4. Export short-lived credentials into the shell that runs Docker (compose forwards them; `~/.aws` is not mounted):
+1. Make sure `PpAuth-dev` and `PpData-dev` are deployed with `LocalClient` and the local CORS origin (operator only; agents
+   and CI do not run this): `npx cdk deploy PpData-dev PpAuth-dev --require-approval broadening` from `infra/`. The
+   origin defaults to `http://localhost:5173`; to use another port set `PP_LOCAL_APP_ORIGIN` (must be
+   `http://localhost:<port>` or `http://127.0.0.1:<port>`, dev only) before deploying. Note the outputs
+   `PpAuth-dev.UserPoolId`, `PpAuth-dev.LocalClientId`, `PpAuth-dev.DomainUrl` and `PpData-dev.MediaBucketName`.
+2. `cp backend/.env.dev-aws.example backend/.env.dev-aws` (git-ignored) and fill in the placeholders: the Cognito pool
+   id, `LocalClientId` (not `ClientId`), the domain, the bucket name and the dev CloudFront media URL
+   `https://dev.<domain>/media`. Leave `PP_S3_ENDPOINT_URL` empty so the API uses real S3 and never creates a bucket.
+   Keep `PP_ENV=local` (in `backend/.env`) so the cookie works over http.
+3. Export short-lived credentials into the shell that runs Docker (compose forwards them; `~/.aws` is not mounted):
    ```bash
    eval "$(aws configure export-credentials --profile pp-personal --format env)"; export AWS_REGION=eu-west-2
    ```
-5. `docker compose -f docker-compose.dev-aws.yml up --build` (API on :8000, Redis; no Postgres, no moto, no migrate).
-6. `cd frontend && npm ci && npm run dev` and open http://localhost:5173. Sign in through the dev pool.
+4. Start the stack with the override (Docker Compose 2.24 or newer):
+   `docker compose -f docker-compose.yml -f docker-compose.dev-aws.yml up --build`
+   The override drops the moto settings from `api`, loads `backend/.env.dev-aws` after `backend/.env`, and forwards the AWS
+   credentials. The moto container is not started and no `/etc/hosts` entry for it is needed.
+5. `cd frontend && npm ci && npm run dev` and open http://localhost:5173. Sign in through the dev pool. Users you create
+   there are real dev-pool users; photos you upload go to the real dev bucket.
 
-Credentials expire; export them again and restart the `api` container when uploads start failing with access errors.
-The plain local stack (`docker-compose.yml`) is unchanged and does not use any of this.
+Credentials expire; export them again and restart `api` when uploads fail with access errors. Without the second `-f` file
+you are back on the fully local setup (local Cognito values in `backend/.env`, moto).
