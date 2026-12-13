@@ -459,12 +459,12 @@ A "Refused to connect" or "Refused to load the image" CSP error means the API si
 `PpWeb-dev` allows in `connect-src` and `img-src`; fix the address (do not widen the policy) and redeploy. The e2e suite
 exercises the same path, but this one-time manual look shows the exact violation if there is one.
 
-### 10.2 Laptop app with the dev pool and bucket
+### 10.2 Laptop app with the dev bucket
 
 The laptop app can use the dev pool (client `LocalClient`, output `PpAuth-dev.LocalClientId`) and the dev media bucket
 (its CORS allows the local origin). The database stays local; dev RDS stays private and is changed only by the deploy
 pipeline. There is no separate local pool stack. Steps are in
-[local-dev.md](local-dev.md#using-the-dev-cognito-pool-and-s3-bucket-from-your-laptop).
+[local-dev.md](local-dev.md#using-the-dev-s3-bucket-from-your-laptop).
 
 ### 10.3 Running a job by hand (purge now, or retry an erasure)
 

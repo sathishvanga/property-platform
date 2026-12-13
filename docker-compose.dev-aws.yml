@@ -1,11 +1,12 @@
-# Override: use the DEV Cognito pool and DEV S3 bucket from the normal local stack.
+# Override: use the DEV S3 bucket (instead of moto) from the normal local stack. Cognito is the dev
+# pool in both modes (values in backend/.env).
 # The database stays the local Docker Postgres; migrations reach dev only through the deploy pipeline.
 # Usage (see docs/runbooks/local-dev.md, "Using the dev Cognito pool and S3 bucket from your laptop"):
 #   docker compose -f docker-compose.yml -f docker-compose.dev-aws.yml up --build
-# Needs Docker Compose 2.24 or newer (!reset and !override tags).
+# Needs Docker Compose 2.24.4 or newer (!reset and !override tags).
 services:
   api:
-    # Later files win: the dev values (Cognito, bucket, media URL, empty PP_S3_ENDPOINT_URL).
+    # Later files win: .env.dev-aws holds only the S3 values (bucket, media URL, empty PP_S3_ENDPOINT_URL).
     env_file:
       - ./backend/.env
       - ./backend/.env.dev-aws

@@ -63,6 +63,8 @@ def test_local_app_origin_accepts_localhost_and_loopback() -> None:
         "http://evil.example.com:5173",
         "http://localhost:5173/",
         "http://localhost:5173/x",
+        "http://localhost:0",
+        "http://localhost:65536",
         "*",
     ],
 )

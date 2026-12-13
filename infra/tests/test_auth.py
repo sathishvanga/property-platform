@@ -180,3 +180,10 @@ def test_local_client_mirrors_web_client_with_localhost_urls() -> None:
     t.has_output("LocalClientId", {})
     t.has_output("UserPoolId", {})
     t.has_output("DomainUrl", {})
+
+
+def test_existing_logical_ids_are_stable() -> None:
+    # Changing these would replace the deployed pool or client and lose every user.
+    t = build("http://localhost:5173")
+    assert "Users0A0EEA89" in t.find_resources("AWS::Cognito::UserPool")
+    assert "UsersWebA39D1A70" in t.find_resources("AWS::Cognito::UserPoolClient")

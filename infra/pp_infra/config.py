@@ -60,7 +60,8 @@ def load_env_config(environ: Mapping[str, str] = os.environ) -> EnvConfig:
     if origin is not None:
         if values["env"] != "dev":
             raise ValueError("PP_LOCAL_APP_ORIGIN is only allowed when PP_ENV is dev")
-        if not re.fullmatch(r"http://(localhost|127\.0\.0\.1):\d{1,5}", origin):
+        match = re.fullmatch(r"http://(?:localhost|127\.0\.0\.1):(\d{1,5})", origin)
+        if not match or not 1 <= int(match.group(1)) <= 65535:
             raise ValueError("PP_LOCAL_APP_ORIGIN must be http://localhost:<port> or http://127.0.0.1:<port>")
         extra["local_app_origin"] = origin
     return EnvConfig(**values, **extra)  # type: ignore[arg-type]
