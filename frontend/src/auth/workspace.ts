@@ -1,0 +1,24 @@
+import type { Me, Membership } from "@/api/client";
+import { ROLE_LABELS } from "@/layout/nav";
+import { useAuth } from "./AuthProvider";
+
+/** True when the active membership is in a workspace the landlord runs themselves. */
+export function isSelfManaged(me: Me): boolean {
+  return me.memberships.find((m) => m.id === me.active_membership_id)?.agency_kind === "self_managed";
+}
+
+/** isSelfManaged for components: false while signed out. */
+export function useSelfManaged(): boolean {
+  const { me } = useAuth();
+  return me ? isSelfManaged(me) : false;
+}
+
+/** The user's own workspace membership, if they have started one. */
+export function ownWorkspaceMembership(me: Me | null): Membership | null {
+  return me?.memberships.find((m) => m.agency_kind === "self_managed" && m.role === "owner_landlord") ?? null;
+}
+
+/** Switcher row text: "Your properties" for the user's own workspace, otherwise role and agency. */
+export function membershipTitle(m: Membership): string {
+  return m.agency_kind === "self_managed" ? "Your properties" : `${ROLE_LABELS[m.role] ?? m.role} · ${m.agency_name}`;
+}

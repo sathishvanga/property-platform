@@ -1,8 +1,10 @@
 import createClient, { type Middleware } from "openapi-fetch";
+import type { MeOut, MembershipOut, PendingPaths, WorkspaceCreatedOut } from "./pending";
 import type { components, paths } from "./schema";
 
-export type Me = components["schemas"]["MeOut"];
-export type Membership = components["schemas"]["MembershipOut"];
+export type Me = MeOut;
+export type Membership = MembershipOut;
+export type WorkspaceCreated = WorkspaceCreatedOut;
 export type Member = components["schemas"]["MemberOut"];
 
 export const SESSION_EXPIRED_EVENT = "pp:session-expired";
@@ -27,7 +29,7 @@ const authMiddleware: Middleware = {
 };
 
 // Resolve fetch per call (not at creation) so test interceptors installed after import still apply.
-export const api = createClient<paths>({
+export const api = createClient<paths & PendingPaths>({
   baseUrl: window.location.origin,
   credentials: "same-origin",
   fetch: (request) => globalThis.fetch(request),

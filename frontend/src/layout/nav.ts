@@ -9,6 +9,7 @@ export const ROLE_LABELS: Record<string, string> = {
   landlord: "Landlord",
   tenant: "Tenant",
   applicant: "Applicant",
+  owner_landlord: "Owner",
 };
 
 export function roleGroup(role: string | null): RoleGroup {

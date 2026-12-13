@@ -4,7 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
-import { ROLE_LABELS } from "@/layout/nav";
+import { membershipTitle } from "@/auth/workspace";
 import { Button, Card, EmptyState, ListRow, useToast } from "@/ui";
 
 export function AccessChanged() {
@@ -49,7 +49,7 @@ export function AccessChanged() {
             {memberships.map((m) => (
               <ListRow
                 key={m.id}
-                title={`${ROLE_LABELS[m.role] ?? m.role} · ${m.agency_name}`}
+                title={membershipTitle(m)}
                 onClick={() => switchTo.mutate(m.id)}
               />
             ))}
@@ -59,8 +59,15 @@ export function AccessChanged() {
       ) : (
         <EmptyState
           title="No access to any agency"
-          text="You don't have access to any agency yet. If an agency sent you a link to apply for a property, open that link again to continue. If you think this is a mistake, contact your agency."
-          action={logoutButton}
+          text="You don't have access to any agency yet. If an agency sent you a link to apply for a property, open that link again to continue. If you are a landlord, you can manage your own properties here."
+          action={
+            <div className="flex w-full flex-col gap-2">
+              <Button className="w-full" onClick={() => navigate("/start-workspace")}>
+                Manage my own properties
+              </Button>
+              {logoutButton}
+            </div>
+          }
         />
       )}
     </div>
