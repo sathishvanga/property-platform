@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
 from app.access.models import MembershipStatus
-from app.access.service import audit, load_active_membership
+from app.access.service import ELEVATED_ROLES, audit, load_active_membership
 from app.auth.deps import AuthState, current_auth, get_store
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, new_pkce
 from app.auth.schemas import (
@@ -264,9 +264,21 @@ async def dismiss_notices(
     return Response(status_code=204)
 
 
+async def _totp_enabled(request: Request, access_token: str) -> bool:
+    try:
+        enabled: bool = await request.app.state.idp.totp_enabled(access_token)
+    except Exception as exc:  # fail closed; never surface provider text
+        log.warning(
+            "totp status lookup failed", extra={"fields": {"error_type": type(exc).__name__}}
+        )
+        raise ServiceUnavailable("could not verify two-factor status; try again") from exc
+    return enabled
+
+
 @router.post("/switch-membership", status_code=204, response_class=Response)
 async def switch_membership(
     body: SwitchMembershipIn,
+    request: Request,
     auth: AuthState = Depends(current_auth),
     store: SessionStore = Depends(get_store),
     db: AsyncSession = Depends(get_db),
@@ -288,6 +300,10 @@ async def switch_membership(
         )
         await db.commit()
         raise Forbidden("membership is not available")
+    # A membership gained after sign-in (e.g. a new workspace) is held to the login MFA rule:
+    # an elevated role without TOTP gets the restricted "set up MFA" session.
+    if active.role_key in ELEVATED_ROLES and not auth.session.mfa_setup_only:
+        auth.session.mfa_setup_only = not await _totp_enabled(request, auth.access_token)
     auth.session.active_membership_id = str(active.membership_id)
     await store.save(auth.session_id, auth.session)
     await set_db_scope(db, agency_id=active.agency_id)

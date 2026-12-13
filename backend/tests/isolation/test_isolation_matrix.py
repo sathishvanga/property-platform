@@ -500,6 +500,11 @@ NOT_AGENCY_RECORD_ROUTES = {
     # by design; both are tested in their own task files.
     ("GET", "/api/v1/public/listings/{}"),
     ("POST", "/api/v1/apply/{}"),
+    # Workspaces: creation makes the caller's own new workspace; "current" reads and edits
+    # only the active membership's agency. Tested in test_workspaces_api.py.
+    ("POST", "/api/v1/workspaces"),
+    ("GET", "/api/v1/workspaces/current"),
+    ("PATCH", "/api/v1/workspaces/current"),
 }
 NON_API_ROUTES = {"/api/health/live", "/api/health/ready"}
 # The lettings permissions each role must hold (spec section 3), as literals.
