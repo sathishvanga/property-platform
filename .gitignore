@@ -13,3 +13,7 @@ dist/
 cdk.out/
 playwright-report/
 test-results/
+# Real env files stay local; only the *.example templates are committed.
+.env.*
+!.env.example
+!.env.*.example

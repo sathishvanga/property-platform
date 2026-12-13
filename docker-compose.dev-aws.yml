@@ -1,0 +1,23 @@
+# Laptop app against the shared dev AWS resources (Cognito, S3 media bucket, RDS).
+# Only Redis (throwaway sessions) and the API run locally. There is deliberately no postgres,
+# moto or migrate service: this stack never runs migrations against the dev database.
+# Usage: see docs/runbooks/local-dev.md, "Running the laptop app against dev".
+#   docker compose -f docker-compose.dev-aws.yml up --build
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  api:
+    build: ./backend
+    env_file: ./backend/.env.dev-aws
+    environment:
+      PP_REDIS_URL: redis://redis:6379/0
+      # Temporary credentials from the operator's shell:
+      #   eval "$(aws configure export-credentials --profile pp-personal --format env)"; export AWS_REGION=eu-west-2
+      AWS_ACCESS_KEY_ID:
+      AWS_SECRET_ACCESS_KEY:
+      AWS_SESSION_TOKEN:
+      AWS_REGION:
+    ports: ["8000:8000"]
+    depends_on:
+      redis: { condition: service_started }
