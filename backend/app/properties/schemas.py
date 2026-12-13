@@ -80,7 +80,9 @@ class PropertyIn(_PropertyFields):
     bathrooms: int = Field(ge=0, le=20)
     furnishing: Furnishing
     approval_authority: ApprovalAuthority = "landlord"
-    landlord: LandlordAddIn
+    # Required in an agency. In a self-managed workspace the owner is always the primary
+    # landlord, and a landlord given here is added as a co-owner.
+    landlord: LandlordAddIn | None = None
 
 
 _REQUIRED_ON_UPDATE = (
