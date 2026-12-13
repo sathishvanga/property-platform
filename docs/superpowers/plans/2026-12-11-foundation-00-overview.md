@@ -1,5 +1,7 @@
 # Foundation Implementation Plan - Overview
 
+> **Status (2026-12-13):** completed and merged to `main`. Kept as the record of how Foundation was built. Future work follows `docs/superpowers/specs/2026-12-13-product-roadmap-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build sub-project 1 (Foundation) of the property platform: sign-in, roles and permissions, agency isolation, app shell, and a dev environment on AWS deployed by GitHub Actions.

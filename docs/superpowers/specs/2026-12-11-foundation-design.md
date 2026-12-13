@@ -11,6 +11,8 @@
 
 The prototype covers six functional areas for three roles. The product is a **real production product** (real users, real personal data, UK GDPR applies), so it is decomposed into sub-projects, each with its own spec, plan and implementation:
 
+> **Updated 2026-12-13:** this sub-project list is superseded by `2026-12-13-product-roadmap-design.md` (blueprint v2 alignment). Sub-projects 1 and 2 are built; next are 3 Self-managing landlords and 4 Agreements. The product decisions table below still applies, except that self-managing landlord workspaces are added in sub-project 3.
+
 | # | Sub-project | Outcome |
 |---|---|---|
 | **1** | **Foundation** (this spec) | Repo, AWS dev environment, CI/CD, sign-in, roles and permissions, agency isolation, app shell |

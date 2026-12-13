@@ -250,3 +250,19 @@ Navigation: Properties, Applications become real pages for agency; My properties
 ## 12. Definition of done
 
 All gates green; every table in section 2 and endpoint in section 6 implemented and tested; runbook updated for the new bucket, scheduled task and Cognito self sign-up (operator deploys); final branch review fixes applied; the section 9 group left as a clearly marked, unstarted, blocked task group.
+
+## 13. Blueprint v2 alignment (added 2026-12-13)
+
+This sub-project is built and on `main`. The blueprint (`property_management_platform_updated_agreement_workflow.pdf`, version 2.0) and the roadmap (`2026-12-13-product-roadmap-design.md`) renumber later sub-projects and change some behaviour here in later work. Nothing built is undone:
+
+| Here | Change | Sub-project |
+|---|---|---|
+| References to "agreements (sub-project 3)", "money (sub-project 5)", "messaging (sub-project 6)" | Now Agreements = 4, Rent and money = 6, Messages and notifications = 7 | Roadmap |
+| Only agency roles create properties and listings | Self-managing landlords create them in their own workspace; `approval_authority` fixed to `landlord` there | 3 |
+| Activation (5.3) has no agreement precondition | A draft tenancy can be activated only when its agreement is completed | 4 |
+| Draft tenancy delete | Becomes cancel (new status `cancelled`) when the agreement has any uploaded file | 4 |
+| "No new emails" (section 1) | Basic agreement emails through SES | 4 |
+| Section 9, task L1 (public listings delivery, blocked) | Moved into sub-project 5 together with public search and viewings | 5 |
+| Application record has no viewing | Viewing date and outcome added | 5 |
+| `approval_authority` default `landlord`; `properties.jurisdiction` | Already match the blueprint | - |
+

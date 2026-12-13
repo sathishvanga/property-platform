@@ -1,5 +1,7 @@
 # Properties and Tenancies Implementation Plan - Overview
 
+> **Status (2026-12-13):** completed and merged to `main`. Kept as the record of how Properties and tenancies was built. Future work follows `docs/superpowers/specs/2026-12-13-product-roadmap-design.md`.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Build sub-project 2: properties, landlords, tenancies with joint tenants, listings with photos, tenant applications with a manual checks checklist, applicant self-sign-up, personal-data erasure and application data retention.
