@@ -7,7 +7,7 @@ from sqlalchemy import Column, DateTime, ForeignKey, SmallInteger, Table, Text, 
 from sqlalchemy.dialects.postgresql import CITEXT, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-ROLE_KEYS = ("agency_admin", "agency_staff", "landlord", "tenant", "applicant")
+ROLE_KEYS = ("agency_admin", "agency_staff", "landlord", "tenant", "applicant", "owner_landlord")
 
 
 class MembershipStatus(StrEnum):
@@ -27,6 +27,11 @@ class Agency(Base):
     )
     name: Mapped[str] = mapped_column(Text)
     slug: Mapped[str] = mapped_column(Text, unique=True)
+    kind: Mapped[str] = mapped_column(Text, server_default="agency")
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    public_label: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

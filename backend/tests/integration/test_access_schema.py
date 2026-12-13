@@ -37,7 +37,14 @@ async def test_roles_and_permissions_seeded(migrator_engine: AsyncEngine) -> Non
             .scalars()
             .all()
         )
-    assert roles == ["agency_admin", "agency_staff", "landlord", "tenant", "applicant"]
+    assert roles == [
+        "agency_admin",
+        "agency_staff",
+        "landlord",
+        "tenant",
+        "applicant",
+        "owner_landlord",
+    ]
     assert set(admin_perms) >= {
         "audit.view",
         "profile.view",

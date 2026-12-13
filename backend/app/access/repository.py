@@ -21,6 +21,7 @@ class MembershipRow:
     id: UUID
     agency_id: UUID
     agency_name: str
+    agency_kind: str
     user_id: UUID
     role_key: str
     status: str
@@ -51,7 +52,8 @@ class AuditRow:
 ADMIN_FLOOR_PERMISSION = "staff.remove"
 
 _MEMBERSHIP_SELECT = """
-    SELECT m.id, m.agency_id, a.name AS agency_name, m.user_id, r.key AS role_key, m.status
+    SELECT m.id, m.agency_id, a.name AS agency_name, a.kind AS agency_kind, m.user_id,
+           r.key AS role_key, m.status
     FROM memberships m
     JOIN agencies a ON a.id = m.agency_id
     JOIN roles r ON r.id = m.role_id

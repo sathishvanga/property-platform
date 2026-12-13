@@ -10,8 +10,15 @@ from httpx import AsyncClient, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.access.service import ELEVATED_ROLES
 from app.auth.sessions import SessionData, SessionStore
-from tests.factories import create_agency, create_membership, create_user
+from tests.factories import (
+    create_agency,
+    create_membership,
+    create_self_managed_workspace,
+    create_user,
+    workspace_owner,
+)
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
@@ -72,11 +79,22 @@ async def login_with_role(
     role: str,
     agency_id: UUID | None = None,
 ) -> dict[str, Any]:
+    """Sign in (cookie session) as a new member with `role`, TOTP on for elevated roles.
+
+    For `owner_landlord`: with no `agency_id` a new user opens a new self-managed workspace;
+    with the id of an existing workspace, its owner signs in."""
     sub, email = f"sub-{uuid.uuid4()}", f"{role}-{uuid.uuid4().hex[:8]}@example.test"
-    agency = agency_id or await create_agency(engine)
-    user = await create_user(engine, sub=sub, email=email)
-    membership = await create_membership(engine, agency, user, role)
-    if role in ("agency_admin", "agency_staff"):
+    if role == "owner_landlord" and agency_id is not None:
+        agency = agency_id
+        user, membership, sub = await workspace_owner(engine, agency)
+    elif role == "owner_landlord":
+        user = await create_user(engine, sub=sub, email=email)
+        agency, membership = await create_self_managed_workspace(engine, user)
+    else:
+        agency = agency_id or await create_agency(engine)
+        user = await create_user(engine, sub=sub, email=email)
+        membership = await create_membership(engine, agency, user, role)
+    if role in ELEVATED_ROLES:
         idp.totp_subs.add(sub)
     r = await login_as(client, cognito, sub=sub, email=email)
     assert r.status_code == 302, r.text
@@ -99,16 +117,25 @@ async def bearer_for_role(
     agency_id: UUID | None = None,
     user_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """A bearer-token caller with an active membership (TOTP on for staff roles).
+    """A bearer-token caller with an active membership (TOTP on for elevated roles).
 
     Pass `user_id` to give an existing user (e.g. a property's landlord) a token; that user
-    must have been created with a known sub, so a new user is created when it is omitted."""
+    must have been created with a known sub, so a new user is created when it is omitted.
+    For `owner_landlord` the token is the workspace owner's (a new workspace and owner when
+    `agency_id` is omitted)."""
     sub = f"sub-{uuid.uuid4()}"
-    agency = agency_id or await create_agency(engine)
     membership: UUID | None = None
-    if user_id is None:
+    if role == "owner_landlord" and agency_id is not None:
+        agency = agency_id
+        user, membership, sub = await workspace_owner(engine, agency)
+    elif role == "owner_landlord":
+        user = await create_user(engine, sub=sub)
+        agency, membership = await create_self_managed_workspace(engine, user)
+    elif user_id is None:
+        agency = agency_id or await create_agency(engine)
         user = await create_user(engine, sub=sub)
     else:
+        agency = agency_id or await create_agency(engine)
         user = user_id
         async with engine.begin() as conn:
             await conn.execute(
@@ -129,7 +156,7 @@ async def bearer_for_role(
             ).scalar_one_or_none()
     if membership is None:
         membership = await create_membership(engine, agency, user, role)
-    if role in ("agency_admin", "agency_staff"):
+    if role in ELEVATED_ROLES:
         idp.totp_subs.add(sub)
     return {
         "agency": agency,

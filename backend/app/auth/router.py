@@ -231,7 +231,11 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
         user=UserOut(id=user.id, email=user.email, full_name=user.full_name),
         memberships=[
             MembershipOut(
-                id=m.id, agency_id=m.agency_id, agency_name=m.agency_name, role=m.role_key
+                id=m.id,
+                agency_id=m.agency_id,
+                agency_name=m.agency_name,
+                agency_kind=m.agency_kind,
+                role=m.role_key,
             )
             for m in memberships
         ],
@@ -240,7 +244,9 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
         csrf_token=auth.session.csrf_token if auth.session else None,
         mfa_setup_required=auth.mfa_setup_only,
         new_memberships=[
-            NewMembershipOut(id=m.id, agency_name=m.agency_name, role=m.role_key)
+            NewMembershipOut(
+                id=m.id, agency_name=m.agency_name, agency_kind=m.agency_kind, role=m.role_key
+            )
             for m in memberships
             if str(m.id) in pending_notice
         ],

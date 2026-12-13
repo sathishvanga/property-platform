@@ -418,7 +418,12 @@ async def test_second_invite_sets_new_membership_notice_and_dismiss_clears(
     await login_as(client, cognito, sub=sub, email=email)
     body = await me(client)
     assert body["new_memberships"] == [
-        {"id": str(new_m), "agency_name": "Second Agency", "role": "tenant"}
+        {
+            "id": str(new_m),
+            "agency_name": "Second Agency",
+            "agency_kind": "agency",
+            "role": "tenant",
+        }
     ]
 
     r = await client.post("/api/v1/auth/me/notices/dismiss")

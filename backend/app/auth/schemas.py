@@ -2,6 +2,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.access.schemas import AgencyKind
+
 
 class UserOut(BaseModel):
     id: UUID
@@ -13,12 +15,14 @@ class MembershipOut(BaseModel):
     id: UUID
     agency_id: UUID
     agency_name: str
+    agency_kind: AgencyKind
     role: str
 
 
 class NewMembershipOut(BaseModel):
     id: UUID
     agency_name: str
+    agency_kind: AgencyKind
     role: str
 
 
