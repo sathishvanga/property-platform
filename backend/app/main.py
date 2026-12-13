@@ -31,6 +31,7 @@ from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
 from app.tenancies.resolver import TenancyResolver
 from app.tenancies.router import router as tenancies_router
+from app.workspaces.router import router as workspaces_router
 
 AUTH_PATH_PREFIX = "/api/v1/auth"
 
@@ -99,6 +100,7 @@ def create_app(
     app.include_router(health_router)
     app.include_router(auth_router)
     app.include_router(access_router)
+    app.include_router(workspaces_router)
     # One block per module: include its router(s) and register its per-record resolver.
     app.include_router(properties_router)
     register_resolver("property", PropertyResolver())

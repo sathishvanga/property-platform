@@ -234,8 +234,9 @@ async def require_user(
     """Any valid session or bearer token, with or without a membership.
 
     A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
-    `/auth/me/notices/dismiss`, `/auth/mfa/setup` and `/auth/mfa/verify` (own account only), and
-    `/apply/{slug}` and `GET /check-types` (global data, no personal data); every agency route
+    `/auth/me/notices/dismiss`, `/auth/mfa/setup` and `/auth/mfa/verify` (own account only),
+    `POST /workspaces` (creates the caller's own workspace), and `/apply/{slug}` and
+    `GET /check-types` (global data, no personal data); every agency route
     uses `require(...)`. The DB scope carries the user
     only, so row-level security hides all agency-owned rows until the route sets an agency.
     """
