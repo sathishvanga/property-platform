@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
 import { meFixture, propertyAccessFixture, propertyFixture, type Role } from "@/test/fixtures";
@@ -50,8 +50,10 @@ test("a 404 hides the card without retrying", async () => {
   const calls = setup("landlord", () => HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }));
   renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
   expect(await screen.findByRole("region", { name: "Landlords" })).toBeInTheDocument();
-  await vi.waitFor(() => expect(calls.access).toBe(1));
-  await vi.waitFor(() => expect(screen.queryByRole("region", { name: REGION })).toBeNull());
+  await waitFor(() => expect(calls.access).toBe(1));
+  await waitFor(() => expect(screen.queryByRole("region", { name: REGION })).toBeNull());
+  // Let the other cards finish loading so no update lands after the test ends.
+  await waitFor(() => expect(screen.queryByText("Loading tenancies")).toBeNull());
 });
 
 test("other errors are retried once, then shown in the card", async () => {

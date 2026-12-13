@@ -24,7 +24,7 @@ export function PropertyAccessCard({ propertyId }: { propertyId: string }) {
   return (
     <Card title={TITLE}>
       {access.isPending ? (
-        <p className="text-sm text-body">Loading who can access this property</p>
+        <p role="status" className="text-sm text-body">Loading who can access this property</p>
       ) : access.isError ? (
         <p role="alert" className="text-sm font-semibold text-red-700">Couldn't load who can access this property. Please try again later.</p>
       ) : (
