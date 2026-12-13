@@ -152,6 +152,15 @@ test("blockers are explained when erasure is not possible", async () => {
   expect(within(section).queryByRole("button")).toBeNull();
 });
 
+test.each<Role>(["agency_admin", "owner_landlord"])("%s sees why a workspace owner cannot be erased yet", async (role) => {
+  setup(role, personFixture({ can_erase: false, erase_blockers: ["owns_workspace_properties"] }));
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const section = await screen.findByRole("region", { name: "Personal data" });
+  expect(within(section).getByText("They manage their own properties. Archive or hand over the properties first.")).toBeInTheDocument();
+  expect(within(section).queryByText("owns_workspace_properties")).toBeNull();
+  expect(within(section).queryByRole("button")).toBeNull();
+});
+
 test("unknown people show not found", async () => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),

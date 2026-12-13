@@ -18,8 +18,6 @@ import { usePropertyQuery } from "./queries";
 type PropertyIn = components["schemas"]["PropertyIn"];
 type PropertyOut = components["schemas"]["PropertyOut"];
 type PropertyUpdate = components["schemas"]["PropertyUpdate"];
-// Until S-F4 regenerates the schema, PropertyIn.landlord cannot be null (S-B4 makes it optional).
-type PropertyCreateIn = Omit<PropertyIn, "landlord"> & { landlord: PropertyIn["landlord"] | null };
 
 export type PropertyValues = {
   reference: string;
@@ -135,14 +133,14 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
         // Self-managed (clarification 4): no landlord means "the owner as primary landlord", and the
         // owner always decides. Explicit values keep the body valid whichever way the regenerated type
         // marks these fields.
-        const body: PropertyCreateIn = selfManaged
+        const body: PropertyIn = selfManaged
           ? { ...baseBody(values), approval_authority: "landlord", landlord: null }
           : {
               ...baseBody(values),
               approval_authority: values.approval_authority as PropertyIn["approval_authority"],
               landlord: landlordBody(landlord),
             };
-        return unwrap(await api.POST("/api/v1/properties", { body: body as PropertyIn }));
+        return unwrap(await api.POST("/api/v1/properties", { body }));
       }
       const body: PropertyUpdate = baseBody(values);
       return unwrap(await api.PATCH("/api/v1/properties/{property_id}", { params: { path: { property_id: propertyId } }, body }));
