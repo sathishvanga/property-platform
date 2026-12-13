@@ -1,0 +1,135 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, type Me } from "@/api/client";
+import { ApiError, fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
+import { ME_KEY, useAuth } from "@/auth/AuthProvider";
+import { ownWorkspaceMembership } from "@/auth/workspace";
+import { Button, Card, EmptyState, FormError, TextField, useFocusFirstError } from "@/ui";
+
+export const DEFAULT_WORKSPACE_NAME = "My properties";
+export const DEFAULT_PUBLIC_LABEL = "Private landlord";
+
+type Values = { name: string; public_label: string };
+
+export function validateWorkspace(v: Values): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!v.name.trim()) errors.name = "Enter a workspace name";
+  else if (v.name.trim().length > 120) errors.name = "Use 120 characters or fewer";
+  if (!v.public_label.trim()) errors.public_label = "Enter the name shown on listings";
+  else if (v.public_label.trim().length > 80) errors.public_label = "Use 80 characters or fewer";
+  return errors;
+}
+
+function isWorkspaceExists(error: unknown): boolean {
+  return error instanceof ApiError && error.problem.status === 409 && error.problem.type === "workspace-exists";
+}
+
+export function StartWorkspace() {
+  const { me, switchMembership } = useAuth();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const formRef = useRef<HTMLFormElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [values, setValues] = useState<Values>({ name: DEFAULT_WORKSPACE_NAME, public_label: DEFAULT_PUBLIC_LABEL });
+  const [clientErrors, setClientErrors] = useState<FieldErrors>({});
+  const [attempt, setAttempt] = useState(0);
+  useFocusFirstError(formRef, attempt);
+  useEffect(() => heading.current?.focus(), []);
+
+  const open = useMutation({
+    mutationFn: switchMembership,
+    onSuccess: () => navigate("/home", { replace: true }),
+  });
+
+  const create = useMutation({
+    mutationFn: async () => {
+      let membershipId: string;
+      try {
+        const body = { name: values.name.trim(), public_label: values.public_label.trim() };
+        membershipId = unwrap(await api.POST("/api/v1/workspaces", { body })).membership_id;
+      } catch (error) {
+        if (!isWorkspaceExists(error)) throw error;
+        // Created earlier (another tab, or a retry after a lost response): open that one instead.
+        await queryClient.invalidateQueries({ queryKey: ME_KEY });
+        const existing = ownWorkspaceMembership(queryClient.getQueryData<Me | null>(ME_KEY) ?? null);
+        if (!existing) throw error;
+        membershipId = existing.id;
+      }
+      // Switching yields the MFA setup session when TOTP is not set up yet; routes then show MfaSetup.
+      await switchMembership(membershipId);
+    },
+    onSuccess: () => navigate("/home", { replace: true }),
+  });
+
+  useEffect(() => {
+    if (create.error) setAttempt((a) => a + 1);
+  }, [create.error]);
+
+  const existing = ownWorkspaceMembership(me);
+  const errors: FieldErrors = { ...fieldErrors(create.error), ...clientErrors };
+  const set = (key: keyof Values) => (v: string) => setValues((prev) => ({ ...prev, [key]: v }));
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const found = validateWorkspace(values);
+    setClientErrors(found);
+    if (Object.keys(found).length > 0) {
+      setAttempt((a) => a + 1);
+      return;
+    }
+    create.mutate();
+  };
+
+  return (
+    <div className="mx-auto max-w-md space-y-4 p-6">
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold text-navy outline-none">Start managing your properties</h1>
+      {existing && !create.isPending ? (
+        <EmptyState
+          title="You already manage your own properties"
+          text="Open your properties to carry on where you left off."
+          action={
+            <Button loading={open.isPending} onClick={() => open.mutate(existing.id)}>
+              Open your properties
+            </Button>
+          }
+        />
+      ) : (
+        <form ref={formRef} noValidate onSubmit={submit} className="space-y-4">
+          <p className="text-sm text-body">
+            Add your properties, publish listings and choose your tenants yourself. You can still use any other access you have.
+          </p>
+          <Card>
+            <div className="space-y-3">
+              <TextField
+                label="Workspace name"
+                name="name"
+                value={values.name}
+                onChange={set("name")}
+                error={errors.name}
+                maxLength={120}
+                hint="Only you and people you add see this."
+                required
+              />
+              <TextField
+                label="Name shown on listings"
+                name="public_label"
+                value={values.public_label}
+                onChange={set("public_label")}
+                error={errors.public_label}
+                maxLength={80}
+                hint="Applicants see this instead of your name."
+                required
+              />
+            </div>
+          </Card>
+          <p className="text-sm text-body">You will set up two-factor sign-in next if it is not on yet, because you will handle tenants' personal data.</p>
+          <FormError error={create.error} fallback="Could not create your workspace. Please try again." />
+          <Button type="submit" className="w-full" loading={create.isPending}>
+            Create workspace
+          </Button>
+        </form>
+      )}
+    </div>
+  );
+}

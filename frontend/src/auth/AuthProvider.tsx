@@ -24,7 +24,8 @@ export const ME_KEY = ["me"] as const;
 async function fetchMe(): Promise<Me | null> {
   const result = await api.GET("/api/v1/auth/me");
   if (result.response.status === 401) return null;
-  return unwrap(result);
+  // Cast until S-F4 regenerates the schema with agency_kind on memberships.
+  return unwrap(result) as Me;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

@@ -8,8 +8,8 @@ import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
 const MEMBERSHIPS = [
-  { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", role: "landlord" },
-  { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", role: "tenant" },
+  { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency" as const, role: "landlord" },
+  { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", agency_kind: "agency" as const, role: "tenant" },
 ];
 
 test("home shows a dismissible notice for newly added roles", async () => {
@@ -20,7 +20,7 @@ test("home shows a dismissible notice for newly added roles", async () => {
         meFixture("landlord", {
           memberships: MEMBERSHIPS,
           active_membership_id: "m-landlord",
-          new_memberships: dismissed ? [] : [{ id: "m-tenant", agency_name: "Riverside Lettings", role: "tenant" }],
+          new_memberships: dismissed ? [] : [{ id: "m-tenant", agency_name: "Riverside Lettings", agency_kind: "agency", role: "tenant" }],
         }),
       ),
     ),
