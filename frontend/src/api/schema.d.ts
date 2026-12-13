@@ -609,6 +609,23 @@ export interface paths {
         patch: operations["update_property_api_v1_properties__property_id__patch"];
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Property Access */
+        get: operations["get_property_access_api_v1_properties__property_id__access_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/properties/{property_id}/approval-authority": {
         parameters: {
             query?: never;
@@ -814,6 +831,41 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Workspace */
+        post: operations["create_workspace_api_v1_workspaces_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Current Workspace */
+        get: operations["get_current_workspace_api_v1_workspaces_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Current Workspace */
+        patch: operations["update_current_workspace_api_v1_workspaces_current_patch"];
         trace?: never;
     };
 }
@@ -1301,6 +1353,11 @@ export interface components {
              * Format: uuid
              */
             agency_id: string;
+            /**
+             * Agency Kind
+             * @enum {string}
+             */
+            agency_kind: "agency" | "self_managed";
             /** Agency Name */
             agency_name: string;
             /**
@@ -1330,6 +1387,11 @@ export interface components {
         };
         /** NewMembershipOut */
         NewMembershipOut: {
+            /**
+             * Agency Kind
+             * @enum {string}
+             */
+            agency_kind: "agency" | "self_managed";
             /** Agency Name */
             agency_name: string;
             /**
@@ -1429,7 +1491,7 @@ export interface components {
             /** Email */
             email: string | null;
             /** Erase Blockers */
-            erase_blockers: ("active_tenancy" | "open_application" | "other_agency" | "staff_member" | "already_erased")[];
+            erase_blockers: ("active_tenancy" | "open_application" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties")[];
             /**
              * Erase Confirm With
              * @enum {string}
@@ -1512,6 +1574,31 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * PropertyAccessMemberOut
+         * @description An agency member who can access every property of the agency. Never an email.
+         */
+        PropertyAccessMemberOut: {
+            /** Full Name */
+            full_name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "agency_admin" | "agency_staff";
+        };
+        /** PropertyAccessOut */
+        PropertyAccessOut: {
+            /** Agency Name */
+            agency_name: string;
+            /**
+             * Managed Since
+             * Format: date
+             */
+            managed_since: string;
+            /** Members */
+            members: components["schemas"]["PropertyAccessMemberOut"][];
+        };
         /** PropertyIn */
         PropertyIn: {
             /** Address Line1 */
@@ -1538,7 +1625,7 @@ export interface components {
              * @enum {string}
              */
             jurisdiction: "england" | "wales" | "scotland" | "northern_ireland";
-            landlord: components["schemas"]["LandlordAddIn"];
+            landlord?: components["schemas"]["LandlordAddIn"] | null;
             /** Postcode */
             postcode: string;
             /**
@@ -1988,6 +2075,53 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** WorkspaceCreatedOut */
+        WorkspaceCreatedOut: {
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            workspace: components["schemas"]["WorkspaceOut"];
+        };
+        /**
+         * WorkspaceIn
+         * @description Both fields are required: the defaults ("My properties", "Private landlord") are
+         *     filled in by the app's form, never by the server.
+         */
+        WorkspaceIn: {
+            /** Name */
+            name: string;
+            /** Public Label */
+            public_label: string;
+        };
+        /** WorkspaceOut */
+        WorkspaceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agency" | "self_managed";
+            /** Name */
+            name: string;
+            /** Public Label */
+            public_label: string;
+        };
+        /**
+         * WorkspaceUpdate
+         * @description Only the fields sent are changed; at least one, and neither may be null.
+         */
+        WorkspaceUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Public Label */
+            public_label?: string | null;
         };
     };
     responses: never;
@@ -3143,6 +3277,37 @@ export interface operations {
             };
         };
     };
+    get_property_access_api_v1_properties__property_id__access_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PropertyAccessOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_approval_authority_api_v1_properties__property_id__approval_authority_put: {
         parameters: {
             query?: never;
@@ -3622,6 +3787,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_workspace_api_v1_workspaces_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceCreatedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_current_workspace_api_v1_workspaces_current_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+        };
+    };
+    update_current_workspace_api_v1_workspaces_current_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
                 };
             };
             /** @description Validation Error */

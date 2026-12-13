@@ -19,6 +19,7 @@ const BLOCKERS: Record<string, string> = {
   other_agency: "They have access to another agency.",
   staff_member: "They are a member of agency staff.",
   already_erased: "Their personal data has already been erased.",
+  owns_workspace_properties: "They manage their own properties. Archive or hand over the properties first.",
 };
 
 // Owners never see "agency" (overview global constraints); staff_member cannot occur in their workspace.
