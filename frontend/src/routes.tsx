@@ -22,6 +22,7 @@ import { TenancyDetail } from "@/pages/tenancies/TenancyDetail";
 import { TenancyNew } from "@/pages/tenancies/TenancyNew";
 import { Team } from "@/pages/Team";
 import { Welcome } from "@/pages/Welcome";
+import { StartWorkspace } from "@/pages/workspaces/StartWorkspace";
 import { Button, EmptyState, Spinner } from "@/ui";
 
 export function AppRoutes() {
@@ -60,7 +61,14 @@ function MainRoutes() {
       </Routes>
     );
   }
-  if (!me.active_membership_id) return <AccessChanged />;
+  if (!me.active_membership_id) {
+    return (
+      <Routes>
+        <Route path="/start-workspace" element={<StartWorkspace />} />
+        <Route path="*" element={<AccessChanged />} />
+      </Routes>
+    );
+  }
   return (
     <Routes>
       <Route path="/" element={<Navigate to={homePath(roleGroup(role))} replace />} />
@@ -81,6 +89,7 @@ function MainRoutes() {
         <Route path="/applications/:applicationId" element={<ApplicationDetail />} />
         <Route path="/my-applications" element={<MyApplications />} />
         <Route path="/mfa-setup" element={<MfaSetup />} />
+        <Route path="/start-workspace" element={<StartWorkspace />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />
         ))}
