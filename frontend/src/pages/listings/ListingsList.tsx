@@ -4,7 +4,7 @@ import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Button, Card, EmptyState, LinkRow, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
 
 type ListingOut = components["schemas"]["ListingOut"];
@@ -25,7 +25,7 @@ function ListingsListBody() {
       {list.isLoading ? (
         <Spinner />
       ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load listings" text={errorText(list.error, "Please try again.")} />
+        <LoadError error={list.error} thing="list of listings" onRetry={list.refetch} />
       ) : list.items.length === 0 ? (
         <EmptyState title="No listings yet" text="Open a vacant property and choose Create listing to advertise it." />
       ) : (

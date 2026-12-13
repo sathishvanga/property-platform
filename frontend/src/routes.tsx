@@ -27,6 +27,12 @@ import { Welcome } from "@/pages/Welcome";
 import { StartWorkspace } from "@/pages/workspaces/StartWorkspace";
 import { Button, EmptyState, Spinner } from "@/ui";
 
+/** Only owners have a People menu entry; for everyone else the path does not exist. */
+function PeopleSoon() {
+  const { role } = useAuth();
+  return roleGroup(role) === "owner" ? <ComingSoon title="People" /> : <NotFound />;
+}
+
 export function AppRoutes() {
   const { me, loading, error, retry } = useAuth();
   if (loading) return <Spinner />;
@@ -86,6 +92,7 @@ function MainRoutes() {
         <Route path="/tenancies" element={<TenanciesList />} />
         <Route path="/tenancies/new" element={<TenancyNew />} />
         <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
+        <Route path="/people" element={<PeopleSoon />} />
         <Route path="/people/:userId" element={<PersonPage />} />
         <Route path="/tenancy" element={<MyTenancy />} />
         <Route path="/properties/:propertyId/listing" element={<ListingEditor />} />

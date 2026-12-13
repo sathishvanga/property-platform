@@ -4,7 +4,7 @@ import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Button, Card, EmptyState, LinkRow, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { termText } from "./queries";
 
@@ -26,7 +26,7 @@ function TenanciesListBody() {
       {list.isLoading ? (
         <Spinner />
       ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load tenancies" text={errorText(list.error, "Please try again.")} />
+        <LoadError error={list.error} thing="list of tenancies" onRetry={list.refetch} />
       ) : list.items.length === 0 ? (
         <EmptyState title="No tenancies yet" text="Approving an application creates a draft tenancy. You can also create one from a property's page." />
       ) : (

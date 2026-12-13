@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { homePath, roleGroup } from "@/layout/nav";
 import { AppRoutes } from "@/routes";
 import {
-  LANDLORD_JAMES, PROPERTY_LIST, TENANCY_LIST, listingFixture, meFixture, personFixture, propertyFixture, tenancyFixture,
+  LANDLORD_JAMES, PROPERTY_LIST, applicationFixture, TENANCY_LIST, listingFixture, meFixture, personFixture, propertyFixture, tenancyFixture,
 } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
@@ -18,6 +18,8 @@ function signInAsOwner() {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("owner_landlord"))),
     http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture())),
+    http.get("*/api/v1/applications/a-amelia", () => HttpResponse.json(applicationFixture())),
     http.get("*/api/v1/members", () => {
       membersCalls += 1;
       return HttpResponse.json({ type: "forbidden", title: "You don't have permission", status: 403 }, { status: 403 });
@@ -40,7 +42,7 @@ test("owners get their own navigation, without Team", async () => {
   expect(homePath("owner")).toBe("/home");
 });
 
-test.each(["/home", "/profile", "/team", "/listings", "/tenancies", "/applications"])("owner copy on %s never says agency", async (route) => {
+test.each(["/home", "/profile", "/team", "/listings", "/tenancies", "/applications", "/properties/new", "/properties/p-riverside", "/applications/a-amelia"])("owner copy on %s never says agency", async (route) => {
   signInAsOwner();
   renderWithProviders(<AppRoutes />, { route });
   await screen.findByRole("navigation", { name: "Main" });
@@ -208,4 +210,48 @@ test("a draft tenancy from an approved application names its existing tenant wit
     "A new person (invited when the tenancy starts)",
   ]);
   expect(document.body.textContent).not.toMatch(/agency/i);
+});
+
+test("co-owners (landlords in a self-managed workspace) never see agency wording either", async () => {
+  const base = meFixture("landlord");
+  const coOwner = { ...base, memberships: base.memberships.map((m) => ({ ...m, agency_kind: "self_managed" as const })) };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(coOwner)),
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  const first = renderWithProviders(<AppRoutes />, { route: "/applications" });
+  expect(await screen.findByText("You decide every application for your properties.")).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/agency/i);
+  first.unmount();
+  renderWithProviders(<AppRoutes />, { route: "/properties" });
+  expect(await screen.findByText("No properties yet")).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/agency/i);
+});
+
+test("a failed first page offers Retry", async () => {
+  signInAsOwner();
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/listings", () => {
+      calls += 1;
+      return calls === 1
+        ? HttpResponse.json({ type: "server", title: "Server error", status: 500 }, { status: 500 })
+        : HttpResponse.json({ items: [listingFixture()], next_cursor: null });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/listings" });
+  await userEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("link", { name: /Bright two-bed flat near the river/ })).toBeInTheDocument();
+});
+
+test("/people exists only for owners", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))));
+  renderWithProviders(<AppRoutes />, { route: "/people" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+});
+
+test("the agency property form still asks who decides applications", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))));
+  renderWithProviders(<AppRoutes />, { route: "/properties/new" });
+  expect(await screen.findByLabelText("Who decides applications")).toBeInTheDocument();
 });
