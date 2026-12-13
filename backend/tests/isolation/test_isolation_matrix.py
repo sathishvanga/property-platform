@@ -21,14 +21,16 @@ from tests.factories import (
     create_listing_photo,
     create_membership,
     create_property,
+    create_self_managed_workspace,
     create_tenancy,
     create_user,
+    workspace_owner,
 )
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
-ROLES = ["agency_admin", "agency_staff", "landlord", "tenant"]
+ROLES = ["agency_admin", "agency_staff", "landlord", "tenant", "owner_landlord"]
 AUDIT_B_TARGET = "agency-b-audit-marker"
 
 
@@ -297,21 +299,56 @@ async def test_invite_by_other_agency_does_not_rename_existing_user(
 # Part B: every properties, tenancies, listings, applications and people endpoint.
 # ---------------------------------------------------------------------------------------------
 
-LETTINGS_ROLES = ["agency_admin", "agency_staff", "landlord", "tenant", "applicant"]
+LETTINGS_ROLES = [
+    "agency_admin",
+    "agency_staff",
+    "landlord",
+    "tenant",
+    "applicant",
+    "owner_landlord",
+]
+# Roles that see every record of their agency or workspace.
+AGENCY_WIDE_ROLES = ("agency_admin", "agency_staff", "owner_landlord")
 AUTH_MODES = ["cookie", "bearer"]
 FUTURE = (date.today() + timedelta(days=60)).isoformat()
 
 
+async def _workspace_owner_of(engine: AsyncEngine, agency: UUID) -> UUID | None:
+    """The owner of a self-managed workspace, or None for an agency."""
+    async with engine.connect() as conn:
+        owner: UUID | None = (
+            await conn.execute(
+                text("SELECT owner_user_id FROM agencies WHERE id = :a"), {"a": agency}
+            )
+        ).scalar_one()
+    return owner
+
+
+async def _caller_agency(role: str, engine: AsyncEngine) -> UUID:
+    """Where a caller with `role` works: its own new workspace for the owner role, otherwise
+    a new agency."""
+    if role == "owner_landlord":
+        workspace, _ = await create_self_managed_workspace(engine, await create_user(engine))
+        return workspace
+    return await create_agency(engine)
+
+
 async def _lettings_world(
-    engine: AsyncEngine, agency: UUID | None = None, approval_authority: str = "agency"
+    engine: AsyncEngine, agency: UUID | None = None, approval_authority: str | None = None
 ) -> dict[str, UUID]:
     """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
-    published listing with a photo, and an application whose lead is an applicant member."""
+    published listing with a photo, and an application whose lead is an applicant member.
+    In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
+    (as on every property they create)."""
     agency = agency or await create_agency(engine)
-    prop = await create_property(engine, agency, approval_authority=approval_authority)
+    owner = await _workspace_owner_of(engine, agency)
+    authority = approval_authority or ("agency" if owner is None else "landlord")
+    prop = await create_property(engine, agency, approval_authority=authority)
     landlord = await create_user(engine, full_name="Lorna Landlord")
     await create_membership(engine, agency, landlord, "landlord")
     await create_landlord_link(engine, agency, prop, landlord)
+    if owner is not None:
+        await create_landlord_link(engine, agency, prop, owner, is_primary=False)
     tenant = await create_user(engine, full_name="Tom Tenant")
     await create_membership(engine, agency, tenant, "tenant")
     tenancy = await create_tenancy(engine, agency, prop)
@@ -505,7 +542,8 @@ NOT_AGENCY_RECORD_ROUTES = {
     ("GET", "/api/v1/public/listings/{}"),
     ("POST", "/api/v1/apply/{}"),
     # Workspaces: creation makes the caller's own new workspace; "current" reads and edits
-    # only the active membership's agency. Tested in test_workspaces_api.py.
+    # only the active membership's agency. Tested in test_workspaces_api.py and by
+    # test_workspace_routes_reach_only_the_active_workspace below.
     ("POST", "/api/v1/workspaces"),
     ("GET", "/api/v1/workspaces/current"),
     ("PATCH", "/api/v1/workspaces/current"),
@@ -545,6 +583,19 @@ EXPECTED_LETTINGS_PERMISSIONS = {
     },
     "tenant": {"tenancies.view"},
     "applicant": {"applications.view", "applications.apply"},
+    # agency_admin's lettings permissions; never properties.set_approval (migration 0011).
+    "owner_landlord": {
+        "properties.view",
+        "properties.manage",
+        "tenancies.view",
+        "tenancies.manage",
+        "listings.manage",
+        "applications.view",
+        "applications.review",
+        "applications.decide",
+        "people.view",
+        "personal_data.erase",
+    },
 }
 LETTINGS_PERMISSIONS = {p for perms in EXPECTED_LETTINGS_PERMISSIONS.values() for p in perms}
 NOT_FOUND = (404, "not-found")
@@ -721,6 +772,38 @@ async def test_role_permissions_match_the_spec(migrator_engine: AsyncEngine) -> 
         assert granted & LETTINGS_PERMISSIONS == expected, role
 
 
+async def _assert_records_unreachable(
+    world_b: dict[str, UUID],
+    role: str,
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    engine: AsyncEngine,
+) -> None:
+    """A caller with `role` in its own agency or workspace gets 404 (holds the permission) or
+    403 with a denied audit row (does not) from every record route aimed at `world_b`, and
+    nothing in `world_b` changes."""
+    agency_a = await _caller_agency(role, engine)
+    h = await _caller(mode, role, client, cognito, idp, issuer, engine, agency_a)
+    permissions = await _role_permissions(engine, role)
+    before = await _snapshot(engine, world_b)
+    invited_before = dict(idp.users)
+    denied_before = await _denied_count(engine, agency_a)
+    got, expected = {}, {}
+    for method, path, body, permission in RECORD_ENDPOINTS:
+        r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
+        got[(method, path)] = _problem(r)
+        expected[(method, path)] = NOT_FOUND if permission in permissions else FORBIDDEN
+    assert got == expected
+    assert await _snapshot(engine, world_b) == before
+    assert idp.users == invited_before and idp.disabled == []  # no invite, no disable
+    # Every refusal leaves its own denied audit row.
+    refusals = sum(1 for status in expected.values() if status == FORBIDDEN)
+    assert await _denied_count(engine, agency_a) - denied_before >= refusals
+
+
 @pytest.mark.parametrize("mode", AUTH_MODES)
 @pytest.mark.parametrize("role", LETTINGS_ROLES)
 async def test_lettings_records_of_other_agency_are_unreachable(
@@ -732,24 +815,33 @@ async def test_lettings_records_of_other_agency_are_unreachable(
     issuer: FakeIssuer,
     migrator_engine: AsyncEngine,
 ) -> None:
+    """Every role, including a workspace owner, against an agency's records."""
     world_b = await _lettings_world(migrator_engine)
-    agency_a = await create_agency(migrator_engine)
-    h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
-    permissions = await _role_permissions(migrator_engine, role)
-    before = await _snapshot(migrator_engine, world_b)
-    invited_before = dict(idp.users)
-    denied_before = await _denied_count(migrator_engine, agency_a)
-    got, expected = {}, {}
-    for method, path, body, permission in RECORD_ENDPOINTS:
-        r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
-        got[(method, path)] = _problem(r)
-        expected[(method, path)] = NOT_FOUND if permission in permissions else FORBIDDEN
-    assert got == expected
-    assert await _snapshot(migrator_engine, world_b) == before
-    assert idp.users == invited_before and idp.disabled == []  # no invite, no disable
-    # Every refusal leaves its own denied audit row.
-    refusals = sum(1 for status in expected.values() if status == FORBIDDEN)
-    assert await _denied_count(migrator_engine, agency_a) - denied_before >= refusals
+    await _assert_records_unreachable(
+        world_b, role, mode, client, cognito, idp, issuer, migrator_engine
+    )
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+@pytest.mark.parametrize("role", LETTINGS_ROLES)
+async def test_records_of_a_self_managed_workspace_are_unreachable(
+    role: str,
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Every agency role, and the owner of another workspace, against a landlord's
+    self-managed workspace."""
+    workspace, _ = await create_self_managed_workspace(
+        migrator_engine, await create_user(migrator_engine)
+    )
+    world_b = await _lettings_world(migrator_engine, workspace)
+    await _assert_records_unreachable(
+        world_b, role, mode, client, cognito, idp, issuer, migrator_engine
+    )
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)
@@ -788,6 +880,31 @@ async def test_matrix_requests_work_in_the_callers_own_agency(
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_owner_requests_work_in_their_own_workspace(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Positive control for the owner role: every route it holds the permission for works on
+    its own workspace's records (the access route is for agency landlords only)."""
+    workspace = await _caller_agency("owner_landlord", migrator_engine)
+    permissions = await _role_permissions(migrator_engine, "owner_landlord")
+    for method, path, body, permission in RECORD_ENDPOINTS:
+        if permission not in permissions or path in LANDLORD_ONLY_ROUTES:
+            continue
+        world = await _lettings_world(migrator_engine, workspace)
+        h = await _caller(
+            mode, "owner_landlord", client, cognito, idp, issuer, migrator_engine, workspace
+        )
+        r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
+        assert r.status_code not in (403, 404), (method, path, r.text)
+        assert r.status_code < 500, (method, path, r.text)
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
 @pytest.mark.parametrize("role", LETTINGS_ROLES)
 async def test_property_creation_stays_in_the_callers_agency(
     role: str,
@@ -799,7 +916,7 @@ async def test_property_creation_stays_in_the_callers_agency(
     migrator_engine: AsyncEngine,
 ) -> None:
     world_b = await _lettings_world(migrator_engine)
-    agency_a = await create_agency(migrator_engine)
+    agency_a = await _caller_agency(role, migrator_engine)
     h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
     permissions = await _role_permissions(migrator_engine, role)
     before = await _snapshot(migrator_engine, world_b)
@@ -838,7 +955,7 @@ async def test_lettings_lists_never_show_other_agency(
     migrator_engine: AsyncEngine,
 ) -> None:
     world_b = await _lettings_world(migrator_engine)
-    agency_a = await create_agency(migrator_engine)
+    agency_a = await _caller_agency(role, migrator_engine)
     world_a = await _lettings_world(migrator_engine, agency_a)  # so the lists are not empty
     h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency_a)
     permissions = await _role_permissions(migrator_engine, role)
@@ -858,7 +975,7 @@ async def test_lettings_lists_never_show_other_agency(
             continue
         ids = {i["id"] for i in await _all_items(client, plain, h)}
         assert b_ids.isdisjoint(ids), plain
-        if role in ("agency_admin", "agency_staff"):  # agency-wide roles see all of A
+        if role in AGENCY_WIDE_ROLES:  # agency-wide roles see all of A
             assert str(world_a[own_key[path]]) in ids, plain
         shown = {i["id"] for i in await _all_items(client, filtered, h)}
         assert b_ids.isdisjoint(shown), filtered
@@ -1039,3 +1156,55 @@ async def test_signed_in_user_without_active_membership_reaches_no_agency_route(
     for path, _, _ in LIST_ENDPOINTS:
         assert _problem(await client.get(path, headers=h)) == FORBIDDEN, path
     assert await _snapshot(migrator_engine, world) == before
+
+
+async def _names(engine: AsyncEngine, *agencies: UUID) -> dict[UUID, tuple[str, str]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text("SELECT id, name, public_label FROM agencies WHERE id = ANY(:ids)"),
+            {"ids": list(agencies)},
+        )
+        return {r[0]: (r[1], r[2]) for r in rows}
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_workspace_routes_reach_only_the_active_workspace(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = await create_agency(migrator_engine, "Agency Unchanged")
+    other = await _caller_agency("owner_landlord", migrator_engine)
+    own = await _caller_agency("owner_landlord", migrator_engine)
+    before = await _names(migrator_engine, agency, other)
+
+    h = await _caller(mode, "owner_landlord", client, cognito, idp, issuer, migrator_engine, own)
+    assert (await client.get("/api/v1/workspaces/current", headers=h)).json()["id"] == str(own)
+    r = await client.patch(
+        "/api/v1/workspaces/current",
+        headers=h,
+        json={"name": "Changed", "public_label": "Changed label"},
+    )
+    assert r.status_code == 200 and r.json()["id"] == str(own)
+    again = await client.post(
+        "/api/v1/workspaces", headers=h, json={"name": "Second", "public_label": "Second"}
+    )
+    assert _problem(again) == (409, "workspace-exists")
+    if mode == "bearer":  # another owner's membership in the header is refused
+        _, other_membership, _ = await workspace_owner(migrator_engine, other)
+        foreign = {**h, "X-Membership-Id": str(other_membership)}
+        assert _problem(await client.get("/api/v1/workspaces/current", headers=foreign)) == (
+            FORBIDDEN
+        )
+        r = await client.patch("/api/v1/workspaces/current", headers=foreign, json={"name": "X"})
+        assert _problem(r) == FORBIDDEN
+
+    # An agency admin holds no workspace.manage: its agency row is never edited.
+    h = await _caller(mode, "agency_admin", client, cognito, idp, issuer, migrator_engine, agency)
+    r = await client.patch("/api/v1/workspaces/current", headers=h, json={"name": "Changed"})
+    assert _problem(r) == FORBIDDEN
+    assert await _names(migrator_engine, agency, other) == before
+    assert (await _names(migrator_engine, own))[own] == ("Changed", "Changed label")
