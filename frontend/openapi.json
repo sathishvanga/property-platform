@@ -1295,6 +1295,14 @@
             "title": "Agency Id",
             "type": "string"
           },
+          "agency_kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Agency Kind",
+            "type": "string"
+          },
           "agency_name": {
             "title": "Agency Name",
             "type": "string"
@@ -1313,6 +1321,7 @@
           "id",
           "agency_id",
           "agency_name",
+          "agency_kind",
           "role"
         ],
         "title": "MembershipOut",
@@ -1365,6 +1374,14 @@
       },
       "NewMembershipOut": {
         "properties": {
+          "agency_kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Agency Kind",
+            "type": "string"
+          },
           "agency_name": {
             "title": "Agency Name",
             "type": "string"
@@ -1382,6 +1399,7 @@
         "required": [
           "id",
           "agency_name",
+          "agency_kind",
           "role"
         ],
         "title": "NewMembershipOut",
@@ -1669,7 +1687,8 @@
                 "open_application",
                 "other_agency",
                 "staff_member",
-                "already_erased"
+                "already_erased",
+                "owns_workspace_properties"
               ],
               "type": "string"
             },
@@ -1902,6 +1921,56 @@
         "title": "PresignedPostOut",
         "type": "object"
       },
+      "PropertyAccessMemberOut": {
+        "description": "An agency member who can access every property of the agency. Never an email.",
+        "properties": {
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "agency_admin",
+              "agency_staff"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name",
+          "role"
+        ],
+        "title": "PropertyAccessMemberOut",
+        "type": "object"
+      },
+      "PropertyAccessOut": {
+        "properties": {
+          "agency_name": {
+            "title": "Agency Name",
+            "type": "string"
+          },
+          "managed_since": {
+            "format": "date",
+            "title": "Managed Since",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/PropertyAccessMemberOut"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "agency_name",
+          "managed_since",
+          "members"
+        ],
+        "title": "PropertyAccessOut",
+        "type": "object"
+      },
       "PropertyIn": {
         "properties": {
           "address_line1": {
@@ -1963,7 +2032,14 @@
             "type": "string"
           },
           "landlord": {
-            "$ref": "#/components/schemas/LandlordAddIn"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LandlordAddIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "postcode": {
             "maxLength": 16,
@@ -2010,8 +2086,7 @@
           "property_type",
           "bedrooms",
           "bathrooms",
-          "furnishing",
-          "landlord"
+          "furnishing"
         ],
         "title": "PropertyIn",
         "type": "object"
@@ -3260,6 +3335,114 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkspaceCreatedOut": {
+        "properties": {
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceOut"
+          }
+        },
+        "required": [
+          "workspace",
+          "membership_id"
+        ],
+        "title": "WorkspaceCreatedOut",
+        "type": "object"
+      },
+      "WorkspaceIn": {
+        "description": "Both fields are required: the defaults (\"My properties\", \"Private landlord\") are\nfilled in by the app's form, never by the server.",
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "public_label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Public Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "public_label"
+        ],
+        "title": "WorkspaceIn",
+        "type": "object"
+      },
+      "WorkspaceOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "public_label": {
+            "title": "Public Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "public_label"
+        ],
+        "title": "WorkspaceOut",
+        "type": "object"
+      },
+      "WorkspaceUpdate": {
+        "additionalProperties": false,
+        "description": "Only the fields sent are changed; at least one, and neither may be null.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "public_label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Label"
+          }
+        },
+        "title": "WorkspaceUpdate",
         "type": "object"
       }
     }
@@ -5058,6 +5241,49 @@
         ]
       }
     },
+    "/api/v1/properties/{property_id}/access": {
+      "get": {
+        "operationId": "get_property_access_api_v1_properties__property_id__access_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PropertyAccessOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Property Access",
+        "tags": [
+          "properties"
+        ]
+      }
+    },
     "/api/v1/properties/{property_id}/approval-authority": {
       "put": {
         "operationId": "set_approval_authority_api_v1_properties__property_id__approval_authority_put",
@@ -5811,6 +6037,107 @@
         "summary": "Set Tenants",
         "tags": [
           "tenancies"
+        ]
+      }
+    },
+    "/api/v1/workspaces": {
+      "post": {
+        "operationId": "create_workspace_api_v1_workspaces_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Workspace",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/current": {
+      "get": {
+        "operationId": "get_current_workspace_api_v1_workspaces_current_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Current Workspace",
+        "tags": [
+          "workspaces"
+        ]
+      },
+      "patch": {
+        "operationId": "update_current_workspace_api_v1_workspaces_current_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Current Workspace",
+        "tags": [
+          "workspaces"
         ]
       }
     }
