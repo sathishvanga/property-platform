@@ -14,11 +14,13 @@ from app.people.retention import purge_applications
 from tests.auth_helpers import bearer_for_role
 from tests.factories import (
     create_agency,
+    add_tenancy_tenant,
     create_application,
     create_landlord_link,
     create_listing,
     create_membership,
     create_property,
+    create_tenancy,
     create_user,
 )
 from tests.fakes import FakeIdentityProvider
@@ -55,12 +57,13 @@ async def test_owner_with_properties_cannot_be_erased(
 ) -> None:
     url = f"/api/v1/people/{owner['user']}"
     before = (await client.get(url, headers=owner["headers"])).json()
-    assert "owns_workspace_properties" not in before["erase_blockers"]
+    assert before["erase_blockers"] == []
+    assert before["can_erase"] is True
 
     # Any property counts, archived or not.
     await create_property(migrator_engine, owner["agency"], archived=True)
     body = (await client.get(url, headers=owner["headers"])).json()
-    assert "owns_workspace_properties" in body["erase_blockers"]
+    assert body["erase_blockers"] == ["owns_workspace_properties"]
     assert body["can_erase"] is False
     r = await client.post(
         f"{url}/erase", headers=owner["headers"], json={"confirm_name": OWNER_NAME}
@@ -74,6 +77,19 @@ async def test_owner_with_properties_cannot_be_erased(
             )
         ).scalar_one()
     assert erased is None
+
+
+async def test_owner_with_no_properties_can_be_erased(
+    client: AsyncClient, owner: dict[str, Any]
+) -> None:
+    """Spec 4.5: refused only while the workspace has any property."""
+    r = await client.post(
+        f"/api/v1/people/{owner['user']}/erase",
+        headers=owner["headers"],
+        json={"confirm_name": OWNER_NAME},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["erased"] is True
 
 
 async def test_other_agency_sees_no_workspace_details(
@@ -169,3 +185,43 @@ async def test_retention_purges_self_managed_workspaces(
             )
         ).scalar_one()
     assert erased is True
+
+
+async def test_non_owners_see_the_public_label_not_the_workspace_name(
+    client: AsyncClient,
+    owner: dict[str, Any],
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """The workspace name is private to the owner and co-owners: applicants and tenants get
+    the public label (it is what listings show), also on the tenancy they read."""
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE agencies SET name = 'Olivia Owner flats' WHERE id = :a"),
+            {"a": owner["agency"]},
+        )
+    prop = await create_property(migrator_engine, owner["agency"])
+    tenancy = await create_tenancy(migrator_engine, owner["agency"], prop, status="active")
+    tenant = await bearer_for_role(issuer, idp, migrator_engine, "tenant", owner["agency"])
+    await add_tenancy_tenant(
+        migrator_engine, owner["agency"], tenancy, user_id=tenant["user"], is_lead=True
+    )
+    applicant = await bearer_for_role(issuer, idp, migrator_engine, "applicant", owner["agency"])
+    co_owner = await bearer_for_role(issuer, idp, migrator_engine, "landlord", owner["agency"])
+
+    async def names(caller: dict[str, Any]) -> tuple[str, str]:
+        body = (await client.get("/api/v1/auth/me", headers=caller["headers"])).json()
+        return body["memberships"][0]["agency_name"], body["memberships"][0]["role"]
+
+    assert await names(tenant) == ("Private landlord", "tenant")
+    assert await names(applicant) == ("Private landlord", "applicant")
+    assert await names(owner) == ("Olivia Owner flats", "owner_landlord")
+    assert await names(co_owner) == ("Olivia Owner flats", "landlord")
+
+    seen = await client.get(f"/api/v1/tenancies/{tenancy}", headers=tenant["headers"])
+    assert seen.status_code == 200, seen.text
+    assert seen.json()["agency_name"] == "Private landlord"
+    assert "Olivia" not in seen.text
+    owned = await client.get(f"/api/v1/tenancies/{tenancy}", headers=owner["headers"])
+    assert owned.json()["agency_name"] == "Olivia Owner flats"

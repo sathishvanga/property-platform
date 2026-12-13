@@ -64,6 +64,7 @@ def _invalid(field: str, message: str, value: object) -> RequestValidationError:
 
 
 SELF_MANAGED_AUTHORITY = "In your own workspace the landlord always decides"
+OWN_EMAIL_INVITE = "You already manage this property as its owner, so invite someone else"
 OWNER_STAYS_PRIMARY = "You manage this property, so you stay its main landlord"
 
 
@@ -78,6 +79,10 @@ async def _resolve_landlord(
     """(user_id, invited). Must run before any other write in the request: a refused invite
     commits its own audit row."""
     if body.invite is not None:
+        if ctx.agency_kind == "self_managed":
+            own_email = await repo.user_email(ctx.db, ctx.user_id)
+            if own_email is not None and own_email.lower() == str(body.invite.email).lower():
+                raise _invalid("landlord", OWN_EMAIL_INVITE, str(body.invite.email))
         member = await invite_member(
             ctx,
             idp,
@@ -210,9 +215,9 @@ async def _refuse_owner_change(ctx: Ctx, user_id: UUID | None, *, removing: bool
 
 async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
     _not_archived(await get_property_for_update(ctx, property_id))
-    await _refuse_owner_change(ctx, user_id, removing=True)
     if not await repo.is_landlord_of(ctx.db, property_id, user_id):
         raise NotFound("landlord not found")
+    await _refuse_owner_change(ctx, user_id, removing=True)
     if await repo.count_landlords(ctx.db, property_id) <= 1:
         raise Conflict("A property must keep at least one landlord")
     was_primary = await repo.remove_landlord(ctx.db, property_id, user_id)
@@ -223,9 +228,9 @@ async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
 
 async def set_primary_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
     _not_archived(await get_property_for_update(ctx, property_id))
-    await _refuse_owner_change(ctx, user_id, removing=False)
     if not await repo.is_landlord_of(ctx.db, property_id, user_id):
         raise NotFound("landlord not found")
+    await _refuse_owner_change(ctx, user_id, removing=False)
     await repo.set_primary_landlord(ctx.db, property_id, user_id)
     await _audit(ctx, "property.landlord_primary", property_id, landlord_user_id=str(user_id))
 

@@ -394,7 +394,7 @@ async def test_approve_refused_when_lead_membership_removed(
     h = await _caller(issuer, idp, migrator_engine, world, "landlord")
     r = await client.post(f"/api/v1/applications/{world['application']}/approve", headers=h)
     assert r.status_code == 409
-    assert r.json()["detail"] == "The lead applicant is no longer a member of this agency"
+    assert r.json()["detail"] == "The lead applicant no longer has access"
     async with migrator_engine.connect() as conn:
         status = (
             await conn.execute(

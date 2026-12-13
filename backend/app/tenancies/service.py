@@ -77,7 +77,7 @@ async def _check_tenants(ctx: Ctx, tenants: list[TenantSpec]) -> None:
         raise BadRequest("A new tenant needs a full name and an email address")
     members = await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids)
     if set(user_ids) - members:
-        raise BadRequest("Choose tenants who are members of your agency, or invite them")
+        raise BadRequest("Choose tenants who already have access, or invite them")
 
 
 async def _insert_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> None:
@@ -227,7 +227,7 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
         raise Conflict("Remove erased people from the tenants before activating")
     user_ids = [t.user_id for t in tenants if t.user_id is not None]
     if set(user_ids) - await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids):
-        raise Conflict("Remove people who are no longer members of the agency before activating")
+        raise Conflict("Remove people who no longer have access before activating")
     if await repo.active_overlap_exists(
         ctx.db,
         property_id=row.property_id,

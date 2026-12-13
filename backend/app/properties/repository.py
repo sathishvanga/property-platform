@@ -348,6 +348,10 @@ async def workspace_owner_id(db: AsyncSession, agency_id: UUID) -> UUID | None:
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
+async def user_email(db: AsyncSession, user_id: UUID) -> str | None:
+    return (await db.execute(select(User.email).where(User.id == user_id))).scalar_one_or_none()
+
+
 async def is_landlord_of(db: AsyncSession, property_id: UUID, user_id: UUID) -> bool:
     stmt = select(
         exists().where(
