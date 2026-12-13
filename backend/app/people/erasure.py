@@ -46,6 +46,10 @@ BLOCKER_TEXT = {
     "other_agency": "they have access to another agency",
     "staff_member": "they are a member of agency staff",
     "already_erased": "their personal data has already been erased",
+    "owns_workspace_properties": (
+        "they own this workspace and it has properties (archive or hand over the properties "
+        "first)"
+    ),
 }
 
 
@@ -119,6 +123,8 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
         blockers.append("other_agency")
     if await repo.is_staff_member(ctx.db, ctx.agency_id, user.id):
         blockers.append("staff_member")
+    if await repo.owns_workspace_with_properties(ctx.db, ctx.agency_id, user_id=user.id):
+        blockers.append("owns_workspace_properties")
     return blockers
 
 

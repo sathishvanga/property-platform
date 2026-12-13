@@ -9,7 +9,7 @@ from uuid import UUID
 from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.models import Membership, Permission, Role, User, role_permissions
+from app.access.models import Agency, Membership, Permission, Role, User, role_permissions
 from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
@@ -138,6 +138,21 @@ async def is_staff_member(db: AsyncSession, agency_id: UUID, user_id: UUID) -> b
             role_permissions.c.permission_id == Permission.id,
             Permission.key == STAFF_PERMISSION,
         )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def owns_workspace_with_properties(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """The person owns the scoped self-managed workspace and it has any property (archived
+    or not). Only the scoped agency is checked: elsewhere the `other_agency` blocker already
+    applies, and another agency must not learn about the person's own workspace."""
+    stmt = select(
+        exists().where(
+            Agency.id == agency_id,
+            Agency.kind == "self_managed",
+            Agency.owner_user_id == user_id,
+        )
+        & exists().where(Property.agency_id == agency_id)
     )
     return bool((await db.execute(stmt)).scalar_one())
 

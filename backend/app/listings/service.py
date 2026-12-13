@@ -398,7 +398,7 @@ def to_public(
 ) -> PublicListingOut:
     return PublicListingOut(
         slug=row.slug,
-        agency=PublicAgency(name=row.agency_name, slug=row.agency_slug),
+        agency=PublicAgency(name=row.agency_public_label, slug=row.agency_slug),
         headline=row.headline,
         description=row.description,
         area_label=row.area_label,

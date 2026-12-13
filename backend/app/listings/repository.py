@@ -78,7 +78,7 @@ class PhotoRow:
 @dataclass(frozen=True)
 class PublicListingRow:
     slug: str
-    agency_name: str
+    agency_public_label: str
     agency_slug: str
     headline: str
     description: str
@@ -267,7 +267,8 @@ async def get_public_listing(db: AsyncSession, slug: str) -> PublicListingRow | 
     stmt = (
         select(
             Listing.slug,
-            Agency.name,
+            # Never the agency's (or a self-managed workspace's) internal name.
+            Agency.public_label,
             Agency.slug,
             Listing.headline,
             Listing.description,

@@ -7,7 +7,12 @@ from app.applications.schemas import ApplicationStatus
 from app.properties.schemas import MembershipStatusOut, TenancyStatus
 
 EraseBlocker = Literal[
-    "active_tenancy", "open_application", "other_agency", "staff_member", "already_erased"
+    "active_tenancy",
+    "open_application",
+    "other_agency",
+    "staff_member",
+    "already_erased",
+    "owns_workspace_properties",
 ]
 
 
