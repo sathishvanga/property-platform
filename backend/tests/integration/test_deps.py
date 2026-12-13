@@ -1,8 +1,9 @@
 import asyncio
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 
+import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import APIRouter, Depends, FastAPI
@@ -12,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth import deps
 from app.auth.deps import Ctx, require
-from app.auth.oidc import OidcError
+from app.auth.oidc import RefreshRejected
 from tests.auth_helpers import make_session
 from tests.factories import create_agency, create_membership, create_user
 from tests.fakes import FakeIdentityProvider
@@ -319,7 +320,9 @@ async def test_bearer_removed_elevated_membership_does_not_force_totp(
     assert r.status_code == 403 and r.json()["type"] == "forbidden" and calls[0] == 0
 
 
-async def _expiring_session(app: FastAPI, admin: dict[str, object], cognito: FakeCognito) -> str:
+async def _expiring_session(
+    app: FastAPI, admin: dict[str, object], cognito: FakeCognito, expires_in: int = 30
+) -> str:
     cognito.register_refresh("rt-1", str(admin["sub"]))
     sid, _ = await make_session(
         app,
@@ -327,7 +330,7 @@ async def _expiring_session(app: FastAPI, admin: dict[str, object], cognito: Fak
         sub=admin["sub"],
         membership_id=admin["membership"],
         refresh_token="rt-1",
-        expires_in=30,
+        expires_in=expires_in,
     )  # type: ignore[arg-type]
     return sid
 
@@ -381,7 +384,7 @@ async def test_stuck_refresh_lock_gives_a_retryable_error_and_keeps_the_session(
     cognito: FakeCognito,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    sid = await _expiring_session(app, admin, cognito)
+    sid = await _expiring_session(app, admin, cognito, expires_in=0)
     store = app.state.session_store
     monkeypatch.setattr(deps, "REFRESH_LOCK_WAIT_SECONDS", 0.2)
     assert await store._redis.set(store.refresh_lock_key(sid), "other", nx=True, ex=30)
@@ -417,7 +420,7 @@ async def test_lock_wait_timeout_never_calls_cognito_or_ends_session(
     cognito.rotate_refresh = True
     cognito.refresh_delay = 0.8  # the holder is slow, longer than the waiter is willing to wait
     monkeypatch.setattr(deps, "REFRESH_LOCK_WAIT_SECONDS", 0.2)
-    sid = await _expiring_session(app, admin, cognito)
+    sid = await _expiring_session(app, admin, cognito, expires_in=0)
     c.cookies.set("session", sid)
     first, second = await asyncio.gather(c.get("/probe/view"), c.get("/probe/view"))
     codes = sorted([first.status_code, second.status_code])
@@ -466,7 +469,7 @@ async def test_invalid_grant_after_another_request_rotated_keeps_newer_tokens(
         newer.access_expires_at = time.time() + 3000
         newer.token_version += 1
         await store.save(sid, newer)
-        raise OidcError("token endpoint returned 400")
+        raise RefreshRejected("token endpoint returned invalid_grant")
 
     monkeypatch.setattr(app.state.oidc, "refresh", lose_the_race)
     c.cookies.set("session", sid)
@@ -490,3 +493,75 @@ async def test_rotated_token_is_saved_even_if_the_request_is_cancelled(
     await asyncio.sleep(0.6)
     data = await app.state.session_store.get(sid)
     assert data is not None and data.refresh_token == cognito.last_refresh_token
+
+
+def _fault(kind: str) -> "Callable[[], httpx.Response]":
+    def raise_(exc: Exception) -> "Callable[[], httpx.Response]":
+        def f() -> httpx.Response:
+            raise exc
+
+        return f
+
+    return {
+        "read-timeout": raise_(httpx.ReadTimeout("slow")),
+        "connect-error": raise_(httpx.ConnectError("down")),
+        "500": lambda: httpx.Response(500),
+        "503": lambda: httpx.Response(503, json={"message": "busy"}),
+        "429": lambda: httpx.Response(429, json={"message": "slow down"}),
+        "non-json-200": lambda: httpx.Response(200, text="<html>gateway</html>"),
+        "400-other": lambda: httpx.Response(400, json={"error": "invalid_client"}),
+        "400-no-body": lambda: httpx.Response(400, text="bad"),
+    }[kind]
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "read-timeout",
+        "connect-error",
+        "500",
+        "503",
+        "429",
+        "non-json-200",
+        "400-other",
+        "400-no-body",
+    ],
+)
+async def test_transient_token_endpoint_failures_keep_the_session(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito, kind: str
+) -> None:
+    cognito.refresh_fault = _fault(kind)
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    r = await c.get("/probe/view")
+    assert r.status_code == 503 and r.headers["Retry-After"]
+    data = await app.state.session_store.get(sid)
+    assert data is not None and data.refresh_token == "rt-1"
+    # Cognito recovers: the very next request refreshes normally.
+    cognito.refresh_fault = None
+    assert (await c.get("/probe/view")).status_code == 200
+
+
+async def test_invalid_grant_response_ends_the_session(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.refresh_fault = lambda: httpx.Response(400, json={"error": "invalid_grant"})
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 401
+    assert await app.state.session_store.get(sid) is None
+
+
+async def test_waiter_with_a_still_valid_access_token_is_not_failed(
+    c: AsyncClient,
+    app: FastAPI,
+    admin: dict[str, object],
+    cognito: FakeCognito,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cognito.refresh_delay = 0.8
+    monkeypatch.setattr(deps, "REFRESH_LOCK_WAIT_SECONDS", 0.2)
+    sid = await _expiring_session(app, admin, cognito)  # expires in 30 s: inside the 60 s margin
+    c.cookies.set("session", sid)
+    first, second = await asyncio.gather(c.get("/probe/view"), c.get("/probe/view"))
+    assert first.status_code == second.status_code == 200

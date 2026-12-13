@@ -11,6 +11,7 @@ from app.access.resources import register_resolver
 from app.access.router import router as access_router
 from app.applications.resolver import ApplicationResolver
 from app.applications.router import router as applications_router
+from app.auth.deps import drain_refresh_tasks
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.auth.oidc import OidcClient
 from app.auth.router import router as auth_router
@@ -80,6 +81,7 @@ def create_app(
         try:
             yield
         finally:
+            await drain_refresh_tasks()
             await app.state.http.aclose()
             await app.state.redis.aclose()
             await app.state.engine.dispose()

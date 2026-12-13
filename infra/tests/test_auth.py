@@ -218,4 +218,4 @@ def test_local_client_logical_id_is_stable() -> None:
 def test_domain_is_pinned_to_the_classic_hosted_ui() -> None:
     # The CSS branding attachment only applies to the classic hosted UI (ManagedLoginVersion 1).
     build().has_resource_properties("AWS::Cognito::UserPoolDomain", {"ManagedLoginVersion": 1})
-    assert "UsersDomain" in "".join(build().find_resources("AWS::Cognito::UserPoolDomain"))
+    assert "UsersDomainC6632324" in build().find_resources("AWS::Cognito::UserPoolDomain")

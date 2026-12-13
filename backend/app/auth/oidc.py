@@ -15,12 +15,24 @@ from app.core.config import Settings
 
 SCOPES = "openid email profile aws.cognito.signin.user.admin"
 JWKS_MIN_REFETCH_SECONDS = 60
-# Per-phase limits below the caller's 8 s overall budget for a refresh (auth/deps.py).
-TOKEN_TIMEOUT = httpx.Timeout(7.0, connect=3.0)
+# Deliberately longer than the 8 s overall budget the refresh path puts around the call
+# (asyncio.timeout in auth/deps.py), so that budget is what normally fires. Any httpx timeout is
+# transient as well.
+TOKEN_TIMEOUT = httpx.Timeout(10.0, connect=3.0)
 
 
 class OidcError(Exception):
-    pass
+    """The token endpoint did not give tokens. On its own (a 4xx other than invalid_grant, which
+    points at our configuration) it never means the user's session is over."""
+
+
+class OidcTransientError(OidcError):
+    """Timeouts, transport errors, 5xx, 429 or an unreadable reply: try again later."""
+
+
+class RefreshRejected(OidcError):
+    """The token endpoint answered invalid_grant: the code or refresh token is definitively
+    unusable (expired, revoked or already rotated out). The only error that ends a session."""
 
 
 class InvalidToken(Exception):
@@ -31,6 +43,14 @@ class InvalidToken(Exception):
 class Pkce:
     verifier: str
     challenge: str
+
+
+def _oauth_error(r: httpx.Response) -> str | None:
+    try:
+        error = r.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return error if isinstance(error, str) else None
 
 
 def new_pkce() -> Pkce:
@@ -81,8 +101,12 @@ class OidcClient:
                 f"{self._s.cognito_domain}/oauth2/token", data=form, timeout=TOKEN_TIMEOUT
             )
         except httpx.HTTPError as exc:
-            raise OidcError("token endpoint unreachable") from exc
+            raise OidcTransientError("token endpoint unreachable") from exc
         if r.status_code != 200:
+            if r.status_code == 400 and _oauth_error(r) == "invalid_grant":
+                raise RefreshRejected("token endpoint returned invalid_grant")
+            if r.status_code >= 500 or r.status_code == 429:
+                raise OidcTransientError(f"token endpoint returned {r.status_code}")
             raise OidcError(f"token endpoint returned {r.status_code}")
         try:
             body = r.json()
@@ -93,7 +117,7 @@ class OidcClient:
                 expires_in=int(body.get("expires_in", 3600)),
             )
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
-            raise OidcError("malformed token response") from exc
+            raise OidcTransientError("malformed token response") from exc
 
     async def exchange_code(self, code: str, verifier: str) -> TokenSet:
         return await self._token_request(

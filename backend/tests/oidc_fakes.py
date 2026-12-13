@@ -1,6 +1,7 @@
 import asyncio
 import time
 import uuid
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs
 
@@ -75,6 +76,8 @@ class FakeCognito:
         self.rotate_refresh = False
         self.refresh_delay = 0.0
         self.last_refresh_token: str | None = None
+        # Replaces the refresh response: return a Response or raise an httpx error.
+        self.refresh_fault: Callable[[], httpx.Response] | None = None
         self.token_calls = 0
 
     def authorize(
@@ -126,6 +129,8 @@ class FakeCognito:
             if form["grant_type"] == "refresh_token":
                 if self.refresh_delay:
                     await asyncio.sleep(self.refresh_delay)
+                if self.refresh_fault is not None:
+                    return self.refresh_fault()
                 sub = self._refresh.get(form["refresh_token"])
                 if self.fail_refresh or sub is None:
                     return httpx.Response(400, json={"error": "invalid_grant"})

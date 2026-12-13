@@ -97,7 +97,7 @@ class AuthStack(cdk.Stack):
         # unchanged, so no replacement).
         cfn_domain = domain.node.default_child
         assert isinstance(cfn_domain, cognito.CfnUserPoolDomain)
-        cfn_domain.add_property_override("ManagedLoginVersion", 1)
+        cfn_domain.managed_login_version = 1
 
         def add_client(client_id: str, suffix: str, base_urls: list[str]) -> cognito.UserPoolClient:
             client = self.user_pool.add_client(

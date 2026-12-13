@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access import repository as repo
 from app.access.models import MembershipStatus
 from app.access.service import ELEVATED_ROLES, audit, load_active_membership
-from app.auth.oidc import InvalidToken, OidcClient, OidcError
+from app.auth.oidc import InvalidToken, OidcClient, OidcError, OidcTransientError, RefreshRejected
 from app.auth.sessions import SessionData, SessionStore
 from app.core.db import get_db, set_db_scope
 from app.core.errors import (
@@ -32,13 +32,16 @@ MEMBERSHIP_HEADER = "X-Membership-Id"
 CSRF_HEADER = "X-CSRF-Token"
 REFRESH_MARGIN_SECONDS = 60
 MFA_CACHE_TTL_SECONDS = 300
-# Timing invariant: REFRESH_CALL_BUDGET_SECONDS <= REFRESH_LOCK_WAIT_SECONDS < Cognito's 10 s
-# rotation grace period < the lock TTL (sessions.REFRESH_LOCK_TTL, 20 s). The holder's whole
-# Cognito call is cut off at the budget, so it always finishes (or fails) before its lock expires;
-# a waiter that gives up has waited no longer than the grace period and never calls Cognito itself.
-REFRESH_CALL_BUDGET_SECONDS = 8.0
+# Timing invariant: REFRESH_CALL_BUDGET_SECONDS (6) < REFRESH_LOCK_WAIT_SECONDS (8) < Cognito's
+# 10 s rotation grace period < the lock TTL (sessions.REFRESH_LOCK_TTL, 20 s). The httpx timeout
+# (oidc.TOKEN_TIMEOUT) is longer than the budget on purpose, so the budget is what fires. The
+# holder's Cognito call is cut off at the budget, so it ends before its lock expires. A client
+# retry after "Retry-After: 1" lands at about budget + 1 s = 7 s, inside the grace period, so a
+# retry after a timed-out-but-successful rotation can still use the old token. A waiter never
+# calls Cognito itself.
+REFRESH_CALL_BUDGET_SECONDS = 6.0
 REFRESH_LOCK_WAIT_SECONDS = 8.0
-REFRESH_RETRY_AFTER_SECONDS = "2"
+REFRESH_RETRY_AFTER_SECONDS = "1"
 
 log = logging.getLogger(__name__)
 
@@ -129,14 +132,28 @@ def _retry_later() -> ServiceUnavailable:
     )
 
 
-async def _refresh_session(
-    request: Request, store: SessionStore, session_id: str, data: SessionData
-) -> SessionData:
+def _log_orphan(task: "asyncio.Task[SessionData]") -> None:
+    # Reading the exception marks it retrieved. When the request is still waiting it re-raises
+    # the error to the client; this line is for the case where the request has gone. Log the
+    # type only: exception text could carry token endpoint detail.
+    if not task.cancelled() and (exc := task.exception()) is not None:
+        log.warning(
+            "session refresh task failed", extra={"fields": {"error_type": type(exc).__name__}}
+        )
+
+
+async def _refresh_session(request: Request, store: SessionStore, session_id: str) -> SessionData:
     task = asyncio.ensure_future(_refresh_locked(request.app.state.oidc, store, session_id))
     _refresh_tasks.add(task)
     task.add_done_callback(_refresh_tasks.discard)
-    task.add_done_callback(lambda t: t.cancelled() or t.exception())  # mark retrieved
+    task.add_done_callback(_log_orphan)
     return await asyncio.shield(task)
+
+
+async def drain_refresh_tasks() -> None:
+    """Let in-flight refreshes finish (bounded) before shutdown closes the HTTP/Redis clients."""
+    if _refresh_tasks:
+        await asyncio.wait(set(_refresh_tasks), timeout=REFRESH_CALL_BUDGET_SECONDS + 2)
 
 
 async def _refresh_locked(oidc: OidcClient, store: SessionStore, session_id: str) -> SessionData:
@@ -154,6 +171,10 @@ async def _refresh_locked(oidc: OidcClient, store: SessionStore, session_id: str
         if not _needs_refresh(current):
             return current
         if not held:
+            # Never call Cognito without the lock. A token that is only inside the refresh margin
+            # still works, so serve it rather than failing the request.
+            if current.access_expires_at > time.time():
+                return current
             raise _retry_later()
         version = current.token_version
         try:
@@ -161,9 +182,9 @@ async def _refresh_locked(oidc: OidcClient, store: SessionStore, session_id: str
                 tokens = await oidc.refresh(current.refresh_token)
         except TimeoutError as exc:
             raise _retry_later() from exc  # transient: the session and its tokens are untouched
-        except OidcError as exc:
-            # invalid_grant, or any other refusal. End the session only if nobody stored newer
-            # tokens meanwhile (then this token was retired by a rotation that succeeded).
+        except RefreshRejected as exc:
+            # invalid_grant. End the session only if nobody stored newer tokens meanwhile (then
+            # this token was retired by a rotation that succeeded).
             latest = await store.get(session_id)
             if latest is None:
                 raise Unauthorized() from exc
@@ -173,6 +194,16 @@ async def _refresh_locked(oidc: OidcClient, store: SessionStore, session_id: str
                 return latest
             await store.delete(session_id)
             raise Unauthorized() from exc
+        except OidcError as exc:
+            # Timeouts, 5xx, 429, unreadable replies (transient) and other 4xx such as
+            # invalid_client (our configuration): none of them says the session is over.
+            if not isinstance(exc, OidcTransientError):
+                log.error(
+                    "token endpoint refused a refresh for a reason other than invalid_grant; "
+                    "check the app client configuration",
+                    extra={"fields": {"error": str(exc)}},
+                )
+            raise _retry_later() from exc
         current.access_token = tokens.access_token
         current.access_expires_at = time.time() + tokens.expires_in
         # Rotation on: a new refresh token replaces the old one in the same write as the access
@@ -198,7 +229,7 @@ async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
     ):
         raise CsrfFailed()
     if _needs_refresh(data):
-        data = await _refresh_session(request, store, session_id, data)
+        data = await _refresh_session(request, store, session_id)
     if not await store.touch(session_id):
         raise Unauthorized()
     return AuthState(
