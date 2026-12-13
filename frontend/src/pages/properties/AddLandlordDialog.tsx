@@ -3,16 +3,20 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
+import { useSelfManaged } from "@/auth/workspace";
 import { Button, Dialog, FormError, useFocusFirstError, useToast } from "@/ui";
 import { focusPageHeading } from "./focus";
-import { EMPTY_LANDLORD, LandlordPicker, landlordBody, validateLandlord, type LandlordChoice } from "./LandlordPicker";
+import { EMPTY_INVITE, EMPTY_LANDLORD, LandlordPicker, landlordBody, validateLandlord, type LandlordChoice } from "./LandlordPicker";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
 
 export function AddLandlordDialog({ open, property, onClose }: { open: boolean; property: PropertyOut; onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [choice, setChoice] = useState<LandlordChoice>(EMPTY_LANDLORD);
+  // Clarification 1: in the owner's own workspace a co-owner is invited by email as a landlord of this property.
+  const selfManaged = useSelfManaged();
+  const empty = selfManaged ? EMPTY_INVITE : EMPTY_LANDLORD;
+  const [choice, setChoice] = useState<LandlordChoice>(empty);
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const formRef = useRef<HTMLFormElement>(null);
   const [attempt, setAttempt] = useState(0);
@@ -28,7 +32,7 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
       ),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["property", property.id] });
-      toast.show("Landlord added");
+      toast.show(selfManaged ? "Co-owner invited" : "Landlord added");
       close();
       focusPageHeading();
     },
@@ -40,7 +44,7 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
   }, [add.error]);
 
   function close() {
-    setChoice(EMPTY_LANDLORD);
+    setChoice(empty);
     setClientErrors({});
     add.reset();
     onClose();
@@ -55,7 +59,7 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
   };
 
   return (
-    <Dialog open={open} title="Add a landlord" onClose={close}>
+    <Dialog open={open} title={selfManaged ? "Invite a co-owner" : "Add a landlord"} onClose={close}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <LandlordPicker
           value={choice}
@@ -63,11 +67,12 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
           errors={{ ...fieldErrors(add.error), ...clientErrors }}
           prefix=""
           excludeUserIds={property.landlords.map((l) => l.user_id)}
+          inviteOnly={selfManaged}
         />
         <FormError error={add.error} fallback="Could not add the landlord" />
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={close}>Cancel</Button>
-          <Button type="submit" loading={add.isPending}>Add landlord</Button>
+          <Button type="submit" loading={add.isPending}>{selfManaged ? "Send invitation" : "Add landlord"}</Button>
         </div>
       </form>
     </Dialog>

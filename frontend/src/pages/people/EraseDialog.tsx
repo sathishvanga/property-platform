@@ -3,12 +3,14 @@ import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
+import { useWorkspaceWords } from "@/auth/workspace";
 import { focusPageHeading } from "@/pages/properties/focus";
 import { Button, Dialog, FormError, TextField, useToast } from "@/ui";
 
 type PersonOut = components["schemas"]["PersonOut"];
 
 export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: () => void }) {
+  const words = useWorkspaceWords();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [typed, setTyped] = useState("");
@@ -48,7 +50,7 @@ export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: (
           <ul className="mt-1 list-disc space-y-1 pl-5">
             <li>Their name, email address and phone number are removed.</li>
             <li>Personal details in their applications are removed.</li>
-            <li>Their access to this agency ends and their sign-in account is disabled.</li>
+            <li>Their access to {words.here} ends and their sign-in account is disabled.</li>
             <li>Records stay, shown as "Erased person".</li>
           </ul>
         </div>

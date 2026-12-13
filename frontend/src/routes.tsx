@@ -13,11 +13,13 @@ import { MyApplications } from "@/pages/MyApplications";
 import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
 import { ListingEditor } from "@/pages/listings/ListingEditor";
+import { ListingsList } from "@/pages/listings/ListingsList";
 import { PersonPage } from "@/pages/people/PersonPage";
 import { PropertiesList } from "@/pages/properties/PropertiesList";
 import { PropertyEdit, PropertyNew } from "@/pages/properties/PropertyForm";
 import { PropertyDetail } from "@/pages/properties/PropertyDetail";
 import { MyTenancy } from "@/pages/tenancies/MyTenancy";
+import { TenanciesList } from "@/pages/tenancies/TenanciesList";
 import { TenancyDetail } from "@/pages/tenancies/TenancyDetail";
 import { TenancyNew } from "@/pages/tenancies/TenancyNew";
 import { Team } from "@/pages/Team";
@@ -80,6 +82,8 @@ function MainRoutes() {
         <Route path="/properties/new" element={<PropertyNew />} />
         <Route path="/properties/:propertyId/edit" element={<PropertyEdit />} />
         <Route path="/properties/:propertyId" element={<PropertyDetail />} />
+        <Route path="/listings" element={<ListingsList />} />
+        <Route path="/tenancies" element={<TenanciesList />} />
         <Route path="/tenancies/new" element={<TenancyNew />} />
         <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
         <Route path="/people/:userId" element={<PersonPage />} />

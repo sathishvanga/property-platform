@@ -2,6 +2,7 @@ import createClient, { type Middleware } from "openapi-fetch";
 import type { MeOut, MembershipOut, PendingPaths, WorkspaceCreatedOut } from "./pending";
 import type { components, paths } from "./schema";
 
+// Temporary aliases to the local pending types: remove in S-F4 when the schema is regenerated.
 export type Me = MeOut;
 export type Membership = MembershipOut;
 export type WorkspaceCreated = WorkspaceCreatedOut;

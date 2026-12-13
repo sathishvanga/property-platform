@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { Badge, Button, Card, Dialog, useToast } from "@/ui";
 import { focusPageHeading } from "./focus";
 import { AddLandlordDialog } from "./AddLandlordDialog";
@@ -14,6 +15,7 @@ type LandlordOut = components["schemas"]["LandlordOut"];
 
 export function LandlordsCard({ property }: { property: PropertyOut }) {
   const { can } = useAuth();
+  const selfManaged = useSelfManaged();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -94,7 +96,9 @@ export function LandlordsCard({ property }: { property: PropertyOut }) {
       {manage && onlyOne && <p className="mt-2 text-xs text-body">A property always needs at least one landlord.</p>}
       {manage && (
         <>
-          <Button variant="secondary" className="mt-3 w-full md:w-auto" onClick={() => setAdding(true)}>Add landlord</Button>
+          <Button variant="secondary" className="mt-3 w-full md:w-auto" onClick={() => setAdding(true)}>
+            {selfManaged ? "Invite co-owner" : "Add landlord"}
+          </Button>
           <AddLandlordDialog open={adding} property={property} onClose={() => setAdding(false)} />
           <Dialog
             open={toRemove !== null}

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
 import { Button, Card, Hero, useToast } from "@/ui";
 
@@ -43,6 +44,7 @@ function NewAccessNotice() {
 
 export function Home() {
   const { me, activeMembership } = useAuth();
+  const selfManaged = useSelfManaged();
   const firstName = me?.user.full_name.split(" ")[0] || "there";
   return (
     <div className="space-y-4">
@@ -53,7 +55,11 @@ export function Home() {
       <NewAccessNotice />
       <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
       <Card title="What you can do now">
-        <p className="text-sm text-body">Manage your profile and sign-in security. Agency admins can invite their team, landlords and tenants.</p>
+        <p className="text-sm text-body">
+          {selfManaged
+            ? "Add your properties, publish listings, choose tenants and run tenancies from the menu."
+            : "Manage your profile and sign-in security. Agency admins can invite their team, landlords and tenants."}
+        </p>
       </Card>
     </div>
   );

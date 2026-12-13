@@ -11,9 +11,11 @@ export function useTenancyQuery(tenancyId: string, enabled = true) {
   });
 }
 
-export function useMembers() {
+/** GET /members needs staff.view; owners do not hold it and pass enabled=false. */
+export function useMembers(enabled = true) {
   return useQuery({
     queryKey: ["members", "first100"],
+    enabled,
     queryFn: async () => unwrap(await api.GET("/api/v1/members", { params: { query: { limit: 100 } } })).items,
   });
 }
