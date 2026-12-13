@@ -2764,6 +2764,11 @@ async def test_agency_still_needs_a_landlord(
     r = await client.post("/api/v1/properties", headers=staff["headers"], json=_body())
     assert r.status_code == 422, r.text
     assert [e["loc"] for e in r.json()["errors"]] == [["body", "landlord"]]
+    # The frontend sends an explicit null in self-managed workspaces; in an
+    # agency workspace an explicit null is rejected exactly like an absent field.
+    r = await client.post("/api/v1/properties", headers=staff["headers"], json=_body(landlord=None))
+    assert r.status_code == 422, r.text
+    assert [e["loc"] for e in r.json()["errors"]] == [["body", "landlord"]]
     assert await _property_count(migrator_engine, staff["agency"]) == 0
 
 
