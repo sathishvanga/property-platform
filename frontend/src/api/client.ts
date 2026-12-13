@@ -28,10 +28,28 @@ const authMiddleware: Middleware = {
   },
 };
 
+const SAFE_RETRY_METHODS = new Set(["GET", "HEAD"]);
+const MAX_503_RETRIES = 2;
+const MAX_RETRY_AFTER_SECONDS = 5;
+
+/** Retry a safe request that the API answered 503 with a Retry-After header (for example while a
+ * session refresh is briefly unavailable), at most twice. Mutations are never retried. */
+async function fetchWithRetry(request: Request): Promise<Response> {
+  const retryable = SAFE_RETRY_METHODS.has(request.method);
+  for (let attempt = 0; ; attempt += 1) {
+    const response = await globalThis.fetch(retryable ? request.clone() : request);
+    const header = response.headers.get("Retry-After");
+    const seconds = Number(header);
+    if (!retryable || response.status !== 503 || header === null || !Number.isFinite(seconds)) return response;
+    if (attempt >= MAX_503_RETRIES) return response;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(Math.max(seconds, 0), MAX_RETRY_AFTER_SECONDS) * 1000));
+  }
+}
+
 // Resolve fetch per call (not at creation) so test interceptors installed after import still apply.
 export const api = createClient<paths>({
   baseUrl: window.location.origin,
   credentials: "same-origin",
-  fetch: (request) => globalThis.fetch(request),
+  fetch: fetchWithRetry,
 });
 api.use(authMiddleware);

@@ -46,3 +46,48 @@ test("unwrap throws ApiError with the problem body", async () => {
     expect((e as ApiError).message).toBe("last admin");
   }
 });
+
+test("a GET answered 503 with Retry-After is retried, up to twice", async () => {
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/members", () => {
+      calls += 1;
+      return calls < 3
+        ? HttpResponse.json({ type: "service-unavailable" }, { status: 503, headers: { "Retry-After": "0" } })
+        : HttpResponse.json({ items: [], next_cursor: null });
+    }),
+  );
+  const result = await api.GET("/api/v1/members");
+  expect(result.response.status).toBe(200);
+  expect(calls).toBe(3);
+});
+
+test("a GET that keeps answering 503 gives up after the retries", async () => {
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/members", () => {
+      calls += 1;
+      return HttpResponse.json({ type: "service-unavailable" }, { status: 503, headers: { "Retry-After": "0" } });
+    }),
+  );
+  const result = await api.GET("/api/v1/members");
+  expect(result.response.status).toBe(503);
+  expect(calls).toBe(3);
+});
+
+test("a 503 without Retry-After, and any mutation, is not retried", async () => {
+  const calls = { get: 0, post: 0 };
+  server.use(
+    http.get("*/api/v1/members", () => {
+      calls.get += 1;
+      return HttpResponse.json({ type: "service-unavailable" }, { status: 503 });
+    }),
+    http.post("*/api/v1/members/invite", () => {
+      calls.post += 1;
+      return HttpResponse.json({ type: "service-unavailable" }, { status: 503, headers: { "Retry-After": "0" } });
+    }),
+  );
+  await api.GET("/api/v1/members");
+  await api.POST("/api/v1/members/invite", { body: { email: "a@b.test", full_name: "A", role: "tenant" } });
+  expect(calls).toEqual({ get: 1, post: 1 });
+});
