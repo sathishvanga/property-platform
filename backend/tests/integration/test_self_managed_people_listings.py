@@ -13,8 +13,8 @@ from app.people import erasure
 from app.people.retention import purge_applications
 from tests.auth_helpers import bearer_for_role
 from tests.factories import (
-    create_agency,
     add_tenancy_tenant,
+    create_agency,
     create_application,
     create_landlord_link,
     create_listing,
