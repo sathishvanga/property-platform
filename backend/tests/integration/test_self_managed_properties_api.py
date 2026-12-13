@@ -296,3 +296,17 @@ async def test_agency_can_still_change_primary_landlord(
         await client.put(f"{base}/{second}/primary", headers=admin["headers"])
     ).status_code == 200
     assert (await client.delete(f"{base}/{second}", headers=admin["headers"])).status_code == 204
+
+
+async def test_adding_a_non_member_landlord_uses_neutral_wording(
+    client: AsyncClient, owner: dict[str, Any], migrator_engine: AsyncEngine
+) -> None:
+    prop, _ = await _workspace_property(migrator_engine, owner)
+    stranger = await create_user(migrator_engine)
+    r = await client.post(
+        f"/api/v1/properties/{prop}/landlords",
+        headers=owner["headers"],
+        json={"user_id": str(stranger)},
+    )
+    assert r.status_code == 400, r.text
+    assert "agency" not in r.text.lower()

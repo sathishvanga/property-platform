@@ -45,11 +45,25 @@ def _is_workspace_exists(exc: DBAPIError) -> bool:
     )
 
 
-async def _workspace(db: AsyncSession, agency_id: UUID) -> WorkspaceOut:
+# Roles that may see the private workspace name; everyone else gets the public label.
+NAME_VISIBLE_ROLES = ("owner_landlord", "landlord")
+
+
+async def _workspace(
+    db: AsyncSession, agency_id: UUID, role_key: str | None = None
+) -> WorkspaceOut:
     row = await repo.get_workspace(db, agency_id)
     if row is None:  # pragma: no cover - the caller's own scoped agency is always visible
         raise NotFound("workspace not found")
-    return WorkspaceOut(id=row.id, name=row.name, kind=row.kind, public_label=row.public_label)
+    private = (
+        row.kind == "self_managed" and role_key is not None and role_key not in NAME_VISIBLE_ROLES
+    )
+    return WorkspaceOut(
+        id=row.id,
+        name=row.public_label if private else row.name,
+        kind=row.kind,
+        public_label=row.public_label,
+    )
 
 
 async def create_workspace(ctx: UserCtx, *, name: str, public_label: str) -> WorkspaceCreated:
@@ -81,7 +95,7 @@ async def create_workspace(ctx: UserCtx, *, name: str, public_label: str) -> Wor
 
 
 async def get_current_workspace(ctx: Ctx) -> WorkspaceOut:
-    return await _workspace(ctx.db, ctx.agency_id)
+    return await _workspace(ctx.db, ctx.agency_id, ctx.role_key)
 
 
 async def update_current_workspace(
