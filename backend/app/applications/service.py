@@ -52,10 +52,12 @@ class Viewer:
 def decide_allowed(ctx: Ctx, *, approval_authority: str, is_landlord: bool) -> bool:
     """The decide rule (spec section 3), on top of `applications.decide`: agency roles (they
     hold `applications.review`) decide only when the property's authority is `agency`; a
-    landlord of the property decides only when it is `landlord`."""
+    landlord of the property decides only when it is `landlord`. In a self-managed workspace
+    the authority is always `landlord`, and the owner (who also reviews) decides as a landlord
+    of the property."""
     if not ctx.has("applications.decide"):
         return False
-    if ctx.has("applications.review"):
+    if ctx.has("applications.review") and ctx.agency_kind == "agency":
         return approval_authority == "agency"
     return approval_authority == "landlord" and is_landlord
 

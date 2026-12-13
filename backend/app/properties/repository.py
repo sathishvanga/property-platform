@@ -27,6 +27,10 @@ from app.core.display import ERASED_PERSON
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant
 
+# Roles that make a person a landlord member: owner_landlord is the owner of a self-managed
+# workspace, who is the primary landlord of every property they create there.
+LANDLORD_ROLE_KEYS = ("landlord", "owner_landlord")
+
 # Must stay identical to the expression of the trigram index in migration 0005.
 SEARCH_TEXT = (
     func.coalesce(Property.reference, "")
@@ -284,8 +288,10 @@ def _landlord_membership_status() -> ColumnElement[str]:
         .where(
             Membership.agency_id == PropertyLandlord.agency_id,
             Membership.user_id == PropertyLandlord.user_id,
-            Role.key == "landlord",
+            Role.key.in_(LANDLORD_ROLE_KEYS),
         )
+        .order_by((Membership.status == "active").desc())
+        .limit(1)
         .scalar_subquery()
     )
 
@@ -321,8 +327,10 @@ async def landlord_membership_status(
         .where(
             Membership.agency_id == agency_id,
             Membership.user_id == user_id,
-            Role.key == "landlord",
+            Role.key.in_(LANDLORD_ROLE_KEYS),
         )
+        .order_by((Membership.status == "active").desc())
+        .limit(1)
     )
     status: str | None = (await db.execute(stmt)).scalar_one_or_none()
     return status

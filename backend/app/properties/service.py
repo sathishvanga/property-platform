@@ -1,6 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import Select
 
 from app.access.resources import require_resource, visible_ids
@@ -53,6 +54,16 @@ async def get_property_for_update(ctx: Ctx, property_id: UUID) -> PropertyRow:
     return row
 
 
+def _invalid(field: str, message: str, value: object) -> RequestValidationError:
+    """A 422 in the same shape as a request-body validation error."""
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("body", field), "msg": message, "input": value}]
+    )
+
+
+SELF_MANAGED_AUTHORITY = "In your own workspace the landlord always decides"
+
+
 def _not_archived(row: PropertyRow) -> None:
     if row.archived_at is not None:
         raise Conflict("This property is archived")
@@ -83,26 +94,40 @@ async def _resolve_landlord(
 
 
 async def create_property(ctx: Ctx, idp: IdentityProvider, body: PropertyIn) -> UUID:
-    landlord_id, invited = await _resolve_landlord(ctx, idp, body.landlord)
+    """In an agency the given landlord is the primary one. In a self-managed workspace the
+    owner is always the primary landlord (a given landlord becomes a co-owner) and the
+    landlord always decides (clarification 4)."""
+    self_managed = ctx.agency_kind == "self_managed"
+    if self_managed and body.approval_authority != "landlord":
+        raise _invalid("approval_authority", SELF_MANAGED_AUTHORITY, body.approval_authority)
+    if body.landlord is None and not self_managed:
+        raise _invalid("landlord", "Field required", None)
+    landlords: list[tuple[UUID, bool]] = [(ctx.user_id, False)] if self_managed else []
+    if body.landlord is not None:
+        landlord = await _resolve_landlord(ctx, idp, body.landlord)
+        if landlord[0] != ctx.user_id or not self_managed:
+            landlords.append(landlord)
     property_id = await repo.insert_property(
         ctx.db, agency_id=ctx.agency_id, values=body.model_dump(exclude={"landlord"})
     )
-    await repo.add_landlord(
-        ctx.db,
-        agency_id=ctx.agency_id,
-        property_id=property_id,
-        user_id=landlord_id,
-        is_primary=True,
-        added_by=ctx.user_id,
-    )
+    for position, (landlord_id, _) in enumerate(landlords):
+        await repo.add_landlord(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            property_id=property_id,
+            user_id=landlord_id,
+            is_primary=position == 0,
+            added_by=ctx.user_id,
+        )
     await _audit(ctx, "property.create", property_id, approval_authority=body.approval_authority)
-    await _audit(
-        ctx,
-        "property.landlord_add",
-        property_id,
-        landlord_user_id=str(landlord_id),
-        invited=invited,
-    )
+    for landlord_id, invited in landlords:
+        await _audit(
+            ctx,
+            "property.landlord_add",
+            property_id,
+            landlord_user_id=str(landlord_id),
+            invited=invited,
+        )
     return property_id
 
 
@@ -132,6 +157,8 @@ async def set_approval_authority(ctx: Ctx, property_id: UUID, value: str) -> Non
     row = await get_property_for_update(ctx, property_id)
     if not await repo.is_landlord_of(ctx.db, property_id, ctx.user_id):
         raise NotFound(f"{KIND} not found")
+    if ctx.agency_kind == "self_managed" and value != "landlord":
+        raise _invalid("approval_authority", SELF_MANAGED_AUTHORITY, value)
     _not_archived(row)
     if row.approval_authority == value:
         return
@@ -227,7 +254,10 @@ async def get_property_detail(ctx: Ctx, property_id: UUID) -> PropertyOut:
         current_tenancy=TenancySummary(**current.__dict__) if current else None,
         landlords=[_landlord_out(ctx, landlord) for landlord in landlords],
         can_manage=ctx.has("properties.manage"),
-        can_set_approval=ctx.has("properties.set_approval") and is_landlord,
+        # Never in a self-managed workspace: the landlord always decides there.
+        can_set_approval=ctx.has("properties.set_approval")
+        and is_landlord
+        and ctx.agency_kind == "agency",
     )
 
 
