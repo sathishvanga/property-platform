@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
-import { membershipTitle, ownWorkspaceMembership } from "@/auth/workspace";
+import { isOwnWorkspace, membershipTitle, ownWorkspaceMembership } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
 import { Button, Card, KeyValue, ListRow, useToast } from "@/ui";
 
@@ -17,7 +17,7 @@ export function Profile() {
     onSuccess: async (_d, membershipId) => {
       const target = me?.memberships.find((m) => m.id === membershipId);
       const role = target?.role ?? "";
-      toast.show(target?.agency_kind === "self_managed" ? "Now viewing your properties" : `Now viewing as ${ROLE_LABELS[role] ?? role}`);
+      toast.show(target && isOwnWorkspace(target) ? "Now viewing your properties" : `Now viewing as ${ROLE_LABELS[role] ?? role}`);
       navigate("/home");
     },
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch role", "error"),
@@ -51,7 +51,7 @@ export function Profile() {
             <ListRow
               key={m.id}
               title={membershipTitle(m)}
-              subtitle={m.agency_kind === "self_managed" ? m.agency_name : undefined}
+              subtitle={isOwnWorkspace(m) ? m.agency_name : undefined}
               onClick={() => switchTo.mutate(m.id)}
             />
           ))}
@@ -60,7 +60,7 @@ export function Profile() {
       <Card title="Settings">
         {can("staff.view") && <ListRow title="Team" subtitle="Invite and manage people" onClick={() => navigate("/team")} />}
         {!ownWorkspaceMembership(me) && (
-          <ListRow title="Manage my own properties" subtitle="Let and manage your properties without an agency" onClick={() => navigate("/start-workspace")} />
+          <ListRow title="Manage my own properties" subtitle="Let and manage your own properties" onClick={() => navigate("/start-workspace")} />
         )}
         <ListRow title="Two-factor sign-in" subtitle="Use an authenticator app when you sign in" onClick={() => navigate("/mfa-setup")} />
       </Card>

@@ -27,7 +27,12 @@ export function ownWorkspaceMembership(me: Me | null): Membership | null {
   return me?.memberships.find((m) => m.agency_kind === "self_managed" && m.role === "owner_landlord") ?? null;
 }
 
-/** Switcher row text: "Your properties" for the user's own workspace, otherwise role and agency. */
+/** True for the user's own workspace: they own it (not a tenant, applicant or co-owner there). */
+export function isOwnWorkspace(m: Membership): boolean {
+  return m.agency_kind === "self_managed" && m.role === "owner_landlord";
+}
+
+/** Switcher row text: "Your properties" for the user's own workspace, otherwise role and name. */
 export function membershipTitle(m: Membership): string {
-  return m.agency_kind === "self_managed" ? "Your properties" : `${ROLE_LABELS[m.role] ?? m.role} · ${m.agency_name}`;
+  return isOwnWorkspace(m) ? "Your properties" : `${ROLE_LABELS[m.role] ?? m.role} · ${m.agency_name}`;
 }

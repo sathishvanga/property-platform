@@ -34,7 +34,7 @@ function MyTenancyBody() {
     return (
       <div className="space-y-4">
         <PageHeader title="My tenancy" />
-        <EmptyState title="You don't have an active tenancy" text="When your agency starts your tenancy, its details appear here." />
+        <EmptyState title="You don't have an active tenancy" text="When your landlord or agency starts your tenancy, its details appear here." />
       </div>
     );
   }
@@ -89,12 +89,12 @@ function MyTenancyBody() {
             <KeyValue
               rows={[
                 { label: "Landlord", value: t.landlord_names.join(", ") || "-" },
-                { label: "Contact", value: "Through your agency" },
+                { label: "Contact", value: "Through your landlord or agency" },
               ]}
             />
           </Card>
-          <Card title="Your agency">
-            <KeyValue rows={[{ label: "Agency", value: t.agency_name }]} />
+          <Card title="Managed by">
+            <KeyValue rows={[{ label: "Name", value: t.agency_name }]} />
           </Card>
           {t.tenants.length > 1 && (
             <Card title="Tenants">

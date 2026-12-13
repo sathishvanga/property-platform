@@ -22,10 +22,11 @@ const BLOCKERS: Record<string, string> = {
   owns_workspace_properties: "They manage their own properties. Archive or hand over the properties first.",
 };
 
-// Owners never see "agency" (overview global constraints); staff_member cannot occur in their workspace.
+// Owners never see "agency" (overview global constraints).
 const OWNER_BLOCKERS: Record<string, string> = {
   ...BLOCKERS,
   active_tenancy: "They have an active tenancy at your properties.",
+  staff_member: "They help manage your properties.",
   other_agency: "They also have access to properties managed by someone else.",
 };
 

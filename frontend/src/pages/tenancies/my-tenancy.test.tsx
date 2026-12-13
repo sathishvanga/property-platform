@@ -34,7 +34,7 @@ test("tenant sees the prototype My tenancy page", async () => {
   expect(within(property).getByText("Flat")).toBeInTheDocument();
   const landlord = screen.getByRole("region", { name: "Landlord details" });
   expect(within(landlord).getByText("James Anderson")).toBeInTheDocument();
-  expect(within(landlord).getByText("Through your agency")).toBeInTheDocument();
+  expect(within(landlord).getByText("Through your landlord or agency")).toBeInTheDocument();
   expect(screen.getByText("Prime Property Management", { selector: "dd" })).toBeInTheDocument();
 });
 

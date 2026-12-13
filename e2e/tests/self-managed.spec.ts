@@ -153,10 +153,16 @@ test("the owner adds a property with no landlord or approval step", async () => 
   await expect(page.getByRole("region", { name: "Landlords" }).getByText("Primary")).toBeVisible();
   propertyPath = new URL(page.url()).pathname;
   expect(propertyPath).toMatch(/^\/properties\/[0-9a-f-]{36}$/);
+  // Owners never see agency wording or controls that cannot work for them.
+  await expect(page.getByText(/agency/i)).toHaveCount(0);
+  const landlords = page.getByRole("region", { name: "Landlords" });
+  await expect(landlords.getByRole("button", { name: /Make primary/ })).toHaveCount(0);
+  await expect(landlords.getByRole("button", { name: /^Remove / })).toHaveCount(0);
 });
 
 test("the owner publishes a listing that shows the public label, not their name", async ({ request }) => {
   await page.goto(`${propertyPath}/listing`);
+  await expect(page.getByText(/agency/i)).toHaveCount(0);
   await page.getByLabel(UI.headline).fill(headline);
   await page.getByLabel(UI.description).fill("A bright flat used by the end-to-end test. Synthetic data.");
   await page.getByLabel(UI.area).fill("Canary Wharf");

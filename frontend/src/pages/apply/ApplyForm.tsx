@@ -159,7 +159,7 @@ export function ApplyForm({ slug, onSubmitted }: { slug: string; onSubmitted: ()
             )}
           </div>
           <div className="md:col-span-2">
-            <TextArea label="Message to the agency (optional)" name="message" value={values.message} onChange={(message) => patch({ message })} maxLength={2000} rows={4} error={errors.message} />
+            <TextArea label="Message to the landlord or agency (optional)" name="message" value={values.message} onChange={(message) => patch({ message })} maxLength={2000} rows={4} error={errors.message} />
           </div>
         </div>
       </Card>
