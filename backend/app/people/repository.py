@@ -128,9 +128,17 @@ async def has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool:
 
 
 async def is_staff_member(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
-    """An active or pending membership whose role carries a staff-only permission."""
+    """An active or pending membership whose role carries a staff-only permission.
+
+    The owner of a self-managed workspace holds an inherited agency_admin-like role there, but
+    is not "staff": that membership is excluded, so the owner is erasable once the workspace
+    has no properties (spec 4.5)."""
+    owns_this_workspace = exists().where(
+        Agency.id == agency_id, Agency.owner_user_id == user_id, Agency.kind == "self_managed"
+    )
     stmt = select(
         exists().where(
+            ~owns_this_workspace,
             Membership.agency_id == agency_id,
             Membership.user_id == user_id,
             Membership.status.in_(("active", "pending")),

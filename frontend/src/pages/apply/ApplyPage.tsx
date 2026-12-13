@@ -35,7 +35,7 @@ export function ApplyPage() {
       </header>
       <main className="mx-auto max-w-3xl space-y-4 px-5 py-6 pb-16">
         {!valid || (listing.isError && isNotFound(listing.error)) ? (
-          <EmptyState title="This listing isn't available" text="It may have been let or withdrawn. Ask the agency for an up-to-date link." />
+          <EmptyState title="This listing isn't available" text="It may have been let or withdrawn. Ask the landlord or agency for an up-to-date link." />
         ) : listing.isError ? (
           <EmptyState title="Couldn't load this listing" text={errorText(listing.error, "Please try again.")} />
         ) : listing.isPending ? (

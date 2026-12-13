@@ -12,6 +12,8 @@ type Authority = PropertyOut["approval_authority"];
 export function ApprovalToggle({ property }: { property: PropertyOut }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  // Unreachable in practice: can_set_approval is false in self-managed workspaces, so this card
+  // never renders there. The self-managed wording is kept only as a safe fallback.
   const selfManaged = useSelfManaged();
   const labelId = useId();
   const descriptionId = useId();

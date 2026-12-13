@@ -52,7 +52,10 @@ class AuditRow:
 ADMIN_FLOOR_PERMISSION = "staff.remove"
 
 _MEMBERSHIP_SELECT = """
-    SELECT m.id, m.agency_id, a.name AS agency_name, a.kind AS agency_kind, m.user_id,
+    SELECT m.id, m.agency_id,
+           CASE WHEN a.kind = 'self_managed' AND r.key NOT IN ('owner_landlord', 'landlord')
+                THEN a.public_label ELSE a.name END AS agency_name,
+           a.kind AS agency_kind, m.user_id,
            r.key AS role_key, m.status
     FROM memberships m
     JOIN agencies a ON a.id = m.agency_id

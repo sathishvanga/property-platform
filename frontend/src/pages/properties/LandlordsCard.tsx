@@ -71,9 +71,9 @@ export function LandlordsCard({ property }: { property: PropertyOut }) {
               {l.is_primary && <Badge tone="blue">Primary</Badge>}
               {l.membership_status === "pending" && <Badge tone="amber">Invited</Badge>}
             </div>
-            {manage && (!l.is_primary || !onlyOne) && (
+            {manage && (!l.is_primary || !onlyOne) && !(selfManaged && l.is_primary) && (
               <div className="flex shrink-0 justify-end gap-2">
-                {!l.is_primary && (
+                {!l.is_primary && !selfManaged && (
                   <Button
                     variant="ghost"
                     aria-label={`Make primary landlord: ${l.full_name}`}

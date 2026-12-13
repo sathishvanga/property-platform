@@ -183,6 +183,33 @@ test("person records and erasure use owner wording", async () => {
   expect(document.body.textContent).not.toMatch(/agency/i);
 });
 
+test("the owner's own blockers, including staff_member, never say agency", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("owner_landlord"))),
+    http.get("*/api/v1/people/u-amelia", () =>
+      HttpResponse.json(personFixture({ can_erase: false, erase_blockers: ["staff_member", "owns_workspace_properties"] })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const section = await screen.findByRole("region", { name: "Personal data" });
+  expect(within(section).getByText("They help manage your properties.")).toBeInTheDocument();
+  expect(within(section).getByText(/Archive or hand over the properties first/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/agency/i);
+});
+
+test("the Landlords card offers owners no Make primary and no Remove on the owner", async () => {
+  signInAsOwner();
+  const owner = { ...LANDLORD_JAMES, user_id: "u-owner", full_name: "Emma Carter", is_primary: true };
+  const coOwner = { ...LANDLORD_JAMES, user_id: "u-co", full_name: "Noah Bennett", is_primary: false };
+  server.use(
+    http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture({ landlords: [owner, coOwner] }))),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  expect(await screen.findByRole("button", { name: "Remove Noah Bennett" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Make primary/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Remove Emma Carter" })).toBeNull();
+});
+
 test("the erase dialog names the owner's properties", async () => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("owner_landlord"))),

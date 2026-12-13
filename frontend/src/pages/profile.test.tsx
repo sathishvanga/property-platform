@@ -142,3 +142,27 @@ test("logging out drops all cached data", async () => {
   await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout"));
   expect(queryClient.getQueryData(["tenancies", {}])).toBeUndefined();
 });
+
+test("a tenant membership in someone else's workspace is not called Your properties", async () => {
+  let switched: unknown = null;
+  const me = meFixture("owner_landlord", {
+    memberships: [
+      { id: "m-own", agency_id: "w1", agency_name: "My flats", agency_kind: "self_managed", role: "owner_landlord" },
+      { id: "m-tenant", agency_id: "w2", agency_name: "Private landlord", agency_kind: "self_managed", role: "tenant" },
+    ],
+    active_membership_id: "m-own",
+  });
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(me)),
+    http.post("*/api/v1/auth/switch-membership", async ({ request }) => {
+      switched = await request.json();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const row = await screen.findByRole("button", { name: /Tenant.*Private landlord/ });
+  expect(screen.queryByRole("button", { name: /Your properties/ })).toBeNull();
+  await userEvent.click(row);
+  expect(switched).toEqual({ membership_id: "m-tenant" });
+  expect(await screen.findByRole("status")).toHaveTextContent("Now viewing as Tenant");
+});

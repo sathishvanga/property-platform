@@ -724,7 +724,7 @@ async def test_activate_refuses_member_removed_since_the_draft(
     await _set_membership_removed(migrator_engine, agency, member)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409
-    assert "no longer members" in r.json()["detail"]
+    assert "no longer have access" in r.json()["detail"]
     assert await _membership_status(migrator_engine, agency, member, "applicant") == "removed"
     assert await _membership_status(migrator_engine, agency, member, "tenant") is None
     assert idp.users == {}

@@ -109,7 +109,7 @@ export function StartWorkspace() {
                 onChange={set("name")}
                 error={errors.name}
                 maxLength={120}
-                hint="Only you and people you add see this."
+                hint="For you and people you add as co-owners. Listings, applicants and tenants see the name shown on listings."
                 required
               />
               <TextField

@@ -345,7 +345,7 @@ The Playwright project lives in `e2e/` in this repository. It is not part of CI.
   adds a property (no landlord or approval step), publishes a listing with a generated photo, checks the public listing shows
   `Private landlord` and not the owner, closes the listing and archives the property.
 
-Both **create real Cognito users and send real email** to `E2E_INBOX` (invitations, and Cognito's sign-up code for the
+All three **create real Cognito users and send real email** to `E2E_INBOX` (invitations, and Cognito's sign-up code for the
 applicant, which the suite does not need to read). They use AWS credentials (default credential chain, region `eu-west-2`)
 to manage those test users, so the session needs these actions on the dev user pool:
 `cognito-idp:AdminSetUserPassword`, `cognito-idp:AdminDeleteUser`, `cognito-idp:AdminConfirmSignUp` and
@@ -579,9 +579,11 @@ sign-up (10.5) is already on.
   screen, or in **Profile**, **Settings**). They confirm a workspace name (default `My properties`) and the name shown on
   listings (default `Private landlord`). Each person can own one workspace; a second attempt is refused with 409 `workspace-exists`.
 - The owner's role is **Owner** (`owner_landlord`). It must use two-factor sign-in, like agency admins and staff, because
-  owners record Right to Rent results and incomes and can erase personal data. Straight after creating the workspace the
-  owner sets up an authenticator app and logs in again.
-- Switching into the owner role needs a TOTP code (cookie and bearer sessions alike).
+  owners record Right to Rent results and incomes and can erase personal data. If the user has not enrolled an
+  authenticator app yet, creating the workspace sends them straight to two-factor setup, and they log in again afterwards.
+- Switching into the owner role needs TOTP to be enrolled already (it asks for no code at that moment); cookie and bearer
+  sessions alike. A session that a switch made MFA-restricted stays restricted, even if the user switches back to a
+  non-elevated membership, until TOTP is enrolled or the user signs out.
 - Owners see Dashboard, Properties, Listings, Applications, Tenancies, People (coming soon) and Profile. There is no Team
   page: a co-owner is invited from a property's **Landlords** card (**Invite co-owner**, by name and email) and gets the
   landlord role for that property. Invitations use Cognito's email quota (10.5).
@@ -605,12 +607,11 @@ is audited as `property.access_view`.
   next sign-in starts setup again:
   `aws cognito-idp admin-set-user-mfa-preference --user-pool-id <id> --username <email> --software-token-mfa-settings Enabled=false,PreferredMfa=false`.
   Confirm the person's identity through a channel you already trust before doing this.
-- **Erasing an owner** is refused while their workspace has any property, archived or not. The person page says "They
-  manage their own properties. Archive or hand over the properties first." Closing or deleting a workspace, and moving a
+- **Erasing an owner** is refused only while their workspace has any property, archived or not. The person page says "They
+  manage their own properties. Archive or hand over the properties first." With no property left, the owner can be erased. Closing or deleting a workspace, and moving a
   property to an agency, are not built yet (sub-project 10); leave such workspaces in place.
 - **Renaming:** only the owner can change the workspace name or the name shown on listings (`PATCH
   /api/v1/workspaces/current`); agencies cannot rename themselves in this release.
-```
 
 ## Cost control (dev)
 
