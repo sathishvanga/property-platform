@@ -22,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.models import Membership, Role, User
+from app.access.models import Membership, Permission, Role, User, role_permissions
 from app.core.display import ERASED_PERSON
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant
@@ -104,6 +104,13 @@ class TenancySummaryRow:
     rent_pence: int
     rent_frequency: str
     lead_tenant_name: str | None
+
+
+@dataclass(frozen=True)
+class AccessMemberRow:
+    full_name: str
+    erased: bool
+    role_key: str
 
 
 @dataclass(frozen=True)
@@ -405,3 +412,37 @@ async def promote_earliest_landlord(db: AsyncSession, property_id: UUID) -> None
         .where(PropertyLandlord.property_id == property_id, PropertyLandlord.user_id == earliest)
         .values(is_primary=True)
     )
+
+
+# Holders of this permission can reach every property of the agency (the property resolver).
+AGENCY_WIDE_PERMISSION = "properties.manage"
+
+
+async def landlord_since(db: AsyncSession, property_id: UUID, user_id: UUID) -> datetime | None:
+    """When the user became a landlord of the property, or None if they are not one."""
+    stmt = select(PropertyLandlord.created_at).where(
+        PropertyLandlord.property_id == property_id, PropertyLandlord.user_id == user_id
+    )
+    since: datetime | None = (await db.execute(stmt)).scalar_one_or_none()
+    return since
+
+
+async def list_access_members(db: AsyncSession, agency_id: UUID) -> list[AccessMemberRow]:
+    """Active members of the agency whose role reaches every property, admins first."""
+    stmt = (
+        select(User.full_name, User.erased_at.is_not(None), Role.key)
+        .select_from(Membership)
+        .join(User, User.id == Membership.user_id)
+        .join(Role, Role.id == Membership.role_id)
+        .where(
+            Membership.agency_id == agency_id,
+            Membership.status == "active",
+            exists().where(
+                role_permissions.c.role_id == Membership.role_id,
+                role_permissions.c.permission_id == Permission.id,
+                Permission.key == AGENCY_WIDE_PERMISSION,
+            ),
+        )
+        .order_by(Role.id, User.full_name, User.id)
+    )
+    return [AccessMemberRow(*r) for r in await db.execute(stmt)]

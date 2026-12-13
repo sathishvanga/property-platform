@@ -13,6 +13,7 @@ Occupancy = Literal["occupied", "vacant"]
 TenancyStatus = Literal["draft", "active", "ended"]
 RentFrequency = Literal["monthly", "weekly"]
 MembershipStatusOut = Literal["pending", "active", "removed"]
+AccessRole = Literal["agency_admin", "agency_staff"]
 
 # Outward code, space, inward code; the same rule is a CHECK constraint on properties.postcode.
 POSTCODE_PATTERN = re.compile(r"[A-Z]{1,2}[0-9][A-Z0-9]? [0-9][A-Z]{2}")
@@ -173,3 +174,17 @@ class PropertyOut(BaseModel):
     landlords: list[LandlordOut]
     can_manage: bool
     can_set_approval: bool
+
+
+class PropertyAccessMemberOut(BaseModel):
+    """An agency member who can access every property of the agency. Never an email."""
+
+    full_name: str
+    role: AccessRole
+
+
+class PropertyAccessOut(BaseModel):
+    agency_name: str
+    # When the caller became a landlord of this property.
+    managed_since: date
+    members: list[PropertyAccessMemberOut]

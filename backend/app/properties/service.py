@@ -16,6 +16,8 @@ from app.properties.repository import PropertyRow, occupancy_expr
 from app.properties.schemas import (
     LandlordAddIn,
     LandlordOut,
+    PropertyAccessMemberOut,
+    PropertyAccessOut,
     PropertyIn,
     PropertyListItem,
     PropertyOut,
@@ -278,3 +280,27 @@ async def list_properties(
         for r in rows
     ]
     return Page[PropertyListItem](items=items, next_cursor=next_cursor)
+
+
+async def property_access(ctx: Ctx, property_id: UUID) -> PropertyAccessOut:
+    """Who can access this property (spec 4.3), for a landlord of it in an agency workspace.
+    Everyone else gets 404, the same as for an unknown id: agency-wide roles, landlords of
+    other properties and every caller in a self-managed workspace."""
+    if ctx.agency_kind != "agency" or ctx.has(repo.AGENCY_WIDE_PERMISSION):
+        raise NotFound(f"{KIND} not found")
+    # The landlord link is the per-record rule here (row-level security keeps it in-agency).
+    since = await repo.landlord_since(ctx.db, property_id, ctx.user_id)
+    if since is None:
+        raise NotFound(f"{KIND} not found")
+    members = await repo.list_access_members(ctx.db, ctx.agency_id)
+    await _audit(ctx, "property.access_view", property_id)
+    return PropertyAccessOut(
+        agency_name=ctx.agency_name,
+        managed_since=since.date(),
+        members=[
+            PropertyAccessMemberOut(
+                full_name=display_name(m.full_name, erased=m.erased), role=m.role_key
+            )
+            for m in members
+        ],
+    )

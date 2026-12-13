@@ -11,6 +11,7 @@ from app.properties.schemas import (
     ApprovalAuthorityIn,
     LandlordAddIn,
     Occupancy,
+    PropertyAccessOut,
     PropertyIn,
     PropertyListItem,
     PropertyOut,
@@ -56,6 +57,15 @@ async def get_property(
     property_id: UUID, ctx: Ctx = Depends(require("properties.view"))
 ) -> PropertyOut:
     return await service.get_property_detail(ctx, property_id)
+
+
+@router.get("/{property_id}/access", response_model=PropertyAccessOut)
+async def get_property_access(
+    property_id: UUID, ctx: Ctx = Depends(require("properties.view"))
+) -> PropertyAccessOut:
+    out = await service.property_access(ctx, property_id)
+    await ctx.db.commit()  # the audit row of the view
+    return out
 
 
 @router.patch("/{property_id}", response_model=PropertyOut)
