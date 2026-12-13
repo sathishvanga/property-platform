@@ -1,6 +1,6 @@
 # Agreements (Sub-project 4) - Design Spec
 
-Status: draft for review, 2026-12-13.
+Status: approved 2026-12-13 (open questions resolved with the proposals, section 12; retention periods remain subject to legal advice before go-live).
 Builds on: Foundation, Properties and tenancies, and Self-managing landlords (`2026-12-13-self-managing-landlords-design.md`). Roadmap: `2026-12-13-product-roadmap-design.md`. Source: the blueprint, sections 8, 8.1 and 8.2.
 
 ## 1. Core rule
@@ -162,7 +162,11 @@ From the blueprint's checklist:
 - Database: immutability grants (no UPDATE except `scan_status`, no DELETE), RLS, migrations as the non-superuser owner.
 - Accessibility and mobile layout of the upload and status screens.
 
-## 12. Open questions for review
+## 12. Review decisions (2026-12-13)
+
+Resolved with the proposals: unsigned and executed files PDF or DOCX, signed copies PDF, JPEG or PNG, 20 MiB limit; retention as section 8 (subject to legal advice before go-live); DOCX allowed for the unsigned agreement; the landlord signature is offered at release.
+
+Original questions:
 
 1. Accepted file formats and the 20 MiB limit (section 7).
 2. Retention periods (section 8), subject to legal advice.

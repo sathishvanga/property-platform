@@ -1,6 +1,6 @@
 # Self-Managing Landlords (Sub-project 3) - Design Spec
 
-Status: draft for review, 2026-12-13.
+Status: approved 2026-12-13 (open questions resolved with the proposals, section 8).
 Builds on: `2026-12-11-foundation-design.md` and `2026-12-12-properties-tenancies-design.md` (all their rules apply unless this spec changes them). Roadmap: `2026-12-13-product-roadmap-design.md`.
 
 ## 1. Scope and decisions
@@ -112,7 +112,11 @@ A user can own a self-managed workspace and also be a landlord, tenant or applic
 - Access transparency: only landlords of the property see it; no emails exposed.
 - Frontend: start flow, navigation, hidden controls, access card.
 
-## 8. Open questions for review
+## 8. Review decisions (2026-12-13)
+
+All three resolved with the proposals: co-owners act as landlords do today (view and decide); the default public label is "Private landlord"; agency takeover of a self-managed property is deferred to sub-project 10.
+
+Original questions:
 
 1. Should co-owners be able to approve tenants and manage listings, or only view? Proposal: same as a landlord today (view and decide).
 2. Is "Private landlord" the right default public label?

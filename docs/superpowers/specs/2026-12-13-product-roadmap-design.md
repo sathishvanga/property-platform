@@ -1,6 +1,6 @@
 # Product Roadmap and Blueprint v2 Alignment - Design Spec
 
-Status: draft for review, 2026-12-13.
+Status: approved 2026-12-13.
 Source: `property_management_platform_updated_agreement_workflow.pdf` (product concept and functional blueprint, version 2.0, November 2026), referred to below as "the blueprint".
 Supersedes: the sub-project table in `2026-12-11-foundation-design.md` section 1. Every other Foundation product decision still applies.
 
