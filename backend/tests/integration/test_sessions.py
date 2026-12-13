@@ -153,3 +153,30 @@ async def test_refresh_lock_is_exclusive_and_released(redis: Redis) -> None:
             assert not second  # timed out waiting; proceeds without the lock
     async with store.refresh_lock("sid", wait_seconds=0.1) as again:
         assert again
+
+
+async def test_save_and_touch_never_recreate_a_deleted_session(redis: Redis) -> None:
+    clock = Clock()
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)
+    sid = await store.create(_data(clock))
+    data = await store.get(sid)
+    assert data is not None
+    await store.delete(sid)
+    assert await store.save(sid, data) is False
+    assert await store.touch(sid) is False
+    assert await store.get(sid) is None
+    assert await redis.exists(f"sess:{hashlib.sha256(sid.encode()).hexdigest()}") == 0
+
+
+async def test_touch_keeps_other_fields_from_the_stored_copy(redis: Redis) -> None:
+    clock = Clock()
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)
+    sid = await store.create(_data(clock))
+    other = await store.get(sid)
+    assert other is not None
+    other.active_membership_id = "m9"
+    await store.save(sid, other)
+    clock.now += 5
+    assert await store.touch(sid) is True
+    got = await store.get(sid)
+    assert got is not None and got.active_membership_id == "m9" and got.last_seen == clock.now

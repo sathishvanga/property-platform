@@ -91,6 +91,13 @@ class AuthStack(cdk.Stack):
             "Domain", cognito_domain=cognito.CognitoDomainOptions(domain_prefix=domain_prefix)
         )
         self.domain_url = domain.base_url()
+        # The CSS branding below only applies to the classic hosted UI (ManagedLoginVersion 1; 2 is
+        # managed login). aws-cdk-lib has no option for it, and the CloudFormation default when the
+        # property is omitted is not documented, so pin it. In-place update (the domain name is
+        # unchanged, so no replacement).
+        cfn_domain = domain.node.default_child
+        assert isinstance(cfn_domain, cognito.CfnUserPoolDomain)
+        cfn_domain.add_property_override("ManagedLoginVersion", 1)
 
         def add_client(client_id: str, suffix: str, base_urls: list[str]) -> cognito.UserPoolClient:
             client = self.user_pool.add_client(

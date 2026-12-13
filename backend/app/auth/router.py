@@ -260,7 +260,8 @@ async def dismiss_notices(
     # Bearer clients have no session, so there is nothing to clear.
     if auth.session is not None and auth.session_id is not None:
         auth.session.new_membership_ids = []
-        await store.save(auth.session_id, auth.session)
+        if not await store.save(auth.session_id, auth.session):
+            raise Unauthorized()
     return Response(status_code=204)
 
 
@@ -305,7 +306,8 @@ async def switch_membership(
     if active.role_key in ELEVATED_ROLES and not auth.session.mfa_setup_only:
         auth.session.mfa_setup_only = not await _totp_enabled(request, auth.access_token)
     auth.session.active_membership_id = str(active.membership_id)
-    await store.save(auth.session_id, auth.session)
+    if not await store.save(auth.session_id, auth.session):
+        raise Unauthorized()
     await set_db_scope(db, agency_id=active.agency_id)
     await audit(
         db,

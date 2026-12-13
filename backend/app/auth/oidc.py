@@ -15,6 +15,8 @@ from app.core.config import Settings
 
 SCOPES = "openid email profile aws.cognito.signin.user.admin"
 JWKS_MIN_REFETCH_SECONDS = 60
+# Per-phase limits below the caller's 8 s overall budget for a refresh (auth/deps.py).
+TOKEN_TIMEOUT = httpx.Timeout(7.0, connect=3.0)
 
 
 class OidcError(Exception):
@@ -76,7 +78,7 @@ class OidcClient:
     async def _token_request(self, form: dict[str, str]) -> TokenSet:
         try:
             r = await self._http.post(
-                f"{self._s.cognito_domain}/oauth2/token", data=form, timeout=10.0
+                f"{self._s.cognito_domain}/oauth2/token", data=form, timeout=TOKEN_TIMEOUT
             )
         except httpx.HTTPError as exc:
             raise OidcError("token endpoint unreachable") from exc

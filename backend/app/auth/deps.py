@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import logging
 import secrets
@@ -17,7 +18,13 @@ from app.access.service import ELEVATED_ROLES, audit, load_active_membership
 from app.auth.oidc import InvalidToken, OidcClient, OidcError
 from app.auth.sessions import SessionData, SessionStore
 from app.core.db import get_db, set_db_scope
-from app.core.errors import CsrfFailed, Forbidden, MfaSetupRequired, Unauthorized
+from app.core.errors import (
+    CsrfFailed,
+    Forbidden,
+    MfaSetupRequired,
+    ServiceUnavailable,
+    Unauthorized,
+)
 from app.core.request_context import get_request_info
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -25,9 +32,13 @@ MEMBERSHIP_HEADER = "X-Membership-Id"
 CSRF_HEADER = "X-CSRF-Token"
 REFRESH_MARGIN_SECONDS = 60
 MFA_CACHE_TTL_SECONDS = 300
-# How long a request waits for another request's refresh of the same session before refreshing
-# itself (a refresh call has a 10 s timeout, so this only matters when a holder is stuck).
-REFRESH_LOCK_WAIT_SECONDS = 12.0
+# Timing invariant: REFRESH_CALL_BUDGET_SECONDS <= REFRESH_LOCK_WAIT_SECONDS < Cognito's 10 s
+# rotation grace period < the lock TTL (sessions.REFRESH_LOCK_TTL, 20 s). The holder's whole
+# Cognito call is cut off at the budget, so it always finishes (or fails) before its lock expires;
+# a waiter that gives up has waited no longer than the grace period and never calls Cognito itself.
+REFRESH_CALL_BUDGET_SECONDS = 8.0
+REFRESH_LOCK_WAIT_SECONDS = 8.0
+REFRESH_RETRY_AFTER_SECONDS = "2"
 
 log = logging.getLogger(__name__)
 
@@ -106,25 +117,60 @@ def _needs_refresh(data: SessionData) -> bool:
     return data.access_expires_at - REFRESH_MARGIN_SECONDS <= time.time()
 
 
+# Refresh work runs as its own task, shielded from the request: if the client disconnects after
+# Cognito has rotated the refresh token, the new token is still stored.
+_refresh_tasks: set["asyncio.Task[SessionData]"] = set()
+
+
+def _retry_later() -> ServiceUnavailable:
+    return ServiceUnavailable(
+        "could not refresh the session just now",
+        headers={"Retry-After": REFRESH_RETRY_AFTER_SECONDS},
+    )
+
+
 async def _refresh_session(
     request: Request, store: SessionStore, session_id: str, data: SessionData
 ) -> SessionData:
+    task = asyncio.ensure_future(_refresh_locked(request.app.state.oidc, store, session_id))
+    _refresh_tasks.add(task)
+    task.add_done_callback(_refresh_tasks.discard)
+    task.add_done_callback(lambda t: t.cancelled() or t.exception())  # mark retrieved
+    return await asyncio.shield(task)
+
+
+async def _refresh_locked(oidc: OidcClient, store: SessionStore, session_id: str) -> SessionData:
     """Refresh the session's tokens once, even when several requests find them expiring together.
 
     With refresh token rotation each refresh retires the refresh token it used, so two parallel
-    refreshes with the same token would make the loser fail and end the session. A per-session
-    Redis lock serialises them: the first refreshes, the rest re-read the stored session and find
-    fresh tokens. The 10 s Cognito grace period is only a backstop if a lock holder is stuck."""
-    oidc: OidcClient = request.app.state.oidc
-    async with store.refresh_lock(session_id, REFRESH_LOCK_WAIT_SECONDS):
+    refreshes with the same token would make the loser fail. A per-session Redis lock serialises
+    them: the holder refreshes, the rest re-read the stored session and find fresh tokens. A
+    request that cannot get the lock never calls Cognito: it uses fresh stored tokens if there
+    are any, otherwise it gets a retryable 503 and the session is left alone."""
+    async with store.refresh_lock(session_id, REFRESH_LOCK_WAIT_SECONDS) as held:
         current = await store.get(session_id)
         if current is None:
             raise Unauthorized()
         if not _needs_refresh(current):
             return current
+        if not held:
+            raise _retry_later()
+        version = current.token_version
         try:
-            tokens = await oidc.refresh(current.refresh_token)
+            async with asyncio.timeout(REFRESH_CALL_BUDGET_SECONDS):
+                tokens = await oidc.refresh(current.refresh_token)
+        except TimeoutError as exc:
+            raise _retry_later() from exc  # transient: the session and its tokens are untouched
         except OidcError as exc:
+            # invalid_grant, or any other refusal. End the session only if nobody stored newer
+            # tokens meanwhile (then this token was retired by a rotation that succeeded).
+            latest = await store.get(session_id)
+            if latest is None:
+                raise Unauthorized() from exc
+            if latest.token_version != version:
+                if _needs_refresh(latest):
+                    raise _retry_later() from exc
+                return latest
             await store.delete(session_id)
             raise Unauthorized() from exc
         current.access_token = tokens.access_token
@@ -134,7 +180,8 @@ async def _refresh_session(
         if tokens.refresh_token:
             current.refresh_token = tokens.refresh_token
         current.token_version += 1
-        await store.save(session_id, current)
+        if not await store.save(session_id, current):
+            raise Unauthorized()
         return current
 
 
@@ -152,7 +199,8 @@ async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
         raise CsrfFailed()
     if _needs_refresh(data):
         data = await _refresh_session(request, store, session_id, data)
-    await store.save(session_id, data)
+    if not await store.touch(session_id):
+        raise Unauthorized()
     return AuthState(
         user_id=UUID(data.user_id),
         cognito_sub=data.cognito_sub,

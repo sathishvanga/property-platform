@@ -12,9 +12,10 @@ from redis.asyncio import Redis
 from redis.exceptions import WatchError
 
 OAUTH_STATE_TTL = 600
-# Longer than the 10 s token endpoint timeout, so a live refresh never loses its lock; a crashed
-# worker's lock expires on its own.
-REFRESH_LOCK_TTL = 15
+# Invariant (see app/auth/deps.py): refresh call budget (8 s) <= lock wait (8 s) < Cognito grace
+# period (10 s) < this TTL, so a live refresh never loses its lock; a crashed worker's lock
+# expires on its own.
+REFRESH_LOCK_TTL = 20
 _RELEASE_IF_OWNER = (
     "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) "
     "else return 0 end"
@@ -83,65 +84,81 @@ class SessionStore:
         raw = await self._redis.get(_key(session_id))
         if raw is None:
             return None
-        stored = json.loads(raw)
-        # Ignore unknown keys so an older build can still read sessions a newer one wrote.
-        known = {f.name for f in fields(SessionData)}
-        data = SessionData(**{k: v for k, v in stored.items() if k in known})
+        # Unknown keys are ignored so an older build can still read sessions a newer one wrote.
+        data = self._parse(raw)
         if self._expired(data):
             await self.delete(session_id)
             return None
         return data
 
-    async def save(self, session_id: str, data: SessionData) -> None:
-        """Write the session. Tokens are never rolled back: if the stored copy has newer tokens
-        (another request refreshed since `data` was read) they are kept and copied into `data`,
-        because a rotated refresh token cannot be recovered once it is overwritten."""
+    def _parse(self, raw: str) -> SessionData:
+        known = {f.name for f in fields(SessionData)}
+        return SessionData(**{k: v for k, v in json.loads(raw).items() if k in known})
+
+    async def _write_existing(
+        self, session_id: str, merge: Callable[[SessionData], SessionData]
+    ) -> bool:
+        """Optimistic read-modify-write of a session that still exists. Returns False, writing
+        nothing, when it has been deleted or has expired: only `create` makes a session, so a
+        request that read it before a logout or erasure cannot bring it back."""
         key = _key(session_id)
         async with self._redis.pipeline(transaction=True) as pipe:
             while True:
                 try:
                     await pipe.watch(key)
                     raw = await pipe.get(key)
-                    if raw is not None:
-                        stored = SessionData(
-                            **{
-                                k: v
-                                for k, v in json.loads(raw).items()
-                                if k in {f.name for f in fields(SessionData)}
-                            }
-                        )
-                        if stored.token_version > data.token_version:
-                            data.access_token = stored.access_token
-                            data.refresh_token = stored.refresh_token
-                            data.access_expires_at = stored.access_expires_at
-                            data.token_version = stored.token_version
+                    if raw is None:
+                        await pipe.unwatch()  # type: ignore[no-untyped-call]
+                        return False
+                    data = merge(self._parse(raw))
                     data.last_seen = self._clock()
                     pipe.multi()  # type: ignore[no-untyped-call]
                     pipe.set(key, json.dumps(asdict(data)), ex=self._ttl(data))
                     await pipe.execute()
-                    return
+                    return True
                 except WatchError:
                     continue
+
+    async def save(self, session_id: str, data: SessionData) -> bool:
+        """Write the session; False means it is gone. Tokens are never rolled back: if the stored
+        copy has newer tokens (another request refreshed since `data` was read) they are kept and
+        copied into `data`, because a rotated refresh token cannot be recovered once overwritten."""
+
+        def merge(stored: SessionData) -> SessionData:
+            if stored.token_version > data.token_version:
+                data.access_token = stored.access_token
+                data.refresh_token = stored.refresh_token
+                data.access_expires_at = stored.access_expires_at
+                data.token_version = stored.token_version
+            return data
+
+        return await self._write_existing(session_id, merge)
+
+    async def touch(self, session_id: str) -> bool:
+        """Slide the idle window: rewrites only last_seen on the stored copy (so it cannot undo
+        another request's change). False means the session is gone."""
+        return await self._write_existing(session_id, lambda stored: stored)
 
     def refresh_lock_key(self, session_id: str) -> str:
         return "lock:refresh:" + hashlib.sha256(session_id.encode()).hexdigest()
 
     @asynccontextmanager
     async def refresh_lock(self, session_id: str, wait_seconds: float) -> AsyncIterator[bool]:
-        """Serialise token refreshes of one session. Yields True when the lock is held. If it
-        cannot be taken within `wait_seconds` (a stuck holder) it yields False and the caller
-        carries on without it, relying on the grace period, rather than logging the user out."""
+        """Serialise token refreshes of one session. Yields True when the lock is held, False if
+        it could not be taken within `wait_seconds`; a caller without the lock must not refresh."""
         key = self.refresh_lock_key(session_id)
         owner = secrets.token_hex(8)
         deadline = time.monotonic() + wait_seconds
         held = False
+        delay = 0.05
         while True:
             if await self._redis.set(key, owner, nx=True, ex=REFRESH_LOCK_TTL):
                 held = True
                 break
             if time.monotonic() >= deadline:
                 break
-            await asyncio.sleep(0.05)
+            await asyncio.sleep(delay)
+            delay = min(delay * 2, 0.5)
         try:
             yield held
         finally:

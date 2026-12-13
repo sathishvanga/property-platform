@@ -1,4 +1,5 @@
 import asyncio
+import time
 import uuid
 from collections.abc import AsyncIterator
 
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.auth import deps
 from app.auth.deps import Ctx, require
+from app.auth.oidc import OidcError
 from tests.auth_helpers import make_session
 from tests.factories import create_agency, create_membership, create_user
 from tests.fakes import FakeIdentityProvider
@@ -372,7 +374,7 @@ async def test_concurrent_requests_refresh_once(
     assert data.refresh_token == cognito.last_refresh_token
 
 
-async def test_stuck_refresh_lock_does_not_log_the_user_out(
+async def test_stuck_refresh_lock_gives_a_retryable_error_and_keeps_the_session(
     c: AsyncClient,
     app: FastAPI,
     admin: dict[str, object],
@@ -384,8 +386,10 @@ async def test_stuck_refresh_lock_does_not_log_the_user_out(
     monkeypatch.setattr(deps, "REFRESH_LOCK_WAIT_SECONDS", 0.2)
     assert await store._redis.set(store.refresh_lock_key(sid), "other", nx=True, ex=30)
     c.cookies.set("session", sid)
-    assert (await c.get("/probe/view")).status_code == 200
-    assert cognito.token_calls == 1
+    r = await c.get("/probe/view")
+    assert r.status_code == 503 and r.headers["Retry-After"]
+    assert cognito.token_calls == 0
+    assert await store.get(sid) is not None
 
 
 async def test_invalid_grant_on_a_rotated_token_ends_session(
@@ -401,3 +405,88 @@ async def test_invalid_grant_on_a_rotated_token_ends_session(
     await app.state.session_store.save(sid, data)
     assert (await c.get("/probe/view")).status_code == 401
     assert await app.state.session_store.get(sid) is None
+
+
+async def test_lock_wait_timeout_never_calls_cognito_or_ends_session(
+    c: AsyncClient,
+    app: FastAPI,
+    admin: dict[str, object],
+    cognito: FakeCognito,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cognito.rotate_refresh = True
+    cognito.refresh_delay = 0.8  # the holder is slow, longer than the waiter is willing to wait
+    monkeypatch.setattr(deps, "REFRESH_LOCK_WAIT_SECONDS", 0.2)
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    first, second = await asyncio.gather(c.get("/probe/view"), c.get("/probe/view"))
+    codes = sorted([first.status_code, second.status_code])
+    assert codes == [200, 503]
+    waiter = first if first.status_code == 503 else second
+    assert waiter.headers["Retry-After"]
+    assert cognito.token_calls == 1
+    data = await app.state.session_store.get(sid)
+    assert data is not None and data.refresh_token == cognito.last_refresh_token
+    # Once the holder has finished, a retry just works.
+    assert (await c.get("/probe/view")).status_code == 200
+
+
+async def test_refresh_call_is_bounded_and_keeps_the_session(
+    c: AsyncClient,
+    app: FastAPI,
+    admin: dict[str, object],
+    cognito: FakeCognito,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cognito.refresh_delay = 1.0
+    monkeypatch.setattr(deps, "REFRESH_CALL_BUDGET_SECONDS", 0.2)
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    r = await c.get("/probe/view")
+    assert r.status_code == 503 and r.headers["Retry-After"]
+    assert await app.state.session_store.get(sid) is not None
+
+
+async def test_invalid_grant_after_another_request_rotated_keeps_newer_tokens(
+    c: AsyncClient,
+    app: FastAPI,
+    admin: dict[str, object],
+    cognito: FakeCognito,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = await _expiring_session(app, admin, cognito)
+    store = app.state.session_store
+
+    async def lose_the_race(refresh_token: str) -> None:
+        # Another request stored rotated tokens while this call was in flight, then this one
+        # was refused because its token had been retired.
+        newer = await store.get(sid)
+        newer.refresh_token = "rt-2"
+        newer.access_token = "at-2"
+        newer.access_expires_at = time.time() + 3000
+        newer.token_version += 1
+        await store.save(sid, newer)
+        raise OidcError("token endpoint returned 400")
+
+    monkeypatch.setattr(app.state.oidc, "refresh", lose_the_race)
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    data = await store.get(sid)
+    assert data is not None and data.refresh_token == "rt-2"
+
+
+async def test_rotated_token_is_saved_even_if_the_request_is_cancelled(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.rotate_refresh = True
+    cognito.refresh_delay = 0.3
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    task = asyncio.ensure_future(c.get("/probe/view"))
+    await asyncio.sleep(0.1)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0.6)
+    data = await app.state.session_store.get(sid)
+    assert data is not None and data.refresh_token == cognito.last_refresh_token
