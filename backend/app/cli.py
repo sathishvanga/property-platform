@@ -39,7 +39,9 @@ async def seed_agency(
         session = AsyncSession(bind=conn)
         # agencies has owner policies for app_migrator, so this lookup/insert works without scope.
         existing = (
-            await session.execute(text("SELECT id FROM agencies WHERE name = :n"), {"n": name})
+            await session.execute(
+                text("SELECT id FROM agencies WHERE name = :n AND kind = 'agency'"), {"n": name}
+            )
         ).scalar_one_or_none()
         agency_id = existing or uuid.uuid4()
         # memberships is FORCE RLS: scope the transaction to this agency before any membership
@@ -48,7 +50,10 @@ async def seed_agency(
         await set_db_scope(session, agency_id=agency_id)
         if existing is None:
             await session.execute(
-                text("INSERT INTO agencies (id, name, slug) VALUES (:id, :n, :s)"),
+                text(
+                    "INSERT INTO agencies (id, name, slug, public_label) "
+                    "VALUES (:id, :n, :s, left(:n, 80))"
+                ),
                 {"id": agency_id, "n": name, "s": await unique_agency_slug(session, name)},
             )
         user = await repo.find_or_create_user(

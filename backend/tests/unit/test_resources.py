@@ -25,6 +25,7 @@ def _ctx(*permissions: str) -> Ctx:
         user_id=uuid4(),
         agency_id=uuid4(),
         agency_name="A",
+        agency_kind="agency",
         membership_id=uuid4(),
         role_key="x",
         permissions=frozenset(permissions),

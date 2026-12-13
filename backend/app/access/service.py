@@ -22,8 +22,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Roles that must have TOTP enrolled (spec MFA rule); not an authorization gate.
-ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff"})
+# Roles that must have TOTP enrolled (spec MFA rule); not an authorization gate. Also never
+# granted through `grant_membership`.
+ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff", "owner_landlord"})
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class ActiveMembership:
     membership_id: UUID
     agency_id: UUID
     agency_name: str
+    agency_kind: str
     role_key: str
     permissions: frozenset[str]
 
@@ -83,7 +85,7 @@ async def load_active_membership(
     if m is None or m.user_id != user_id or m.status != MembershipStatus.active:
         return None
     perms = await repo.permissions_for_role(session, m.role_key)
-    return ActiveMembership(m.id, m.agency_id, m.agency_name, m.role_key, perms)
+    return ActiveMembership(m.id, m.agency_id, m.agency_name, m.agency_kind, m.role_key, perms)
 
 
 async def audit(

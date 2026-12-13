@@ -11,16 +11,61 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 async def create_agency(
     engine: AsyncEngine, name: str | None = None, slug: str | None = None
 ) -> UUID:
+    name = name or f"Agency {uuid.uuid4().hex[:6]}"
     async with engine.begin() as conn:
         return (
             await conn.execute(
-                text("INSERT INTO agencies (name, slug) VALUES (:n, :s) RETURNING id"),
-                {
-                    "n": name or f"Agency {uuid.uuid4().hex[:6]}",
-                    "s": slug or f"agency-{uuid.uuid4().hex[:12]}",
-                },
+                text(
+                    "INSERT INTO agencies (name, slug, public_label) VALUES (:n, :s, :n) "
+                    "RETURNING id"
+                ),
+                {"n": name, "s": slug or f"agency-{uuid.uuid4().hex[:12]}"},
             )
         ).scalar_one()
+
+
+async def create_self_managed_workspace(
+    engine: AsyncEngine,
+    owner_user_id: UUID,
+    *,
+    name: str = "My properties",
+    public_label: str = "Private landlord",
+) -> tuple[UUID, UUID]:
+    """(agency_id, membership_id) of a new self-managed workspace, made the way the API makes
+    it: through the SECURITY DEFINER function, with the transaction scoped to the owner."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.user_id', :u, true)"), {"u": str(owner_user_id)}
+        )
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT agency_id, membership_id "
+                    "FROM create_self_managed_workspace(:o, :n, :l)"
+                ),
+                {"o": owner_user_id, "n": name, "l": public_label},
+            )
+        ).one()
+        return row[0], row[1]
+
+
+async def workspace_owner(engine: AsyncEngine, agency_id: UUID) -> tuple[UUID, UUID, str]:
+    """(user_id, membership_id, cognito_sub) of a self-managed workspace's owner."""
+    async with engine.connect() as conn:
+        await _scoped(conn, agency_id)
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT u.id, m.id, u.cognito_sub FROM agencies a "
+                    "JOIN users u ON u.id = a.owner_user_id "
+                    "JOIN memberships m ON m.agency_id = a.id AND m.user_id = u.id "
+                    "JOIN roles r ON r.id = m.role_id AND r.key = 'owner_landlord' "
+                    "WHERE a.id = :a"
+                ),
+                {"a": agency_id},
+            )
+        ).one()
+        return row[0], row[1], row[2]
 
 
 async def create_user(

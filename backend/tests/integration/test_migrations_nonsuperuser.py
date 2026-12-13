@@ -21,8 +21,10 @@ from testcontainers.postgres import PostgresContainer
 
 from tests.factories import (
     add_tenancy_tenant,
+    create_landlord_link,
     create_membership,
     create_property,
+    create_self_managed_workspace,
     create_tenancy,
     create_user,
 )
@@ -63,6 +65,12 @@ async def _scalar(engine: AsyncEngine, query: str, **params: object) -> object:
         return (await conn.execute(text(query), params)).scalar_one()
 
 
+async def _scoped_scalar(engine: AsyncEngine, agency: UUID, query: str, **params: object) -> object:
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        return (await conn.execute(text(query), params)).scalar_one()
+
+
 async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
     cfg = _cfg(owner_url)
     engine = create_async_engine(owner_url)
@@ -91,6 +99,57 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
             await _scalar(engine, "SELECT slug FROM agencies WHERE id = :i", i=agency)
             == "example-lettings"
         )
+
+        # A self-managed workspace (0011), created through the SECURITY DEFINER function
+        # owned by this non-superuser owner, with a property and its owner as landlord.
+        owner = await create_user(engine, full_name="Olivia Owner")
+        workspace, _ = await create_self_managed_workspace(engine, owner)
+        ws_property = await create_property(engine, workspace)
+        await create_landlord_link(engine, workspace, ws_property, owner)
+        assert (
+            await _scalar(
+                engine,
+                "SELECT kind || ':' || public_label FROM agencies WHERE id = :i",
+                i=workspace,
+            )
+            == "self_managed:Private landlord"
+        )
+        owner_memberships = (
+            "SELECT count(*) FROM memberships m JOIN roles r ON r.id = m.role_id "
+            "WHERE m.agency_id = :a AND r.key = 'owner_landlord'"
+        )
+        assert await _scoped_scalar(engine, workspace, owner_memberships, a=workspace) == 1
+
+        # 0011 downgrade and upgrade: the workspace stays (as an agency) with its property.
+        await asyncio.to_thread(command.downgrade, cfg, "0010")
+        assert (
+            await _scoped_scalar(
+                engine,
+                workspace,
+                "SELECT count(*) FROM memberships WHERE agency_id = :a AND user_id = :u",
+                a=workspace,
+                u=owner,
+            )
+            == 0
+        )
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        assert (
+            await _scalar(
+                engine,
+                "SELECT kind || ':' || public_label || ':' || (owner_user_id IS NULL)::text "
+                "FROM agencies WHERE id = :i",
+                i=workspace,
+            )
+            == "agency:My properties:true"
+        )
+        assert (
+            await _scoped_scalar(
+                engine, workspace, "SELECT count(*) FROM properties WHERE id = :p", p=ws_property
+            )
+            == 1
+        )
+        # The owner can start a new workspace after the round trip.
+        await create_self_managed_workspace(engine, owner)
 
         # Data for every downgrade that touches rows: an applicant membership (0004) and a
         # draft tenancy with two erased invite rows (0010).

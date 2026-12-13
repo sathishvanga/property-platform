@@ -45,6 +45,7 @@ class Ctx:
     user_id: UUID
     agency_id: UUID
     agency_name: str
+    agency_kind: str  # "agency" | "self_managed"
     membership_id: UUID
     role_key: str
     permissions: frozenset[str]
@@ -216,6 +217,7 @@ async def get_ctx(
         user_id=auth.user_id,
         agency_id=active.agency_id,
         agency_name=active.agency_name,
+        agency_kind=active.agency_kind,
         membership_id=active.membership_id,
         role_key=active.role_key,
         permissions=active.permissions,

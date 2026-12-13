@@ -51,6 +51,22 @@ EXPECTED = {
     },
     "tenant": {"profile.view", "tenancies.view"},
     "applicant": {"profile.view", "applications.view", "applications.apply"},
+    # agency_admin's grants without staff management, plus workspace.manage (migration 0011).
+    "owner_landlord": {
+        "audit.view",
+        "profile.view",
+        "properties.view",
+        "properties.manage",
+        "tenancies.view",
+        "tenancies.manage",
+        "listings.manage",
+        "applications.view",
+        "applications.review",
+        "applications.decide",
+        "people.view",
+        "personal_data.erase",
+        "workspace.manage",
+    },
 }
 
 

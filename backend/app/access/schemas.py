@@ -4,7 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
 
+# Roles an admin may invite. owner_landlord and applicant are never invited.
 RoleKey = Literal["agency_admin", "agency_staff", "landlord", "tenant"]
+AgencyKind = Literal["agency", "self_managed"]
 
 
 class InviteIn(BaseModel):
