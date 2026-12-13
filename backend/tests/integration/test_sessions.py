@@ -123,3 +123,33 @@ async def test_get_ignores_unknown_keys_and_defaults_missing_ones(redis: Redis) 
     await redis.set(key, json.dumps(stored))
     got = await store.get(sid)
     assert got is not None and got.user_id == "u1" and got.new_membership_ids == []
+
+
+async def test_stale_save_does_not_roll_back_rotated_tokens(redis: Redis) -> None:
+    clock = Clock()
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)
+    sid = await store.create(_data(clock))
+    stale = await store.get(sid)
+    rotated = await store.get(sid)
+    assert stale is not None and rotated is not None
+    rotated.refresh_token = "rt-2"
+    rotated.access_token = "at-2"
+    rotated.token_version += 1
+    await store.save(sid, rotated)
+    stale.active_membership_id = "m1"  # an unrelated change made from an older read
+    await store.save(sid, stale)
+    got = await store.get(sid)
+    assert got is not None
+    assert (got.refresh_token, got.access_token, got.token_version) == ("rt-2", "at-2", 1)
+    assert got.active_membership_id == "m1"
+    assert stale.refresh_token == "rt-2"  # the caller's copy is brought up to date
+
+
+async def test_refresh_lock_is_exclusive_and_released(redis: Redis) -> None:
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200)
+    async with store.refresh_lock("sid", wait_seconds=0.1) as held:
+        assert held
+        async with store.refresh_lock("sid", wait_seconds=0.1) as second:
+            assert not second  # timed out waiting; proceeds without the lock
+    async with store.refresh_lock("sid", wait_seconds=0.1) as again:
+        assert again

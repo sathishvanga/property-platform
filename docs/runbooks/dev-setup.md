@@ -535,6 +535,12 @@ data: the API grants an `applicant` membership only when the person submits an a
   To switch self sign-up off, set `self_sign_up_enabled=False` in `infra/pp_infra/auth.py` and merge it; a console change
   is drift that the next deploy reverts.
 
+**Pool protection and token rotation.** The user pool has deletion protection on (and a Retain removal policy), so
+`DeleteUserPool`, and a stack delete that reaches it, fail. To delete it on purpose, first set `deletion_protection=False`
+in `infra/pp_infra/auth.py` and deploy, then delete. Both app clients rotate refresh tokens (feature plan Essentials): every
+refresh returns a new refresh token and the old one stops working after a 10 second grace period. The API stores the new
+one in the session and refreshes each session under a Redis lock, so parallel requests do not invalidate each other.
+
 ### 10.6 Creating a listing and sharing the apply link
 
 The public listings pages are not built yet (blocked on a business decision), so the apply page is the only public page and

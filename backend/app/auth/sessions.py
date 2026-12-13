@@ -1,14 +1,24 @@
+import asyncio
 import hashlib
 import json
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field, fields
 from typing import NamedTuple
 
 from redis.asyncio import Redis
+from redis.exceptions import WatchError
 
 OAUTH_STATE_TTL = 600
+# Longer than the 10 s token endpoint timeout, so a live refresh never loses its lock; a crashed
+# worker's lock expires on its own.
+REFRESH_LOCK_TTL = 15
+_RELEASE_IF_OWNER = (
+    "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) "
+    "else return 0 end"
+)
 
 
 @dataclass
@@ -23,6 +33,8 @@ class SessionData:
     last_seen: float
     active_membership_id: str | None = None
     mfa_setup_only: bool = False
+    # Bumped every time access/refresh tokens are replaced, so a stale save cannot roll them back.
+    token_version: int = 0
     new_membership_ids: list[str] = field(default_factory=list)
 
 
@@ -81,8 +93,60 @@ class SessionStore:
         return data
 
     async def save(self, session_id: str, data: SessionData) -> None:
-        data.last_seen = self._clock()
-        await self._redis.set(_key(session_id), json.dumps(asdict(data)), ex=self._ttl(data))
+        """Write the session. Tokens are never rolled back: if the stored copy has newer tokens
+        (another request refreshed since `data` was read) they are kept and copied into `data`,
+        because a rotated refresh token cannot be recovered once it is overwritten."""
+        key = _key(session_id)
+        async with self._redis.pipeline(transaction=True) as pipe:
+            while True:
+                try:
+                    await pipe.watch(key)
+                    raw = await pipe.get(key)
+                    if raw is not None:
+                        stored = SessionData(
+                            **{
+                                k: v
+                                for k, v in json.loads(raw).items()
+                                if k in {f.name for f in fields(SessionData)}
+                            }
+                        )
+                        if stored.token_version > data.token_version:
+                            data.access_token = stored.access_token
+                            data.refresh_token = stored.refresh_token
+                            data.access_expires_at = stored.access_expires_at
+                            data.token_version = stored.token_version
+                    data.last_seen = self._clock()
+                    pipe.multi()  # type: ignore[no-untyped-call]
+                    pipe.set(key, json.dumps(asdict(data)), ex=self._ttl(data))
+                    await pipe.execute()
+                    return
+                except WatchError:
+                    continue
+
+    def refresh_lock_key(self, session_id: str) -> str:
+        return "lock:refresh:" + hashlib.sha256(session_id.encode()).hexdigest()
+
+    @asynccontextmanager
+    async def refresh_lock(self, session_id: str, wait_seconds: float) -> AsyncIterator[bool]:
+        """Serialise token refreshes of one session. Yields True when the lock is held. If it
+        cannot be taken within `wait_seconds` (a stuck holder) it yields False and the caller
+        carries on without it, relying on the grace period, rather than logging the user out."""
+        key = self.refresh_lock_key(session_id)
+        owner = secrets.token_hex(8)
+        deadline = time.monotonic() + wait_seconds
+        held = False
+        while True:
+            if await self._redis.set(key, owner, nx=True, ex=REFRESH_LOCK_TTL):
+                held = True
+                break
+            if time.monotonic() >= deadline:
+                break
+            await asyncio.sleep(0.05)
+        try:
+            yield held
+        finally:
+            if held:
+                await self._redis.eval(_RELEASE_IF_OWNER, 1, key, owner)  # type: ignore[misc]
 
     async def delete(self, session_id: str) -> None:
         await self._redis.delete(_key(session_id))

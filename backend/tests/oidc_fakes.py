@@ -1,3 +1,4 @@
+import asyncio
 import time
 import uuid
 from typing import Any
@@ -69,6 +70,11 @@ class FakeCognito:
         self._codes: dict[str, dict[str, str]] = {}
         self._refresh: dict[str, str] = {}
         self.fail_refresh = False
+        # Refresh token rotation: each refresh issues a new refresh token and retires the old one
+        # at once (the strictest case; the real service allows a short grace period).
+        self.rotate_refresh = False
+        self.refresh_delay = 0.0
+        self.last_refresh_token: str | None = None
         self.token_calls = 0
 
     def authorize(
@@ -90,7 +96,7 @@ class FakeCognito:
         }
         return code
 
-    def _handle(self, request: httpx.Request) -> httpx.Response:
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.path.endswith("/.well-known/jwks.json"):
             return httpx.Response(200, json=self.issuer.jwks())
         if str(request.url) == f"{self.domain}/oauth2/token":
@@ -118,13 +124,22 @@ class FakeCognito:
                     },
                 )
             if form["grant_type"] == "refresh_token":
+                if self.refresh_delay:
+                    await asyncio.sleep(self.refresh_delay)
                 sub = self._refresh.get(form["refresh_token"])
                 if self.fail_refresh or sub is None:
                     return httpx.Response(400, json={"error": "invalid_grant"})
-                return httpx.Response(
-                    200,
-                    json={"access_token": self.issuer.access_token(sub), "expires_in": 3600},
-                )
+                body: dict[str, object] = {
+                    "access_token": self.issuer.access_token(sub),
+                    "expires_in": 3600,
+                }
+                if self.rotate_refresh:
+                    del self._refresh[form["refresh_token"]]
+                    rotated = uuid.uuid4().hex
+                    self._refresh[rotated] = sub
+                    self.last_refresh_token = rotated
+                    body["refresh_token"] = rotated
+                return httpx.Response(200, json=body)
         return httpx.Response(404)
 
     def transport(self) -> httpx.MockTransport:

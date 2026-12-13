@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 
@@ -8,6 +9,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.auth import deps
 from app.auth.deps import Ctx, require
 from tests.auth_helpers import make_session
 from tests.factories import create_agency, create_membership, create_user
@@ -313,3 +315,89 @@ async def test_bearer_removed_elevated_membership_does_not_force_totp(
     calls = _count_totp_calls(idp)
     r = await c.get("/probe/view", headers=_bearer(issuer, sub, tenant))
     assert r.status_code == 403 and r.json()["type"] == "forbidden" and calls[0] == 0
+
+
+async def _expiring_session(app: FastAPI, admin: dict[str, object], cognito: FakeCognito) -> str:
+    cognito.register_refresh("rt-1", str(admin["sub"]))
+    sid, _ = await make_session(
+        app,
+        user_id=admin["user"],
+        sub=admin["sub"],
+        membership_id=admin["membership"],
+        refresh_token="rt-1",
+        expires_in=30,
+    )  # type: ignore[arg-type]
+    return sid
+
+
+async def test_refresh_stores_the_rotated_refresh_token(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.rotate_refresh = True
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    data = await app.state.session_store.get(sid)
+    assert cognito.last_refresh_token is not None
+    assert data.refresh_token == cognito.last_refresh_token
+    assert data.refresh_token != "rt-1"
+    # The stored token works for the next refresh.
+    data.access_expires_at = 0
+    await app.state.session_store.save(sid, data)
+    assert (await c.get("/probe/view")).status_code == 200
+    assert cognito.token_calls == 2
+
+
+async def test_refresh_without_a_new_token_keeps_the_old_one(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    data = await app.state.session_store.get(sid)
+    assert data.refresh_token == "rt-1"
+
+
+async def test_concurrent_requests_refresh_once(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.rotate_refresh = True
+    cognito.refresh_delay = 0.2
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    responses = await asyncio.gather(*(c.get("/probe/view") for _ in range(4)))
+    assert [r.status_code for r in responses] == [200] * 4
+    assert cognito.token_calls == 1
+    data = await app.state.session_store.get(sid)
+    assert data.refresh_token == cognito.last_refresh_token
+
+
+async def test_stuck_refresh_lock_does_not_log_the_user_out(
+    c: AsyncClient,
+    app: FastAPI,
+    admin: dict[str, object],
+    cognito: FakeCognito,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = await _expiring_session(app, admin, cognito)
+    store = app.state.session_store
+    monkeypatch.setattr(deps, "REFRESH_LOCK_WAIT_SECONDS", 0.2)
+    assert await store._redis.set(store.refresh_lock_key(sid), "other", nx=True, ex=30)
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    assert cognito.token_calls == 1
+
+
+async def test_invalid_grant_on_a_rotated_token_ends_session(
+    c: AsyncClient, app: FastAPI, admin: dict[str, object], cognito: FakeCognito
+) -> None:
+    cognito.rotate_refresh = True
+    sid = await _expiring_session(app, admin, cognito)
+    c.cookies.set("session", sid)
+    assert (await c.get("/probe/view")).status_code == 200
+    data = await app.state.session_store.get(sid)
+    data.refresh_token = "rt-1"  # the retired token
+    data.access_expires_at = 0
+    await app.state.session_store.save(sid, data)
+    assert (await c.get("/probe/view")).status_code == 401
+    assert await app.state.session_store.get(sid) is None

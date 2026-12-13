@@ -25,6 +25,9 @@ MEMBERSHIP_HEADER = "X-Membership-Id"
 CSRF_HEADER = "X-CSRF-Token"
 REFRESH_MARGIN_SECONDS = 60
 MFA_CACHE_TTL_SECONDS = 300
+# How long a request waits for another request's refresh of the same session before refreshing
+# itself (a refresh call has a 10 s timeout, so this only matters when a holder is stuck).
+REFRESH_LOCK_WAIT_SECONDS = 12.0
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +102,42 @@ async def _bearer_auth(request: Request, token: str, db: AsyncSession) -> AuthSt
     )
 
 
+def _needs_refresh(data: SessionData) -> bool:
+    return data.access_expires_at - REFRESH_MARGIN_SECONDS <= time.time()
+
+
+async def _refresh_session(
+    request: Request, store: SessionStore, session_id: str, data: SessionData
+) -> SessionData:
+    """Refresh the session's tokens once, even when several requests find them expiring together.
+
+    With refresh token rotation each refresh retires the refresh token it used, so two parallel
+    refreshes with the same token would make the loser fail and end the session. A per-session
+    Redis lock serialises them: the first refreshes, the rest re-read the stored session and find
+    fresh tokens. The 10 s Cognito grace period is only a backstop if a lock holder is stuck."""
+    oidc: OidcClient = request.app.state.oidc
+    async with store.refresh_lock(session_id, REFRESH_LOCK_WAIT_SECONDS):
+        current = await store.get(session_id)
+        if current is None:
+            raise Unauthorized()
+        if not _needs_refresh(current):
+            return current
+        try:
+            tokens = await oidc.refresh(current.refresh_token)
+        except OidcError as exc:
+            await store.delete(session_id)
+            raise Unauthorized() from exc
+        current.access_token = tokens.access_token
+        current.access_expires_at = time.time() + tokens.expires_in
+        # Rotation on: a new refresh token replaces the old one in the same write as the access
+        # token. Rotation off: the response has none and the old one stays valid.
+        if tokens.refresh_token:
+            current.refresh_token = tokens.refresh_token
+        current.token_version += 1
+        await store.save(session_id, current)
+        return current
+
+
 async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
     settings = request.app.state.settings
     session_id = request.cookies.get(settings.cookie_name)
@@ -111,15 +150,8 @@ async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
         request.headers.get(CSRF_HEADER, "").encode(), data.csrf_token.encode()
     ):
         raise CsrfFailed()
-    if data.access_expires_at - REFRESH_MARGIN_SECONDS <= time.time():
-        oidc: OidcClient = request.app.state.oidc
-        try:
-            tokens = await oidc.refresh(data.refresh_token)
-        except OidcError as exc:
-            await store.delete(session_id)
-            raise Unauthorized() from exc
-        data.access_token = tokens.access_token
-        data.access_expires_at = time.time() + tokens.expires_in
+    if _needs_refresh(data):
+        data = await _refresh_session(request, store, session_id, data)
     await store.save(session_id, data)
     return AuthState(
         user_id=UUID(data.user_id),
