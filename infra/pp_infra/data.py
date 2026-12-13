@@ -22,11 +22,6 @@ class DataStack(cdk.Stack):
         super().__init__(scope, construct_id, **kwargs)
         private = ec2.SubnetSelection(subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS)
         is_dev = cfg.env == "dev"
-        # In dev the subnet group is always public so that laptop access (a CIDR list set or removed
-        # later) only flips publicly_accessible and security-group rules and never replaces the
-        # instance. The app tasks still reach it from the private subnets: same VPC, local route.
-        db_subnets = ec2.SubnetSelection(subnet_type=ec2.SubnetType.PUBLIC) if is_dev else private
-        laptop_cidrs = cfg.db_allowed_cidrs if is_dev else ()
 
         self.db_sg = ec2.SecurityGroup(
             self,
@@ -35,8 +30,6 @@ class DataStack(cdk.Stack):
             description="Postgres - app and migration tasks only",
             allow_all_outbound=False,
         )
-        for cidr in laptop_cidrs:
-            self.db_sg.add_ingress_rule(ec2.Peer.ipv4(cidr), ec2.Port.tcp(5432), "laptop access (dev)")
         self.redis_sg = ec2.SecurityGroup(
             self, "RedisSg", vpc=vpc, description="Redis - app tasks only", allow_all_outbound=False
         )
@@ -49,7 +42,7 @@ class DataStack(cdk.Stack):
             engine=engine,
             instance_type=ec2.InstanceType.of(ec2.InstanceClass.BURSTABLE4_GRAVITON, ec2.InstanceSize.MICRO),
             vpc=vpc,
-            vpc_subnets=db_subnets,
+            vpc_subnets=private,
             security_groups=[self.db_sg],
             database_name="pp",
             # The RDS master login is app_migrator: RLS policies are written TO app_migrator and
@@ -67,17 +60,12 @@ class DataStack(cdk.Stack):
             deletion_protection=False,
             removal_policy=cdk.RemovalPolicy.SNAPSHOT,
             cloudwatch_logs_exports=["postgresql"],
-            publicly_accessible=bool(laptop_cidrs),
+            publicly_accessible=False,
             iam_authentication=False,
             enable_performance_insights=False,
         )
         assert self.db.secret is not None
         self.db_migrator_secret = self.db.secret
-        cdk.CfnOutput(
-            self,
-            "DbEndpoint",
-            value=f"{self.db.db_instance_endpoint_address}:{self.db.db_instance_endpoint_port}",
-        )
 
         self.db_app_secret = secretsmanager.Secret(
             self,

@@ -10,15 +10,10 @@ from pp_infra.network import NetworkStack
 
 
 def build(cfg: EnvConfig) -> Template:
-    return _build(cfg)[0]
-
-
-def _build(cfg: EnvConfig) -> tuple[Template, Template]:
     app = cdk.App()
     env = cdk.Environment(account=cfg.account, region=cfg.region)
     net = NetworkStack(app, "Net", cfg=cfg, env=env)
-    data = DataStack(app, "Data", cfg=cfg, vpc=net.vpc, env=env)
-    return Template.from_stack(data), Template.from_stack(net)
+    return Template.from_stack(DataStack(app, "Data", cfg=cfg, vpc=net.vpc, env=env))
 
 
 def test_postgres_instance(cfg: EnvConfig) -> None:
@@ -167,83 +162,11 @@ def test_cloudfront_reads_public_prefix_only(cfg: EnvConfig) -> None:
             assert "CustomS3AutoDeleteObjects" in str(s["Principal"])
 
 
-LAPTOP = ("203.0.113.7/32", "198.51.100.0/24")
-
-
-def _subnet_group_subnet_ids(data: Template) -> list[Any]:
-    (group,) = data.find_resources("AWS::RDS::DBSubnetGroup").values()
-    ids: list[Any] = group["Properties"]["SubnetIds"]
-    return ids
-
-
-def _ingress_5432(t: Template) -> list[dict[str, Any]]:
-    rules = [r["Properties"] for r in t.find_resources("AWS::EC2::SecurityGroupIngress").values()]
-    for sg in t.find_resources("AWS::EC2::SecurityGroup").values():
-        rules += sg["Properties"].get("SecurityGroupIngress", [])
-    return [r for r in rules if r.get("FromPort") == 5432]
-
-
-def _public_subnet_ids(net: Template) -> set[str]:
-    return {
-        k
-        for k, r in net.find_resources("AWS::EC2::Subnet").items()
-        if r["Properties"].get("MapPublicIpOnLaunch")
-    }
-
-
-def test_dev_without_cidrs_is_private_and_has_no_inbound_5432(cfg: EnvConfig) -> None:
-    t = build(cfg)
-    t.has_resource_properties("AWS::RDS::DBInstance", {"PubliclyAccessible": False})
-    inline = [
-        r
-        for sg in t.find_resources("AWS::EC2::SecurityGroup").values()
-        for r in sg["Properties"].get("SecurityGroupIngress", [])
-    ]
-    assert inline == []
-    assert _ingress_5432(t) == []
-
-
-def test_dev_db_subnet_group_uses_public_subnets_with_or_without_cidrs(cfg: EnvConfig) -> None:
-    for c in (cfg, dataclasses.replace(cfg, db_allowed_cidrs=LAPTOP)):
-        data, net = _build(c)
-        ids = _subnet_group_subnet_ids(data)
-        assert len(ids) == 2
-        # cross-stack references: the exported names carry the logical id of a public subnet
-        public = _public_subnet_ids(net)
-        assert all(any(p in str(i) for p in public) for i in ids), (ids, public)
-
-
-def test_dev_with_cidrs_is_public_with_exactly_those_ingress_rules(cfg: EnvConfig) -> None:
-    t = build(dataclasses.replace(cfg, db_allowed_cidrs=LAPTOP))
-    t.has_resource_properties(
-        "AWS::RDS::DBInstance", {"PubliclyAccessible": True, "StorageEncrypted": True, "DBName": "pp"}
-    )
-    t.has_resource_properties(
-        "AWS::RDS::DBParameterGroup", {"Parameters": Match.object_like({"rds.force_ssl": "1"})}
-    )
-    rules = _ingress_5432(t)
-    assert sorted(r["CidrIp"] for r in rules) == sorted(LAPTOP)
-    for r in rules:
-        assert r["IpProtocol"] == "tcp"
-        assert r["FromPort"] == r["ToPort"] == 5432
-        assert r["Description"] == "laptop access (dev)"
-
-
-def test_non_dev_env_is_private_and_unchanged(cfg: EnvConfig) -> None:
-    prod = dataclasses.replace(cfg, env="prod")
-    data, net = _build(prod)
-    data.has_resource_properties("AWS::RDS::DBInstance", {"PubliclyAccessible": False})
-    ids = _subnet_group_subnet_ids(data)
-    public = _public_subnet_ids(net)
-    assert not any(p in str(i) for i in ids for p in public)
-    assert _ingress_5432(data) == []
-
-
-def test_db_endpoint_output(cfg: EnvConfig) -> None:
-    out = build(cfg).find_outputs("DbEndpoint")
-    assert out
-    value = str(out["DbEndpoint"]["Value"])
-    assert "Endpoint.Address" in value and "Endpoint.Port" in value
+def test_rds_stays_private_in_every_env(cfg: EnvConfig) -> None:
+    for c in (cfg, dataclasses.replace(cfg, env="prod")):
+        t = build(c)
+        t.has_resource_properties("AWS::RDS::DBInstance", {"PubliclyAccessible": False})
+        assert not t.find_outputs("DbEndpoint")
 
 
 def _cors(t: Template) -> list[dict[str, Any]]:

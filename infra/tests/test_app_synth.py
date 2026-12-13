@@ -38,12 +38,11 @@ def test_whole_app_synthesises_without_credentials_or_cycles(tmp_path: Path) -> 
     assert warnings == []
 
 
-def test_no_separate_local_dev_auth_stack_and_dev_wires_laptop_access(tmp_path: Path) -> None:
+def test_no_separate_local_dev_auth_stack_and_dev_has_local_client(tmp_path: Path) -> None:
     env = {
         "HOME": os.environ.get("HOME", "/tmp"),
         "PATH": os.environ["PATH"],
         **OPERATOR_ENV,
-        "PP_DB_ALLOWED_CIDRS": "203.0.113.7/32",
         "CDK_OUTDIR": str(tmp_path),
     }
     result = subprocess.run(
@@ -54,5 +53,3 @@ def test_no_separate_local_dev_auth_stack_and_dev_wires_laptop_access(tmp_path: 
     assert "PpLocalDevAuth" not in artifacts
     auth = json.loads((tmp_path / "PpAuth-dev.template.json").read_text())
     assert "LocalClientId" in auth["Outputs"]
-    data = json.loads((tmp_path / "PpData-dev.template.json").read_text())
-    assert "DbEndpoint" in data["Outputs"]

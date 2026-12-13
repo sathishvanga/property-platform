@@ -1,4 +1,3 @@
-import ipaddress
 import os
 import re
 from collections.abc import Mapping
@@ -23,8 +22,7 @@ class EnvConfig:
     hosted_zone_id: str = ""
     alarm_email: str = ""
     github_repo: str = ""
-    # Laptop access to the dev stack (dev only, see load_env_config).
-    db_allowed_cidrs: tuple[str, ...] = ()
+    # Laptop app origin (dev only, see load_env_config).
     local_app_origin: str = "http://localhost:5173"
 
     @property
@@ -48,27 +46,6 @@ class EnvConfig:
         return f"pp-{self.env}-{self.account}"
 
 
-MIN_CIDR_PREFIX = 24
-
-
-def _parse_db_allowed_cidrs(raw: str) -> tuple[str, ...]:
-    cidrs: list[str] = []
-    for part in raw.split(","):
-        entry = part.strip()
-        if not entry:
-            continue
-        if "/" not in entry:
-            raise ValueError(f"PP_DB_ALLOWED_CIDRS entry {entry!r} needs a prefix length, e.g. /32")
-        try:
-            net = ipaddress.IPv4Network(entry)
-        except ValueError as exc:
-            raise ValueError(f"PP_DB_ALLOWED_CIDRS entry {entry!r} is not an IPv4 CIDR: {exc}") from exc
-        if net.prefixlen < MIN_CIDR_PREFIX:
-            raise ValueError(f"PP_DB_ALLOWED_CIDRS entry {entry!r} is broader than /{MIN_CIDR_PREFIX}")
-        cidrs.append(str(net))
-    return tuple(cidrs)
-
-
 def load_env_config(environ: Mapping[str, str] = os.environ) -> EnvConfig:
     missing = [k for k in REQUIRED if not environ.get(k)]
     if missing:
@@ -79,11 +56,6 @@ def load_env_config(environ: Mapping[str, str] = os.environ) -> EnvConfig:
         raise ValueError("PP_GITHUB_REPO must look like owner/name")
     values = {field: environ[key] for key, field in REQUIRED.items()}
     extra: dict[str, object] = {}
-    cidrs_raw = environ.get("PP_DB_ALLOWED_CIDRS")
-    if cidrs_raw is not None:
-        if values["env"] != "dev" and cidrs_raw.strip():
-            raise ValueError("PP_DB_ALLOWED_CIDRS is only allowed when PP_ENV is dev")
-        extra["db_allowed_cidrs"] = _parse_db_allowed_cidrs(cidrs_raw)
     origin = environ.get("PP_LOCAL_APP_ORIGIN")
     if origin is not None:
         if values["env"] != "dev":
