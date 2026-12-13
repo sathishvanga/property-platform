@@ -118,7 +118,11 @@ class AuthStack(cdk.Stack):
                 ),
                 # Narrows optional attributes only: required attributes (email) stay writable by
                 # every app client, which is why keep_original is set on the pool.
-                write_attributes=cognito.ClientAttributes().with_standard_attributes(fullname=True),
+                # Cognito requires every client to be able to write each REQUIRED attribute (email);
+                # a changed email only takes effect once verified (keep_original on the pool).
+                write_attributes=cognito.ClientAttributes().with_standard_attributes(
+                    email=True, fullname=True
+                ),
                 supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
                 access_token_validity=cdk.Duration.minutes(60),
                 id_token_validity=cdk.Duration.minutes(60),

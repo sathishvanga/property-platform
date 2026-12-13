@@ -76,12 +76,23 @@ def test_hosted_ui_branding_attached_to_client_after_domain() -> None:
     assert set(domains) <= set(attachment["DependsOn"])
 
 
-def test_client_write_attributes_limited_to_name() -> None:
-    # Only narrows optional attributes; email is required so it is protected by keep_original.
+def test_client_write_attributes_are_email_and_name_only() -> None:
+    # Cognito rejects a client that cannot write every REQUIRED attribute ("Invalid write
+    # attributes specified while creating a client"), so email must be writable. A changed email
+    # only takes effect after the new address is verified (keep_original, tested below).
     clients = build("http://localhost:5173").find_resources("AWS::Cognito::UserPoolClient")
     assert len(clients) == 2
     for client in clients.values():
-        assert client["Properties"]["WriteAttributes"] == ["name"]
+        assert sorted(client["Properties"]["WriteAttributes"]) == ["email", "name"]
+
+
+def test_every_required_attribute_is_writable_by_every_client() -> None:
+    t = build("http://localhost:5173")
+    (pool,) = t.find_resources("AWS::Cognito::UserPool").values()
+    required = {a["Name"] for a in pool["Properties"].get("Schema", []) if a.get("Required")}
+    assert "email" in required
+    for client in t.find_resources("AWS::Cognito::UserPoolClient").values():
+        assert required <= set(client["Properties"]["WriteAttributes"])
 
 
 def test_email_change_requires_verification_before_update() -> None:
