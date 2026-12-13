@@ -36,3 +36,23 @@ def test_whole_app_synthesises_without_credentials_or_cycles(tmp_path: Path) -> 
         if e["type"] in ("aws:cdk:warning", "aws:cdk:error")
     ]
     assert warnings == []
+
+
+def test_no_separate_local_dev_auth_stack_and_dev_wires_laptop_access(tmp_path: Path) -> None:
+    env = {
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "PATH": os.environ["PATH"],
+        **OPERATOR_ENV,
+        "PP_DB_ALLOWED_CIDRS": "203.0.113.7/32",
+        "CDK_OUTDIR": str(tmp_path),
+    }
+    result = subprocess.run(
+        [sys.executable, "app.py"], cwd=INFRA, env=env, capture_output=True, text=True, timeout=300
+    )
+    assert result.returncode == 0, result.stderr
+    artifacts = json.loads((tmp_path / "manifest.json").read_text())["artifacts"]
+    assert "PpLocalDevAuth" not in artifacts
+    auth = json.loads((tmp_path / "PpAuth-dev.template.json").read_text())
+    assert "LocalClientId" in auth["Outputs"]
+    data = json.loads((tmp_path / "PpData-dev.template.json").read_text())
+    assert "DbEndpoint" in data["Outputs"]

@@ -1,10 +1,12 @@
+from typing import Any
+
 import aws_cdk as cdk
 from aws_cdk.assertions import Match, Template
 
 from pp_infra.auth import AuthStack
 
 
-def build() -> Template:
+def build(local_app_origin: str | None = None) -> Template:
     app = cdk.App()
     stack = AuthStack(
         app,
@@ -12,6 +14,7 @@ def build() -> Template:
         name="pp-dev",
         domain_prefix="pp-dev-111122223333",
         app_base_urls=["https://dev.example.com"],
+        local_app_origin=local_app_origin,
         env=cdk.Environment(account="111122223333", region="eu-west-2"),
     )
     return Template.from_stack(stack)
@@ -63,7 +66,8 @@ def test_hosted_ui_branding_attached_to_client_after_domain() -> None:
     assert len(resources) == 1
     (attachment,) = resources.values()
     props = attachment["Properties"]
-    assert props["ClientId"] == {"Ref": next(iter(template.find_resources("AWS::Cognito::UserPoolClient")))}
+    web = next(k for k in template.find_resources("AWS::Cognito::UserPoolClient") if k.startswith("UsersWeb"))
+    assert props["ClientId"] == {"Ref": web}
     for colour in ("#14243A", "#356AE6", "#2450C4"):
         assert colour in props["CSS"]
     assert ".submitButton-customizable:hover" in props["CSS"]
@@ -74,8 +78,10 @@ def test_hosted_ui_branding_attached_to_client_after_domain() -> None:
 
 def test_client_write_attributes_limited_to_name() -> None:
     # Only narrows optional attributes; email is required so it is protected by keep_original.
-    clients = build().find_resources("AWS::Cognito::UserPoolClient")
-    assert next(iter(clients.values()))["Properties"]["WriteAttributes"] == ["name"]
+    clients = build("http://localhost:5173").find_resources("AWS::Cognito::UserPoolClient")
+    assert len(clients) == 2
+    for client in clients.values():
+        assert client["Properties"]["WriteAttributes"] == ["name"]
 
 
 def test_email_change_requires_verification_before_update() -> None:
@@ -129,3 +135,48 @@ def test_invites_still_work_with_self_sign_up() -> None:
             )
         },
     )
+
+
+def _clients(t: Template) -> dict[str, dict[str, Any]]:
+    return {k: v["Properties"] for k, v in t.find_resources("AWS::Cognito::UserPoolClient").items()}
+
+
+def test_no_local_client_without_local_origin() -> None:
+    t = build()
+    assert len(_clients(t)) == 1
+    assert not t.find_outputs("LocalClientId")
+
+
+def test_local_client_mirrors_web_client_with_localhost_urls() -> None:
+    t = build("http://localhost:5173")
+    clients = _clients(t)
+    assert len(clients) == 2
+    web = next(p for k, p in clients.items() if k.startswith("UsersWeb"))
+    local = next(p for k, p in clients.items() if k.startswith("UsersLocal"))
+    assert local["ClientName"] == "pp-dev-local"
+    assert local["CallbackURLs"] == ["http://localhost:5173/api/v1/auth/callback"]
+    assert local["LogoutURLs"] == ["http://localhost:5173/"]
+    # the deployed client keeps only its own URLs
+    assert web["CallbackURLs"] == ["https://dev.example.com/api/v1/auth/callback"]
+    assert web["LogoutURLs"] == ["https://dev.example.com/"]
+    for key in (
+        "GenerateSecret",
+        "AllowedOAuthFlows",
+        "AllowedOAuthScopes",
+        "AllowedOAuthFlowsUserPoolClient",
+        "ExplicitAuthFlows",
+        "SupportedIdentityProviders",
+        "PreventUserExistenceErrors",
+        "EnableTokenRevocation",
+        "AccessTokenValidity",
+        "IdTokenValidity",
+        "RefreshTokenValidity",
+        "WriteAttributes",
+    ):
+        assert local[key] == web[key], key
+    assert local["GenerateSecret"] is False
+    assert len(t.find_resources("AWS::Cognito::UserPool")) == 1
+    assert len(t.find_resources("AWS::Cognito::UserPoolDomain")) == 1
+    t.has_output("LocalClientId", {})
+    t.has_output("UserPoolId", {})
+    t.has_output("DomainUrl", {})

@@ -23,14 +23,7 @@ auth = AuthStack(
     name=cfg.prefix,
     domain_prefix=cfg.cognito_domain_prefix,
     app_base_urls=[f"https://{cfg.web_host}"],
-    env=env,
-)
-AuthStack(
-    app,
-    "PpLocalDevAuth",
-    name="pp-localdev",
-    domain_prefix=f"pp-localdev-{cfg.account}",
-    app_base_urls=["http://localhost:5173"],
+    local_app_origin=cfg.local_app_origin if cfg.env == "dev" else None,
     env=env,
 )
 data = DataStack(app, f"PpData-{cfg.env}", cfg=cfg, vpc=network.vpc, env=env)

@@ -35,6 +35,7 @@ class AuthStack(cdk.Stack):
         name: str,
         domain_prefix: str,
         app_base_urls: list[str],
+        local_app_origin: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -85,32 +86,39 @@ class AuthStack(cdk.Stack):
             "Domain", cognito_domain=cognito.CognitoDomainOptions(domain_prefix=domain_prefix)
         )
         self.domain_url = domain.base_url()
-        self.client = self.user_pool.add_client(
-            "Web",
-            user_pool_client_name=f"{name}-web",
-            generate_secret=False,
-            auth_flows=cognito.AuthFlow(user_srp=True),
-            o_auth=cognito.OAuthSettings(
-                flows=cognito.OAuthFlows(authorization_code_grant=True),
-                scopes=[
-                    cognito.OAuthScope.OPENID,
-                    cognito.OAuthScope.EMAIL,
-                    cognito.OAuthScope.PROFILE,
-                    cognito.OAuthScope.COGNITO_ADMIN,
-                ],
-                callback_urls=[f"{b}/api/v1/auth/callback" for b in app_base_urls],
-                logout_urls=[f"{b}/" for b in app_base_urls],
-            ),
-            # Narrows optional attributes only: required attributes (email) stay writable by
-            # every app client, which is why keep_original is set on the pool.
-            write_attributes=cognito.ClientAttributes().with_standard_attributes(fullname=True),
-            supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
-            access_token_validity=cdk.Duration.minutes(60),
-            id_token_validity=cdk.Duration.minutes(60),
-            refresh_token_validity=cdk.Duration.hours(12),
-            prevent_user_existence_errors=True,
-            enable_token_revocation=True,
-        )
+
+        def add_client(client_id: str, suffix: str, base_urls: list[str]) -> cognito.UserPoolClient:
+            return self.user_pool.add_client(
+                client_id,
+                user_pool_client_name=f"{name}-{suffix}",
+                generate_secret=False,
+                auth_flows=cognito.AuthFlow(user_srp=True),
+                o_auth=cognito.OAuthSettings(
+                    flows=cognito.OAuthFlows(authorization_code_grant=True),
+                    scopes=[
+                        cognito.OAuthScope.OPENID,
+                        cognito.OAuthScope.EMAIL,
+                        cognito.OAuthScope.PROFILE,
+                        cognito.OAuthScope.COGNITO_ADMIN,
+                    ],
+                    callback_urls=[f"{b}/api/v1/auth/callback" for b in base_urls],
+                    logout_urls=[f"{b}/" for b in base_urls],
+                ),
+                # Narrows optional attributes only: required attributes (email) stay writable by
+                # every app client, which is why keep_original is set on the pool.
+                write_attributes=cognito.ClientAttributes().with_standard_attributes(fullname=True),
+                supported_identity_providers=[cognito.UserPoolClientIdentityProvider.COGNITO],
+                access_token_validity=cdk.Duration.minutes(60),
+                id_token_validity=cdk.Duration.minutes(60),
+                refresh_token_validity=cdk.Duration.hours(12),
+                prevent_user_existence_errors=True,
+                enable_token_revocation=True,
+            )
+
+        self.client = add_client("Web", "web", app_base_urls)
+        # Dev only: a second client on the same pool for the laptop app (the deployed client keeps
+        # only its own URLs).
+        self.local_client = add_client("Local", "local", [local_app_origin]) if local_app_origin else None
         branding = cognito.CfnUserPoolUICustomizationAttachment(
             self,
             "HostedUiBranding",
@@ -122,3 +130,5 @@ class AuthStack(cdk.Stack):
         cdk.CfnOutput(self, "UserPoolId", value=self.user_pool.user_pool_id)
         cdk.CfnOutput(self, "ClientId", value=self.client.user_pool_client_id)
         cdk.CfnOutput(self, "DomainUrl", value=self.domain_url)
+        if self.local_client is not None:
+            cdk.CfnOutput(self, "LocalClientId", value=self.local_client.user_pool_client_id)
