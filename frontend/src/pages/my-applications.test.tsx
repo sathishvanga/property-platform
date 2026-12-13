@@ -48,7 +48,7 @@ test("the no-access screen offers My applications to applicants", async () => {
     http.get("*/api/v1/auth/me", () =>
       HttpResponse.json(
         meFixture("applicant", {
-          memberships: [{ id: "m-app", agency_id: "a1", agency_name: "Prime Property Management", role: "applicant" }],
+          memberships: [{ id: "m-app", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency", role: "applicant" }],
           active_membership_id: active,
           permissions: active ? ["applications.apply", "applications.view", "profile.view"] : [],
         }),

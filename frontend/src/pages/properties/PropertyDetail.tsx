@@ -1,6 +1,8 @@
 import { Link, useParams } from "react-router-dom";
 import type { components } from "@/api/schema";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
+import { roleGroup } from "@/layout/nav";
 import { formatDate, formatRent } from "@/lib/format";
 import { APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
@@ -11,6 +13,7 @@ import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
 import { TenanciesCard } from "../tenancies/TenanciesCard";
 import { LandlordsCard } from "./LandlordsCard";
+import { PropertyAccessCard } from "./PropertyAccessCard";
 import { usePropertyQuery } from "./queries";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
@@ -54,7 +57,10 @@ function CurrentTenancyCard({ property, canOpen }: { property: PropertyOut; canO
 }
 
 function PropertyDetailBody({ propertyId }: { propertyId: string }) {
-  const { can } = useAuth();
+  const { can, role } = useAuth();
+  // Spec 4.3: only landlords under an agency see who at the agency can open the property.
+  const selfManaged = useSelfManaged();
+  const showAccess = roleGroup(role) === "landlord" && !selfManaged;
   const query = usePropertyQuery(propertyId);
   if (query.isPending) return <Spinner />;
   if (query.isError) return <LoadError error={query.error} thing="property" />;
@@ -92,6 +98,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         {p.can_set_approval && <ApprovalToggle property={p} />}
         {can("listings.manage") && !p.archived_at && <ListingCard propertyId={p.id} />}
         {can("applications.view") && <ApplicationsCard propertyId={p.id} />}
+        {showAccess && <PropertyAccessCard propertyId={p.id} />}
       </div>
     </div>
   );

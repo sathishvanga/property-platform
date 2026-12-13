@@ -10,8 +10,8 @@ import { server } from "@/test/server";
 
 const TWO = meFixture("landlord", {
   memberships: [
-    { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", role: "landlord" },
-    { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", role: "tenant" },
+    { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency", role: "landlord" },
+    { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", agency_kind: "agency", role: "tenant" },
   ],
   active_membership_id: "m-landlord",
 });

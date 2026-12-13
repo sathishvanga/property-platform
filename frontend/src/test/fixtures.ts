@@ -1,16 +1,21 @@
-import type { Me } from "@/api/client";
+import type { Me, Membership, PropertyAccess, WorkspaceCreated } from "@/api/client";
 import type { components } from "@/api/schema";
 
 export type Schemas = components["schemas"];
-export type Role = "agency_admin" | "agency_staff" | "landlord" | "tenant" | "applicant";
+export type Role = "agency_admin" | "agency_staff" | "landlord" | "tenant" | "applicant" | "owner_landlord";
 
 const AGENCY_PERMS = [
   "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view",
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
 ];
 
+const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
+const OWNER_EXCLUDED = new Set(["staff.view", "staff.invite", "staff.remove", "properties.set_approval"]);
+
 const PERMS: Record<Role, string[]> = {
-  agency_admin: [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort(),
+  agency_admin: ADMIN_PERMS,
+  // Overview contract (S-B1): agency_admin's grants minus the staff and approval keys, plus workspace.manage.
+  owner_landlord: [...ADMIN_PERMS.filter((p) => !OWNER_EXCLUDED.has(p)), "workspace.manage"].sort(),
   agency_staff: AGENCY_PERMS,
   landlord: ["applications.decide", "applications.view", "profile.view", "properties.set_approval", "properties.view", "tenancies.view"],
   tenant: ["profile.view", "tenancies.view"],
@@ -18,10 +23,12 @@ const PERMS: Record<Role, string[]> = {
 };
 
 export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
-  const membership = {
+  const owner = role === "owner_landlord";
+  const membership: Membership = {
     id: "00000000-0000-0000-0000-0000000000a1",
     agency_id: "00000000-0000-0000-0000-00000000aa01",
-    agency_name: "Prime Property Management",
+    agency_name: owner ? "My properties" : "Prime Property Management",
+    agency_kind: owner ? "self_managed" : "agency",
     role,
   };
   return {
@@ -407,6 +414,35 @@ export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Sc
     can_erase: true,
     erase_blockers: [],
     erase_confirm_with: "full_name",
+    ...overrides,
+  };
+}
+
+// ---- Workspaces (S-F1) ----
+export const OWNER_MEMBERSHIP: Membership = {
+  id: "00000000-0000-0000-0000-0000000000b1",
+  agency_id: "00000000-0000-0000-0000-00000000bb01",
+  agency_name: "My properties",
+  agency_kind: "self_managed",
+  role: "owner_landlord",
+};
+
+export function workspaceCreatedFixture(overrides: Partial<WorkspaceCreated["workspace"]> = {}): WorkspaceCreated {
+  return {
+    workspace: { id: OWNER_MEMBERSHIP.agency_id, name: "My properties", kind: "self_managed", public_label: "Private landlord", ...overrides },
+    membership_id: OWNER_MEMBERSHIP.id,
+  };
+}
+
+// ---- Property access (S-F3) ----
+export function propertyAccessFixture(overrides: Partial<PropertyAccess> = {}): PropertyAccess {
+  return {
+    agency_name: "Prime Property Management",
+    managed_since: "2026-03-14",
+    members: [
+      { full_name: "Emma Carter", role: "agency_admin" },
+      { full_name: "Liam Patel", role: "agency_staff" },
+    ],
     ...overrides,
   };
 }
