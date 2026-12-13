@@ -31,11 +31,18 @@ class WorkspaceCreated:
     membership_id: UUID
 
 
+def _message(orig: object) -> str:
+    """The driver's message without the "<class ...>: " prefix SQLAlchemy's adapter adds."""
+    text = str(orig)
+    return text.split(": ", 1)[1] if text.startswith("<class") else text
+
+
 def _is_workspace_exists(exc: DBAPIError) -> bool:
     orig = exc.orig
-    return getattr(
-        orig, "sqlstate", None
-    ) == WORKSPACE_EXISTS_SQLSTATE and WORKSPACE_EXISTS_MESSAGE in str(orig)
+    return (
+        getattr(orig, "sqlstate", None) == WORKSPACE_EXISTS_SQLSTATE
+        and _message(orig) == WORKSPACE_EXISTS_MESSAGE
+    )
 
 
 async def _workspace(db: AsyncSession, agency_id: UUID) -> WorkspaceOut:

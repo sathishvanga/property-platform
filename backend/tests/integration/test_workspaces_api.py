@@ -377,6 +377,9 @@ class _Orig(Exception):
     [
         ("P0001", "workspace_exists", True),
         ("P0001", "something else", False),
+        ("P0001", "workspace_exists and more", False),
+        ("P0001", "<class 'asyncpg.exceptions.RaiseError'>: workspace_exists", True),
+        ("P0001", "<class 'asyncpg.exceptions.RaiseError'>: other trigger", False),
         ("23505", "workspace_exists", False),
         ("23505", "duplicate key", False),
     ],
