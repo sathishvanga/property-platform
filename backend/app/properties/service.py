@@ -62,6 +62,7 @@ def _invalid(field: str, message: str, value: object) -> RequestValidationError:
 
 
 SELF_MANAGED_AUTHORITY = "In your own workspace the landlord always decides"
+OWNER_STAYS_PRIMARY = "You manage this property, so you stay its main landlord"
 
 
 def _not_archived(row: PropertyRow) -> None:
@@ -104,9 +105,9 @@ async def create_property(ctx: Ctx, idp: IdentityProvider, body: PropertyIn) -> 
         raise _invalid("landlord", "Field required", None)
     landlords: list[tuple[UUID, bool]] = [(ctx.user_id, False)] if self_managed else []
     if body.landlord is not None:
-        landlord = await _resolve_landlord(ctx, idp, body.landlord)
-        if landlord[0] != ctx.user_id or not self_managed:
-            landlords.append(landlord)
+        landlord_id, invited = await _resolve_landlord(ctx, idp, body.landlord)
+        if landlord_id != ctx.user_id or not self_managed:
+            landlords.append((landlord_id, invited))
     property_id = await repo.insert_property(
         ctx.db, agency_id=ctx.agency_id, values=body.model_dump(exclude={"landlord"})
     )
@@ -196,8 +197,18 @@ async def add_landlord(
     )
 
 
+async def _refuse_owner_change(ctx: Ctx, user_id: UUID | None, *, removing: bool) -> None:
+    """In a self-managed workspace the owner stays the primary landlord of every property."""
+    if ctx.agency_kind != "self_managed":
+        return
+    owner = await repo.workspace_owner_id(ctx.db, ctx.agency_id)
+    if (removing and user_id == owner) or (not removing and user_id != owner):
+        raise Conflict(OWNER_STAYS_PRIMARY)
+
+
 async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
     _not_archived(await get_property_for_update(ctx, property_id))
+    await _refuse_owner_change(ctx, user_id, removing=True)
     if not await repo.is_landlord_of(ctx.db, property_id, user_id):
         raise NotFound("landlord not found")
     if await repo.count_landlords(ctx.db, property_id) <= 1:
@@ -210,6 +221,7 @@ async def remove_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
 
 async def set_primary_landlord(ctx: Ctx, property_id: UUID, user_id: UUID) -> None:
     _not_archived(await get_property_for_update(ctx, property_id))
+    await _refuse_owner_change(ctx, user_id, removing=False)
     if not await repo.is_landlord_of(ctx.db, property_id, user_id):
         raise NotFound("landlord not found")
     await repo.set_primary_landlord(ctx.db, property_id, user_id)

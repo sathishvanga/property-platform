@@ -22,7 +22,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.models import Membership, Role, User
+from app.access.models import Agency, Membership, Role, User
 from app.core.display import ERASED_PERSON
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant
@@ -334,6 +334,11 @@ async def landlord_membership_status(
     )
     status: str | None = (await db.execute(stmt)).scalar_one_or_none()
     return status
+
+
+async def workspace_owner_id(db: AsyncSession, agency_id: UUID) -> UUID | None:
+    stmt = select(Agency.owner_user_id).where(Agency.id == agency_id)
+    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 async def is_landlord_of(db: AsyncSession, property_id: UUID, user_id: UUID) -> bool:
