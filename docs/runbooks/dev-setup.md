@@ -82,16 +82,15 @@ Why the order is not just "deploy everything, then migrate":
 
 All `cdk` commands run from `infra/` with the section 1 variables exported.
 
-### 3a. Registry, CI role and local-dev auth
+### 3a. Registry and CI role
 
 ```bash
-npx cdk deploy PpRegistry-dev PpCicd-dev PpLocalDevAuth --require-approval broadening
+npx cdk deploy PpRegistry-dev PpCicd-dev --require-approval broadening
 ```
 
 Record the outputs:
 
 - `PpCicd-dev.DeployRoleArn` (GitHub variable `PP_DEPLOY_ROLE_ARN`, section 5).
-- `PpLocalDevAuth.UserPoolId`, `ClientId`, `DomainUrl` for `backend/.env` (see [local-dev.md](local-dev.md)).
 
 ### 3b. Build and push the first image, then record its tag
 
@@ -126,7 +125,7 @@ cd ..
 ```
 
 This takes a while (RDS, ElastiCache, CloudFront, certificate validation through your hosted zone). The pattern
-`'Pp*-dev'` also covers `PpEdgeCert-dev` in `us-east-1`; it does not match `PpLocalDevAuth`, which you already deployed.
+`'Pp*-dev'` also covers `PpEdgeCert-dev` in `us-east-1`.
 
 Right after this deploy:
 
@@ -396,7 +395,7 @@ Do not duplicate those steps here; use that file as the source of truth.
 ## 10. Listings, applications and scheduled jobs
 
 The properties and tenancies release adds these resources. They arrive through `Deploy dev` like any other change; nothing
-here needs a manual deploy except `PpLocalDevAuth` (10.2).
+here needs a manual deploy.
 
 | Stack | What is new |
 |---|---|
@@ -404,7 +403,7 @@ here needs a manual deploy except `PpLocalDevAuth` (10.2).
 | `PpWeb-dev` | `/media/*` CloudFront behaviour reading the media bucket's `public/` prefix through origin access control (1-hour cache). The content security policy also allows the media bucket's own address, for photo uploads and staff previews |
 | `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (the only group besides the API and migration ones allowed into Postgres; outbound is open because the task needs AWS APIs) |
 | `PpMonitoring-dev` | Alarm `pp-dev-purge-schedule-dropped` and EventBridge rule `pp-dev-purge-task-failed` (emails the alarm topic) |
-| `PpAuth-dev`, `PpLocalDevAuth` | Cognito self sign-up, with an emailed verification code |
+| `PpAuth-dev` | Cognito self sign-up, with an emailed verification code. In dev it also has the app client `LocalClient` (callback `http://localhost:5173/api/v1/auth/callback`, output `LocalClientId`) for the laptop app |
 
 ### 10.0 Deploy order (operator only)
 
@@ -416,8 +415,6 @@ this order from `infra/` with the section 1 variables exported, because later st
 3. `PpApp-dev` (settings, task role permissions, schedule group and the purge schedule).
 4. `PpWeb-dev` (the `/media/*` behaviour and the content security policy).
 5. `PpMonitoring-dev` (the purge alarm and failure rule).
-
-`PpLocalDevAuth` is separate and by hand only (10.2).
 
 ```bash
 npx cdk deploy PpData-dev PpAuth-dev PpApp-dev PpWeb-dev PpMonitoring-dev --require-approval broadening
@@ -462,16 +459,12 @@ A "Refused to connect" or "Refused to load the image" CSP error means the API si
 `PpWeb-dev` allows in `connect-src` and `img-src`; fix the address (do not widen the policy) and redeploy. The e2e suite
 exercises the same path, but this one-time manual look shows the exact violation if there is one.
 
-### 10.2 Local-dev user pool
+### 10.2 Laptop app against dev
 
-`'Pp*-dev'` does not match `PpLocalDevAuth`, so the pipeline never updates it. To get self sign-up locally, deploy it by
-hand once from `infra/`:
-
-```bash
-npx cdk deploy PpLocalDevAuth --require-approval broadening
-```
-
-The pool id, client id and domain do not change.
+The laptop app uses the dev pool (client `LocalClient`, output `PpAuth-dev.LocalClientId`), the dev media bucket and, only
+when you set `PP_DB_ALLOWED_CIDRS`, the dev database over a public, IP-restricted, TLS-only endpoint (output
+`PpData-dev.DbEndpoint`). There is no separate local pool stack. Steps and warnings are in
+[local-dev.md](local-dev.md#running-the-laptop-app-against-dev).
 
 ### 10.3 Running a job by hand (purge now, or retry an erasure)
 
