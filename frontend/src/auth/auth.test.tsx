@@ -55,3 +55,31 @@ test("a server error on /me shows a retry state, not the welcome screen", async 
   await userEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(await screen.findByRole("heading", { name: /Emma/ })).toBeInTheDocument();
 });
+
+test("a 503 on /me is retried and the app then loads", async () => {
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/auth/me", () => {
+      calls += 1;
+      return calls === 1
+        ? HttpResponse.json({ type: "service-unavailable" }, { status: 503, headers: { "Retry-After": "0" } })
+        : HttpResponse.json(meFixture("agency_admin"));
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  expect(await screen.findByRole("heading", { name: /Emma/ })).toBeInTheDocument();
+  expect(calls).toBe(2);
+});
+
+test("a 401 on /me is not retried", async () => {
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/auth/me", () => {
+      calls += 1;
+      return HttpResponse.json({ type: "session-expired" }, { status: 401 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />);
+  expect(await screen.findByText(/One Property\./)).toBeInTheDocument();
+  expect(calls).toBe(1);
+});

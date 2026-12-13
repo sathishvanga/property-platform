@@ -31,18 +31,18 @@ const authMiddleware: Middleware = {
 const SAFE_RETRY_METHODS = new Set(["GET", "HEAD"]);
 const MAX_503_RETRIES = 2;
 const MAX_RETRY_AFTER_SECONDS = 5;
+const DEFAULT_RETRY_AFTER_SECONDS = 1;
 
-/** Retry a safe request that the API answered 503 with a Retry-After header (for example while a
+/** Retry a safe request that the API answered 503 (waiting its Retry-After, default 1 s; for example while a
  * session refresh is briefly unavailable), at most twice. Mutations are never retried. */
 async function fetchWithRetry(request: Request): Promise<Response> {
   const retryable = SAFE_RETRY_METHODS.has(request.method);
   for (let attempt = 0; ; attempt += 1) {
     const response = await globalThis.fetch(retryable ? request.clone() : request);
-    const header = response.headers.get("Retry-After");
-    const seconds = Number(header);
-    if (!retryable || response.status !== 503 || header === null || !Number.isFinite(seconds)) return response;
-    if (attempt >= MAX_503_RETRIES) return response;
-    await new Promise((resolve) => setTimeout(resolve, Math.min(Math.max(seconds, 0), MAX_RETRY_AFTER_SECONDS) * 1000));
+    if (!retryable || response.status !== 503 || attempt >= MAX_503_RETRIES) return response;
+    const seconds = Number(response.headers.get("Retry-After") ?? DEFAULT_RETRY_AFTER_SECONDS);
+    const wait = Number.isFinite(seconds) ? seconds : DEFAULT_RETRY_AFTER_SECONDS; // an HTTP-date is not supported
+    await new Promise((resolve) => setTimeout(resolve, Math.min(Math.max(wait, 0), MAX_RETRY_AFTER_SECONDS) * 1000));
   }
 }
 

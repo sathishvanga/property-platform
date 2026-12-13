@@ -75,19 +75,43 @@ test("a GET that keeps answering 503 gives up after the retries", async () => {
   expect(calls).toBe(3);
 });
 
-test("a 503 without Retry-After, and any mutation, is not retried", async () => {
-  const calls = { get: 0, post: 0 };
+test("a 503 without Retry-After is retried after the default wait", async () => {
+  let calls = 0;
   server.use(
     http.get("*/api/v1/members", () => {
-      calls.get += 1;
-      return HttpResponse.json({ type: "service-unavailable" }, { status: 503 });
+      calls += 1;
+      return calls === 1
+        ? HttpResponse.json({ type: "service-unavailable" }, { status: 503 })
+        : HttpResponse.json({ items: [], next_cursor: null });
     }),
+  );
+  const result = await api.GET("/api/v1/members");
+  expect(result.response.status).toBe(200);
+  expect(calls).toBe(2);
+});
+
+test("non-503 errors on a GET are not retried", async () => {
+  const calls: Record<number, number> = { 401: 0, 403: 0, 404: 0 };
+  for (const status of [401, 403, 404]) {
+    server.use(
+      http.get("*/api/v1/members", () => {
+        calls[status] += 1;
+        return HttpResponse.json({ type: "x" }, { status });
+      }),
+    );
+    await api.GET("/api/v1/members");
+  }
+  expect(calls).toEqual({ 401: 1, 403: 1, 404: 1 });
+});
+
+test("a mutation answered 503 is not retried", async () => {
+  let calls = 0;
+  server.use(
     http.post("*/api/v1/members/invite", () => {
-      calls.post += 1;
+      calls += 1;
       return HttpResponse.json({ type: "service-unavailable" }, { status: 503, headers: { "Retry-After": "0" } });
     }),
   );
-  await api.GET("/api/v1/members");
   await api.POST("/api/v1/members/invite", { body: { email: "a@b.test", full_name: "A", role: "tenant" } });
-  expect(calls).toEqual({ get: 1, post: 1 });
+  expect(calls).toBe(1);
 });
