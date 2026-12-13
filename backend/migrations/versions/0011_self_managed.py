@@ -28,8 +28,14 @@ UPGRADE = [
     # agencies has FORCE ROW LEVEL SECURITY and no UPDATE policy for the owner, so on RDS
     # (owner is neither superuser nor BYPASSRLS) the backfill would match no rows. Lift it.
     "ALTER TABLE agencies NO FORCE ROW LEVEL SECURITY",
-    "UPDATE agencies SET public_label = left(name, 80)",
+    "UPDATE agencies SET public_label = coalesce(nullif(left(btrim(name), 80), ''), 'Agency')",
+    # Names outside 1..120 characters (possible only in old data) are repaired, then constrained.
+    "UPDATE agencies SET name = coalesce(nullif(left(btrim(name), 120), ''), 'Agency')",
     "ALTER TABLE agencies FORCE ROW LEVEL SECURITY",
+    """
+    ALTER TABLE agencies ADD CONSTRAINT agencies_name_length
+      CHECK (char_length(name) BETWEEN 1 AND 120)
+    """,
     "ALTER TABLE agencies ALTER COLUMN public_label SET NOT NULL",
     """
     ALTER TABLE agencies ADD CONSTRAINT agencies_public_label_length
@@ -63,7 +69,7 @@ UPGRADE = [
     # sees the agency it is scoped to, which is the only agency it can write properties for.
     """
     CREATE FUNCTION properties_self_managed_authority() RETURNS trigger
-      LANGUAGE plpgsql AS $fn$
+      LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
     BEGIN
       IF NEW.approval_authority <> 'landlord' AND (
         SELECT kind FROM agencies WHERE id = NEW.agency_id
@@ -80,11 +86,12 @@ UPGRADE = [
       BEFORE INSERT OR UPDATE OF approval_authority, agency_id ON properties
       FOR EACH ROW EXECUTE FUNCTION properties_self_managed_authority()
     """,
-    # owner_landlord exists only in the owner's own self-managed workspace. If the agency row
+    # owner_landlord exists only in the owner's own self-managed workspace (insert only:
+    # memberships_immutable_keys already freezes agency_id, user_id and role_id). If the agency row
     # is not visible to the writer, the check fails (closed).
     """
     CREATE FUNCTION memberships_owner_landlord_rule() RETURNS trigger
-      LANGUAGE plpgsql AS $fn$
+      LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $fn$
     BEGIN
       IF NEW.role_id = (SELECT id FROM roles WHERE key = 'owner_landlord') AND NOT EXISTS (
         SELECT 1 FROM agencies a
@@ -98,7 +105,7 @@ UPGRADE = [
     $fn$
     """,
     """
-    CREATE TRIGGER memberships_owner_landlord_rule BEFORE INSERT OR UPDATE ON memberships
+    CREATE TRIGGER memberships_owner_landlord_rule BEFORE INSERT ON memberships
       FOR EACH ROW EXECUTE FUNCTION memberships_owner_landlord_rule()
     """,
     # Lets the owner (and so the SECURITY DEFINER function below) insert the first membership
@@ -109,7 +116,7 @@ UPGRADE = [
     """,
     # app_user cannot insert agencies. This creates the workspace and its active owner
     # membership in the caller's transaction, only for the user the transaction is scoped to.
-    # A second workspace for the same owner raises unique_violation (partial unique index).
+    # A second workspace for the same owner raises P0001 'workspace_exists'.
     f"""
     CREATE FUNCTION create_self_managed_workspace(p_owner uuid, p_name text, p_label text)
       RETURNS TABLE (agency_id uuid, membership_id uuid)
@@ -119,6 +126,7 @@ UPGRADE = [
       v_slug text;
       v_agency uuid;
       v_membership uuid;
+      v_constraint text;
     BEGIN
       IF p_owner IS NULL OR p_owner IS DISTINCT FROM {USER} THEN
         RAISE EXCEPTION 'a workspace can only be created for the scoped user'
@@ -133,9 +141,23 @@ UPGRADE = [
         v_slug := 'landlord-' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 12);
         EXIT WHEN NOT EXISTS (SELECT 1 FROM agencies a WHERE a.slug = v_slug);
       END LOOP;
-      INSERT INTO agencies (name, slug, kind, owner_user_id, public_label)
-        VALUES (btrim(p_name), v_slug, 'self_managed', p_owner, btrim(p_label))
-        RETURNING id INTO v_agency;
+      IF EXISTS (
+        SELECT 1 FROM agencies a WHERE a.kind = 'self_managed' AND a.owner_user_id = p_owner
+      ) THEN
+        RAISE EXCEPTION 'workspace_exists' USING ERRCODE = 'P0001';
+      END IF;
+      BEGIN
+        INSERT INTO agencies (name, slug, kind, owner_user_id, public_label)
+          VALUES (btrim(p_name), v_slug, 'self_managed', p_owner, btrim(p_label))
+          RETURNING id INTO v_agency;
+      EXCEPTION WHEN unique_violation THEN
+        -- Lost a race for the one-per-owner index; a slug clash is re-raised as it is.
+        GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+        IF v_constraint = 'agencies_one_self_managed_per_owner' THEN
+          RAISE EXCEPTION 'workspace_exists' USING ERRCODE = 'P0001';
+        END IF;
+        RAISE;
+      END;
       INSERT INTO memberships (agency_id, user_id, role_id, status)
         VALUES (v_agency, p_owner, (SELECT id FROM roles WHERE key = 'owner_landlord'), 'active')
         RETURNING id INTO v_membership;
@@ -149,8 +171,8 @@ UPGRADE = [
     "GRANT UPDATE (name, public_label) ON agencies TO app_user",
     f"""
     CREATE POLICY agencies_self_managed_update ON agencies FOR UPDATE TO app_user
-      USING (id = {AGENCY} AND kind = 'self_managed')
-      WITH CHECK (id = {AGENCY} AND kind = 'self_managed')
+      USING (id = {AGENCY} AND kind = 'self_managed' AND owner_user_id = {USER})
+      WITH CHECK (id = {AGENCY} AND kind = 'self_managed' AND owner_user_id = {USER})
     """,
 ]
 
@@ -178,6 +200,7 @@ DOWNGRADE = [
     # Workspaces stay as ordinary agencies (their properties and people are kept).
     "DROP INDEX agencies_one_self_managed_per_owner",
     "ALTER TABLE agencies DROP CONSTRAINT agencies_owner_kind",
+    "ALTER TABLE agencies DROP CONSTRAINT agencies_name_length",
     "ALTER TABLE agencies DROP CONSTRAINT agencies_public_label_length",
     "ALTER TABLE agencies DROP COLUMN public_label",
     "ALTER TABLE agencies DROP COLUMN owner_user_id",

@@ -186,3 +186,38 @@ async def test_seed_agency_gives_new_agency_a_unique_slug(migrator_engine: Async
         )
     assert slugs[a1] == f"slug-lettings-{suffix}"
     assert slugs[a2] == f"slug-lettings-{suffix}-2"
+
+
+async def test_seed_agency_ignores_a_self_managed_workspace_with_the_same_name(
+    migrator_engine: AsyncEngine,
+) -> None:
+    from tests.factories import create_self_managed_workspace, create_user
+
+    owner = await create_user(migrator_engine)
+    name = f"Same Name {uuid.uuid4().hex[:6]}"
+    workspace, _ = await create_self_managed_workspace(migrator_engine, owner, name=name)
+    email = f"admin-{uuid.uuid4().hex[:6]}@example.test"
+    agency, _ = await seed_agency(
+        migrator_engine,
+        FakeIdentityProvider(),
+        name=name,
+        admin_email=email,
+        admin_name="Emma Carter",
+    )
+    assert agency != workspace
+    async with migrator_engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text("SELECT id, kind FROM agencies WHERE name = :n ORDER BY kind"), {"n": name}
+            )
+        ).all()
+        await conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(workspace)}
+        )
+        admins = (
+            await conn.execute(
+                text("SELECT count(*) FROM memberships WHERE agency_id = :a"), {"a": workspace}
+            )
+        ).scalar_one()
+    assert [tuple(r) for r in rows] == [(agency, "agency"), (workspace, "self_managed")]
+    assert admins == 1  # only the owner

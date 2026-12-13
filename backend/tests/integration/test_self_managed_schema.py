@@ -1,6 +1,6 @@
 """Migration 0011: self-managed workspaces, the owner_landlord role and their database rules."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import text
@@ -68,9 +68,11 @@ async def test_create_self_managed_workspace_function(migrator_engine: AsyncEngi
 async def test_one_self_managed_workspace_per_owner(migrator_engine: AsyncEngine) -> None:
     owner = await create_user(migrator_engine)
     await create_self_managed_workspace(migrator_engine, owner)
-    with pytest.raises(IntegrityError) as exc:
+    with pytest.raises(DBAPIError) as exc:
         await create_self_managed_workspace(migrator_engine, owner, name="Second")
-    assert getattr(exc.value.orig, "sqlstate", None) == "23505"
+    # A dedicated, distinguishable error (not a generic unique violation).
+    assert getattr(exc.value.orig, "sqlstate", None) == "P0001"
+    assert "workspace_exists" in str(exc.value.orig)
 
 
 async def test_function_only_creates_a_workspace_for_the_scoped_user(
@@ -200,13 +202,19 @@ async def test_app_user_updates_only_name_and_label_of_its_own_workspace(
     workspace, _ = await create_self_managed_workspace(migrator_engine, owner)
     agency = await create_agency(migrator_engine, "Agency Name")
 
-    async def update(scope: UUID, sql: str) -> int:
+    async def update(scope: UUID, sql: str, user: UUID = owner) -> int:
         async with app_engine.begin() as conn:
             await conn.execute(
                 text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(scope)}
             )
+            await conn.execute(text("SELECT set_config('app.user_id', :u, true)"), {"u": str(user)})
             return (await conn.execute(text(sql))).rowcount
 
+    # A co-owner (landlord) scoped to the workspace is not the owner: no rows.
+    co_owner = await create_user(migrator_engine)
+    await create_membership(migrator_engine, workspace, co_owner, "landlord")
+    assert await update(workspace, "UPDATE agencies SET name = 'Nope'", user=co_owner) == 0
+    assert await update(workspace, "UPDATE agencies SET name = 'Nope'", user=uuid4()) == 0
     assert await update(workspace, "UPDATE agencies SET name = 'Flats', public_label = 'J'") == 1
     # An agency row is never updated by app_user, even in its own scope.
     assert await update(agency, "UPDATE agencies SET name = 'Renamed'") == 0
@@ -289,3 +297,13 @@ async def test_workspace_function_works_for_a_non_superuser_owner(
             await conn.execute(text("ROLLBACK TO SAVEPOINT red"))
         finally:
             await trans.rollback()
+
+
+async def test_agency_name_length_check(migrator_engine: AsyncEngine) -> None:
+    for name in ("", "x" * 121):
+        with pytest.raises(IntegrityError):
+            async with migrator_engine.begin() as conn:
+                await conn.execute(
+                    text("INSERT INTO agencies (name, slug, public_label) VALUES (:n, :s, 'L')"),
+                    {"n": name, "s": f"len-{len(name)}"},
+                )
