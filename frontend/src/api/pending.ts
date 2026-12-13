@@ -18,6 +18,8 @@ export type MeOut = Omit<S["MeOut"], "memberships" | "new_memberships"> & {
 export type WorkspaceIn = { name: string; public_label: string };
 export type WorkspaceOut = { id: string; name: string; kind: AgencyKind; public_label: string };
 export type WorkspaceCreatedOut = { workspace: WorkspaceOut; membership_id: string };
+export type PropertyAccessMemberOut = { full_name: string; role: "agency_admin" | "agency_staff" };
+export type PropertyAccessOut = { agency_name: string; managed_since: string; members: PropertyAccessMemberOut[] };
 
 export interface PendingPaths {
   "/api/v1/workspaces": {
@@ -29,6 +31,21 @@ export interface PendingPaths {
       requestBody: { content: Json<WorkspaceIn> };
       responses: { 201: { headers: Headers; content: Json<WorkspaceCreatedOut> }; 422: ValidationError };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/properties/{property_id}/access": {
+    parameters: NoParams;
+    get: {
+      parameters: { query?: never; header?: never; path: { property_id: string }; cookie?: never };
+      requestBody?: never;
+      responses: { 200: { headers: Headers; content: Json<PropertyAccessOut> }; 422: ValidationError };
+    };
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;

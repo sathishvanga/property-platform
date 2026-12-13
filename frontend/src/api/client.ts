@@ -1,10 +1,11 @@
 import createClient, { type Middleware } from "openapi-fetch";
-import type { MeOut, MembershipOut, PendingPaths, WorkspaceCreatedOut } from "./pending";
+import type { MeOut, MembershipOut, PendingPaths, PropertyAccessOut, WorkspaceCreatedOut } from "./pending";
 import type { components, paths } from "./schema";
 
 export type Me = MeOut;
 export type Membership = MembershipOut;
 export type WorkspaceCreated = WorkspaceCreatedOut;
+export type PropertyAccess = PropertyAccessOut;
 export type Member = components["schemas"]["MemberOut"];
 
 export const SESSION_EXPIRED_EVENT = "pp:session-expired";

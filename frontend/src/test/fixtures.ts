@@ -1,4 +1,4 @@
-import type { Me, Membership, WorkspaceCreated } from "@/api/client";
+import type { Me, Membership, PropertyAccess, WorkspaceCreated } from "@/api/client";
 import type { components } from "@/api/schema";
 
 export type Schemas = components["schemas"];
@@ -431,5 +431,18 @@ export function workspaceCreatedFixture(overrides: Partial<WorkspaceCreated["wor
   return {
     workspace: { id: OWNER_MEMBERSHIP.agency_id, name: "My properties", kind: "self_managed", public_label: "Private landlord", ...overrides },
     membership_id: OWNER_MEMBERSHIP.id,
+  };
+}
+
+// ---- Property access (S-F3) ----
+export function propertyAccessFixture(overrides: Partial<PropertyAccess> = {}): PropertyAccess {
+  return {
+    agency_name: "Prime Property Management",
+    managed_since: "2026-03-14",
+    members: [
+      { full_name: "Emma Carter", role: "agency_admin" },
+      { full_name: "Liam Patel", role: "agency_staff" },
+    ],
+    ...overrides,
   };
 }
