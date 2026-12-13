@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -54,3 +56,11 @@ def test_s3_endpoint_override_only_locally() -> None:
             cognito_domain="https://auth.test",
             s3_endpoint_url="http://moto:5050",
         )
+
+
+def test_tests_do_not_read_a_developers_dotenv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text("PP_MEDIA_BUCKET=from-dotenv\n")
+    monkeypatch.chdir(tmp_path)
+    assert Settings().media_bucket == ""

@@ -18,6 +18,10 @@ from app.main import create_app
 from tests.fakes import FakeIdentityProvider, FakeMediaStore
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
+# Tests must not read a developer's git-ignored backend/.env (it holds real local or dev values).
+# Runtime still reads it: this only changes the class config inside the test process.
+Settings.model_config["env_file"] = None
+
 BACKEND = Path(__file__).resolve().parents[1]
 MIGRATOR_PASSWORD = "migrator_test"
 APP_USER_PASSWORD = "app_user_test"
