@@ -187,3 +187,29 @@ def test_existing_logical_ids_are_stable() -> None:
     t = build("http://localhost:5173")
     assert "Users0A0EEA89" in t.find_resources("AWS::Cognito::UserPool")
     assert "UsersWebA39D1A70" in t.find_resources("AWS::Cognito::UserPoolClient")
+
+
+def test_user_pool_has_deletion_protection_and_is_retained() -> None:
+    t = build()
+    t.has_resource_properties("AWS::Cognito::UserPool", {"DeletionProtection": "ACTIVE"})
+    t.has_resource("AWS::Cognito::UserPool", {"DeletionPolicy": "Retain", "UpdateReplacePolicy": "Retain"})
+
+
+def test_feature_plan_is_essentials_for_refresh_token_rotation() -> None:
+    # Refresh token rotation is an Essentials feature; Plus is deliberately not enabled.
+    build().has_resource_properties("AWS::Cognito::UserPool", {"UserPoolTier": "ESSENTIALS"})
+
+
+def test_refresh_token_rotation_enabled_on_every_client() -> None:
+    clients = _clients(build("http://localhost:5173"))
+    assert len(clients) == 2
+    for client in clients.values():
+        assert client["RefreshTokenRotation"] == {"Feature": "ENABLED", "RetryGracePeriodSeconds": 10}
+        # Rotation is incompatible with REFRESH_TOKEN_AUTH; the app refreshes via the token endpoint.
+        assert client["ExplicitAuthFlows"] == ["ALLOW_USER_SRP_AUTH"]
+
+
+def test_local_client_logical_id_is_stable() -> None:
+    assert "UsersLocalEAF7DFDB" in build("http://localhost:5173").find_resources(
+        "AWS::Cognito::UserPoolClient"
+    )

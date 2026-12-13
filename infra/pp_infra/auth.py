@@ -80,6 +80,11 @@ class AuthStack(cdk.Stack):
                     "You will be asked to choose a new password."
                 ),
             ),
+            # Essentials is the cheapest plan that supports refresh token rotation (Lite does not);
+            # Plus is not needed. Set explicitly so a CDK default change cannot silently alter it.
+            feature_plan=cognito.FeaturePlan.ESSENTIALS,
+            # Blocks DeleteUserPool (console, CLI and stack deletion) until switched off on purpose.
+            deletion_protection=True,
             removal_policy=cdk.RemovalPolicy.RETAIN,
         )
         domain = self.user_pool.add_domain(
@@ -88,7 +93,7 @@ class AuthStack(cdk.Stack):
         self.domain_url = domain.base_url()
 
         def add_client(client_id: str, suffix: str, base_urls: list[str]) -> cognito.UserPoolClient:
-            return self.user_pool.add_client(
+            client = self.user_pool.add_client(
                 client_id,
                 user_pool_client_name=f"{name}-{suffix}",
                 generate_secret=False,
@@ -114,6 +119,19 @@ class AuthStack(cdk.Stack):
                 prevent_user_existence_errors=True,
                 enable_token_revocation=True,
             )
+            # aws-cdk-lib has no RefreshTokenRotation property yet, so use the L1 escape hatch.
+            # Every refresh then returns a new refresh token and retires the old one. The 10 second
+            # grace period (allowed 0-60) lets the old token survive a retried request, such as a
+            # lost response, without leaving a stolen token usable for long.
+            cfn_client = client.node.default_child
+            assert isinstance(cfn_client, cognito.CfnUserPoolClient)
+            cfn_client.add_property_override(
+                "RefreshTokenRotation", {"Feature": "ENABLED", "RetryGracePeriodSeconds": 10}
+            )
+            # Rotation is incompatible with the REFRESH_TOKEN_AUTH flow that CDK adds by default.
+            # The backend refreshes through the OAuth token endpoint, which still works.
+            cfn_client.add_property_override("ExplicitAuthFlows", ["ALLOW_USER_SRP_AUTH"])
+            return client
 
         self.client = add_client("Web", "web", app_base_urls)
         # Dev only: a second client on the same pool for the laptop app (the deployed client keeps
