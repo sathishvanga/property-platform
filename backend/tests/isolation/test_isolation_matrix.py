@@ -348,6 +348,7 @@ async def _lettings_world(
 # (method, path template, json body, permission checked by the route)
 RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ("GET", "/api/v1/properties/{property}", None, "properties.view"),
+    ("GET", "/api/v1/properties/{property}/access", None, "properties.view"),
     ("PATCH", "/api/v1/properties/{property}", {"bedrooms": 3}, "properties.manage"),
     ("POST", "/api/v1/properties/{property}/archive", None, "properties.manage"),
     (
@@ -445,6 +446,9 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         "personal_data.erase",
     ),
 ]
+
+# Record routes answered only for a landlord of the property (agency roles get 404 too).
+LANDLORD_ONLY_ROUTES = {"/api/v1/properties/{property}/access"}
 
 # Collection routes: lists are checked by the list tests, creation by the creation test.
 LIST_ENDPOINTS: list[tuple[str, str, str]] = [
@@ -758,14 +762,18 @@ async def test_matrix_requests_work_in_the_callers_own_agency(
     admin_permissions = await _role_permissions(migrator_engine, "agency_admin")
     for method, path, body, permission in RECORD_ENDPOINTS:
         world = await _lettings_world(migrator_engine, agency)
-        if permission in admin_permissions:
+        if permission in admin_permissions and path not in LANDLORD_ONLY_ROUTES:
             h = await _caller(
                 mode, "agency_admin", client, cognito, idp, issuer, migrator_engine, agency
             )
-        else:  # only the record's own landlord or applicant holds this permission
-            role = {"properties.set_approval": "landlord", "applications.apply": "applicant"}[
-                permission
-            ]
+        else:  # only the record's own landlord or applicant may use this route
+            role = (
+                "landlord"
+                if path in LANDLORD_ONLY_ROUTES
+                else {"properties.set_approval": "landlord", "applications.apply": "applicant"}[
+                    permission
+                ]
+            )
             h = await _as_user(
                 mode, client, cognito, idp, issuer, migrator_engine, role, agency, world[role]
             )
