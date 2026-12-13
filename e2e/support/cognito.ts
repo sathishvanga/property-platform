@@ -41,7 +41,7 @@ export async function confirmSelfSignUp(email: string): Promise<void> {
 let lastTotp = "";
 
 /** A TOTP code that is valid for at least a few more seconds and differs from the previous one used. */
-async function freshTotp(secret: string): Promise<string> {
+export async function freshTotp(secret: string): Promise<string> {
   for (;;) {
     const remainingMs = authenticator.timeRemaining() * 1000;
     if (remainingMs < 3000) {
