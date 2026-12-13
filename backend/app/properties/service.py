@@ -97,7 +97,11 @@ async def _resolve_landlord(
         ctx.db, agency_id=ctx.agency_id, user_id=body.user_id
     )
     if status not in ("active", "pending"):
-        raise BadRequest("Choose a landlord who is a member of your agency")
+        raise BadRequest(
+            "Choose a landlord who has access to your properties"
+            if ctx.agency_kind == "self_managed"
+            else "Choose a landlord who is a member of your agency"
+        )
     return body.user_id, False
 
 

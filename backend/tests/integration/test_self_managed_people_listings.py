@@ -219,6 +219,15 @@ async def test_non_owners_see_the_public_label_not_the_workspace_name(
     assert await names(owner) == ("Olivia Owner flats", "owner_landlord")
     assert await names(co_owner) == ("Olivia Owner flats", "landlord")
 
+    for caller in (tenant, applicant):
+        current = await client.get("/api/v1/workspaces/current", headers=caller["headers"])
+        assert current.status_code == 200, current.text
+        assert current.json()["name"] == "Private landlord"
+        assert "Olivia" not in current.text
+    for caller in (owner, co_owner):
+        current = await client.get("/api/v1/workspaces/current", headers=caller["headers"])
+        assert current.json()["name"] == "Olivia Owner flats"
+
     seen = await client.get(f"/api/v1/tenancies/{tenancy}", headers=tenant["headers"])
     assert seen.status_code == 200, seen.text
     assert seen.json()["agency_name"] == "Private landlord"
