@@ -589,6 +589,7 @@ MARKETPLACE_EXEMPT = {
     ("GET", "/api/v1/public/marketplace/listings/{}"),
     ("GET", "/api/v1/public/marketplace/locations"),
     ("GET", "/api/v1/public/marketplace/areas"),
+    ("GET", "/api/v1/public/marketplace/sitemap"),
     ("POST", "/api/v1/public/marketplace/reports"),
 }
 # Platform operator routes: never an agency scope, public listing fields and report contents
