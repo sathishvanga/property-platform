@@ -32,6 +32,7 @@ from app.listings.schemas import (
     PublicPhoto,
 )
 from app.marketplace.rules import deposit_cap_message, england_deposit_cap
+from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
 
@@ -158,6 +159,7 @@ async def update_listing(ctx: Ctx, listing_id: UUID, body: ListingUpdate) -> Non
     ):
         raise Conflict("The property is let on that date. Choose a date when it is vacant.")
     await repo.update_listing(ctx.db, listing_id, values)
+    await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.update", listing_id, fields=sorted(values))
 
 
@@ -205,6 +207,7 @@ async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
     await repo.update_listing(
         ctx.db, listing_id, {"status": "published", "published_at": func.now()}
     )
+    await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.publish", listing_id, photos=len(ready))
 
 
@@ -218,6 +221,7 @@ async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
         listing_id,
         {"status": "closed", "closed_at": func.now(), "accepting_applications": False},
     )
+    await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.close", listing_id, previous_status=row.status)
     if row.status != "published":
         return []
@@ -298,6 +302,7 @@ async def complete_photo(
     await repo.set_photo_ready(ctx.db, photo_id, processed.width, processed.height)
     if row.status == "published":
         await _copy_public(media, row, photo_id)
+        await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.photo_add", listing_id, photo_id=str(photo_id))
     await delete_objects(media, [source])
     ready = repo.PhotoRow(
@@ -318,6 +323,7 @@ async def reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> N
     order = photo_ids + [p.id for p in photos if p.status == "rejected"]
     for position, pid in enumerate(order):
         await repo.set_photo_position(ctx.db, pid, position)
+    await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.update", listing_id, fields=["photo_order"])
 
 
@@ -334,6 +340,7 @@ async def delete_photo(ctx: Ctx, listing_id: UUID, photo_id: UUID) -> list[str]:
         if len(ready) <= 1:
             raise Conflict("A published listing needs at least one photo")
     await repo.delete_photo(ctx.db, photo_id)
+    await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.photo_remove", listing_id, photo_id=str(photo_id))
     keys = [upload_key(ctx.agency_id, photo_id)]
     keys += [private_key(ctx.agency_id, listing_id, photo_id, size) for size in SIZES]

@@ -11,6 +11,7 @@ from app.access.service import audit
 from app.auth.deps import Ctx, UserCtx
 from app.core.db import set_db_scope
 from app.core.errors import Conflict, NotFound
+from app.marketplace.sync import sync_agency_listings
 from app.workspaces import repository as repo
 from app.workspaces.schemas import WorkspaceOut
 
@@ -104,6 +105,8 @@ async def update_current_workspace(
     """`WorkspaceUpdate` guarantees at least one non-null field."""
     values = {k: v for k, v in (("name", name), ("public_label", public_label)) if v is not None}
     await repo.update_workspace(ctx.db, ctx.agency_id, values)
+    if "public_label" in values:  # the advertiser label of every marketplace listing
+        await sync_agency_listings(ctx.db, ctx.agency_id)
     await audit(
         ctx.db,
         agency_id=ctx.agency_id,

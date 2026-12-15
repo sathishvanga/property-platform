@@ -5,7 +5,9 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, AsyncSession
+
+from app.marketplace.sync import sync_marketplace_listing
 
 
 async def create_agency(
@@ -467,3 +469,76 @@ async def set_user_erased(engine: AsyncEngine, user_id: UUID) -> None:
             ),
             {"u": user_id},
         )
+
+
+# ---- Marketplace (sub-project 5a) ----
+# Test sectors use outward codes starting with Q (no real UK postcode area does), unique in the
+# test run, so tests sharing the session database never collide.
+_USED_SECTORS: set[str] = set()
+
+
+def new_sector() -> str:
+    """A fresh postcode sector such as "QB4X 3"."""
+    letters = "ABCDEFGHJKLMNPRSTUWXYZ"
+    while True:
+        outward = (
+            "Q" + secrets.choice(letters) + secrets.choice("0123456789") + secrets.choice(letters)
+        )
+        sector = f"{outward} {secrets.choice('0123456789')}"
+        if sector not in _USED_SECTORS:
+            _USED_SECTORS.add(sector)
+            return sector
+
+
+def postcode_in(sector: str, unit: str = "AA") -> str:
+    """A full postcode inside `sector`: ("QB4X 3", "AB") -> "QB4X 3AB"."""
+    return f"{sector}{unit}"
+
+
+async def create_postcode_sector(
+    engine: AsyncEngine,
+    sector: str,
+    *,
+    town: str,
+    lat: float = 53.8,
+    lng: float = -1.55,
+    postcodes: tuple[str, ...] = (),
+) -> None:
+    """A postcode sector (and optionally full postcodes in it at the sector centre)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO postcode_sectors (sector, district, town, lat, lng) "
+                "VALUES (:s, :d, :t, :lat, :lng) ON CONFLICT (sector) DO UPDATE "
+                "SET district = :d, town = :t, lat = :lat, lng = :lng"
+            ),
+            {"s": sector, "d": sector.split(" ")[0], "t": town, "lat": lat, "lng": lng},
+        )
+        for postcode in postcodes:
+            await conn.execute(
+                text(
+                    "INSERT INTO postcodes (postcode, sector, lat, lng) "
+                    "VALUES (:p, :s, :lat, :lng) ON CONFLICT (postcode) DO NOTHING"
+                ),
+                {"p": postcode, "s": sector, "lat": lat, "lng": lng},
+            )
+
+
+async def sync_listing(engine: AsyncEngine, agency_id: UUID, listing_id: UUID) -> None:
+    """Run the marketplace sync for a listing made by the factories (which bypass the API)."""
+    async with AsyncSession(engine) as db:
+        async with db.begin():
+            await db.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency_id)}
+            )
+            await sync_marketplace_listing(db, listing_id)
+
+
+async def marketplace_row(engine: AsyncEngine, listing_id: UUID) -> dict[str, Any] | None:
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text("SELECT * FROM marketplace_listings WHERE listing_id = :l"), {"l": listing_id}
+            )
+        ).one_or_none()
+    return dict(row._mapping) if row else None

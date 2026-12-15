@@ -13,6 +13,7 @@ from app.core.display import display_email, display_name
 from app.core.errors import BadRequest, Conflict, NotFound
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings import repository as listings_repo
+from app.marketplace.sync import sync_property_listings
 from app.properties import repository as repo
 from app.properties.repository import PropertyRow, occupancy_expr
 from app.properties.schemas import (
@@ -30,6 +31,10 @@ from app.properties.schemas import (
 __all__ = ["occupancy_expr", "get_property_for_update"]
 
 KIND = "property"
+# Property fields copied (or derived) into the public marketplace copy (spec 5.2).
+MARKETPLACE_FIELDS = frozenset(
+    {"postcode", "town", "property_type", "bedrooms", "bathrooms", "furnishing"}
+)
 
 
 async def _audit(ctx: Ctx, action: str, property_id: UUID, **metadata: object) -> None:
@@ -163,6 +168,8 @@ async def update_property(ctx: Ctx, property_id: UUID, body: PropertyUpdate) -> 
     if not values:
         return
     await repo.update_property(ctx.db, property_id, values)
+    if values.keys() & MARKETPLACE_FIELDS:
+        await sync_property_listings(ctx.db, property_id)
     await _audit(ctx, "property.update", property_id, fields=sorted(values))
 
 
@@ -174,6 +181,7 @@ async def archive_property(ctx: Ctx, property_id: UUID) -> None:
     if await listings_repo.has_published_listing(ctx.db, property_id):
         raise Conflict("Close the published listing before archiving")
     await repo.archive_property(ctx.db, property_id)
+    await sync_property_listings(ctx.db, property_id)
     await _audit(ctx, "property.archive", property_id)
 
 
