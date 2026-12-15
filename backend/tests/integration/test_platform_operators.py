@@ -73,6 +73,19 @@ async def test_grant_refuses_unknown_and_erased_people(migrator_engine: AsyncEng
         await grant_operator(migrator_engine, email=f"erased+{user}@invalid", granted_by="Owner")
 
 
+@pytest.mark.parametrize("granted_by", ["", "   ", "x" * 201])
+async def test_grant_refuses_a_blank_or_overlong_granted_by(
+    migrator_engine: AsyncEngine, granted_by: str
+) -> None:
+    email = f"ops-{uuid.uuid4().hex[:8]}@example.com"
+    await create_user(migrator_engine, email=email)
+    with pytest.raises(OperatorRefused, match="between 1 and 200 characters"):
+        await grant_operator(migrator_engine, email=email, granted_by=granted_by)
+    assert email not in {o["email"] for o in await list_operators(migrator_engine)}
+    # The limits themselves are accepted (surrounding spaces do not count).
+    await grant_operator(migrator_engine, email=email, granted_by=" " + "x" * 200 + " ")
+
+
 async def test_operator_commands_run_as_the_owner_and_print_json(
     settings: Settings,
     migrator_engine: AsyncEngine,

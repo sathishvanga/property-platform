@@ -107,7 +107,13 @@ async def _user_by_email(db: AsyncSession, email: str) -> tuple[UUID, datetime |
     return row[0], row[1]
 
 
+GRANTED_BY_MAX = 200  # the platform_operators.created_by check
+
+
 async def grant_operator(engine: AsyncEngine, *, email: str, granted_by: str) -> UUID:
+    by = granted_by.strip()
+    if not 1 <= len(by) <= GRANTED_BY_MAX:
+        raise OperatorRefused(f"--by must be between 1 and {GRANTED_BY_MAX} characters")
     async with AsyncSession(engine) as db:
         async with db.begin():
             user_id, erased_at = await _user_by_email(db, email)
@@ -115,9 +121,7 @@ async def grant_operator(engine: AsyncEngine, *, email: str, granted_by: str) ->
                 raise OperatorRefused("this person's data has been erased")
             if await is_operator(db, user_id):
                 raise OperatorRefused("this person is already a platform operator")
-            await db.execute(
-                insert(PlatformOperator).values(user_id=user_id, created_by=granted_by.strip())
-            )
+            await db.execute(insert(PlatformOperator).values(user_id=user_id, created_by=by))
             await audit(
                 db,
                 agency_id=None,
