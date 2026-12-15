@@ -106,10 +106,11 @@ TAG="$(git rev-parse HEAD)"    # REGISTRY and TAG are used again in 3d
   test -z "$(git status --porcelain)" || { echo "commit or stash your changes first" >&2; exit 1; }
   aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
   docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-api:$TAG" --push backend
-  aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG"
+  # --overwrite: the parameters exist after the first run (and after any Deploy dev).
+  aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG" --overwrite
   # The public marketplace site (repository pp-dev-public-site): same tag, its own parameter.
   docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-public-site:$TAG" --push public-site
-  aws ssm put-parameter --name /pp/dev/site-image-tag --type String --value "$TAG"
+  aws ssm put-parameter --name /pp/dev/site-image-tag --type String --value "$TAG" --overwrite
 )
 ```
 
@@ -615,9 +616,11 @@ The API service gains a service-discovery registration. Run `npx cdk diff PpApp-
 service (`Service`) is updated in place, not replaced; if CloudFormation would replace it, deploy in a quiet period.
 `Deploy dev` builds and pushes the site image and records `/pp/dev/site-image-tag` before `cdk deploy`.
 
-If this is the first deploy of the site, the `pp-dev-public-site` repository and the `/pp/dev/site-image-tag` parameter
-must exist before the `Deploy dev` workflow pushes the site image. Both are defined by the registry stack, so deploy
-`PpRegistry-dev` first (`npx cdk deploy PpRegistry-dev` from `infra/`; see 3a).
+If this is the first deploy of the site, the `pp-dev-public-site` repository must exist before the `Deploy dev` workflow
+pushes the site image. The registry stack defines it, so deploy `PpRegistry-dev` first (`npx cdk deploy PpRegistry-dev`
+from `infra/`; see 3a). The `/pp/dev/site-image-tag` parameter is not part of any stack: the `Deploy dev` workflow creates
+or updates it with `put-parameter --overwrite` after pushing the image (or the manual step in 3b does), and the app stack
+reads it at deploy time, so it must exist before `cdk deploy PpApp-dev`.
 
 Confirm the API setting `trusted_proxy_hops` (`PP_TRUSTED_PROXY_HOPS`) is 2 in AWS (CloudFront plus the load
 balancer). Otherwise the per-IP report limits and IP hashes see one shared address.
