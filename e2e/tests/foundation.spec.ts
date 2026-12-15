@@ -55,8 +55,8 @@ test.afterAll(async () => {
   }
 });
 
-test("agency admin logs in with MFA and sees the agency layout", async () => {
-  await logIn(admin, env.adminEmail, env.adminPassword, env.adminTotpSecret);
+test("agency admin logs in and sees the agency layout", async () => {
+  await logIn(admin, env.adminEmail, env.adminPassword);
   const nav = admin.getByRole("navigation", { name: "Main" });
   for (const item of ["Dashboard", "Properties", "Issues and complaints", "Team"]) {
     await expect(nav.getByRole("link", { name: item })).toBeVisible();

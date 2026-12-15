@@ -259,11 +259,8 @@ aws cognito-idp admin-create-user --user-pool-id "$(aws cloudformation describe-
 
 Then, in a browser (the web app must already be published, step 3f):
 
-1. Open `https://dev.<your domain>` and log in with the emailed temporary password; choose a new password.
-2. The agency admin role requires two-factor sign-in: complete the **TOTP setup** on first login (scan the QR code or
-   copy the secret key shown by the app's own MFA setup page). **Save the TOTP secret key in your password manager now.** It cannot be
-   shown again, and the E2E run needs it as `E2E_ADMIN_TOTP_SECRET`.
-3. Log in again with a code to confirm MFA works.
+1. Open `https://dev.<your domain>` and log in with the emailed temporary password; choose a new password. You land on
+   the agency dashboard. Save the new password in your password manager: the E2E run needs it as `E2E_ADMIN_PASSWORD`.
 
 ## 5. Connect GitHub
 
@@ -333,15 +330,14 @@ Then, in a browser (the web app must already be published, step 3f):
 
 The Playwright project lives in `e2e/` in this repository. It is not part of CI. It has three suites, run in file order:
 
-- `tests/foundation.spec.ts`: admin login with MFA, invites, role switching and removal.
+- `tests/foundation.spec.ts`: admin login, invites, role switching and removal.
 - `tests/lettings.spec.ts`: the applicant-to-tenant journey. The admin adds a property (inviting a landlord), creates a
   listing with a generated photo and publishes it, and checks the photo is served through `/media/`; an applicant signs up
   through the Cognito page from the apply link and applies; the admin records Right to Rent, approves, and activates the
   tenancy; the applicant, now a tenant, sees **My tenancy**. It then ends the tenancy and archives the property.
 - `tests/self-managed.spec.ts`: a self-managing landlord. A new user signs up through the Cognito page, chooses
-  **Manage my own properties**, keeps the defaults (`My properties`, `Private landlord`), creates the workspace and is sent
-  to two-factor setup; the suite reads the secret from the page, turns TOTP on and logs in again with a code. The owner then
-  adds a property (no landlord or approval step), publishes a listing with a generated photo, checks the public listing shows
+  **Manage my own properties**, keeps the defaults (`My properties`, `Private landlord`), creates the workspace and lands
+  on the owner dashboard. The owner then adds a property (no landlord or approval step), publishes a listing with a generated photo, checks the public listing shows
   `Private landlord` and not the owner, closes the listing and archives the property.
 
 All three **create real Cognito users and send real email** to `E2E_INBOX` (invitations, and Cognito's sign-up code for the
@@ -355,7 +351,6 @@ to manage those test users, so the session needs these actions on the dev user p
 export E2E_BASE_URL="https://dev.$PP_DOMAIN_NAME"
 export E2E_ADMIN_EMAIL=you@example.com              # the seeded admin
 read -rs E2E_ADMIN_PASSWORD; export E2E_ADMIN_PASSWORD         # admin permanent password (no echo)
-read -rs E2E_ADMIN_TOTP_SECRET; export E2E_ADMIN_TOTP_SECRET   # TOTP secret saved in step 4 (no echo)
 export E2E_INBOX=you@example.com
 export E2E_USER_POOL_ID="$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
   --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)"
@@ -366,9 +361,7 @@ npx playwright install chromium     # Playwright 1.66 needs its own Chromium dow
 npm run test:headed                 # or: npm test; one suite only: npx playwright test tests/lettings.spec.ts
 ```
 
-The first two suites sign the admin in with a TOTP code, and Cognito refuses a code that was already used. If the second
-suite's admin sign-in fails at the code step, wait 30 seconds and run that suite on its own. The self-managed suite does not
-sign the admin in; it enrols a new TOTP secret for its own user, so it needs no extra variables.
+The self-managed suite does not sign the admin in, so it needs no admin variables.
 
 Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes its memberships in its
 last test; the lettings suite ends its tenancy (reason "Created in error"), which removes the tenant membership, and then
@@ -577,12 +570,9 @@ sign-up (10.5) is already on.
 - A signed-in user with no workspace of their own can choose **Manage my own properties** (on the "Welcome to Property Platform"
   screen, or in **Profile**, **Settings**). They confirm a workspace name (default `My properties`) and the name shown on
   listings (default `Private landlord`). Each person can own one workspace; a second attempt is refused with 409 `workspace-exists`.
-- The owner's role is **Owner** (`owner_landlord`). It must use two-factor sign-in, like agency admins and staff, because
-  owners record Right to Rent results and incomes and can erase personal data. If the user has not enrolled an
-  authenticator app yet, creating the workspace sends them straight to two-factor setup, and they log in again afterwards.
-- Switching into the owner role needs TOTP to be enrolled already (it asks for no code at that moment); cookie and bearer
-  sessions alike. A session that a switch made MFA-restricted stays restricted, even if the user switches back to a
-  non-elevated membership, until TOTP is enrolled or the user signs out.
+- The owner's role is **Owner** (`owner_landlord`). Creating the workspace switches the user into it straight away and
+  opens the owner dashboard. Like agency admins and staff, the role is only ever granted deliberately (by creating a
+  workspace, or for agency roles by an invite), never as a side effect of another action.
 - Owners see Dashboard, Properties, Listings, Applications, Tenancies, People (coming soon) and Profile. There is no Team
   page: a co-owner is invited from a property's **Landlords** card (**Invite co-owner**, by name and email) and gets the
   landlord role for that property. Invitations use Cognito's email quota (10.5).
@@ -602,10 +592,6 @@ is audited as `property.access_view`.
 ### 11.3 Support notes
 
 - **Audit actions:** `workspace.create`, `workspace.update` and `property.access_view` (ids only in metadata).
-- **Lost authenticator (owner):** the same as for agency admins. Operator only: switch off the user's TOTP preference so the
-  next sign-in starts setup again:
-  `aws cognito-idp admin-set-user-mfa-preference --user-pool-id <id> --username <email> --software-token-mfa-settings Enabled=false,PreferredMfa=false`.
-  Confirm the person's identity through a channel you already trust before doing this.
 - **Erasing an owner** is refused only while their workspace has any property, archived or not. The person page says "They
   manage their own properties. Archive or hand over the properties first." With no property left, the owner can be erased. Closing or deleting a workspace, and moving a
   property to an agency, are not built yet (sub-project 10); leave such workspaces in place.

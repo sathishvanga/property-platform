@@ -138,7 +138,7 @@ test.afterAll(async () => {
 });
 
 test("admin adds a vacant property, inviting its landlord and delegating decisions", async () => {
-  await logIn(admin, env.adminEmail, env.adminPassword, env.adminTotpSecret);
+  await logIn(admin, env.adminEmail, env.adminPassword);
   await admin.goto("/properties/new");
   await expect(admin.getByRole("heading", { level: 1, name: UI.addPropertyHeading })).toBeVisible();
   await admin.getByLabel(UI.addressLine1).fill(street);

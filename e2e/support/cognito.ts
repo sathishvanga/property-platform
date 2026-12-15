@@ -6,7 +6,6 @@ import {
   CognitoIdentityProviderClient,
 } from "@aws-sdk/client-cognito-identity-provider";
 import { expect, type Page } from "@playwright/test";
-import { authenticator } from "otplib";
 import { env } from "./env";
 
 const client = new CognitoIdentityProviderClient({ region: "eu-west-2" });
@@ -38,25 +37,6 @@ export async function confirmSelfSignUp(email: string): Promise<void> {
   }));
 }
 
-let lastTotp = "";
-
-/** A TOTP code that is valid for at least a few more seconds and differs from the previous one used. */
-export async function freshTotp(secret: string): Promise<string> {
-  for (;;) {
-    const remainingMs = authenticator.timeRemaining() * 1000;
-    if (remainingMs < 3000) {
-      await new Promise((r) => setTimeout(r, remainingMs + 500));
-      continue;
-    }
-    const code = authenticator.generate(secret);
-    if (code !== lastTotp) {
-      lastTotp = code;
-      return code;
-    }
-    await new Promise((r) => setTimeout(r, remainingMs + 500));
-  }
-}
-
 function isAppRoot(url: URL): boolean {
   return url.origin === new URL(env.baseUrl).origin;
 }
@@ -67,16 +47,10 @@ function isAppRoot(url: URL): boolean {
  * The classic UI renders the sign-in form twice (desktop and mobile); `:visible` picks the shown one.
  * These selectors can only be confirmed on the first real run.
  */
-export async function logIn(page: Page, email: string, password: string, totpSecret?: string): Promise<void> {
+export async function logIn(page: Page, email: string, password: string): Promise<void> {
   await page.goto("/");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await signInOnHostedUi(page, email, password);
-  if (totpSecret) {
-    const code = page.locator('input[name="totpCode"]:visible, input#totpCode:visible').first();
-    await code.waitFor();
-    await code.fill(await freshTotp(totpSecret));
-    await page.locator('button[type="submit"]:visible, input[type="submit"]:visible').first().click();
-  }
   await page.waitForURL(isAppRoot);
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
 }
@@ -89,7 +63,7 @@ export async function logOut(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Log in", exact: true })).toBeVisible();
 }
 
-/** Fill the Cognito hosted UI sign-in form the page has been redirected to (no MFA step). */
+/** Fill the Cognito hosted UI sign-in form the page has been redirected to. */
 export async function signInOnHostedUi(page: Page, email: string, password: string): Promise<void> {
   await page.waitForURL(/amazoncognito\.com/);
   await page.locator('input[name="username"]:visible').fill(email);

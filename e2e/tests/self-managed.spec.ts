@@ -2,8 +2,6 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   confirmSelfSignUp,
   deleteCognitoUser,
-  freshTotp,
-  logIn,
   signInOnHostedUi,
   signUpOnHostedUi,
   TEST_PASSWORD,
@@ -23,11 +21,6 @@ const UI = {
   workspaceName: "Workspace name",
   publicLabel: "Name shown on listings",
   createWorkspace: "Create workspace",
-  // Foundation MFA setup
-  mfaHeading: "Set up two-factor sign-in",
-  mfaCode: "6-digit code",
-  turnOn: "Turn on",
-  logInAgain: "Log in again",
   // F3 property form (S-F2 hides the landlord and approval controls)
   addPropertyHeading: "Add property",
   addressLine1: "Address line 1",
@@ -71,7 +64,6 @@ const headline = `E2E owner flat ${run}`;
 const owner = testEmail("owner");
 
 let page: Page;
-let totpSecret = "";
 let propertyPath = "";
 
 function isoInDays(days: number): string {
@@ -96,7 +88,7 @@ test.afterAll(async () => {
   }
 });
 
-test("a new user signs up, starts a workspace and sets up two-factor sign-in", async () => {
+test("a new user signs up, starts a workspace and lands on the owner home", async () => {
   await page.goto("/");
   await page.getByRole("button", { name: "Log in", exact: true }).click();
   await signUpOnHostedUi(page, owner, TEST_PASSWORD);
@@ -115,18 +107,7 @@ test("a new user signs up, starts a workspace and sets up two-factor sign-in", a
   await page.getByRole("button", { name: UI.createWorkspace }).click();
   expect((await created).status()).toBe(201);
 
-  // owner_landlord needs TOTP: the switch yields the MFA setup session (clarification 3).
-  await expect(page.getByRole("heading", { name: UI.mfaHeading })).toBeVisible();
-  const secret = page.locator("code").first();
-  await expect(secret).toHaveText(/^[A-Z2-7]{16,}$/);
-  totpSecret = (await secret.textContent())!.trim();
-  await page.getByLabel(UI.mfaCode).fill(await freshTotp(totpSecret));
-  await page.getByRole("button", { name: UI.turnOn }).click();
-  await expect(page.getByRole("button", { name: UI.logInAgain })).toBeVisible();
-
-  // Drop the hosted UI's own session cookie so Cognito shows the form and asks for the new TOTP code.
-  await page.context().clearCookies();
-  await logIn(page, owner, TEST_PASSWORD, totpSecret);
+  // The switch into the new workspace gives a full session straight away: no extra sign-in step.
   const nav = page.getByRole("navigation", { name: "Main" });
   for (const label of ["Dashboard", "Properties", "Listings", "Applications", "Tenancies", "People", "Profile"]) {
     await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();

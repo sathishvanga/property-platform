@@ -42,8 +42,8 @@ services:
       PP_S3_ENDPOINT_URL: http://moto:5050
       PP_MEDIA_BUCKET: pp-local-media
       PP_MEDIA_PUBLIC_BASE_URL: http://moto:5050/pp-local-media/public
-      # The dev Cognito pool is real AWS: the API's admin calls (MFA checks, invites,
-      # disabling users) need the operator's exported credentials, as migrate does.
+      # The dev Cognito pool is real AWS: the API's admin calls (invites, disabling
+      # users) need the operator's exported credentials, as migrate does.
       AWS_ACCESS_KEY_ID:
       AWS_SECRET_ACCESS_KEY:
       AWS_SESSION_TOKEN:

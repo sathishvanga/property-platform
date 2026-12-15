@@ -8,7 +8,6 @@ export const env = {
   baseUrl: need("E2E_BASE_URL").replace(/\/+$/, ""),
   adminEmail: need("E2E_ADMIN_EMAIL"),
   adminPassword: need("E2E_ADMIN_PASSWORD"),
-  adminTotpSecret: need("E2E_ADMIN_TOTP_SECRET"),
   inbox: need("E2E_INBOX"),
   userPoolId: need("E2E_USER_POOL_ID"),
 };
