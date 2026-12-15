@@ -468,15 +468,17 @@ async def test_apply_fills_a_blank_account_name_from_the_lead_name(
     assert await _user_full_name(migrator_engine, sub) == "Amelia Grant"
 
 
-async def test_apply_keeps_an_existing_account_name(
+async def test_apply_updates_the_account_name_to_the_typed_lead_name(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
+    """The applicant names themselves: the tenancy and later screens show the corrected name,
+    not the account's old one (live test: form "Alex Morgan", tenancy "E2E applicant")."""
     world = await _published(migrator_engine)
     who = await _applicant(client, cognito)
     lead = {"full_name": "Typed Differently", "employment_status": "employed"}
     r = await client.post(f"/api/v1/apply/{world['slug']}", headers=who["h"], json=_form(lead=lead))
     assert r.status_code == 201, r.text
-    assert await _user_full_name(migrator_engine, who["sub"]) == "Amelia Grant"
+    assert await _user_full_name(migrator_engine, who["sub"]) == "Typed Differently"
 
 
 async def test_apply_refuses_a_user_erased_after_authentication(

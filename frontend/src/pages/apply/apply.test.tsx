@@ -82,6 +82,8 @@ test("a new user applies, then opens My applications", async () => {
 
   const name = await screen.findByLabelText("Your full name");
   expect(name).toHaveValue("Emma Carter");
+  // Changing it renames the account, so the tenancy shows the same name: say so.
+  expect(name).toHaveAccessibleDescription("This is also the name on your account.");
   fireEvent.change(screen.getByLabelText("Move-in date"), { target: { value: "2020-01-01" } });
   await userEvent.click(screen.getByLabelText("I have pets"));
   await userEvent.click(screen.getByRole("button", { name: "Add a joint applicant" }));
@@ -123,7 +125,7 @@ test("a new user applies, then opens My applications", async () => {
   await userEvent.click(screen.getByRole("button", { name: "View my applications" }));
   expect(await screen.findByRole("heading", { level: 1, name: "My applications" })).toBeInTheDocument();
   expect(switchedTo).toEqual({ membership_id: "m-app" });
-  expect(await screen.findByText("Submitted")).toBeInTheDocument();
+  expect(await screen.findByText("Awaiting review")).toBeInTheDocument();
 });
 
 test.each([

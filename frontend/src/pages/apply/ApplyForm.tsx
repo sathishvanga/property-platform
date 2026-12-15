@@ -166,7 +166,7 @@ export function ApplyForm({ slug, onSubmitted }: { slug: string; onSubmitted: ()
 
       <Card title="About you">
         <div className="grid gap-3 md:grid-cols-2">
-          <TextField label="Your full name" name="lead.full_name" value={values.lead.fullName} onChange={(fullName) => patchLead({ fullName })} error={errors["lead.full_name"]} maxLength={200} autoComplete="name" required />
+          <TextField label="Your full name" name="lead.full_name" value={values.lead.fullName} onChange={(fullName) => patchLead({ fullName })} error={errors["lead.full_name"]} hint="This is also the name on your account." maxLength={200} autoComplete="name" required />
           <SelectField label="Your employment status" name="lead.employment_status" value={values.lead.employment} onChange={(employment) => patchLead({ employment })} options={EMPLOYMENT_OPTIONS} error={errors["lead.employment_status"]} />
           <TextField label="Your annual income (£, optional)" name="lead.annual_income_pence" value={values.lead.income} onChange={(income) => patchLead({ income })} error={errors["lead.annual_income_pence"]} inputMode="decimal" maxLength={13} />
         </div>

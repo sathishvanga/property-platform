@@ -188,11 +188,12 @@ async def get_user_for_apply(db: AsyncSession, user_id: UUID) -> ApplyUserRow | 
     return ApplyUserRow(str(row[0]), row[1], row[2]) if row else None
 
 
-async def fill_blank_user_name(db: AsyncSession, user_id: UUID, full_name: str) -> None:
-    """Self sign-up collects no name: use the lead's typed name, only when the account has none."""
+async def set_user_name(db: AsyncSession, user_id: UUID, full_name: str) -> None:
+    """The lead names themselves on the form: their account takes that name, so the tenancy and
+    every later screen match what they typed. Self sign-up collects no name; this fills it too."""
     await db.execute(
         update(User)
-        .where(User.id == user_id, func.btrim(User.full_name) == "")
+        .where(User.id == user_id, User.full_name != full_name)
         .values(full_name=full_name)
     )
 

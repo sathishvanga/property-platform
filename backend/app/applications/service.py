@@ -162,8 +162,7 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     await grant_membership(
         db, agency_id=agency_id, user_id=user.user_id, role_key="applicant", invited_by=None
     )
-    if account.full_name.strip() == "":
-        await repo.fill_blank_user_name(db, user.user_id, body.lead.full_name)
+    await repo.set_user_name(db, user.user_id, body.lead.full_name)
     application_id = await repo.insert_application(
         db,
         {
