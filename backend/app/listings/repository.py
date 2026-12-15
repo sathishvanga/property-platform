@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Agency
 from app.listings.models import Listing, ListingPhoto
+from app.marketplace.models import ListingModeration
 from app.properties.address import property_address_expr
 from app.properties.models import Property
 from app.tenancies.models import Tenancy
@@ -191,6 +192,23 @@ async def list_photos(db: AsyncSession, listing_ids: list[UUID]) -> list[PhotoRo
         .order_by(ListingPhoto.listing_id, ListingPhoto.position, ListingPhoto.created_at)
     )
     return [PhotoRow(*r) for r in await db.execute(stmt)]
+
+
+async def open_moderations(
+    db: AsyncSession, listing_ids: list[UUID]
+) -> dict[UUID, tuple[str, datetime]]:
+    """Open take-downs of these listings: listing id -> (reason, hidden at)."""
+    if not listing_ids:
+        return {}
+    rows = await db.execute(
+        select(
+            ListingModeration.listing_id, ListingModeration.reason, ListingModeration.hidden_at
+        ).where(
+            ListingModeration.listing_id.in_(listing_ids),
+            ListingModeration.restored_at.is_(None),
+        )
+    )
+    return {r[0]: (r[1], r[2]) for r in rows}
 
 
 async def get_photo(

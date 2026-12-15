@@ -1,8 +1,10 @@
 """The platform operator role (spec 7.2): commands, sign-in, idle timeout, refusals."""
 
 import argparse
+import hashlib
 import json
 import uuid
+from dataclasses import asdict
 from typing import Any
 
 import pytest
@@ -20,10 +22,10 @@ from app.marketplace.operators import (
     list_operators,
     revoke_operator,
 )
-from tests.auth_helpers import login_as, login_with_role, me
+from tests.auth_helpers import bearer_for_role, login_as, login_with_role, me
 from tests.factories import create_user, make_operator, set_user_erased
 from tests.fakes import FakeIdentityProvider
-from tests.oidc_fakes import FakeCognito
+from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
 OPERATOR_PERMISSIONS = [
@@ -112,6 +114,7 @@ async def test_operator_without_membership_signs_in_with_operator_permissions(
     assert sid is not None
     data = await store.get(sid)
     assert data is not None and data.idle_seconds == 1800
+    assert (await client.get("/api/v1/operator/reports")).status_code == 200
 
 
 async def test_other_people_have_no_operator_permissions_and_keep_the_default_timeout(
@@ -125,3 +128,80 @@ async def test_other_people_have_no_operator_permissions_and_keep_the_default_ti
     assert (await me(client))["operator_permissions"] == []
     data = await app.state.session_store.get(client.cookies.get("session"))
     assert data is not None and data.idle_seconds is None
+
+
+async def _idle_for(store: SessionStore, sid: str, seconds: int) -> None:
+    """Pretend the session's last request was `seconds` ago."""
+    data = await store.get(sid)
+    assert data is not None
+    data.last_seen -= seconds
+    key = "sess:" + hashlib.sha256(sid.encode()).hexdigest()
+    await store._redis.set(key, json.dumps(asdict(data)))  # noqa: SLF001
+
+
+async def test_an_operator_session_ends_after_thirty_idle_minutes(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine, app: FastAPI
+) -> None:
+    await _sign_in_operator(client, cognito, migrator_engine)
+    store: SessionStore = app.state.session_store
+    sid = client.cookies.get("session")
+    assert sid is not None
+    await _idle_for(store, sid, 29 * 60)
+    assert (await client.get("/api/v1/operator/reports")).status_code == 200  # slides on
+    await _idle_for(store, sid, 31 * 60)
+    assert (await client.get("/api/v1/operator/reports")).status_code == 401
+
+
+async def test_a_member_made_operator_mid_session_gets_the_cap_on_first_operator_request(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    app: FastAPI,
+) -> None:
+    admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    await make_operator(migrator_engine, admin["user"])
+    sid = client.cookies.get("session")
+    assert (await app.state.session_store.get(sid)).idle_seconds is None
+    assert (await client.get("/api/v1/operator/reports")).status_code == 200
+    assert (await app.state.session_store.get(sid)).idle_seconds == 1800
+    # Still a member: agency routes keep working in the same session.
+    assert (await client.get("/api/v1/properties")).status_code == 200
+
+
+@pytest.mark.parametrize("mode", ["cookie", "bearer"])
+async def test_operator_routes_refuse_non_operators_and_audit_it(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    if mode == "cookie":
+        caller = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+        h = {"X-CSRF-Token": caller["csrf"]}
+    else:
+        caller = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+        h = caller["headers"]
+    r = await client.get("/api/v1/operator/reports", headers=h)
+    assert (r.status_code, r.json()["type"]) == (403, "forbidden")
+    async with migrator_engine.connect() as conn:
+        denied = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM audit_log WHERE agency_id IS NULL AND actor_user_id = :u "
+                    "AND action = 'permission.marketplace.reports.view' AND outcome = 'denied'"
+                ),
+                {"u": caller["user"]},
+            )
+        ).scalar_one()
+    assert denied == 1
+
+
+async def test_operator_writes_need_the_csrf_token(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    await _sign_in_operator(client, cognito, migrator_engine)
+    r = await client.post("/api/v1/operator/listings/abcdefABCDEF/dismiss")
+    assert (r.status_code, r.json()["type"]) == (403, "csrf-failed")

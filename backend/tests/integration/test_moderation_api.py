@@ -1,0 +1,345 @@
+"""Operator actions (spec 7.3, 7.4, 7.5): queue, lookup, take down, restore, dismiss."""
+
+import uuid
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.marketplace.schemas import OperatorListingOut
+from tests.auth_helpers import bearer_for_role, login_as, me
+from tests.factories import (
+    create_agency,
+    create_application,
+    create_listing,
+    create_listing_photo,
+    create_membership,
+    create_property,
+    create_user,
+    make_operator,
+    marketplace_row,
+    random_slug,
+    sync_listing,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito, FakeIssuer
+
+pytestmark = pytest.mark.integration
+OP = "/api/v1/operator"
+PUBLIC = "/api/v1/public/marketplace"
+APPLY_BODY = {
+    "move_in_date": (date.today() + timedelta(days=30)).isoformat(),
+    "lead": {"full_name": "Amelia Grant", "employment_status": "employed"},
+}
+OPERATOR_FIELDS = {
+    "slug",
+    "headline",
+    "description",
+    "area_label",
+    "town",
+    "postcode_district",
+    "property_type",
+    "bedrooms",
+    "bathrooms",
+    "furnishing",
+    "rent_pence",
+    "rent_frequency",
+    "rent_pcm_pence",
+    "deposit_pence",
+    "available_from",
+    "accepting_applications",
+    "published_at",
+    "advertiser_label",
+    "photos",
+    "apply_path",
+    "hidden_at",
+    "hidden_reason",
+}
+
+
+def test_operators_see_public_listing_fields_only() -> None:
+    assert set(OperatorListingOut.model_fields) == OPERATOR_FIELDS
+
+
+async def _live(engine: AsyncEngine, headline: str | None = None) -> dict[str, Any]:
+    agency = await create_agency(engine)
+    slug = random_slug()
+    listing = await create_listing(
+        engine,
+        agency,
+        await create_property(engine, agency),
+        status="published",
+        slug=slug,
+        headline=headline or f"Flat {uuid.uuid4().hex[:8]}",
+    )
+    await create_listing_photo(engine, agency, listing)
+    await sync_listing(engine, agency, listing)
+    return {"agency": agency, "listing": listing, "slug": slug}
+
+
+async def _report(client: AsyncClient, slug: str, reason: str, ip: str) -> None:
+    r = await client.post(
+        f"{PUBLIC}/reports",
+        json={"slug": slug, "reason": reason, "note": f"note from {ip}"},
+        headers={"X-Forwarded-For": ip},
+    )
+    assert r.status_code == 202, r.text
+
+
+@pytest.fixture
+async def operator(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> dict[str, Any]:
+    sub, email = f"sub-{uuid.uuid4()}", f"ops-{uuid.uuid4().hex[:8]}@example.com"
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await make_operator(migrator_engine, user)
+    await login_as(client, cognito, sub=sub, email=email)
+    return {"user": user, "h": {"X-CSRF-Token": (await me(client))["csrf_token"]}}
+
+
+async def _audit(engine: AsyncEngine, listing: UUID) -> list[tuple[str, Any, UUID]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT action, metadata, actor_user_id FROM audit_log WHERE agency_id IS NULL "
+                "AND target_type = 'listing' AND target_id = :t ORDER BY id"
+            ),
+            {"t": str(listing)},
+        )
+        return [(r[0], r[1], r[2]) for r in rows]
+
+
+async def test_reports_queue_groups_open_reports_by_listing(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    older, newer = await _live(migrator_engine), await _live(migrator_engine)
+    # Reports arrive through the public route (the test client has no proxy hops, so
+    # "X-Forwarded-For" is ignored and every report comes from the same address).
+    await _report(client, older["slug"], "scam", "a")
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO listing_reports (listing_id, listing_slug, reason, created_at) "
+                "VALUES (:l, :s, 'scam', now() - interval '2 hours'), "
+                "(:l, :s, 'misleading', now() - interval '1 hour')"
+            ),
+            {"l": older["listing"], "s": older["slug"]},
+        )
+    await _report(client, newer["slug"], "offensive", "b")
+    r = await client.get(f"{OP}/reports")
+    assert r.status_code == 200, r.text
+    groups = {g["slug"]: g for g in r.json()["items"]}
+    assert groups[older["slug"]]["reasons"] == {"misleading": 1, "scam": 2}
+    assert groups[older["slug"]]["open_reports"] == 3
+    assert groups[older["slug"]]["on_marketplace"] is True
+    assert groups[older["slug"]]["hidden"] is False
+    assert groups[newer["slug"]]["reasons"] == {"offensive": 1}
+    order = [g["slug"] for g in r.json()["items"]]
+    assert order.index(newer["slug"]) < order.index(older["slug"])  # newest report first
+
+
+async def test_report_detail_shows_the_listing_and_every_open_report(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    live = await _live(migrator_engine)
+    await _report(client, live["slug"], "scam", "c")
+    r = await client.get(f"{OP}/listings/{live['slug']}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert set(body["listing"]) == OPERATOR_FIELDS
+    assert body["moderation"] is None
+    (report,) = body["open_reports"]
+    assert (report["reason"], report["note"], report["contact_email"]) == (
+        "scam",
+        "note from c",
+        None,
+    )
+    assert (await client.get(f"{OP}/listings/{random_slug()}")).status_code == 404
+
+
+async def test_take_down_hides_everywhere_and_refuses_new_applications(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    operator: dict[str, Any],
+) -> None:
+    live = await _live(migrator_engine)
+    slug, listing, agency = live["slug"], live["listing"], live["agency"]
+    applicant = await create_user(migrator_engine)
+    await create_membership(migrator_engine, agency, applicant, "applicant")
+    application = await create_application(migrator_engine, agency, listing, applicant)
+    await _report(client, slug, "scam", "d")
+    h = operator["h"]
+
+    r = await client.post(
+        f"{OP}/listings/{slug}/take-down", headers=h, json={"reason": "scam", "note": "Fake"}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["listing"]["hidden_reason"] == "scam" and r.json()["open_reports"] == []
+    assert r.json()["moderation"]["note"] == "Fake"
+    row = await marketplace_row(migrator_engine, listing)
+    assert row is not None and row["hidden_reason"] == "scam" and row["hidden_at"] is not None
+    # Out of search at once, the public page 410, the apply link and old payload refused.
+    assert (await client.get(f"{PUBLIC}/listings/{slug}")).status_code == 410
+    found = (await client.get(f"{PUBLIC}/search", params={"location": "London"})).json()
+    assert slug not in {i["slug"] for i in found["items"]}
+    assert (await client.get(f"/api/v1/public/listings/{slug}")).status_code == 404
+    someone = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+    client.cookies.clear()
+    bearer = {"Authorization": someone["headers"]["Authorization"]}
+    applied = await client.post(f"/api/v1/apply/{slug}", json=APPLY_BODY, headers=bearer)
+    assert applied.status_code == 404  # the same answer as a closed listing
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(
+                text(
+                    "SELECT a.status, r.resolution FROM applications a, listing_reports r "
+                    "WHERE a.id = :a AND r.listing_id = :l"
+                ),
+                {"a": application, "l": listing},
+            )
+        ).one()
+    assert tuple(status) == ("submitted", "taken_down")  # existing application untouched
+    assert await _audit(migrator_engine, listing) == [
+        ("marketplace.take_down", {"reason": "scam"}, operator["user"])
+    ]
+
+
+async def test_take_down_restore_and_dismiss_refusals(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    live = await _live(migrator_engine)
+    slug, h = live["slug"], operator["h"]
+    body = {"reason": "misleading", "note": "Wrong rent"}
+
+    async def post(path: str, json: Any = None) -> tuple[int, str | None]:
+        r = await client.post(f"{OP}/listings/{path}", headers=h, json=json)
+        return r.status_code, r.json().get("detail")
+
+    assert await post(f"{random_slug()}/take-down", body) == (
+        404,
+        "This listing is not on the marketplace",
+    )
+    assert await post(f"{slug}/restore", {"note": "x"}) == (409, "This listing is not taken down")
+    assert await post(f"{slug}/dismiss") == (409, "There are no open reports for this listing")
+    assert (await post(f"{slug}/take-down", body))[0] == 200
+    assert await post(f"{slug}/take-down", body) == (409, "This listing is already taken down")
+    for bad in (
+        {"reason": "misleading"},
+        {"reason": "nope", "note": "x"},
+        {"reason": "scam", "note": ""},
+    ):
+        assert (await post(f"{slug}/take-down", bad))[0] == 422
+    assert (await post(f"{slug}/restore", {}))[0] == 422
+
+
+async def test_restore_returns_a_published_listing_to_search(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    live = await _live(migrator_engine)
+    slug, listing, h = live["slug"], live["listing"], operator["h"]
+    await client.post(
+        f"{OP}/listings/{slug}/take-down", headers=h, json={"reason": "other", "note": "Check"}
+    )
+    r = await client.post(f"{OP}/listings/{slug}/restore", headers=h, json={"note": "Checked"})
+    assert r.status_code == 200, r.text
+    assert r.json()["moderation"] is None and r.json()["listing"]["hidden_at"] is None
+    assert (await client.get(f"{PUBLIC}/listings/{slug}")).status_code == 200
+    assert (await client.get(f"/api/v1/public/listings/{slug}")).status_code == 200
+    async with migrator_engine.connect() as conn:
+        kept = (
+            await conn.execute(
+                text(
+                    "SELECT note, restore_note, restored_by FROM listing_moderation "
+                    "WHERE listing_id = :l"
+                ),
+                {"l": listing},
+            )
+        ).one()
+    assert tuple(kept) == ("Check", "Checked", operator["user"])  # kept for review
+    assert [a for a, _, _ in await _audit(migrator_engine, listing)] == [
+        "marketplace.take_down",
+        "marketplace.restore",
+    ]
+    restored = (await _audit(migrator_engine, listing))[-1]
+    assert restored[1] in (None, {})  # notes are never audited
+
+
+async def test_dismiss_resolves_reports_and_leaves_the_listing(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    live = await _live(migrator_engine)
+    await _report(client, live["slug"], "already_let", "e")
+    r = await client.post(f"{OP}/listings/{live['slug']}/dismiss", headers=operator["h"])
+    assert r.status_code == 200, r.text
+    assert r.json()["open_reports"] == [] and r.json()["listing"]["hidden_at"] is None
+    async with migrator_engine.connect() as conn:
+        resolution = (
+            await conn.execute(
+                text("SELECT resolution FROM listing_reports WHERE listing_id = :l"),
+                {"l": live["listing"]},
+            )
+        ).scalar_one()
+    assert resolution == "dismissed"
+    audited = await _audit(migrator_engine, live["listing"])
+    assert [a for a, _, _ in audited] == ["marketplace.dismiss"]
+    queue = (await client.get(f"{OP}/reports")).json()["items"]
+    assert live["slug"] not in {g["slug"] for g in queue}
+
+
+async def test_lookup_finds_published_and_hidden_listings(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    marker = uuid.uuid4().hex[:10]
+    shown = await _live(migrator_engine, headline=f"Sunny flat {marker}")
+    hidden = await _live(migrator_engine, headline=f"Dark flat {marker}")
+    await client.post(
+        f"{OP}/listings/{hidden['slug']}/take-down",
+        headers=operator["h"],
+        json={"reason": "offensive", "note": "Photos"},
+    )
+    r = await client.get(f"{OP}/listings", params={"q": marker})
+    assert r.status_code == 200, r.text
+    assert {(i["slug"], i["hidden_reason"]) for i in r.json()} == {
+        (shown["slug"], None),
+        (hidden["slug"], "offensive"),
+    }
+    by_slug = (await client.get(f"{OP}/listings", params={"q": shown["slug"]})).json()
+    assert [i["slug"] for i in by_slug] == [shown["slug"]]
+    assert (await client.get(f"{OP}/listings", params={"q": "x"})).status_code == 422
+
+
+async def test_the_agency_sees_the_take_down_and_editing_does_not_clear_it(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    operator: dict[str, Any],
+) -> None:
+    live = await _live(migrator_engine)
+    await client.post(
+        f"{OP}/listings/{live['slug']}/take-down",
+        headers=operator["h"],
+        json={"reason": "discriminatory", "note": "Wording"},
+    )
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", live["agency"])
+    client.cookies.clear()
+    h = staff["headers"]
+    r = await client.get(f"/api/v1/listings/{live['listing']}", headers=h)
+    assert r.status_code == 200, r.text
+    assert r.json()["moderation"]["reason"] == "discriminatory"
+    assert set(r.json()["moderation"]) == {"reason", "hidden_at"}  # never the operator's note
+    r = await client.patch(
+        f"/api/v1/listings/{live['listing']}", headers=h, json={"headline": "Reworded"}
+    )
+    assert r.status_code == 200 and r.json()["moderation"]["reason"] == "discriminatory"
+    row = await marketplace_row(migrator_engine, live["listing"])
+    assert row is not None and row["headline"] == "Reworded"
+    assert row["hidden_reason"] == "discriminatory"
+    listed = await client.get("/api/v1/listings", headers=h)
+    assert [i["moderation"]["reason"] for i in listed.json()["items"]] == ["discriminatory"]

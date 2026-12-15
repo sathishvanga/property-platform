@@ -239,6 +239,7 @@ export function listingFixture(overrides: Partial<Schemas["ListingOut"]> = {}): 
     closed_at: null,
     photos: [PHOTO_1, PHOTO_2],
     apply_path: "/apply/k3J9xQ2mP0aZ",
+    moderation: null,
     ...overrides,
   };
 }

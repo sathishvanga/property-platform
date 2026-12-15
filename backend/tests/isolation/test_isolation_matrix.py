@@ -536,6 +536,16 @@ CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
 COLLECTION_ROUTES = {("GET", p) for p, _, _ in LIST_ENDPOINTS} | {
     (m, p) for m, p, _, _ in CREATE_ENDPOINTS
 }
+# Platform operator routes (method, template, json body).
+OPERATOR_ENDPOINTS: list[tuple[str, str, Any]] = [
+    ("GET", "/api/v1/operator/reports", None),
+    ("GET", "/api/v1/operator/listings?q=flat", None),
+    ("GET", "/api/v1/operator/listings/{slug}", None),
+    ("POST", "/api/v1/operator/listings/{slug}/take-down", {"reason": "scam", "note": "x"}),
+    ("POST", "/api/v1/operator/listings/{slug}/restore", {"note": "x"}),
+    ("POST", "/api/v1/operator/listings/{slug}/dismiss", None),
+]
+OPERATOR_ROUTES = {(m, p.split("?")[0].replace("{slug}", "{}")) for m, p, _ in OPERATOR_ENDPOINTS}
 # Routes that are deliberately outside this matrix. Every /api/v1 route must be in the matrix
 # or here, so a new route fails the coverage test until someone classifies it.
 NOT_AGENCY_RECORD_ROUTES = {
@@ -573,6 +583,9 @@ NOT_AGENCY_RECORD_ROUTES = {
     ("GET", "/api/v1/public/marketplace/locations"),
     ("GET", "/api/v1/public/marketplace/areas"),
     ("POST", "/api/v1/public/marketplace/reports"),
+    # Platform operator routes: never an agency scope, public listing fields and report
+    # contents only. Every member role is refused them (operator tests below).
+    *OPERATOR_ROUTES,
 }
 NON_API_ROUTES = {"/api/health/live", "/api/health/ready"}
 # The lettings permissions each role must hold (spec section 3), as literals.

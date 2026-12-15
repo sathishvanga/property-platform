@@ -502,6 +502,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lookup Listings */
+        get: operations["lookup_listings_api_v1_operator_listings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/listings/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Listing */
+        get: operations["get_listing_api_v1_operator_listings__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/listings/{slug}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss */
+        post: operations["dismiss_api_v1_operator_listings__slug__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/listings/{slug}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore */
+        post: operations["restore_api_v1_operator_listings__slug__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/listings/{slug}/take-down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take Down */
+        post: operations["take_down_api_v1_operator_listings__slug__take_down_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Groups */
+        get: operations["list_report_groups_api_v1_operator_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/people/{user_id}": {
         parameters: {
             query?: never;
@@ -1296,6 +1398,22 @@ export interface components {
             /** Rent Pence */
             rent_pence: number;
         };
+        /**
+         * ListingModerationOut
+         * @description A platform take-down of this listing (spec 2026-12-16, 7.4): the reason code only.
+         */
+        ListingModerationOut: {
+            /**
+             * Hidden At
+             * Format: date-time
+             */
+            hidden_at: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+        };
         /** ListingOut */
         ListingOut: {
             /** Accepting Applications */
@@ -1322,6 +1440,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            moderation: components["schemas"]["ListingModerationOut"] | null;
             /** Photos */
             photos: components["schemas"]["PhotoOut"][];
             /** Property Address */
@@ -1547,6 +1666,21 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** ModerationOut */
+        ModerationOut: {
+            /**
+             * Hidden At
+             * Format: date-time
+             */
+            hidden_at: string;
+            /** Note */
+            note: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+        };
         /** NewMembershipOut */
         NewMembershipOut: {
             /**
@@ -1573,6 +1707,77 @@ export interface components {
             email?: string | null;
             /** Full Name */
             full_name: string;
+        };
+        /** OperatorListingDetailOut */
+        OperatorListingDetailOut: {
+            listing: components["schemas"]["OperatorListingOut"] | null;
+            moderation: components["schemas"]["ModerationOut"] | null;
+            /** Open Reports */
+            open_reports: components["schemas"]["ReportOut"][];
+            /** Slug */
+            slug: string;
+        };
+        /** OperatorListingOut */
+        OperatorListingOut: {
+            /** Accepting Applications */
+            accepting_applications: boolean;
+            /** Advertiser Label */
+            advertiser_label: string;
+            /** Apply Path */
+            apply_path: string;
+            /** Area Label */
+            area_label: string;
+            /**
+             * Available From
+             * Format: date
+             */
+            available_from: string;
+            /** Bathrooms */
+            bathrooms: number;
+            /** Bedrooms */
+            bedrooms: number;
+            /** Deposit Pence */
+            deposit_pence: number | null;
+            /** Description */
+            description: string;
+            /**
+             * Furnishing
+             * @enum {string}
+             */
+            furnishing: "furnished" | "part_furnished" | "unfurnished";
+            /** Headline */
+            headline: string;
+            /** Hidden At */
+            hidden_at: string | null;
+            /** Hidden Reason */
+            hidden_reason: ("scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other") | null;
+            /** Photos */
+            photos: components["schemas"]["PublicPhoto"][];
+            /** Postcode District */
+            postcode_district: string;
+            /**
+             * Property Type
+             * @enum {string}
+             */
+            property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pcm Pence */
+            rent_pcm_pence: number;
+            /** Rent Pence */
+            rent_pence: number;
+            /** Slug */
+            slug: string;
+            /** Town */
+            town: string;
         };
         /** Page[ApplicationListItem] */
         Page_ApplicationListItem_: {
@@ -1985,6 +2190,41 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** ReportGroupOut */
+        ReportGroupOut: {
+            /** Headline */
+            headline: string | null;
+            /** Hidden */
+            hidden: boolean;
+            /**
+             * Latest Report At
+             * Format: date-time
+             */
+            latest_report_at: string;
+            /** On Marketplace */
+            on_marketplace: boolean;
+            /** Open Reports */
+            open_reports: number;
+            /** Reasons */
+            reasons: {
+                [key: string]: number;
+            };
+            /** Slug */
+            slug: string;
+            /** Town */
+            town: string | null;
+        };
+        /** ReportGroupsOut */
+        ReportGroupsOut: {
+            /** Items */
+            items: components["schemas"]["ReportGroupOut"][];
+            /** Page */
+            page: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /**
          * ReportIn
          * @description Public report form (spec 7.1). `website` is a honeypot that people never fill in.
@@ -2004,6 +2244,28 @@ export interface components {
             /** Website */
             website?: string | null;
         };
+        /** ReportOut */
+        ReportOut: {
+            /** Contact Email */
+            contact_email: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+        };
         /** ReportReceivedOut */
         ReportReceivedOut: {
             /**
@@ -2011,6 +2273,11 @@ export interface components {
              * @default true
              */
             received: boolean;
+        };
+        /** RestoreIn */
+        RestoreIn: {
+            /** Note */
+            note: string;
         };
         /** SearchOut */
         SearchOut: {
@@ -2032,6 +2299,16 @@ export interface components {
              * Format: uuid
              */
             membership_id: string;
+        };
+        /** TakeDownIn */
+        TakeDownIn: {
+            /** Note */
+            note: string;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
         };
         /** TenancyEndIn */
         TenancyEndIn: {
@@ -3228,6 +3505,200 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_listings_api_v1_operator_listings_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorListingOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_listing_api_v1_operator_listings__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorListingDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_api_v1_operator_listings__slug__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorListingDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_api_v1_operator_listings__slug__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorListingDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    take_down_api_v1_operator_listings__slug__take_down_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakeDownIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorListingDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_report_groups_api_v1_operator_reports_get: {
+        parameters: {
+            query?: {
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportGroupsOut"];
+                };
             };
             /** @description Validation Error */
             422: {

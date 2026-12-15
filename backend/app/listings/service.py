@@ -22,6 +22,7 @@ from app.listings.media_keys import SIZES, private_key, public_key, public_url, 
 from app.listings.models import MAX_PHOTOS_PER_LISTING
 from app.listings.schemas import (
     ListingIn,
+    ListingModerationOut,
     ListingOut,
     ListingUpdate,
     PhotoOut,
@@ -378,8 +379,12 @@ def _photo_out(media: MediaStore, agency_id: UUID, p: repo.PhotoRow) -> PhotoOut
 
 
 def _listing_out(
-    media: MediaStore, row: repo.ListingRow, photos: list[repo.PhotoRow]
+    media: MediaStore,
+    row: repo.ListingRow,
+    photos: list[repo.PhotoRow],
+    moderations: dict[UUID, tuple[str, datetime]],
 ) -> ListingOut:
+    taken_down = moderations.get(row.id)
     return ListingOut(
         id=row.id,
         property_id=row.property_id,
@@ -398,6 +403,9 @@ def _listing_out(
         closed_at=row.closed_at,
         photos=[_photo_out(media, row.agency_id, p) for p in photos if p.listing_id == row.id],
         apply_path=f"/apply/{row.slug}",
+        moderation=ListingModerationOut(reason=taken_down[0], hidden_at=taken_down[1])
+        if taken_down
+        else None,
     )
 
 
@@ -412,7 +420,8 @@ async def get_listing_detail(ctx: Ctx, media: MediaStore, listing_id: UUID) -> L
     row = await repo.get_listing(ctx.db, listing_id)
     if row is None:  # pragma: no cover - the resolver just saw it in this transaction
         raise NotFound(f"{KIND} not found")
-    return _listing_out(media, row, await repo.list_photos(ctx.db, [listing_id]))
+    photos = await repo.list_photos(ctx.db, [listing_id])
+    return _listing_out(media, row, photos, await repo.open_moderations(ctx.db, [listing_id]))
 
 
 def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
@@ -446,7 +455,8 @@ async def list_listings(
     rows = rows[:limit]
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
     photos = await repo.list_photos(ctx.db, [r.id for r in rows])
-    items = [_listing_out(media, r, photos) for r in rows]
+    moderations = await repo.open_moderations(ctx.db, [r.id for r in rows])
+    items = [_listing_out(media, r, photos, moderations) for r in rows]
     return Page[ListingOut](items=items, next_cursor=next_cursor)
 
 

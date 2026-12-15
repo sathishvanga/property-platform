@@ -999,6 +999,34 @@
         "title": "ListingIn",
         "type": "object"
       },
+      "ListingModerationOut": {
+        "description": "A platform take-down of this listing (spec 2026-12-16, 7.4): the reason code only.",
+        "properties": {
+          "hidden_at": {
+            "format": "date-time",
+            "title": "Hidden At",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "scam",
+              "discriminatory",
+              "misleading",
+              "already_let",
+              "offensive",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "hidden_at"
+        ],
+        "title": "ListingModerationOut",
+        "type": "object"
+      },
       "ListingOut": {
         "properties": {
           "accepting_applications": {
@@ -1053,6 +1081,16 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "moderation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ListingModerationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "photos": {
             "items": {
@@ -1125,7 +1163,8 @@
           "published_at",
           "closed_at",
           "photos",
-          "apply_path"
+          "apply_path",
+          "moderation"
         ],
         "title": "ListingOut",
         "type": "object"
@@ -1671,6 +1710,38 @@
         "title": "MembershipOut",
         "type": "object"
       },
+      "ModerationOut": {
+        "properties": {
+          "hidden_at": {
+            "format": "date-time",
+            "title": "Hidden At",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "scam",
+              "discriminatory",
+              "misleading",
+              "already_let",
+              "offensive",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "note",
+          "hidden_at"
+        ],
+        "title": "ModerationOut",
+        "type": "object"
+      },
       "NewMembershipOut": {
         "properties": {
           "agency_kind": {
@@ -1730,6 +1801,221 @@
           "full_name"
         ],
         "title": "OccupierIn",
+        "type": "object"
+      },
+      "OperatorListingDetailOut": {
+        "properties": {
+          "listing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperatorListingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "moderation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModerationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "open_reports": {
+            "items": {
+              "$ref": "#/components/schemas/ReportOut"
+            },
+            "title": "Open Reports",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "listing",
+          "moderation",
+          "open_reports"
+        ],
+        "title": "OperatorListingDetailOut",
+        "type": "object"
+      },
+      "OperatorListingOut": {
+        "additionalProperties": false,
+        "properties": {
+          "accepting_applications": {
+            "title": "Accepting Applications",
+            "type": "boolean"
+          },
+          "advertiser_label": {
+            "title": "Advertiser Label",
+            "type": "string"
+          },
+          "apply_path": {
+            "title": "Apply Path",
+            "type": "string"
+          },
+          "area_label": {
+            "title": "Area Label",
+            "type": "string"
+          },
+          "available_from": {
+            "format": "date",
+            "title": "Available From",
+            "type": "string"
+          },
+          "bathrooms": {
+            "title": "Bathrooms",
+            "type": "integer"
+          },
+          "bedrooms": {
+            "title": "Bedrooms",
+            "type": "integer"
+          },
+          "deposit_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Pence"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "furnishing": {
+            "enum": [
+              "furnished",
+              "part_furnished",
+              "unfurnished"
+            ],
+            "title": "Furnishing",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "hidden_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden At"
+          },
+          "hidden_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "scam",
+                  "discriminatory",
+                  "misleading",
+                  "already_let",
+                  "offensive",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden Reason"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "postcode_district": {
+            "title": "Postcode District",
+            "type": "string"
+          },
+          "property_type": {
+            "enum": [
+              "flat",
+              "house",
+              "maisonette",
+              "bungalow",
+              "studio",
+              "room",
+              "other"
+            ],
+            "title": "Property Type",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pcm_pence": {
+            "title": "Rent Pcm Pence",
+            "type": "integer"
+          },
+          "rent_pence": {
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "town": {
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "headline",
+          "description",
+          "area_label",
+          "town",
+          "postcode_district",
+          "property_type",
+          "bedrooms",
+          "bathrooms",
+          "furnishing",
+          "rent_pence",
+          "rent_frequency",
+          "rent_pcm_pence",
+          "deposit_pence",
+          "available_from",
+          "accepting_applications",
+          "published_at",
+          "advertiser_label",
+          "photos",
+          "apply_path",
+          "hidden_at",
+          "hidden_reason"
+        ],
+        "title": "OperatorListingOut",
         "type": "object"
       },
       "Page_ApplicationListItem_": {
@@ -2969,6 +3255,103 @@
         "title": "RejectIn",
         "type": "object"
       },
+      "ReportGroupOut": {
+        "properties": {
+          "headline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "latest_report_at": {
+            "format": "date-time",
+            "title": "Latest Report At",
+            "type": "string"
+          },
+          "on_marketplace": {
+            "title": "On Marketplace",
+            "type": "boolean"
+          },
+          "open_reports": {
+            "title": "Open Reports",
+            "type": "integer"
+          },
+          "reasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Reasons",
+            "type": "object"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "town": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Town"
+          }
+        },
+        "required": [
+          "slug",
+          "headline",
+          "town",
+          "on_marketplace",
+          "hidden",
+          "open_reports",
+          "reasons",
+          "latest_report_at"
+        ],
+        "title": "ReportGroupOut",
+        "type": "object"
+      },
+      "ReportGroupsOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportGroupOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total",
+          "total_pages"
+        ],
+        "title": "ReportGroupsOut",
+        "type": "object"
+      },
       "ReportIn": {
         "additionalProperties": false,
         "description": "Public report form (spec 7.1). `website` is a honeypot that people never fill in.",
@@ -3034,6 +3417,63 @@
         "title": "ReportIn",
         "type": "object"
       },
+      "ReportOut": {
+        "properties": {
+          "contact_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "enum": [
+              "scam",
+              "discriminatory",
+              "misleading",
+              "already_let",
+              "offensive",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "note",
+          "contact_email",
+          "created_at"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
       "ReportReceivedOut": {
         "properties": {
           "received": {
@@ -3043,6 +3483,22 @@
           }
         },
         "title": "ReportReceivedOut",
+        "type": "object"
+      },
+      "RestoreIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "RestoreIn",
         "type": "object"
       },
       "SearchOut": {
@@ -3093,6 +3549,35 @@
           "membership_id"
         ],
         "title": "SwitchMembershipIn",
+        "type": "object"
+      },
+      "TakeDownIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "scam",
+              "discriminatory",
+              "misleading",
+              "already_let",
+              "offensive",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "note"
+        ],
+        "title": "TakeDownIn",
         "type": "object"
       },
       "TenancyEndIn": {
@@ -5294,6 +5779,287 @@
         "summary": "Resend",
         "tags": [
           "members"
+        ]
+      }
+    },
+    "/api/v1/operator/listings": {
+      "get": {
+        "operationId": "lookup_listings_api_v1_operator_listings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorListingOut"
+                  },
+                  "title": "Response Lookup Listings Api V1 Operator Listings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup Listings",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/listings/{slug}": {
+      "get": {
+        "operationId": "get_listing_api_v1_operator_listings__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorListingDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listing",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/listings/{slug}/dismiss": {
+      "post": {
+        "operationId": "dismiss_api_v1_operator_listings__slug__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorListingDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dismiss",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/listings/{slug}/restore": {
+      "post": {
+        "operationId": "restore_api_v1_operator_listings__slug__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorListingDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/listings/{slug}/take-down": {
+      "post": {
+        "operationId": "take_down_api_v1_operator_listings__slug__take_down_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeDownIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorListingDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Take Down",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/reports": {
+      "get": {
+        "operationId": "list_report_groups_api_v1_operator_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportGroupsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Report Groups",
+        "tags": [
+          "operator"
         ]
       }
     },

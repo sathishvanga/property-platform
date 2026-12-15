@@ -1,0 +1,222 @@
+"""Operator actions (spec 7.3): reports queue, listing lookup, take down, restore, dismiss.
+
+Reads the public copy, `listing_moderation` and `listing_reports` only; never an agency table
+and never an agency scope. Each action is one transaction and writes one audit row (no agency,
+target the listing, metadata the reason code only; notes are never audited).
+"""
+
+import math
+from collections import defaultdict
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.service import audit
+from app.core.errors import Conflict, NotFound
+from app.marketplace.models import ListingModeration, ListingReport, MarketplaceListing
+from app.marketplace.operators import OperatorCtx
+from app.marketplace.schemas import (
+    ModerationOut,
+    OperatorListingDetailOut,
+    OperatorListingOut,
+    ReportGroupOut,
+    ReportGroupsOut,
+    ReportOut,
+)
+from app.marketplace.search import listing_out
+
+M = MarketplaceListing
+GROUPS_PER_PAGE = 50
+LOOKUP_LIMIT = 20
+
+
+def _operator_listing(row: MarketplaceListing, base_url: str) -> OperatorListingOut:
+    return OperatorListingOut(
+        **listing_out(row, base_url), hidden_at=row.hidden_at, hidden_reason=row.hidden_reason
+    )
+
+
+async def _copy(db: AsyncSession, slug: str, *, lock: bool = False) -> MarketplaceListing | None:
+    stmt = select(M).where(M.slug == slug)
+    if lock:
+        stmt = stmt.with_for_update()
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def _open_moderation(
+    db: AsyncSession, slug: str, *, lock: bool = False
+) -> ListingModeration | None:
+    stmt = select(ListingModeration).where(
+        ListingModeration.slug == slug, ListingModeration.restored_at.is_(None)
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def _open_reports(db: AsyncSession, slug: str) -> list[ListingReport]:
+    stmt = (
+        select(ListingReport)
+        .where(ListingReport.listing_slug == slug, ListingReport.resolved_at.is_(None))
+        .order_by(ListingReport.created_at.desc())
+    )
+    return list((await db.execute(stmt)).scalars())
+
+
+async def report_groups(db: AsyncSession, page: int) -> ReportGroupsOut:
+    """Open reports grouped by listing, newest report first."""
+    rows = await db.execute(
+        select(
+            ListingReport.listing_slug,
+            ListingReport.reason,
+            func.count(),
+            func.max(ListingReport.created_at),
+        )
+        .where(ListingReport.resolved_at.is_(None))
+        .group_by(ListingReport.listing_slug, ListingReport.reason)
+    )
+    reasons: dict[str, dict[str, int]] = defaultdict(dict)
+    latest: dict[str, datetime] = {}
+    for slug, reason, count, newest in rows:
+        reasons[slug][reason] = count
+        latest[slug] = max(newest, latest.get(slug, newest))
+    ordered = sorted(latest, key=lambda s: (latest[s], s), reverse=True)
+    chosen = ordered[(page - 1) * GROUPS_PER_PAGE : page * GROUPS_PER_PAGE]
+    copies = {c.slug: c for c in (await db.execute(select(M).where(M.slug.in_(chosen)))).scalars()}
+    items = [
+        ReportGroupOut(
+            slug=slug,
+            headline=copies[slug].headline if slug in copies else None,
+            town=copies[slug].town if slug in copies else None,
+            on_marketplace=slug in copies,
+            hidden=slug in copies and copies[slug].hidden_at is not None,
+            open_reports=sum(reasons[slug].values()),
+            reasons=dict(sorted(reasons[slug].items())),
+            latest_report_at=latest[slug],
+        )
+        for slug in chosen
+    ]
+    total = len(ordered)
+    return ReportGroupsOut(
+        items=items, page=page, total=total, total_pages=max(1, math.ceil(total / GROUPS_PER_PAGE))
+    )
+
+
+async def lookup(db: AsyncSession, q: str, base_url: str) -> list[OperatorListingOut]:
+    """Published or hidden listings by exact slug or headline text."""
+    text = q.strip()
+    pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    rows = await db.execute(
+        select(M)
+        .where(or_(M.slug == text, M.headline.ilike(pattern)))
+        .order_by(M.published_at.desc(), M.listing_id)
+        .limit(LOOKUP_LIMIT)
+    )
+    return [_operator_listing(r, base_url) for r in rows.scalars()]
+
+
+async def detail(db: AsyncSession, slug: str, base_url: str) -> OperatorListingDetailOut:
+    copy = await _copy(db, slug)
+    moderation = await _open_moderation(db, slug)
+    reports = await _open_reports(db, slug)
+    if copy is None and moderation is None and not reports:
+        raise NotFound("listing not found")
+    return OperatorListingDetailOut(
+        slug=slug,
+        listing=_operator_listing(copy, base_url) if copy else None,
+        moderation=ModerationOut(
+            reason=moderation.reason, note=moderation.note, hidden_at=moderation.hidden_at
+        )
+        if moderation
+        else None,
+        open_reports=[
+            ReportOut(
+                id=r.id,
+                reason=r.reason,
+                note=r.note,
+                contact_email=r.contact_email,
+                created_at=r.created_at,
+            )
+            for r in reports
+        ],
+    )
+
+
+async def _resolve_reports(db: AsyncSession, slug: str, resolution: str) -> int:
+    resolved = await db.execute(
+        update(ListingReport)
+        .where(ListingReport.listing_slug == slug, ListingReport.resolved_at.is_(None))
+        .values(resolved_at=func.now(), resolution=resolution)
+        .returning(ListingReport.id)
+    )
+    return len(resolved.all())
+
+
+async def _audit(ctx: OperatorCtx, action: str, listing_id: UUID, **metadata: Any) -> None:
+    await audit(
+        ctx.db,
+        agency_id=None,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type="listing",
+        target_id=str(listing_id),
+        metadata=dict(metadata) or None,
+    )
+
+
+async def take_down(ctx: OperatorCtx, slug: str, *, reason: str, note: str) -> None:
+    """Hide the listing at once: out of search, its page 410, its apply link refused (the
+    database function behind apply skips open take-downs). Existing applications stay."""
+    copy = await _copy(ctx.db, slug, lock=True)
+    if copy is None:
+        raise NotFound("This listing is not on the marketplace")
+    if await _open_moderation(ctx.db, slug) is not None:
+        raise Conflict("This listing is already taken down")
+    moderation = ListingModeration(
+        listing_id=copy.listing_id,
+        slug=slug,
+        agency_id=copy.agency_id,
+        reason=reason,
+        note=note,
+        operator_user_id=ctx.user_id,
+    )
+    ctx.db.add(moderation)
+    await ctx.db.flush()
+    await ctx.db.execute(
+        update(M)
+        .where(M.listing_id == copy.listing_id)
+        # now() is the transaction's start time: the same instant as the moderation row.
+        .values(hidden_at=func.now(), hidden_reason=reason, updated_at=func.now())
+    )
+    await _resolve_reports(ctx.db, slug, "taken_down")
+    await _audit(ctx, "marketplace.take_down", copy.listing_id, reason=reason)
+
+
+async def restore(ctx: OperatorCtx, slug: str, *, note: str) -> None:
+    """Close the take-down; the listing returns to search if it is still published."""
+    moderation = await _open_moderation(ctx.db, slug, lock=True)
+    if moderation is None:
+        raise Conflict("This listing is not taken down")
+    moderation.restored_at = func.now()
+    moderation.restored_by = ctx.user_id
+    moderation.restore_note = note
+    await ctx.db.flush()
+    await ctx.db.execute(
+        update(M)
+        .where(M.listing_id == moderation.listing_id)
+        .values(hidden_at=None, hidden_reason=None, updated_at=func.now())
+    )
+    await _audit(ctx, "marketplace.restore", moderation.listing_id)
+
+
+async def dismiss(ctx: OperatorCtx, slug: str) -> None:
+    """Resolve the open reports as dismissed, leaving the listing as it is."""
+    reports = await _open_reports(ctx.db, slug)
+    if not reports:
+        raise Conflict("There are no open reports for this listing")
+    await _resolve_reports(ctx.db, slug, "dismissed")
+    await _audit(ctx, "marketplace.dismiss", reports[0].listing_id)

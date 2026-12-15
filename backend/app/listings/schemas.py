@@ -63,6 +63,13 @@ class PhotoOut(BaseModel):
     large_url: str | None
 
 
+class ListingModerationOut(BaseModel):
+    """A platform take-down of this listing (spec 2026-12-16, 7.4): the reason code only."""
+
+    reason: Literal["scam", "discriminatory", "misleading", "already_let", "offensive", "other"]
+    hidden_at: datetime
+
+
 class ListingOut(BaseModel):
     id: UUID
     property_id: UUID
@@ -81,6 +88,7 @@ class ListingOut(BaseModel):
     closed_at: datetime | None
     photos: list[PhotoOut]
     apply_path: str
+    moderation: ListingModerationOut | None
 
 
 class PresignedPostOut(BaseModel):
