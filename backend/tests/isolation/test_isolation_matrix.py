@@ -24,6 +24,8 @@ from tests.factories import (
     create_self_managed_workspace,
     create_tenancy,
     create_user,
+    make_operator,
+    sync_listing,
     workspace_owner,
 )
 from tests.fakes import FakeIdentityProvider
@@ -584,7 +586,7 @@ NOT_AGENCY_RECORD_ROUTES = {
     ("GET", "/api/v1/public/marketplace/areas"),
     ("POST", "/api/v1/public/marketplace/reports"),
     # Platform operator routes: never an agency scope, public listing fields and report
-    # contents only. Every member role is refused them (operator tests below).
+    # contents only. OPERATOR_ROUTES below pins that every other caller is refused.
     *OPERATOR_ROUTES,
 }
 NON_API_ROUTES = {"/api/health/live", "/api/health/ready"}
@@ -1321,3 +1323,86 @@ async def test_workspace_routes_reach_only_the_active_workspace(
     assert _problem(r) == FORBIDDEN
     assert await _names(migrator_engine, agency, other) == before
     assert (await _names(migrator_engine, own))[own] == ("Changed", "Changed label")
+
+
+async def _operator_headers(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    issuer: FakeIssuer,
+    engine: AsyncEngine,
+) -> dict[str, str]:
+    """A platform operator with no membership anywhere."""
+    sub, email = f"sub-{uuid4()}", f"ops-{uuid4().hex[:8]}@example.com"
+    user = await create_user(engine, sub=sub, email=email)
+    await make_operator(engine, user)
+    client.cookies.clear()
+    if mode == "cookie":
+        await login_as(client, cognito, sub=sub, email=email)
+        return {"X-CSRF-Token": (await me(client))["csrf_token"]}
+    return {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_an_operator_without_membership_reaches_no_agency_route(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 7.3: operators cannot read or write any agency, property, application, tenancy,
+    membership or people route."""
+    world = await _lettings_world(migrator_engine)
+    h = await _operator_headers(mode, client, cognito, issuer, migrator_engine)
+    before = await _snapshot(migrator_engine, world)
+    for method, path, body, _ in [*RECORD_ENDPOINTS, *CREATE_ENDPOINTS]:
+        r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
+        assert _problem(r) == FORBIDDEN, (method, path, r.text)
+    for path, _, _ in LIST_ENDPOINTS:
+        assert _problem(await client.get(path, headers=h)) == FORBIDDEN, path
+    for method, path in (
+        ("GET", "/api/v1/members"),
+        ("GET", "/api/v1/audit"),
+        ("GET", "/api/v1/workspaces/current"),
+        ("PATCH", "/api/v1/workspaces/current"),
+    ):
+        r = await client.request(method, path, headers=h, json={"name": "X"})
+        assert _problem(r) == FORBIDDEN, (method, path)
+    assert await _snapshot(migrator_engine, world) == before
+    # ...while the operator routes answer.
+    assert (await client.get("/api/v1/operator/reports", headers=h)).status_code == 200
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+@pytest.mark.parametrize("role", LETTINGS_ROLES)
+async def test_operator_routes_refuse_every_member_role(
+    mode: str,
+    role: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _lettings_world(migrator_engine)
+    async with migrator_engine.connect() as conn:
+        slug = (
+            await conn.execute(
+                text("SELECT slug FROM listings WHERE id = :l"), {"l": world["listing"]}
+            )
+        ).scalar_one()
+    await sync_listing(migrator_engine, world["agency"], world["listing"])
+    agency = await _caller_agency(role, migrator_engine)
+    h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency)
+    for method, path, body in OPERATOR_ENDPOINTS:
+        r = await client.request(method, path.format(slug=slug), headers=h, json=body)
+        assert _problem(r) == FORBIDDEN, (role, method, path, r.text)
+    async with migrator_engine.connect() as conn:
+        taken = (
+            await conn.execute(
+                text("SELECT count(*) FROM listing_moderation WHERE listing_id = :l"),
+                {"l": world["listing"]},
+            )
+        ).scalar_one()
+    assert taken == 0
