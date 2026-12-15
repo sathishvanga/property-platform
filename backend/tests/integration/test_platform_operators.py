@@ -205,3 +205,22 @@ async def test_operator_writes_need_the_csrf_token(
     await _sign_in_operator(client, cognito, migrator_engine)
     r = await client.post("/api/v1/operator/listings/abcdefABCDEF/dismiss")
     assert (r.status_code, r.json()["type"]) == (403, "csrf-failed")
+
+
+async def test_a_bearer_operator_is_accepted_with_no_session_or_idle_cap(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+    app: FastAPI,
+) -> None:
+    caller = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
+    await make_operator(migrator_engine, caller["user"])
+    client.cookies.clear()
+    r = await client.get("/api/v1/operator/reports", headers=caller["headers"])
+    assert r.status_code == 200, r.text
+    assert client.cookies.get("session") is None  # no session, so no idle window to cap
+    write = await client.post(
+        "/api/v1/operator/listings/abcdefABCDEF/dismiss", headers=caller["headers"]
+    )
+    assert write.status_code == 409  # authorised and past CSRF (bearer needs none)
