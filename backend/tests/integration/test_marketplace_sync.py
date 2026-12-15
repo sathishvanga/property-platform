@@ -368,3 +368,30 @@ async def test_rebuild_keeps_a_take_down(migrator_engine: AsyncEngine) -> None:
     await sync_listing(migrator_engine, agency, listing)
     row = await marketplace_row(migrator_engine, listing)
     assert row is not None and row["hidden_reason"] == "scam" and row["hidden_at"] is not None
+
+
+async def test_updated_at_moves_only_on_a_real_change(migrator_engine: AsyncEngine) -> None:
+    agency = await create_agency(migrator_engine)
+    listing = await create_listing(
+        migrator_engine, agency, await create_property(migrator_engine, agency), status="published"
+    )
+    await create_listing_photo(migrator_engine, agency, listing)
+    await sync_listing(migrator_engine, agency, listing)
+    first = await marketplace_row(migrator_engine, listing)
+    assert first is not None
+
+    # Nothing changed: the guard leaves the row (and updated_at) alone.
+    await sync_listing(migrator_engine, agency, listing)
+    again = await marketplace_row(migrator_engine, listing)
+    assert again is not None and again["updated_at"] == first["updated_at"]
+
+    # A public field changed: the row is rewritten and updated_at moves.
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE listings SET headline = 'Changed headline' WHERE id = :l"),
+            {"l": listing},
+        )
+    await sync_listing(migrator_engine, agency, listing)
+    changed = await marketplace_row(migrator_engine, listing)
+    assert changed is not None and changed["headline"] == "Changed headline"
+    assert changed["updated_at"] > first["updated_at"]
