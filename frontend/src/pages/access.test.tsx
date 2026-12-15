@@ -78,7 +78,11 @@ test("with no memberships left the user is told and can log out", async () => {
     http.post("*/api/v1/auth/logout", () => HttpResponse.json({ logout_url: "https://auth.test/logout?x=1" })),
   );
   renderWithProviders(<AppRoutes />, { route: "/home" });
-  expect(await screen.findByText("No access to any agency")).toBeInTheDocument();
+  // New users land here too, so the screen welcomes them instead of saying their access changed.
+  expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Property Platform" })).toHaveFocus();
+  expect(screen.queryByText("Your access has changed")).toBeNull();
+  expect(screen.getByText("You don't have access to any properties yet")).toBeInTheDocument();
+  expect(screen.getByText(/If you had access before, it may have been removed\./)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Log out" }));
   await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout?x=1"));
 });

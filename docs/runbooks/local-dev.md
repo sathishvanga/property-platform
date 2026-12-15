@@ -45,7 +45,7 @@
 ## Trying the self-managed flow locally
 
 1. Open http://localhost:5173 in a private window, choose **Log in**, then **Sign up** on the Cognito page with a real
-   inbox (Cognito emails the verification code). After signing in you see "No access to any agency".
+   inbox (Cognito emails the verification code). After signing in you see "Welcome to Property Platform".
 2. Choose **Manage my own properties**, keep or change the two names, and choose **Create workspace**.
 3. Scan the QR code with an authenticator app, enter the 6-digit code, then log in again with the next code.
 4. As the owner, add a property: there is no landlord or "who decides" step. Create and publish a listing as in the apply

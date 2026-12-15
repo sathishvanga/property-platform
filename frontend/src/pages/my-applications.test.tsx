@@ -69,7 +69,7 @@ test("a signed-in user with no memberships is told how to continue", async () =>
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant", { memberships: [], active_membership_id: null, permissions: [] }))),
   );
   renderWithProviders(<AppRoutes />, { route: "/home" });
-  expect(await screen.findByText("No access to any agency")).toBeInTheDocument();
+  expect(await screen.findByText("You don't have access to any properties yet")).toBeInTheDocument();
   expect(screen.getByText(/open that link again to continue/)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "My applications" })).toBeNull();
 });

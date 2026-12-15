@@ -36,7 +36,10 @@ export function AccessChanged() {
   );
   return (
     <div className="mx-auto max-w-md space-y-4 p-6">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold text-navy outline-none">Your access has changed</h1>
+      {/* With no memberships this is also where brand-new users land, so it welcomes rather than warns. */}
+      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold text-navy outline-none">
+        {memberships.length > 0 ? "Your access has changed" : "Welcome to Property Platform"}
+      </h1>
       {memberships.length > 0 ? (
         <>
           <p className="text-sm text-body">The role you were using is no longer available. Choose where to continue.</p>
@@ -58,8 +61,8 @@ export function AccessChanged() {
         </>
       ) : (
         <EmptyState
-          title="No access to any agency"
-          text="You don't have access to any agency yet. If an agency sent you a link to apply for a property, open that link again to continue. If you are a landlord, you can manage your own properties here."
+          title="You don't have access to any properties yet"
+          text="If you were sent a link to apply for a property, open that link again to continue. If you are a landlord, you can manage your own properties here. If you had access before, it may have been removed."
           action={
             <div className="flex w-full flex-col gap-2">
               <Button className="w-full" onClick={() => navigate("/start-workspace")}>

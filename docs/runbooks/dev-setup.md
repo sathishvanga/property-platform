@@ -574,7 +574,7 @@ sign-up (10.5) is already on.
 
 ### 11.1 What a workspace is
 
-- A signed-in user with no workspace of their own can choose **Manage my own properties** (on the "No access to any agency"
+- A signed-in user with no workspace of their own can choose **Manage my own properties** (on the "Welcome to Property Platform"
   screen, or in **Profile**, **Settings**). They confirm a workspace name (default `My properties`) and the name shown on
   listings (default `Private landlord`). Each person can own one workspace; a second attempt is refused with 409 `workspace-exists`.
 - The owner's role is **Owner** (`owner_landlord`). It must use two-factor sign-in, like agency admins and staff, because
