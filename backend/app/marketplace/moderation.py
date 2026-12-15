@@ -27,6 +27,7 @@ from app.marketplace.schemas import (
     ReportOut,
 )
 from app.marketplace.search import listing_out
+from app.marketplace.sync import lock_copy_row
 
 M = MarketplaceListing
 GROUPS_PER_PAGE = 50
@@ -42,7 +43,7 @@ def _operator_listing(row: MarketplaceListing, base_url: str) -> OperatorListing
 async def _copy(db: AsyncSession, slug: str, *, lock: bool = False) -> MarketplaceListing | None:
     stmt = select(M).where(M.slug == slug)
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
@@ -53,7 +54,7 @@ async def _open_moderation(
         ListingModeration.slug == slug, ListingModeration.restored_at.is_(None)
     )
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
@@ -174,7 +175,9 @@ async def _audit(ctx: OperatorCtx, action: str, listing_id: UUID, **metadata: An
 
 async def take_down(ctx: OperatorCtx, slug: str, *, reason: str, note: str) -> None:
     """Hide the listing at once: out of search, its page 410, its apply link refused (the
-    database function behind apply skips open take-downs). Existing applications stay."""
+    database function behind apply skips open take-downs). Existing applications stay.
+
+    Locks the copy row first, the order `sync_marketplace_listing` uses (see `sync.py`)."""
     copy = await _copy(ctx.db, slug, lock=True)
     if copy is None:
         raise NotFound("This listing is not on the marketplace")
@@ -201,7 +204,14 @@ async def take_down(ctx: OperatorCtx, slug: str, *, reason: str, note: str) -> N
 
 
 async def restore(ctx: OperatorCtx, slug: str, *, note: str) -> None:
-    """Close the take-down; the listing returns to search if it is still published."""
+    """Close the take-down; the listing returns to search if it is still published.
+
+    Same lock order as `sync_marketplace_listing` (see `sync.py`): the copy row, then the open
+    moderation row, re-read under the lock in case another restore got there first."""
+    found = await _open_moderation(ctx.db, slug)
+    if found is None:
+        raise Conflict("This listing is not taken down")
+    await lock_copy_row(ctx.db, found.listing_id)
     moderation = await _open_moderation(ctx.db, slug, lock=True)
     if moderation is None:
         raise Conflict("This listing is not taken down")

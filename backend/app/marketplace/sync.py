@@ -4,6 +4,14 @@
 scope (row-level security), so a failure rolls the triggering change back. It recomputes the
 row from the source: an upsert when the listing is published, a delete otherwise. The
 take-down state comes from `listing_moderation`, so a rebuild never loses it.
+
+Lock order (shared with `moderation.take_down` and `moderation.restore`): the copy row in
+`marketplace_listings` first, then the open `listing_moderation` row, both FOR UPDATE. The sync
+and an operator action on the same listing therefore serialise, and under READ COMMITTED the
+moderation read that follows the wait sees the committed take-down or restore, so an agency
+edit can never undo one. When the copy row does not exist yet (a first publish or a republish
+of a taken-down listing) the open moderation row is the meeting point: restore locks it too.
+Row locks, not advisory locks, so a whole-agency resync does not fill the lock table.
 """
 
 import logging
@@ -103,10 +111,13 @@ async def _source(db: AsyncSession, listing_id: UUID) -> dict[str, Any] | None:
     ).one_or_none()
     moderation = (
         await db.execute(
-            select(ListingModeration.hidden_at, ListingModeration.reason).where(
+            select(ListingModeration.hidden_at, ListingModeration.reason)
+            .where(
                 ListingModeration.listing_id == listing_id,
                 ListingModeration.restored_at.is_(None),
             )
+            # Waits for an in-flight restore, then rechecks restored_at (see the lock order).
+            .with_for_update()
         )
     ).one_or_none()
     photos = (
@@ -145,8 +156,18 @@ async def _source(db: AsyncSession, listing_id: UUID) -> dict[str, Any] | None:
     }
 
 
+async def lock_copy_row(db: AsyncSession, listing_id: UUID) -> None:
+    """The first lock of the lock order above. A no-op when the copy row does not exist."""
+    await db.execute(
+        select(MarketplaceListing.listing_id)
+        .where(MarketplaceListing.listing_id == listing_id)
+        .with_for_update()
+    )
+
+
 async def sync_marketplace_listing(db: AsyncSession, listing_id: UUID) -> None:
     """Recompute one row of the copy in the caller's transaction (spec 5.2)."""
+    await lock_copy_row(db, listing_id)
     values = await _source(db, listing_id)
     if values is None:
         # Only a row of the scoped agency: an id from elsewhere is never touched.

@@ -1,5 +1,6 @@
 """The public copy matches the source after every trigger in spec 5.2, and the rebuild."""
 
+import asyncio
 import uuid
 from datetime import date
 from typing import Any
@@ -10,8 +11,11 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.core.db import set_db_scope
 from app.listings import service as listings_service
-from app.marketplace.sync import rebuild_agency, rebuild_marketplace
+from app.marketplace import moderation
+from app.marketplace.operators import OperatorCtx
+from app.marketplace.sync import rebuild_agency, rebuild_marketplace, sync_marketplace_listing
 from tests.auth_helpers import login_with_role
 from tests.factories import (
     create_agency,
@@ -24,6 +28,7 @@ from tests.factories import (
     new_sector,
     postcode_in,
     sync_listing,
+    take_down_row,
 )
 from tests.fakes import FakeIdentityProvider, FakeMediaStore
 from tests.image_factory import image_bytes
@@ -395,3 +400,50 @@ async def test_updated_at_moves_only_on_a_real_change(migrator_engine: AsyncEngi
     changed = await marketplace_row(migrator_engine, listing)
     assert changed is not None and changed["headline"] == "Changed headline"
     assert changed["updated_at"] > first["updated_at"]
+
+
+@pytest.mark.parametrize("action", ["take_down", "restore"])
+async def test_an_agency_edit_racing_a_moderation_action_never_undoes_it(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, action: str
+) -> None:
+    """Two sessions: the operator action is in flight (not yet committed) while the agency's
+    sync runs. The sync must wait for it and then copy the committed moderation state; before
+    the fix its upsert overwrote hidden_at with what it had read before the action committed."""
+    agency = await create_agency(migrator_engine)
+    prop = await create_property(migrator_engine, agency)
+    listing = await create_listing(migrator_engine, agency, prop, status="published")
+    operator = await create_user(migrator_engine)
+    if action == "restore":
+        await take_down_row(migrator_engine, agency, listing, operator)
+    else:
+        await sync_listing(migrator_engine, agency, listing)
+    row = await marketplace_row(migrator_engine, listing)
+    assert row is not None
+    slug = row["slug"]
+
+    async with AsyncSession(app_engine) as op_db:
+        await op_db.begin()
+        ctx = OperatorCtx(user_id=operator, permissions=frozenset(), db=op_db, auth=None)  # type: ignore[arg-type]
+        if action == "take_down":
+            await moderation.take_down(ctx, slug, reason="scam", note="Fake")
+        else:
+            await moderation.restore(ctx, slug, note="Fine")
+
+        async def agency_edit() -> None:
+            async with AsyncSession(app_engine) as db:
+                async with db.begin():
+                    await set_db_scope(db, agency_id=agency)
+                    await sync_marketplace_listing(db, listing)
+
+        edit = asyncio.create_task(agency_edit())
+        await asyncio.sleep(0.5)
+        assert not edit.done()  # waiting on the operator's lock
+        await op_db.commit()
+        await asyncio.wait_for(edit, timeout=10)
+
+    row = await marketplace_row(migrator_engine, listing)
+    assert row is not None
+    if action == "take_down":
+        assert (row["hidden_at"] is not None, row["hidden_reason"]) == (True, "scam")
+    else:
+        assert (row["hidden_at"], row["hidden_reason"]) == (None, None)
