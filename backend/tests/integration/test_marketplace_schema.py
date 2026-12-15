@@ -118,6 +118,60 @@ async def test_runtime_role_grants(app_engine: AsyncEngine, migrator_engine: Asy
             async with app_engine.begin() as conn:
                 await conn.execute(text(stmt))
 
+    # The positive grants: one write per table the runtime role may write, rolled back.
+    agency = await create_agency(migrator_engine)
+    slug = random_slug()
+    listing = await create_listing(
+        migrator_engine,
+        agency,
+        await create_property(migrator_engine, agency),
+        status="published",
+        slug=slug,
+    )
+    operator = await create_user(migrator_engine)
+    async with app_engine.connect() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO marketplace_listings (listing_id, slug, agency_id, headline, "
+                "description, area_label, postcode_district, postcode_sector, town, "
+                "property_type, bedrooms, bathrooms, furnishing, rent_pence, rent_frequency, "
+                "rent_pcm_pence, available_from, accepting_applications, published_at, "
+                "advertiser_label) VALUES (:l, :s, :a, 'h', 'd', 'x', 'QQ9', 'QQ9 9', 'X', "
+                "'flat', 1, 1, 'furnished', 100000, 'monthly', 100000, current_date, true, "
+                "now(), 'x')"
+            ),
+            {"l": listing, "s": slug, "a": agency},
+        )
+        await conn.execute(
+            text("UPDATE marketplace_listings SET headline = 'h2' WHERE listing_id = :l"),
+            {"l": listing},
+        )
+        await conn.execute(
+            text("DELETE FROM marketplace_listings WHERE listing_id = :l"), {"l": listing}
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO listing_reports (listing_id, listing_slug, reason) "
+                "VALUES (:l, :s, 'scam')"
+            ),
+            {"l": listing, "s": slug},
+        )
+        await conn.execute(
+            text("DELETE FROM listing_reports WHERE listing_id = :l"), {"l": listing}
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO listing_moderation (listing_id, slug, agency_id, reason, note, "
+                "operator_user_id) VALUES (:l, :s, :a, 'scam', 'Fake', :o)"
+            ),
+            {"l": listing, "s": slug, "a": agency, "o": operator},
+        )
+        await conn.execute(
+            text("UPDATE listing_moderation SET note = 'Fake 2' WHERE listing_id = :l"),
+            {"l": listing},
+        )
+        await conn.rollback()
+
 
 async def test_listing_deposit_column(migrator_engine: AsyncEngine) -> None:
     agency = await create_agency(migrator_engine)
@@ -167,6 +221,39 @@ async def test_operator_role_and_permissions_cannot_be_a_membership(
                     "(:a, :u, (SELECT id FROM roles WHERE key = 'platform_operator'), 'active')"
                 ),
                 {"a": agency, "u": user},
+            )
+
+
+async def test_membership_cannot_be_updated_to_the_operator_role(
+    migrator_engine: AsyncEngine,
+) -> None:
+    # role_id is already immutable (an older trigger fires first); the new trigger also
+    # covers UPDATE OF role_id as defence in depth.
+    agency = await create_agency(migrator_engine)
+    user = await create_user(migrator_engine)
+    async with migrator_engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        membership = (
+            await conn.execute(
+                text(
+                    "INSERT INTO memberships (agency_id, user_id, role_id, status) VALUES "
+                    "(:a, :u, (SELECT id FROM roles WHERE key = 'agency_staff'), 'active') "
+                    "RETURNING id"
+                ),
+                {"a": agency, "u": user},
+            )
+        ).scalar_one()
+    with pytest.raises(DBAPIError, match="immutable|platform_operator is held"):
+        async with migrator_engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)}
+            )
+            await conn.execute(
+                text(
+                    "UPDATE memberships SET role_id = "
+                    "(SELECT id FROM roles WHERE key = 'platform_operator') WHERE id = :m"
+                ),
+                {"m": membership},
             )
 
 

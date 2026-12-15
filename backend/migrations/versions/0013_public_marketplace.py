@@ -172,7 +172,7 @@ UPGRADE = [
     $fn$
     """,
     """
-    CREATE TRIGGER memberships_no_platform_role BEFORE INSERT ON memberships
+    CREATE TRIGGER memberships_no_platform_role BEFORE INSERT OR UPDATE OF role_id ON memberships
       FOR EACH ROW EXECUTE FUNCTION memberships_no_platform_role()
     """,
     # A listing taken down by an operator stops resolving for the single-listing public route
