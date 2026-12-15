@@ -36,12 +36,18 @@ export function rentLine(p: PropertyListItem): string {
 }
 
 export function PropertiesList() {
-  const { can, role } = useAuth();
+  const { can, canAny, role } = useAuth();
   if (!can("properties.view")) return <Forbidden />;
-  return <PropertiesListBody landlordView={roleGroup(role) === "landlord"} canManage={can("properties.manage")} />;
+  return (
+    <PropertiesListBody
+      landlordView={roleGroup(role) === "landlord"}
+      canAdd={canAny("properties.manage", "properties.manage_own")}
+      canManage={can("properties.manage")}
+    />
+  );
 }
 
-function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean; canManage: boolean }) {
+function PropertiesListBody({ landlordView, canAdd, canManage }: { landlordView: boolean; canAdd: boolean; canManage: boolean }) {
   const selfManaged = useSelfManaged();
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim());
@@ -72,7 +78,7 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
         title={landlordView ? "My properties" : "Properties"}
         subtitle={list.isLoading ? undefined : `${list.items.length} shown`}
         actions={
-          canManage ? (
+          canAdd ? (
             <Link to="/properties/new" className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto">
               Add property
             </Link>
@@ -107,7 +113,7 @@ function PropertiesListBody({ landlordView, canManage }: { landlordView: boolean
         ) : (
           <EmptyState
             title="No properties yet"
-            text={canManage ? "Add your first property to start letting it." : selfManaged ? "Properties you own will appear here once they are added." : "Properties you own will appear here once your agency adds them."}
+            text={canAdd ? "Add your first property to start letting it." : selfManaged ? "Properties you own will appear here once they are added." : "Properties you own will appear here once your agency adds them."}
           />
         )
       ) : (

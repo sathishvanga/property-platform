@@ -57,7 +57,9 @@ function CurrentTenancyCard({ property, canOpen }: { property: PropertyOut; canO
 }
 
 function PropertyDetailBody({ propertyId }: { propertyId: string }) {
-  const { can, role } = useAuth();
+  const { can, canAny, role } = useAuth();
+  // A landlord with the `_own` permissions only ever sees properties they are a landlord of.
+  const canEdit = canAny("properties.manage", "properties.manage_own");
   // Spec 4.3: only landlords under an agency see who at the agency can open the property.
   const selfManaged = useSelfManaged();
   const showAccess = roleGroup(role) === "landlord" && !selfManaged;
@@ -71,7 +73,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         back="/properties"
         title={p.address_line1}
         subtitle={`${p.town} ${p.postcode}`}
-        actions={p.can_manage ? <PropertyActions property={p} /> : undefined}
+        actions={canEdit ? <PropertyActions property={p} canArchive={p.can_manage} /> : undefined}
       />
       <div className="flex flex-wrap gap-2">
         <StatusBadge status={p.occupancy} />
@@ -96,7 +98,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         <LandlordsCard property={p} />
         {can("tenancies.view") && <TenanciesCard property={p} />}
         {p.can_set_approval && <ApprovalToggle property={p} />}
-        {can("listings.manage") && !p.archived_at && <ListingCard propertyId={p.id} />}
+        {canAny("listings.manage", "listings.manage_own") && !p.archived_at && <ListingCard propertyId={p.id} />}
         {can("applications.view") && <ApplicationsCard propertyId={p.id} />}
         {showAccess && <PropertyAccessCard propertyId={p.id} />}
       </div>

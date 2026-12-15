@@ -17,7 +17,11 @@ const PERMS: Record<Role, string[]> = {
   // Overview contract (S-B1): agency_admin's grants minus the staff and approval keys, plus workspace.manage.
   owner_landlord: [...ADMIN_PERMS.filter((p) => !OWNER_EXCLUDED.has(p)), "workspace.manage"].sort(),
   agency_staff: AGENCY_PERMS,
-  landlord: ["applications.decide", "applications.view", "profile.view", "properties.set_approval", "properties.view", "tenancies.view"],
+  // listings.manage_own and properties.manage_own: migration 0012 (agency landlords only).
+  landlord: [
+    "applications.decide", "applications.view", "listings.manage_own", "profile.view", "properties.manage_own",
+    "properties.set_approval", "properties.view", "tenancies.view",
+  ],
   tenant: ["profile.view", "tenancies.view"],
   applicant: ["applications.apply", "applications.view", "profile.view"],
 };

@@ -53,13 +53,13 @@ test("search, occupancy and archived filters are sent to the API", async () => {
   expect(seen[0].get("archived")).toBeNull();
 });
 
-test("landlord sees My properties without management controls", async () => {
+test("landlord sees My properties with Add property but no archived filter", async () => {
   signIn("landlord");
   listReturns([PROPERTY_LIST[0]]);
   renderWithProviders(<AppRoutes />, { route: "/properties" });
   expect(await screen.findByRole("heading", { level: 1, name: "My properties" })).toBeInTheDocument();
   expect(await screen.findByText("1 shown")).toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Add property" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Add property" })).toHaveAttribute("href", "/properties/new");
   expect(screen.queryByLabelText("Show archived only")).toBeNull();
 });
 

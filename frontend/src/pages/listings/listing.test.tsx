@@ -22,8 +22,8 @@ function setup(role: Role, listing: Schemas["ListingOut"] | null) {
   return state;
 }
 
-test("landlords cannot open the listing editor", async () => {
-  setup("landlord", null);
+test("tenants cannot open the listing editor", async () => {
+  setup("tenant", null);
   renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
 });

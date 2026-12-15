@@ -93,6 +93,8 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
   landlord: [
     { label: "Dashboard", to: "/home", icon: "home" },
     { label: "My properties", to: "/properties", icon: "building" },
+    // Landlords in an agency run their own listings; co-owners in a workspace hold no listings.manage_own.
+    { label: "Listings", to: "/listings", icon: "photo", permission: "listings.manage_own" },
     { label: "Agreements", to: "/agreements", icon: "file" },
     { label: "Finance", to: "/finance", icon: "wallet" },
     { label: "Inspections", to: "/inspections", icon: "clip" },

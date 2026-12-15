@@ -10,8 +10,8 @@ import { Forbidden } from "../Forbidden";
 type ListingOut = components["schemas"]["ListingOut"];
 
 export function ListingsList() {
-  const { can } = useAuth();
-  if (!can("listings.manage")) return <Forbidden />;
+  const { canAny } = useAuth();
+  if (!canAny("listings.manage", "listings.manage_own")) return <Forbidden />;
   return <ListingsListBody />;
 }
 

@@ -98,12 +98,13 @@ test("people is not built yet and says so", async () => {
   expect(screen.getByText("Coming soon")).toBeInTheDocument();
 });
 
-test("landlords and tenants cannot open the lists", async () => {
+test("landlords cannot open the tenancies list and tenants cannot open the listings list", async () => {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("landlord"))));
-  const first = renderWithProviders(<AppRoutes />, { route: "/listings" });
+  const first = renderWithProviders(<AppRoutes />, { route: "/tenancies" });
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
   first.unmount();
-  renderWithProviders(<AppRoutes />, { route: "/tenancies" });
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
+  renderWithProviders(<AppRoutes />, { route: "/listings" });
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
 });
 
@@ -241,7 +242,12 @@ test("a draft tenancy from an approved application names its existing tenant wit
 
 test("co-owners (landlords in a self-managed workspace) never see agency wording either", async () => {
   const base = meFixture("landlord");
-  const coOwner = { ...base, memberships: base.memberships.map((m) => ({ ...m, agency_kind: "self_managed" as const })) };
+  // The API leaves out the `_own` permissions outside an agency (migration 0012).
+  const coOwner = {
+    ...base,
+    memberships: base.memberships.map((m) => ({ ...m, agency_kind: "self_managed" as const })),
+    permissions: base.permissions.filter((p) => !p.endsWith(".manage_own")),
+  };
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(coOwner)),
     http.get("*/api/v1/properties", () => HttpResponse.json({ items: [], next_cursor: null })),

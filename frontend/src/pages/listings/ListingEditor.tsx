@@ -10,8 +10,8 @@ import { usePropertyListing } from "./queries";
 
 export function ListingEditor() {
   const { propertyId = "" } = useParams();
-  const { can } = useAuth();
-  if (!can("listings.manage")) return <Forbidden />;
+  const { canAny } = useAuth();
+  if (!canAny("listings.manage", "listings.manage_own")) return <Forbidden />;
   return <ListingEditorBody propertyId={propertyId} />;
 }
 

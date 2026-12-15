@@ -163,8 +163,8 @@ test("edit form is prefilled and sends a PATCH without landlord or approval fiel
   });
 });
 
-test("landlords cannot open the create form", async () => {
-  signIn("landlord");
+test("tenants cannot open the create form", async () => {
+  signIn("tenant");
   renderWithProviders(<AppRoutes />, { route: "/properties/new" });
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
 });

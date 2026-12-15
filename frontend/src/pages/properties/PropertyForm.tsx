@@ -83,8 +83,8 @@ function baseBody(v: PropertyValues) {
 }
 
 export function PropertyNew() {
-  const { can } = useAuth();
-  if (!can("properties.manage")) return <Forbidden />;
+  const { canAny } = useAuth();
+  if (!canAny("properties.manage", "properties.manage_own")) return <Forbidden />;
   return (
     <div className="space-y-4">
       <PageHeader back="/properties" title="Add property" />
@@ -95,8 +95,8 @@ export function PropertyNew() {
 
 export function PropertyEdit() {
   const { propertyId = "" } = useParams();
-  const { can } = useAuth();
-  if (!can("properties.manage")) return <Forbidden />;
+  const { canAny } = useAuth();
+  if (!canAny("properties.manage", "properties.manage_own")) return <Forbidden />;
   return <PropertyEditBody propertyId={propertyId} />;
 }
 
@@ -118,6 +118,10 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
   const toast = useToast();
   // Clarification 4: in the owner's own workspace the owner is the landlord and always decides.
   const selfManaged = useSelfManaged();
+  const { can } = useAuth();
+  // A landlord in an agency (properties.manage_own) adds a property as its landlord and decides.
+  const landlordAdds = !can("properties.manage");
+  const chooseLandlord = mode === "create" && !selfManaged && !landlordAdds;
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState(initial);
   const [landlord, setLandlord] = useState<LandlordChoice>(EMPTY_LANDLORD);
@@ -133,7 +137,7 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
         // Self-managed (clarification 4): no landlord means "the owner as primary landlord", and the
         // owner always decides. Explicit values keep the body valid whichever way the regenerated type
         // marks these fields.
-        const body: PropertyIn = selfManaged
+        const body: PropertyIn = selfManaged || landlordAdds
           ? { ...baseBody(values), approval_authority: "landlord", landlord: null }
           : {
               ...baseBody(values),
@@ -162,7 +166,7 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = { ...validateProperty(values), ...(mode === "create" && !selfManaged ? validateLandlord(landlord, "landlord") : {}) };
+    const found = { ...validateProperty(values), ...(chooseLandlord ? validateLandlord(landlord, "landlord") : {}) };
     setClientErrors(found);
     if (Object.keys(found).length > 0) {
       setAttempt((a) => a + 1);
@@ -191,7 +195,10 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
           <TextField label="Bathrooms" name="bathrooms" value={values.bathrooms} onChange={set("bathrooms")} error={errors.bathrooms} inputMode="numeric" maxLength={2} required />
         </div>
       </Card>
-      {mode === "create" && !selfManaged && (
+      {mode === "create" && landlordAdds && !selfManaged && (
+        <p className="text-sm text-body">You will be this property's landlord and decide its applications.</p>
+      )}
+      {chooseLandlord && (
         <Card title="Landlord and applications">
           <div className="space-y-4">
             <LandlordPicker value={landlord} onChange={setLandlord} errors={errors} prefix="landlord" />

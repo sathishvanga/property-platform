@@ -81,7 +81,7 @@ test("landlord names link to the person record for agency staff", async () => {
   expect(await screen.findByRole("link", { name: "James Anderson" })).toHaveAttribute("href", "/people/u-james");
 });
 
-test("landlords see the list but no management controls", async () => {
+test("landlords see the list and Edit, but no landlord or archive controls", async () => {
   setup("landlord", { can_manage: false, landlords: [LANDLORD_JAMES, LANDLORD_OLIVIA] });
   renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
   expect(await screen.findByText("Olivia Brown")).toBeInTheDocument();
@@ -89,7 +89,7 @@ test("landlords see the list but no management controls", async () => {
   for (const name of ["Add landlord", "Remove Olivia Brown", "Make primary landlord: Olivia Brown", "Archive"]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
-  expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Edit" })).toHaveAttribute("href", "/properties/p-riverside/edit");
 });
 
 test("archive is confirmed and refusals stay in the dialog", async () => {

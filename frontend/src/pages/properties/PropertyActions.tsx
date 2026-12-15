@@ -9,7 +9,8 @@ import { focusPageHeading } from "./focus";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
 
-export function PropertyActions({ property }: { property: PropertyOut }) {
+/** Edit for anyone who may edit the property; Archive only for the agency (`canArchive`). */
+export function PropertyActions({ property, canArchive }: { property: PropertyOut; canArchive: boolean }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [confirming, setConfirming] = useState(false);
@@ -37,7 +38,9 @@ export function PropertyActions({ property }: { property: PropertyOut }) {
       >
         Edit
       </Link>
-      <Button variant="destructive" className="flex-1 md:flex-none" onClick={() => setConfirming(true)}>Archive</Button>
+      {canArchive && (
+        <Button variant="destructive" className="flex-1 md:flex-none" onClick={() => setConfirming(true)}>Archive</Button>
+      )}
       <Dialog
         open={confirming}
         title="Archive this property?"

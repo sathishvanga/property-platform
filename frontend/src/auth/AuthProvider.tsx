@@ -16,6 +16,8 @@ type AuthApi = {
   activeMembership: Membership | null;
   role: string | null;
   can: (permission: string) => boolean;
+  /** True when the user holds any of the permissions (for example `properties.manage` or its `_own` variant). */
+  canAny: (...permissions: string[]) => boolean;
 };
 
 const AuthContext = createContext<AuthApi | null>(null);
@@ -63,6 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       activeMembership,
       role: activeMembership?.role ?? null,
       can: (permission) => me?.permissions.includes(permission) ?? false,
+      canAny: (...permissions) => permissions.some((p) => me?.permissions.includes(p) ?? false),
     };
   }, [me, query.isPending, query.isError, refetch, queryClient]);
 
