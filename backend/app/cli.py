@@ -182,7 +182,7 @@ def main() -> None:
         return
     try:
         asyncio.run(_run(args, get_settings()))
-    except (SeedRefused, RetryRefused, PostcodeFileError) as exc:
+    except (SeedRefused, RetryRefused, PostcodeFileError, FileNotFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
     except TimeoutError:

@@ -96,6 +96,9 @@ def live_postcodes(path: Path, names: dict[str, str], skipped: list[int]) -> Ite
             raise PostcodeFileError(f"missing columns: {', '.join(missing)}")
         bua = next((h for h in headers if BUA_COLUMN.fullmatch(h)), None)
         for row in reader:
+            if any(row[c] is None for c in REQUIRED_COLUMNS):  # a short row
+                skipped[0] += 1
+                continue
             try:
                 lat, lng = float(row["lat"]), float(row["long"])
                 postcode = normalise_postcode(row["pcds"])
@@ -105,7 +108,7 @@ def live_postcodes(path: Path, names: dict[str, str], skipped: list[int]) -> Ite
             if row["doterm"].strip() or row["ctry"] not in GB_COUNTRIES or lat >= NO_GRID_REFERENCE:
                 skipped[0] += 1
                 continue
-            area = names.get(row[bua].strip()) if bua else None
+            area = names.get((row[bua] or "").strip()) if bua else None
             town = area or names.get(row["oslaua"].strip())
             yield LivePostcode(postcode, lat, lng, town or postcode_district(postcode))
 

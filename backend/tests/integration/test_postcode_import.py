@@ -88,11 +88,45 @@ async def test_import_replaces_the_tables_and_repositions_marketplace_rows(
 async def test_a_file_without_the_onspd_columns_is_refused(
     migrator_engine: AsyncEngine, tmp_path: Path
 ) -> None:
+    await import_postcodes(migrator_engine, SAMPLE, [NAMES])
+    count_sql = "SELECT (SELECT count(*) FROM postcodes), (SELECT count(*) FROM postcode_sectors)"
+    before = await _rows(migrator_engine, count_sql)
+    assert before == [(7, 6)]
     bad = tmp_path / "bad.csv"
     bad.write_text("postcode,latitude\nLS6 2AB,53.8\n")
     with pytest.raises(PostcodeFileError, match="missing columns: pcds, doterm"):
         await import_postcodes(migrator_engine, bad, [NAMES])
-    assert await _rows(migrator_engine, "SELECT count(*) FROM postcodes") != [(0,)]
+    assert await _rows(migrator_engine, count_sql) == before
+
+
+async def test_a_short_row_is_skipped_not_a_crash(
+    migrator_engine: AsyncEngine, tmp_path: Path
+) -> None:
+    short = tmp_path / "short.csv"
+    short.write_text(
+        "pcds,doterm,ctry,oslaua,lat,long\n"
+        "LS6 2AB,,E92000001,E08000035,53.82,-1.58\n"
+        "LS6 2AD,,E92000001\n"
+    )
+    result = await import_postcodes(migrator_engine, short, [NAMES])
+    assert (result.postcodes, result.sectors, result.skipped) == (1, 1, 1)
+
+
+def test_cli_reports_a_missing_file_cleanly(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    import sys
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["app.cli", "import-postcodes", str(tmp_path / "missing.csv"), "--names", str(NAMES)],
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "missing.csv" in err and "Traceback" not in err
 
 
 async def test_cli_commands_use_the_right_roles(
