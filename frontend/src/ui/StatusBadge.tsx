@@ -24,9 +24,8 @@ const STAFF: Record<string, [string, BadgeTone]> = {
   removed: ["Removed", "gray"],
 };
 
+// Only the outcomes are worded differently for applicants; waiting states match the landlord's view.
 const APPLICANT: Record<string, [string, BadgeTone]> = {
-  submitted: ["Submitted", "blue"],
-  under_review: ["Under review", "amber"],
   approved: ["Successful", "green"],
   rejected: ["Unsuccessful", "gray"],
   withdrawn: ["Withdrawn", "gray"],

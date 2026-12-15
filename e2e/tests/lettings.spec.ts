@@ -57,7 +57,7 @@ const UI = {
   applicationSent: "Application sent",
   viewMyApplications: "View my applications",
   myApplicationsHeading: "My applications",
-  submitted: "Submitted",
+  submitted: "Awaiting review",
   // F5 application detail
   recordRightToRent: (person: string) => `Record Right to Rent result for ${person}`,
   checkResult: "Result",

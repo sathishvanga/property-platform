@@ -14,7 +14,10 @@ test("status badge labels and tones for staff", () => {
 test("applicants see plain outcome words", () => {
   expect(statusLabel("approved", "applicant")).toBe("Successful");
   expect(statusLabel("rejected", "applicant")).toBe("Unsuccessful");
-  expect(statusLabel("submitted", "applicant")).toBe("Submitted");
+  // Same words and colours as the landlord's view while it waits, so both sides describe it alike.
+  expect(statusLabel("submitted", "applicant")).toBe("Awaiting review");
+  expect(statusLabel("submitted", "applicant")).toBe(statusLabel("submitted"));
+  expect(statusLabel("under_review", "applicant")).toBe(statusLabel("under_review"));
   expect(statusLabel("approved")).toBe("Approved");
 });
 
