@@ -1,0 +1,350 @@
+"""Public marketplace API (spec 6.1): search, detail, locations and areas, no session."""
+
+import secrets
+import uuid
+from collections.abc import AsyncIterator
+from datetime import date, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.config import Settings
+from app.main import create_app
+from tests.factories import (
+    create_agency,
+    create_listing,
+    create_listing_photo,
+    create_postcode_sector,
+    create_property,
+    create_user,
+    new_sector,
+    postcode_in,
+    random_slug,
+    sync_listing,
+    take_down_row,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+BASE = "/api/v1/public/marketplace"
+TODAY = date.today()
+
+
+def _town() -> str:
+    return f"Zq{uuid.uuid4().hex[:8]}"
+
+
+async def _live(
+    engine: AsyncEngine,
+    *,
+    sector: str,
+    town: str = "London",
+    area_label: str = "Canary Wharf",
+    rent_pence: int = 145000,
+    rent_frequency: str = "monthly",
+    bedrooms: int = 2,
+    property_type: str = "flat",
+    furnishing: str = "furnished",
+    available_from: date | None = None,
+    accepting_applications: bool = True,
+    photo: bool = True,
+) -> tuple[UUID, UUID, str]:
+    """(agency, listing, slug) of a published listing already in the copy."""
+    agency = await create_agency(engine)
+    prop = await create_property(
+        engine,
+        agency,
+        postcode=postcode_in(sector),
+        town=town,
+        bedrooms=bedrooms,
+        property_type=property_type,
+        furnishing=furnishing,
+    )
+    slug = random_slug()
+    listing = await create_listing(
+        engine,
+        agency,
+        prop,
+        status="published",
+        slug=slug,
+        area_label=area_label,
+        rent_pence=rent_pence,
+        rent_frequency=rent_frequency,
+        available_from=available_from or TODAY,
+        accepting_applications=accepting_applications,
+    )
+    if photo:
+        await create_listing_photo(engine, agency, listing)
+    await sync_listing(engine, agency, listing)
+    return agency, listing, slug
+
+
+async def _slugs(client: AsyncClient, **params: Any) -> list[str]:
+    r = await client.get(f"{BASE}/search", params=params)
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "public, max-age=60"
+    return [i["slug"] for i in r.json()["items"]]
+
+
+async def test_search_by_town_area_or_district_returns_public_cards(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    _, _, slug = await _live(migrator_engine, sector=sector, area_label=f"Area {town}")
+    r = await client.get(f"{BASE}/search", params={"location": town.upper()})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert (body["total"], body["page"], body["page_size"], body["total_pages"]) == (1, 1, 24, 1)
+    (card,) = body["items"]
+    assert set(card) == {
+        "slug",
+        "headline",
+        "town",
+        "postcode_district",
+        "area_label",
+        "rent_pence",
+        "rent_frequency",
+        "rent_pcm_pence",
+        "bedrooms",
+        "property_type",
+        "advertiser_label",
+        "photo",
+        "distance_miles",
+    }
+    assert card["slug"] == slug and card["town"] == town
+    assert card["photo"]["thumb_url"].startswith(f"https://media.test/media/{slug}/")
+    assert card["distance_miles"] is None
+    district = sector.split(" ")[0]
+    assert await _slugs(client, location=district.lower()) == [slug]
+    assert await _slugs(client, location=f"area {town}") == [slug]
+
+
+async def test_filters_and_sorts(client: AsyncClient, migrator_engine: AsyncEngine) -> None:
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    _, _, cheap = await _live(migrator_engine, sector=sector, rent_pence=90000, bedrooms=1)
+    _, _, weekly = await _live(
+        migrator_engine,
+        sector=sector,
+        rent_pence=30000,  # £1,300 a month
+        rent_frequency="weekly",
+        bedrooms=3,
+        property_type="house",
+        furnishing="unfurnished",
+    )
+    _, _, later = await _live(
+        migrator_engine,
+        sector=sector,
+        rent_pence=200000,
+        bedrooms=4,
+        available_from=TODAY + timedelta(days=90),
+        accepting_applications=False,
+    )
+    base = {"location": town}
+    assert set(await _slugs(client, **base)) == {cheap, weekly, later}
+    assert await _slugs(client, **base, min_rent_pcm=1000, max_rent_pcm=1500) == [weekly]
+    assert await _slugs(client, **base, min_beds=3, max_beds=3) == [weekly]
+    assert set(await _slugs(client, **base, property_type=["house", "studio"])) == {weekly}
+    assert await _slugs(client, **base, furnishing="unfurnished") == [weekly]
+    assert set(await _slugs(client, **base, available_by=TODAY.isoformat())) == {cheap, weekly}
+    assert set(await _slugs(client, **base, accepting_applications="true")) == {cheap, weekly}
+    assert await _slugs(client, **base, sort="price_asc") == [cheap, weekly, later]
+    assert await _slugs(client, **base, sort="price_desc") == [later, weekly, cheap]
+    assert await _slugs(client, **base) == [later, weekly, cheap]  # newest first
+
+
+async def test_paging_is_24_per_page(client: AsyncClient, migrator_engine: AsyncEngine) -> None:
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    for _ in range(25):
+        await _live(migrator_engine, sector=sector, photo=False)
+    first = (await client.get(f"{BASE}/search", params={"location": town})).json()
+    second = (await client.get(f"{BASE}/search", params={"location": town, "page": 2})).json()
+    assert (first["total"], first["total_pages"], len(first["items"])) == (25, 2, 24)
+    assert len(second["items"]) == 1 and second["items"][0]["photo"] is None
+    assert not {i["slug"] for i in first["items"]} & {i["slug"] for i in second["items"]}
+
+
+async def test_radius_search_and_nearest_sort(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    lat = 50.0 + secrets.randbelow(5000) / 10000  # a spot other tests do not use
+    lng = -4.0 + secrets.randbelow(5000) / 10000
+    centre, near, far, unknown = new_sector(), new_sector(), new_sector(), new_sector()
+    town = _town()
+    here = postcode_in(centre, "AB")
+    await create_postcode_sector(
+        migrator_engine, centre, town=town, lat=lat, lng=lng, postcodes=(here,)
+    )
+    await create_postcode_sector(migrator_engine, near, town=town, lat=lat + 0.02, lng=lng)
+    await create_postcode_sector(migrator_engine, far, town=_town(), lat=lat + 0.12, lng=lng)
+    _, _, a = await _live(migrator_engine, sector=centre)
+    _, _, b = await _live(migrator_engine, sector=near)
+    _, _, c = await _live(migrator_engine, sector=far)
+    _, _, nowhere = await _live(migrator_engine, sector=unknown, town=town)  # no position
+    mine = {a, b, c, nowhere}
+
+    async def near_search(**params: Any) -> list[tuple[str, float]]:
+        r = await client.get(f"{BASE}/search", params={"near": here, **params})
+        assert r.status_code == 200, r.text
+        return [(i["slug"], i["distance_miles"]) for i in r.json()["items"] if i["slug"] in mine]
+
+    assert await near_search(radius_miles=1) == [(a, 0.5)]
+    assert set(await near_search(radius_miles=3)) == {(a, 0.5), (b, 1.5)}
+    assert await near_search(radius_miles=10, sort="nearest") == [(a, 0.5), (b, 1.5), (c, 8.5)]
+    # A town or a sector works as the place too; no radius means 3 miles.
+    assert {s for s, _ in await near_search()} == {a, b}
+    r = await client.get(f"{BASE}/search", params={"near": centre.lower(), "radius_miles": 0.5})
+    assert a in [i["slug"] for i in r.json()["items"]]
+    r = await client.get(f"{BASE}/search", params={"near": town, "radius_miles": 3})
+    assert {a, b} <= {i["slug"] for i in r.json()["items"]}
+    # Listings without a position are left out of radius results only.
+    assert nowhere not in {s for s, _ in await near_search(radius_miles=20)}
+    assert nowhere in await _slugs(client, location=town)
+
+
+NOT_FOUND = "We couldn't find that postcode or place"
+BAD_FILTERS = [
+    ({"near": "ZZ99 9ZZ"}, "near", NOT_FOUND),
+    ({"near": "Nowhere Atall"}, "near", NOT_FOUND),
+    ({"location": "Leeds", "near": "LS6"}, "near", "Search in a place or near a place, not both"),
+    (
+        {"near": "LS6", "radius_miles": 2},
+        "radius_miles",
+        "Choose a radius of 0.5, 1, 3, 5, 10 or 20 miles",
+    ),
+    ({"radius_miles": 1}, "radius_miles", "Choose a place to search near"),
+    ({"sort": "nearest"}, "sort", "Sorting by distance needs a place to search near"),
+    (
+        {"min_rent_pcm": 900, "max_rent_pcm": 800},
+        "max_rent_pcm",
+        "The maximum rent must be at least the minimum",
+    ),
+    (
+        {"min_beds": 3, "max_beds": 1},
+        "max_beds",
+        "The maximum bedrooms must be at least the minimum",
+    ),
+]
+
+
+@pytest.mark.parametrize(("params", "field", "message"), BAD_FILTERS)
+async def test_bad_filters_are_422_field_errors(
+    client: AsyncClient, params: dict[str, Any], field: str, message: str
+) -> None:
+    r = await client.get(f"{BASE}/search", params=params)
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"] == [{"loc": ["query", field], "msg": message}]
+
+
+@pytest.mark.parametrize("params", [{"property_type": "castle"}, {"page": 0}, {"min_beds": -1}])
+async def test_invalid_values_are_422(client: AsyncClient, params: dict[str, Any]) -> None:
+    r = await client.get(f"{BASE}/search", params=params)
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["loc"][0] == "query"
+
+
+async def test_detail_and_the_410_rules(client: AsyncClient, migrator_engine: AsyncEngine) -> None:
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    agency, listing, slug = await _live(migrator_engine, sector=sector, rent_pence=145000)
+    r = await client.get(f"{BASE}/listings/{slug}")
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "public, max-age=60"
+    body = r.json()
+    assert body["slug"] == slug and body["town"] == town and body["apply_path"] == f"/apply/{slug}"
+    assert body["deposit_pence"] is None and body["rent_pcm_pence"] == 145000
+    assert not {"listing_id", "agency_id", "hidden_at", "postcode", "address_line1"} & set(body)
+
+    hidden_agency, hidden, hidden_slug = await _live(migrator_engine, sector=sector)
+    await take_down_row(migrator_engine, hidden_agency, hidden, await create_user(migrator_engine))
+    closed_agency, closed, closed_slug = await _live(migrator_engine, sector=sector)
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(closed_agency)}
+        )
+        await conn.execute(
+            text("UPDATE listings SET status = 'closed', closed_at = now() WHERE id = :l"),
+            {"l": closed},
+        )
+    await sync_listing(migrator_engine, closed_agency, closed)
+    bodies = []
+    for gone in (hidden_slug, closed_slug, random_slug(), "not-a-slug"):
+        r = await client.get(f"{BASE}/listings/{gone}")
+        assert r.status_code == 410, (gone, r.text)
+        assert r.headers["cache-control"] == "public, max-age=60"
+        bodies.append({k: v for k, v in r.json().items() if k != "request_id"})
+    assert all(b == bodies[0] for b in bodies)  # reason-free: the same body every time
+    assert bodies[0]["title"] == "This property is no longer available"
+    assert hidden_slug not in await _slugs(client, location=town)
+
+
+async def test_locations_and_areas_list_live_listings_only(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    sector, town = new_sector(), _town()
+    hidden_sector, hidden_town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    await create_postcode_sector(migrator_engine, hidden_sector, town=hidden_town)
+    await _live(migrator_engine, sector=sector, area_label=f"{town} Park")
+    await _live(migrator_engine, sector=sector)
+    agency, hidden, _ = await _live(migrator_engine, sector=hidden_sector)
+    await take_down_row(migrator_engine, agency, hidden, await create_user(migrator_engine))
+
+    r = await client.get(f"{BASE}/locations", params={"q": town[:6].lower()})
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=60"
+    assert r.json() == [{"kind": "town", "name": town}, {"kind": "area", "name": f"{town} Park"}]
+    district = sector.split(" ")[0]
+    r = await client.get(f"{BASE}/locations", params={"q": district})
+    assert {"kind": "district", "name": district} in r.json()
+    assert (await client.get(f"{BASE}/locations", params={"q": hidden_town})).json() == []
+    assert (await client.get(f"{BASE}/locations", params={"q": "%_"})).json() == []
+    assert (await client.get(f"{BASE}/locations", params={"q": "z"})).status_code == 422
+
+    r = await client.get(f"{BASE}/areas")
+    assert r.status_code == 200 and r.headers["cache-control"] == "public, max-age=60"
+    towns = {t["name"]: t for t in r.json()["towns"]}
+    assert towns[town] == {
+        "name": town,
+        "slug": town.lower(),
+        "count": 2,
+        "districts": [{"district": district, "slug": district.lower(), "count": 2}],
+    }
+    assert hidden_town not in towns
+
+
+async def test_no_session_is_needed_and_none_is_used(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    client.cookies.set("session", "not-a-session")
+    r = await client.get(f"{BASE}/areas", headers={"Authorization": "Bearer junk"})
+    assert r.status_code == 200
+
+
+@pytest.fixture
+async def limited(settings: Settings, cognito: FakeCognito) -> AsyncIterator[AsyncClient]:
+    s = settings.model_copy(update={"rate_limit_public_per_minute": 2})
+    app = create_app(s, idp=FakeIdentityProvider(), http_transport=cognito.transport())
+    async with LifespanManager(app) as m:
+        transport = ASGITransport(app=m.app, client=("10.9.8.7", 1234))
+        async with AsyncClient(transport=transport, base_url="http://test") as c:
+            yield c
+
+
+async def test_search_and_detail_share_the_public_limit(
+    limited: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.core.ratelimit._now", lambda: 1_700_000_100.0)
+    codes = [
+        (await limited.get(f"{BASE}/search")).status_code,
+        (await limited.get(f"{BASE}/listings/{random_slug()}")).status_code,
+        (await limited.get(f"{BASE}/areas")).status_code,
+    ]
+    assert codes == [200, 410, 429]

@@ -1,0 +1,78 @@
+"""Public marketplace API (spec 6.1): no session, no CSRF, no agency scope.
+
+Every read answers with `Cache-Control: public, max-age=60` (the 410 too).
+"""
+
+import re
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db import get_db
+from app.core.errors import Gone
+from app.core.ratelimit import rate_limit
+from app.marketplace import search
+from app.marketplace.schemas import (
+    AreasOut,
+    LocationOut,
+    MarketplaceListingOut,
+    SearchOut,
+)
+
+router = APIRouter(prefix="/api/v1/public/marketplace", tags=["marketplace"])
+CACHE_CONTROL = "public, max-age=60"
+SLUG = re.compile(r"[A-Za-z0-9]{12}")
+# Search and detail share the existing public limit (one bucket with the listing payload).
+_public = [Depends(rate_limit("public", "rate_limit_public_per_minute"))]
+
+
+def _base_url(request: Request) -> str:
+    base: str = request.app.state.settings.media_public_base_url
+    return base
+
+
+@router.get("/search", response_model=SearchOut, dependencies=_public)
+async def search_listings(
+    q: Annotated[search.SearchQuery, Query()],
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> SearchOut:
+    out = await search.search(db, q, _base_url(request))
+    response.headers["Cache-Control"] = CACHE_CONTROL
+    return out
+
+
+@router.get(
+    "/listings/{slug}",
+    response_model=MarketplaceListingOut,
+    dependencies=_public,
+    responses={410: {"description": "Closed, taken down or unknown (the body never says which)"}},
+)
+async def get_listing(
+    slug: str, request: Request, response: Response, db: AsyncSession = Depends(get_db)
+) -> MarketplaceListingOut:
+    out = await search.get_listing(db, slug, _base_url(request)) if SLUG.fullmatch(slug) else None
+    if out is None:
+        raise Gone(headers={"Cache-Control": CACHE_CONTROL})
+    response.headers["Cache-Control"] = CACHE_CONTROL
+    return out
+
+
+@router.get("/locations", response_model=list[LocationOut], dependencies=_public)
+async def suggest_locations(
+    response: Response,
+    q: Annotated[str, Query(min_length=2, max_length=60)],
+    db: AsyncSession = Depends(get_db),
+) -> list[LocationOut]:
+    out = await search.locations(db, q)
+    response.headers["Cache-Control"] = CACHE_CONTROL
+    return out
+
+
+@router.get("/areas", response_model=AreasOut, dependencies=_public)
+async def list_areas(response: Response, db: AsyncSession = Depends(get_db)) -> AreasOut:
+    out = await search.areas(db)
+    response.headers["Cache-Control"] = CACHE_CONTROL
+    return out

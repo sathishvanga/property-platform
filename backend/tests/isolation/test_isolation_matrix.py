@@ -565,6 +565,12 @@ NOT_AGENCY_RECORD_ROUTES = {
     ("POST", "/api/v1/workspaces"),
     ("GET", "/api/v1/workspaces/current"),
     ("PATCH", "/api/v1/workspaces/current"),
+    # Public marketplace (sub-project 5a): no session and no agency scope; it reads only the
+    # public copy and the postcode tables. Tested in test_marketplace_public_api.py.
+    ("GET", "/api/v1/public/marketplace/search"),
+    ("GET", "/api/v1/public/marketplace/listings/{}"),
+    ("GET", "/api/v1/public/marketplace/locations"),
+    ("GET", "/api/v1/public/marketplace/areas"),
 }
 NON_API_ROUTES = {"/api/health/live", "/api/health/ready"}
 # The lettings permissions each role must hold (spec section 3), as literals.

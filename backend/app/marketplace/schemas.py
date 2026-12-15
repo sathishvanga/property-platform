@@ -1,0 +1,168 @@
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.listings.schemas import PublicPhoto
+from app.properties.schemas import Furnishing, PropertyType, RentFrequency
+
+ReportReason = Literal["scam", "discriminatory", "misleading", "already_let", "offensive", "other"]
+SortOrder = Literal["newest", "price_asc", "price_desc", "nearest"]
+LocationKind = Literal["town", "district", "area"]
+RADII_MILES = (0.5, 1.0, 3.0, 5.0, 10.0, 20.0)
+PAGE_SIZE = 24
+
+
+class MarketplaceCardOut(BaseModel):
+    """One search result (spec 6.1). Public fields only."""
+
+    model_config = ConfigDict(extra="forbid")
+    slug: str
+    headline: str
+    town: str
+    postcode_district: str
+    area_label: str
+    rent_pence: int
+    rent_frequency: RentFrequency
+    rent_pcm_pence: int
+    bedrooms: int
+    property_type: PropertyType
+    advertiser_label: str
+    photo: PublicPhoto | None
+    # Rounded to the nearest half mile (at least 0.5); only when searching near a place.
+    distance_miles: float | None
+
+
+class SearchOut(BaseModel):
+    items: list[MarketplaceCardOut]
+    page: int
+    page_size: int
+    total: int
+    total_pages: int
+
+
+class MarketplaceListingOut(BaseModel):
+    """The full public listing from the copy: spec 5.1 without the internal columns."""
+
+    model_config = ConfigDict(extra="forbid")
+    slug: str
+    headline: str
+    description: str
+    area_label: str
+    town: str
+    postcode_district: str
+    property_type: PropertyType
+    bedrooms: int
+    bathrooms: int
+    furnishing: Furnishing
+    rent_pence: int
+    rent_frequency: RentFrequency
+    rent_pcm_pence: int
+    deposit_pence: int | None
+    available_from: date
+    accepting_applications: bool
+    published_at: datetime
+    advertiser_label: str
+    photos: list[PublicPhoto]
+    apply_path: str
+
+
+class LocationOut(BaseModel):
+    kind: LocationKind
+    name: str
+
+
+class DistrictCountOut(BaseModel):
+    district: str
+    slug: str
+    count: int
+
+
+class TownCountOut(BaseModel):
+    name: str
+    slug: str
+    count: int
+    districts: list[DistrictCountOut]
+
+
+class AreasOut(BaseModel):
+    towns: list[TownCountOut]
+
+
+class ReportIn(BaseModel):
+    """Public report form (spec 7.1). `website` is a honeypot that people never fill in."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    slug: str = Field(pattern=r"^[A-Za-z0-9]{12}$")
+    reason: ReportReason
+    note: str | None = Field(None, max_length=1000)
+    contact_email: EmailStr | None = None
+    website: str | None = Field(None, max_length=200)
+
+    @field_validator("note", "contact_email", "website", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
+
+
+class ReportReceivedOut(BaseModel):
+    received: bool = True
+
+
+# ---- Operator API (spec 7.3): public listing fields and report contents only ----
+
+
+class OperatorListingOut(MarketplaceListingOut):
+    hidden_at: datetime | None
+    hidden_reason: ReportReason | None
+
+
+class ModerationOut(BaseModel):
+    reason: ReportReason
+    note: str
+    hidden_at: datetime
+
+
+class ReportOut(BaseModel):
+    id: UUID
+    reason: ReportReason
+    note: str | None
+    contact_email: str | None
+    created_at: datetime
+
+
+class OperatorListingDetailOut(BaseModel):
+    slug: str
+    listing: OperatorListingOut | None  # None when it is no longer on the marketplace
+    moderation: ModerationOut | None
+    open_reports: list[ReportOut]
+
+
+class ReportGroupOut(BaseModel):
+    slug: str
+    headline: str | None
+    town: str | None
+    on_marketplace: bool
+    hidden: bool
+    open_reports: int
+    reasons: dict[str, int]
+    latest_report_at: datetime
+
+
+class ReportGroupsOut(BaseModel):
+    items: list[ReportGroupOut]
+    page: int
+    total: int
+    total_pages: int
+
+
+class TakeDownIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    reason: ReportReason
+    note: str = Field(min_length=1, max_length=1000)
+
+
+class RestoreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    note: str = Field(min_length=1, max_length=1000)

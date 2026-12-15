@@ -54,6 +54,12 @@ class Conflict(ProblemError):
     status, type_, title = 409, "conflict", "Conflict"
 
 
+class Gone(ProblemError):
+    """A public listing that is closed, taken down or unknown. The body never says which."""
+
+    status, type_, title = 410, "gone", "This property is no longer available"
+
+
 class RateLimited(ProblemError):
     status, type_, title = 429, "rate-limited", "Too many requests"
 

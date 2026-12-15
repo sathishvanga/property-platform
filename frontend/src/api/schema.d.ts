@@ -711,6 +711,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/marketplace/areas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Areas */
+        get: operations["list_areas_api_v1_public_marketplace_areas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/marketplace/listings/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Listing */
+        get: operations["get_listing_api_v1_public_marketplace_listings__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/marketplace/locations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggest Locations */
+        get: operations["suggest_locations_api_v1_public_marketplace_locations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/marketplace/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search Listings */
+        get: operations["search_listings_api_v1_public_marketplace_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenancies": {
         parameters: {
             query?: never;
@@ -994,6 +1062,11 @@ export interface components {
              */
             tenancy_id: string;
         };
+        /** AreasOut */
+        AreasOut: {
+            /** Towns */
+            towns: components["schemas"]["TownCountOut"][];
+        };
         /** AuditOut */
         AuditOut: {
             /** Action */
@@ -1073,6 +1146,15 @@ export interface components {
             decided_by_name: string | null;
             /** Reason */
             reason: string | null;
+        };
+        /** DistrictCountOut */
+        DistrictCountOut: {
+            /** Count */
+            count: number;
+            /** District */
+            district: string;
+            /** Slug */
+            slug: string;
         };
         /** EraseIn */
         EraseIn: {
@@ -1271,10 +1353,118 @@ export interface components {
             /** Rent Pence */
             rent_pence?: number | null;
         };
+        /** LocationOut */
+        LocationOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "town" | "district" | "area";
+            /** Name */
+            name: string;
+        };
         /** LogoutOut */
         LogoutOut: {
             /** Logout Url */
             logout_url: string;
+        };
+        /**
+         * MarketplaceCardOut
+         * @description One search result (spec 6.1). Public fields only.
+         */
+        MarketplaceCardOut: {
+            /** Advertiser Label */
+            advertiser_label: string;
+            /** Area Label */
+            area_label: string;
+            /** Bedrooms */
+            bedrooms: number;
+            /** Distance Miles */
+            distance_miles: number | null;
+            /** Headline */
+            headline: string;
+            photo: components["schemas"]["PublicPhoto"] | null;
+            /** Postcode District */
+            postcode_district: string;
+            /**
+             * Property Type
+             * @enum {string}
+             */
+            property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pcm Pence */
+            rent_pcm_pence: number;
+            /** Rent Pence */
+            rent_pence: number;
+            /** Slug */
+            slug: string;
+            /** Town */
+            town: string;
+        };
+        /**
+         * MarketplaceListingOut
+         * @description The full public listing from the copy: spec 5.1 without the internal columns.
+         */
+        MarketplaceListingOut: {
+            /** Accepting Applications */
+            accepting_applications: boolean;
+            /** Advertiser Label */
+            advertiser_label: string;
+            /** Apply Path */
+            apply_path: string;
+            /** Area Label */
+            area_label: string;
+            /**
+             * Available From
+             * Format: date
+             */
+            available_from: string;
+            /** Bathrooms */
+            bathrooms: number;
+            /** Bedrooms */
+            bedrooms: number;
+            /** Deposit Pence */
+            deposit_pence: number | null;
+            /** Description */
+            description: string;
+            /**
+             * Furnishing
+             * @enum {string}
+             */
+            furnishing: "furnished" | "part_furnished" | "unfurnished";
+            /** Headline */
+            headline: string;
+            /** Photos */
+            photos: components["schemas"]["PublicPhoto"][];
+            /** Postcode District */
+            postcode_district: string;
+            /**
+             * Property Type
+             * @enum {string}
+             */
+            property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pcm Pence */
+            rent_pcm_pence: number;
+            /** Rent Pence */
+            rent_pence: number;
+            /** Slug */
+            slug: string;
+            /** Town */
+            town: string;
         };
         /** MeOut */
         MeOut: {
@@ -1776,6 +1966,19 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** SearchOut */
+        SearchOut: {
+            /** Items */
+            items: components["schemas"]["MarketplaceCardOut"][];
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
             /**
@@ -2006,6 +2209,17 @@ export interface components {
         TenantsIn: {
             /** Tenants */
             tenants: components["schemas"]["TenantIn"][];
+        };
+        /** TownCountOut */
+        TownCountOut: {
+            /** Count */
+            count: number;
+            /** Districts */
+            districts: components["schemas"]["DistrictCountOut"][];
+            /** Name */
+            name: string;
+            /** Slug */
+            slug: string;
         };
         /** UserOut */
         UserOut: {
@@ -3427,6 +3641,138 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_areas_api_v1_public_marketplace_areas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreasOut"];
+                };
+            };
+        };
+    };
+    get_listing_api_v1_public_marketplace_listings__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketplaceListingOut"];
+                };
+            };
+            /** @description Closed, taken down or unknown (the body never says which) */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suggest_locations_api_v1_public_marketplace_locations_get: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_listings_api_v1_public_marketplace_search_get: {
+        parameters: {
+            query?: {
+                location?: string | null;
+                near?: string | null;
+                radius_miles?: number | null;
+                min_rent_pcm?: number | null;
+                max_rent_pcm?: number | null;
+                min_beds?: number | null;
+                max_beds?: number | null;
+                property_type?: ("flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other")[];
+                furnishing?: ("furnished" | "part_furnished" | "unfurnished")[];
+                available_by?: string | null;
+                accepting_applications?: boolean | null;
+                sort?: "newest" | "price_asc" | "price_desc" | "nearest";
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchOut"];
                 };
             };
             /** @description Validation Error */

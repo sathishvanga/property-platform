@@ -1,0 +1,311 @@
+"""Public marketplace reads (spec 6.1): search, detail, location suggestions, area counts.
+
+Reads `marketplace_listings`, `postcode_sectors` and `postcodes` only. Never sets an agency
+scope and never reads an agency table. Hidden rows are excluded from every read here.
+"""
+
+import math
+import re
+from datetime import date
+from typing import Any
+from uuid import UUID
+
+from fastapi.exceptions import RequestValidationError
+from pydantic import BaseModel, Field
+from sqlalchemy import ColumnElement, Select, and_, func, literal, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.listings.media_keys import public_url
+from app.listings.schemas import PublicPhoto
+from app.marketplace.models import MarketplaceListing, Postcode, PostcodeSector
+from app.marketplace.schemas import (
+    PAGE_SIZE,
+    RADII_MILES,
+    AreasOut,
+    DistrictCountOut,
+    LocationOut,
+    MarketplaceCardOut,
+    MarketplaceListingOut,
+    SearchOut,
+    SortOrder,
+    TownCountOut,
+)
+from app.properties.schemas import Furnishing, PropertyType, normalise_postcode
+
+EARTH_RADIUS_MILES = 3958.8
+NEAR_NOT_FOUND = "We couldn't find that postcode or place"
+SECTOR = re.compile(r"[A-Z]{1,2}[0-9][A-Z0-9]? [0-9]")
+DISTRICT = re.compile(r"[A-Z]{1,2}[0-9][A-Z0-9]?")
+M = MarketplaceListing
+
+
+class SearchQuery(BaseModel):
+    """Query string of GET /search. Rents are whole pounds per month."""
+
+    location: str | None = Field(None, min_length=1, max_length=100)
+    near: str | None = Field(None, min_length=1, max_length=100)
+    radius_miles: float | None = None
+    min_rent_pcm: int | None = Field(None, ge=0, le=1_000_000)
+    max_rent_pcm: int | None = Field(None, ge=0, le=1_000_000)
+    min_beds: int | None = Field(None, ge=0, le=20)
+    max_beds: int | None = Field(None, ge=0, le=20)
+    property_type: list[PropertyType] = []
+    furnishing: list[Furnishing] = []
+    available_by: date | None = None
+    accepting_applications: bool | None = None
+    sort: SortOrder = "newest"
+    page: int = Field(1, ge=1, le=1000)
+
+
+def _invalid(field: str, message: str, value: object) -> RequestValidationError:
+    return RequestValidationError(
+        [{"type": "value_error", "loc": ("query", field), "msg": message, "input": value}]
+    )
+
+
+def _check(q: SearchQuery) -> None:
+    """Rules across fields, as field errors (spec 6.1: bad filter values are 422)."""
+    if q.location and q.near:
+        raise _invalid("near", "Search in a place or near a place, not both", q.near)
+    if q.radius_miles is not None and q.radius_miles not in RADII_MILES:
+        raise _invalid(
+            "radius_miles", "Choose a radius of 0.5, 1, 3, 5, 10 or 20 miles", q.radius_miles
+        )
+    if q.radius_miles is not None and not q.near:
+        raise _invalid("radius_miles", "Choose a place to search near", q.radius_miles)
+    if q.sort == "nearest" and not q.near:
+        raise _invalid("sort", "Sorting by distance needs a place to search near", q.sort)
+    if q.min_rent_pcm is not None and q.max_rent_pcm is not None:
+        if q.min_rent_pcm > q.max_rent_pcm:
+            raise _invalid(
+                "max_rent_pcm", "The maximum rent must be at least the minimum", q.max_rent_pcm
+            )
+    if q.min_beds is not None and q.max_beds is not None and q.min_beds > q.max_beds:
+        raise _invalid("max_beds", "The maximum bedrooms must be at least the minimum", q.max_beds)
+
+
+async def resolve_near(db: AsyncSession, raw: str) -> tuple[float, float] | None:
+    """Centre to measure from: a postcode's sector centre, a sector, a district (mean of its
+    sectors) or a town (mean of its sectors). None when unknown."""
+    text = re.sub(r"\s+", " ", raw.strip())
+    try:
+        postcode = normalise_postcode(text)
+    except ValueError:
+        postcode = None
+    if postcode is not None:
+        row = (
+            await db.execute(
+                select(PostcodeSector.lat, PostcodeSector.lng)
+                .join(Postcode, Postcode.sector == PostcodeSector.sector)
+                .where(Postcode.postcode == postcode)
+            )
+        ).one_or_none()
+        return (row.lat, row.lng) if row else None
+    upper = text.upper()
+    if SECTOR.fullmatch(upper):
+        where: ColumnElement[bool] = PostcodeSector.sector == upper
+    elif DISTRICT.fullmatch(upper):
+        where = PostcodeSector.district == upper
+    else:
+        where = func.lower(PostcodeSector.town) == text.lower()
+    row = (
+        await db.execute(
+            select(func.avg(PostcodeSector.lat), func.avg(PostcodeSector.lng)).where(where)
+        )
+    ).one()
+    return (float(row[0]), float(row[1])) if row[0] is not None else None
+
+
+def distance_miles(lat: float, lng: float) -> ColumnElement[float]:
+    """Great-circle distance from (lat, lng) to the row's sector centre (haversine)."""
+    dlat = func.radians(M.sector_lat - lat) / 2
+    dlng = func.radians(M.sector_lng - lng) / 2
+    a = func.power(func.sin(dlat), 2) + func.cos(math.radians(lat)) * func.cos(
+        func.radians(M.sector_lat)
+    ) * func.power(func.sin(dlng), 2)
+    return literal(2 * EARTH_RADIUS_MILES) * func.asin(func.sqrt(func.least(a, 1.0)))
+
+
+def round_half_mile(miles: float) -> float:
+    """Nearest half mile, never below half a mile ("about 0.5 miles" at the closest)."""
+    return max(0.5, round(miles * 2) / 2)
+
+
+def _location(text: str) -> ColumnElement[bool]:
+    value = re.sub(r"\s+", " ", text.strip())
+    return or_(
+        func.lower(M.town) == value.lower(),
+        M.postcode_district == value.upper().replace(" ", ""),
+        func.lower(M.area_label) == value.lower(),
+    )
+
+
+def _filters(q: SearchQuery) -> list[ColumnElement[bool]]:
+    where: list[ColumnElement[bool]] = [M.hidden_at.is_(None)]
+    if q.location:
+        where.append(_location(q.location))
+    if q.min_rent_pcm is not None:
+        where.append(M.rent_pcm_pence >= q.min_rent_pcm * 100)
+    if q.max_rent_pcm is not None:
+        where.append(M.rent_pcm_pence <= q.max_rent_pcm * 100)
+    if q.min_beds is not None:
+        where.append(M.bedrooms >= q.min_beds)
+    if q.max_beds is not None:
+        where.append(M.bedrooms <= q.max_beds)
+    if q.property_type:
+        where.append(M.property_type.in_(q.property_type))
+    if q.furnishing:
+        where.append(M.furnishing.in_(q.furnishing))
+    if q.available_by is not None:
+        where.append(M.available_from <= q.available_by)
+    if q.accepting_applications is not None:
+        where.append(M.accepting_applications.is_(q.accepting_applications))
+    return where
+
+
+def _photo(slug: str, photo: dict[str, Any], base_url: str) -> PublicPhoto:
+    return PublicPhoto(
+        large_url=public_url(base_url, slug, UUID(photo["id"]), "large"),
+        thumb_url=public_url(base_url, slug, UUID(photo["id"]), "thumb"),
+        width=photo["width"],
+        height=photo["height"],
+    )
+
+
+async def search(db: AsyncSession, q: SearchQuery, base_url: str) -> SearchOut:
+    _check(q)
+    where = _filters(q)
+    distance: ColumnElement[float] | None = None
+    if q.near:
+        centre = await resolve_near(db, q.near)
+        if centre is None:
+            raise _invalid("near", NEAR_NOT_FOUND, q.near)
+        distance = distance_miles(*centre)
+        # Listings without a position are left out of radius results only.
+        where += [M.sector_lat.is_not(None), distance <= (q.radius_miles or 3.0)]
+    count = select(func.count()).select_from(M).where(and_(*where))
+    total = int((await db.execute(count)).scalar_one())
+    orders: dict[str, list[ColumnElement[Any]]] = {
+        "newest": [M.published_at.desc()],
+        "price_asc": [M.rent_pcm_pence.asc(), M.published_at.desc()],
+        "price_desc": [M.rent_pcm_pence.desc(), M.published_at.desc()],
+        # _check guarantees `near` (so a distance) whenever this order is chosen.
+        "nearest": [distance.asc() if distance is not None else M.published_at.desc()],
+    }
+    stmt: Select[Any] = (
+        select(M, distance if distance is not None else literal(None))
+        .where(and_(*where))
+        .order_by(*orders[q.sort], M.listing_id)
+        .offset((q.page - 1) * PAGE_SIZE)
+        .limit(PAGE_SIZE)
+    )
+    items = [
+        MarketplaceCardOut(
+            slug=row.slug,
+            headline=row.headline,
+            town=row.town,
+            postcode_district=row.postcode_district,
+            area_label=row.area_label,
+            rent_pence=row.rent_pence,
+            rent_frequency=row.rent_frequency,
+            rent_pcm_pence=row.rent_pcm_pence,
+            bedrooms=row.bedrooms,
+            property_type=row.property_type,
+            advertiser_label=row.advertiser_label,
+            photo=_photo(row.slug, row.photos[0], base_url) if row.photos else None,
+            distance_miles=round_half_mile(miles) if miles is not None else None,
+        )
+        for row, miles in (await db.execute(stmt)).all()
+    ]
+    return SearchOut(
+        items=items,
+        page=q.page,
+        page_size=PAGE_SIZE,
+        total=total,
+        total_pages=max(1, math.ceil(total / PAGE_SIZE)),
+    )
+
+
+def listing_out(row: MarketplaceListing, base_url: str) -> dict[str, Any]:
+    """The public detail fields of a copy row, as keyword arguments."""
+    return {
+        "slug": row.slug,
+        "headline": row.headline,
+        "description": row.description,
+        "area_label": row.area_label,
+        "town": row.town,
+        "postcode_district": row.postcode_district,
+        "property_type": row.property_type,
+        "bedrooms": row.bedrooms,
+        "bathrooms": row.bathrooms,
+        "furnishing": row.furnishing,
+        "rent_pence": row.rent_pence,
+        "rent_frequency": row.rent_frequency,
+        "rent_pcm_pence": row.rent_pcm_pence,
+        "deposit_pence": row.deposit_pence,
+        "available_from": row.available_from,
+        "accepting_applications": row.accepting_applications,
+        "published_at": row.published_at,
+        "advertiser_label": row.advertiser_label,
+        "photos": [_photo(row.slug, p, base_url) for p in row.photos],
+        "apply_path": f"/apply/{row.slug}",
+    }
+
+
+async def get_listing(db: AsyncSession, slug: str, base_url: str) -> MarketplaceListingOut | None:
+    row = (
+        await db.execute(select(M).where(M.slug == slug, M.hidden_at.is_(None)))
+    ).scalar_one_or_none()
+    return MarketplaceListingOut(**listing_out(row, base_url)) if row else None
+
+
+def _like_prefix(text: str) -> str:
+    escaped = text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"{escaped}%"
+
+
+async def locations(db: AsyncSession, q: str) -> list[LocationOut]:
+    """Up to 10 towns, districts and areas with live listings that start with `q`."""
+    pattern = _like_prefix(re.sub(r"\s+", " ", q.strip()))
+    live = M.hidden_at.is_(None)
+    parts = [
+        select(literal("town").label("kind"), M.town.label("name"), literal(0).label("rank"))
+        .where(live, M.town.ilike(pattern))
+        .distinct(),
+        select(literal("district"), M.postcode_district, literal(1))
+        .where(live, M.postcode_district.ilike(pattern))
+        .distinct(),
+        select(literal("area"), M.area_label, literal(2))
+        .where(live, M.area_label.ilike(pattern))
+        .distinct(),
+    ]
+    union = parts[0].union(*parts[1:]).subquery()
+    rows = await db.execute(
+        select(union.c.kind, union.c.name).order_by(union.c.rank, union.c.name).limit(10)
+    )
+    return [LocationOut(kind=r.kind, name=r.name) for r in rows]
+
+
+def area_slug(name: str) -> str:
+    """URL part for a town or district: "Newcastle upon Tyne" -> "newcastle-upon-tyne"."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+
+
+async def areas(db: AsyncSession) -> AreasOut:
+    rows = await db.execute(
+        select(M.town, M.postcode_district, func.count())
+        .where(M.hidden_at.is_(None))
+        .group_by(M.town, M.postcode_district)
+        .order_by(M.town, M.postcode_district)
+    )
+    towns: dict[str, TownCountOut] = {}
+    for town, district, count in rows:
+        slug = area_slug(town)
+        if not slug:
+            continue
+        entry = towns.setdefault(slug, TownCountOut(name=town, slug=slug, count=0, districts=[]))
+        entry.count += count
+        entry.districts.append(
+            DistrictCountOut(district=district, slug=area_slug(district), count=count)
+        )
+    return AreasOut(towns=sorted(towns.values(), key=lambda t: t.slug))

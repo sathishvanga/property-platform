@@ -381,6 +381,22 @@
         "title": "ApproveOut",
         "type": "object"
       },
+      "AreasOut": {
+        "properties": {
+          "towns": {
+            "items": {
+              "$ref": "#/components/schemas/TownCountOut"
+            },
+            "title": "Towns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "towns"
+        ],
+        "title": "AreasOut",
+        "type": "object"
+      },
       "AuditOut": {
         "properties": {
           "action": {
@@ -644,6 +660,29 @@
           "reason"
         ],
         "title": "DecisionOut",
+        "type": "object"
+      },
+      "DistrictCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "district": {
+            "title": "District",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "district",
+          "slug",
+          "count"
+        ],
+        "title": "DistrictCountOut",
         "type": "object"
       },
       "EraseIn": {
@@ -1201,6 +1240,29 @@
         "title": "ListingUpdate",
         "type": "object"
       },
+      "LocationOut": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "town",
+              "district",
+              "area"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "name"
+        ],
+        "title": "LocationOut",
+        "type": "object"
+      },
       "LogoutOut": {
         "properties": {
           "logout_url": {
@@ -1212,6 +1274,247 @@
           "logout_url"
         ],
         "title": "LogoutOut",
+        "type": "object"
+      },
+      "MarketplaceCardOut": {
+        "additionalProperties": false,
+        "description": "One search result (spec 6.1). Public fields only.",
+        "properties": {
+          "advertiser_label": {
+            "title": "Advertiser Label",
+            "type": "string"
+          },
+          "area_label": {
+            "title": "Area Label",
+            "type": "string"
+          },
+          "bedrooms": {
+            "title": "Bedrooms",
+            "type": "integer"
+          },
+          "distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Miles"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicPhoto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "postcode_district": {
+            "title": "Postcode District",
+            "type": "string"
+          },
+          "property_type": {
+            "enum": [
+              "flat",
+              "house",
+              "maisonette",
+              "bungalow",
+              "studio",
+              "room",
+              "other"
+            ],
+            "title": "Property Type",
+            "type": "string"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pcm_pence": {
+            "title": "Rent Pcm Pence",
+            "type": "integer"
+          },
+          "rent_pence": {
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "town": {
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "headline",
+          "town",
+          "postcode_district",
+          "area_label",
+          "rent_pence",
+          "rent_frequency",
+          "rent_pcm_pence",
+          "bedrooms",
+          "property_type",
+          "advertiser_label",
+          "photo",
+          "distance_miles"
+        ],
+        "title": "MarketplaceCardOut",
+        "type": "object"
+      },
+      "MarketplaceListingOut": {
+        "additionalProperties": false,
+        "description": "The full public listing from the copy: spec 5.1 without the internal columns.",
+        "properties": {
+          "accepting_applications": {
+            "title": "Accepting Applications",
+            "type": "boolean"
+          },
+          "advertiser_label": {
+            "title": "Advertiser Label",
+            "type": "string"
+          },
+          "apply_path": {
+            "title": "Apply Path",
+            "type": "string"
+          },
+          "area_label": {
+            "title": "Area Label",
+            "type": "string"
+          },
+          "available_from": {
+            "format": "date",
+            "title": "Available From",
+            "type": "string"
+          },
+          "bathrooms": {
+            "title": "Bathrooms",
+            "type": "integer"
+          },
+          "bedrooms": {
+            "title": "Bedrooms",
+            "type": "integer"
+          },
+          "deposit_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Pence"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "furnishing": {
+            "enum": [
+              "furnished",
+              "part_furnished",
+              "unfurnished"
+            ],
+            "title": "Furnishing",
+            "type": "string"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PublicPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "postcode_district": {
+            "title": "Postcode District",
+            "type": "string"
+          },
+          "property_type": {
+            "enum": [
+              "flat",
+              "house",
+              "maisonette",
+              "bungalow",
+              "studio",
+              "room",
+              "other"
+            ],
+            "title": "Property Type",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pcm_pence": {
+            "title": "Rent Pcm Pence",
+            "type": "integer"
+          },
+          "rent_pence": {
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "town": {
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "headline",
+          "description",
+          "area_label",
+          "town",
+          "postcode_district",
+          "property_type",
+          "bedrooms",
+          "bathrooms",
+          "furnishing",
+          "rent_pence",
+          "rent_frequency",
+          "rent_pcm_pence",
+          "deposit_pence",
+          "available_from",
+          "accepting_applications",
+          "published_at",
+          "advertiser_label",
+          "photos",
+          "apply_path"
+        ],
+        "title": "MarketplaceListingOut",
         "type": "object"
       },
       "MeOut": {
@@ -2658,6 +2961,42 @@
         "title": "RejectIn",
         "type": "object"
       },
+      "SearchOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MarketplaceCardOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total",
+          "total_pages"
+        ],
+        "title": "SearchOut",
+        "type": "object"
+      },
       "SwitchMembershipIn": {
         "properties": {
           "membership_id": {
@@ -3271,6 +3610,37 @@
           "tenants"
         ],
         "title": "TenantsIn",
+        "type": "object"
+      },
+      "TownCountOut": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "districts": {
+            "items": {
+              "$ref": "#/components/schemas/DistrictCountOut"
+            },
+            "title": "Districts",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "slug",
+          "count",
+          "districts"
+        ],
+        "title": "TownCountOut",
         "type": "object"
       },
       "UserOut": {
@@ -5562,6 +5932,378 @@
         "summary": "Get Public Listing",
         "tags": [
           "public"
+        ]
+      }
+    },
+    "/api/v1/public/marketplace/areas": {
+      "get": {
+        "operationId": "list_areas_api_v1_public_marketplace_areas_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AreasOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Areas",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
+    "/api/v1/public/marketplace/listings/{slug}": {
+      "get": {
+        "operationId": "get_listing_api_v1_public_marketplace_listings__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketplaceListingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "410": {
+            "description": "Closed, taken down or unknown (the body never says which)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Listing",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
+    "/api/v1/public/marketplace/locations": {
+      "get": {
+        "operationId": "suggest_locations_api_v1_public_marketplace_locations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 60,
+              "minLength": 2,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LocationOut"
+                  },
+                  "title": "Response Suggest Locations Api V1 Public Marketplace Locations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suggest Locations",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
+    "/api/v1/public/marketplace/search": {
+      "get": {
+        "operationId": "search_listings_api_v1_public_marketplace_search_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Location"
+            }
+          },
+          {
+            "in": "query",
+            "name": "near",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Near"
+            }
+          },
+          {
+            "in": "query",
+            "name": "radius_miles",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Radius Miles"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_rent_pcm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Rent Pcm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_rent_pcm",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 1000000,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Rent Pcm"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_beds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 20,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Beds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_beds",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 20,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Beds"
+            }
+          },
+          {
+            "in": "query",
+            "name": "property_type",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "enum": [
+                  "flat",
+                  "house",
+                  "maisonette",
+                  "bungalow",
+                  "studio",
+                  "room",
+                  "other"
+                ],
+                "type": "string"
+              },
+              "title": "Property Type",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "furnishing",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "enum": [
+                  "furnished",
+                  "part_furnished",
+                  "unfurnished"
+                ],
+                "type": "string"
+              },
+              "title": "Furnishing",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "available_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Available By"
+            }
+          },
+          {
+            "in": "query",
+            "name": "accepting_applications",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Accepting Applications"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "enum": [
+                "newest",
+                "price_asc",
+                "price_desc",
+                "nearest"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Listings",
+        "tags": [
+          "marketplace"
         ]
       }
     },

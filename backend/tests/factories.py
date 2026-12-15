@@ -542,3 +542,19 @@ async def marketplace_row(engine: AsyncEngine, listing_id: UUID) -> dict[str, An
             )
         ).one_or_none()
     return dict(row._mapping) if row else None
+
+
+async def take_down_row(
+    engine: AsyncEngine, agency_id: UUID, listing_id: UUID, operator: UUID, reason: str = "scam"
+) -> None:
+    """An open take-down written directly, then the copy re-synced (test shortcut)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO listing_moderation (listing_id, slug, agency_id, reason, note, "
+                "operator_user_id) SELECT id, slug, agency_id, :r, 'Test note', :o "
+                "FROM listings WHERE id = :l"
+            ),
+            {"l": listing_id, "o": operator, "r": reason},
+        )
+    await sync_listing(engine, agency_id, listing_id)
