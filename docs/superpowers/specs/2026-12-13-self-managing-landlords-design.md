@@ -1,5 +1,7 @@
 # Self-Managing Landlords (Sub-project 3) - Design Spec
 
+> **Update 2026-12-16:** two-factor sign-in was removed by owner decision (branch `remove-two-factor`). Statements below that require MFA or TOTP for elevated roles are superseded; `ELEVATED_ROLES` still controls how those roles are granted (invite or workspace only).
+
 Status: approved 2026-12-13 (open questions resolved with the proposals, section 8).
 > **Superseded in part by the plan overview** (`docs/superpowers/plans/2026-12-13-self-managing-00-overview.md`, clarifications 1, 7 and 8, and its decide-rule ruling). Where this spec mentions `staff.view`, a restricted `staff.invite`, a Team page for co-owners, a "Co-owners" nav item, or "the decide rule needs no change", the overview wins: owners have no staff permissions and no Team page, co-owners are invited from a property's Landlords card, and in a self-managed workspace the owner and co-owners always decide. Sections 2, 3, 4.2 and 6 are the ones affected. Later sub-projects must build on the overview.
 

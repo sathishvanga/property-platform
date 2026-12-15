@@ -1,5 +1,7 @@
 # Foundation (Sub-project 1) - Design Spec
 
+> **Update 2026-12-16:** two-factor sign-in was removed by owner decision (branch `remove-two-factor`). Statements below that require MFA or TOTP for elevated roles are superseded; `ELEVATED_ROLES` still controls how those roles are granted (invite or workspace only).
+
 - **Date:** 2026-12-11
 - **Status:** Draft for review
 - **Product:** Property management platform for agencies, landlords and tenants (UK)
