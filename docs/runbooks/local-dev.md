@@ -70,7 +70,34 @@ migration 0012). This is the live check for that change; agents do not run it.
    the property and close the listing.
 5. Invite a second landlord the same way: they see neither the first landlord's property nor its listing.
 
-Running the retention purge by hand: `docker compose run --rm api python -m app.cli purge-applications`.
+## Trying the public marketplace locally
+
+The public site (`public-site/`, Next.js) runs as the `public-site` service on http://localhost:3000. It has no database
+access: it calls the API on the compose network. This is the live check for sub-project 5a; agents do not run it.
+
+1. `docker compose up --build` starts it with the rest of the stack. Search pages are `/to-rent`,
+   `/to-rent/<town>` and `/to-rent/<town>/<district>`; a listing is `/property/<slug>`.
+2. Load the small sample of postcode data (sectors in LS6, LS1, E14, CF10 and EH1; real data is the ONS Postcode
+   Directory, loaded the same way):
+   `docker compose run --rm -v "$PWD/backend/tests/fixtures:/data:ro" migrate python -m app.cli import-postcodes /data/onspd_sample.csv --names /data/onspd_names.csv`
+3. Copy listings published before this release into the marketplace (safe to repeat; it prints rows added, updated and
+   removed): `docker compose run --rm api python -m app.cli rebuild-marketplace`.
+4. Make a platform operator: sign in once at http://localhost:5173 with a throwaway address on a real inbox (you see the
+   "no access" page), then
+   `docker compose run --rm migrate python -m app.cli grant-operator <that address> --by "<your name>"`.
+   `python -m app.cli list-operators` lists operators; `revoke-operator <address>` removes one.
+5. As the agency admin, publish a listing for a property with postcode `E14 5AB` and a deposit. Open
+   http://localhost:3000/to-rent: the listing is there; search **near** `E14 5AB` within 1 mile and it shows
+   "about 0.5 miles". Open it: rent, deposit, photos and **Apply for this home** (back to the app) are shown.
+6. Choose **Report this listing**, pick a reason and send it. The page thanks you.
+7. Sign in as the operator in a private window: you land on **Reports** with the listing. Open it, choose **Take down**,
+   pick a reason, write a note and confirm. Reload the listing on :3000: "This property is no longer available" (410),
+   and the search no longer shows it. As the admin, the listing's page in the app shows the banner
+   "Removed from the marketplace by the platform: ... Contact support to appeal."
+8. As the operator choose **Restore** with a note: the listing is back in search and its page loads again.
+
+Running the retention purge by hand: `docker compose run --rm api python -m app.cli purge-applications` (it also clears
+reporters' IP hashes after 30 days and deletes resolved reports 12 months after resolution).
 
 ## Using the dev S3 bucket from your laptop
 

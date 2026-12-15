@@ -107,6 +107,9 @@ TAG="$(git rev-parse HEAD)"    # REGISTRY and TAG are used again in 3d
   aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
   docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-api:$TAG" --push backend
   aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG"
+  # The public marketplace site (repository pp-dev-public-site): same tag, its own parameter.
+  docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-public-site:$TAG" --push public-site
+  aws ssm put-parameter --name /pp/dev/site-image-tag --type String --value "$TAG"
 )
 ```
 
@@ -597,6 +600,70 @@ is audited as `property.access_view`.
   property to an agency, are not built yet (sub-project 10); leave such workspaces in place.
 - **Renaming:** only the owner can change the workspace name or the name shown on listings (`PATCH
   /api/v1/workspaces/current`); agencies cannot rename themselves in this release.
+
+## 12. Public marketplace and platform operators (sub-project 5a)
+
+What the stacks add: repository `pp-dev-public-site`; in `PpApp-dev` a second Fargate service `pp-dev-public-site`
+(256 CPU, 512 MB, no secrets, no task role permissions, security group reaching the API only), a private DNS namespace
+`pp-dev.internal` where the API registers as `api`, two load balancer rules that send `/to-rent*`, `/property/*`,
+`/sitemap.xml` and `/robots.txt` to the site, and the secret `pp-dev/report-ip-salt` (given to the API and migration
+tasks as `PP_REPORT_IP_SALT`); in `PpWeb-dev` four CloudFront behaviours for those paths that cache pages for 60 seconds.
+
+### 12.1 Before the first deploy that includes it
+
+The API service gains a service-discovery registration. Run `npx cdk diff PpApp-dev` from `infra/` and check the API
+service (`Service`) is updated in place, not replaced; if CloudFormation would replace it, deploy in a quiet period.
+`Deploy dev` builds and pushes the site image and records `/pp/dev/site-image-tag` before `cdk deploy`.
+
+If this is the first deploy of the site, the `pp-dev-public-site` repository and the `/pp/dev/site-image-tag` parameter
+must exist before the `Deploy dev` workflow pushes the site image. Both are defined by the registry stack, so deploy
+`PpRegistry-dev` first (`npx cdk deploy PpRegistry-dev` from `infra/`; see 3a).
+
+Confirm the API setting `trusted_proxy_hops` (`PP_TRUSTED_PROXY_HOPS`) is 2 in AWS (CloudFront plus the load
+balancer). Otherwise the per-IP report limits and IP hashes see one shared address.
+
+### 12.2 After the first deploy: fill the marketplace
+
+Run `rebuild-marketplace` once as in 10.3 with
+`COMMAND='["python","-m","app.cli","rebuild-marketplace"]'`. It is safe to repeat and prints `added`, `updated` and
+`removed`. Until postcode data is loaded, town and district search work and a search near a place answers "We couldn't
+find that postcode or place". Loading the ONS Postcode Directory in dev needs the file inside a task (the command reads a
+local path); it is a separate operator step, not automated here.
+
+When you run `import-postcodes`, supply the local authority district names file(s) with `--names` so they cover every
+`oslaua` in the data; otherwise a postcode with no built-up area name falls back to its district code as the town name.
+If the rebuild after the import fails, the postcode tables are already replaced, so run `rebuild-marketplace` again.
+
+### 12.3 Platform operators
+
+Operators are granted and revoked only by command, on the **migration** task definition (the commands use the owner
+login). The person must have signed in once (or signed up) first.
+A person granted operator rights mid-session should sign out and in again so the 30-minute idle limit applies from the
+start.
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name PpApp-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+CLUSTER="$(out ClusterName)"; FAMILY="$(out MigrateTaskFamily)"
+SG="$(out MigrateSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
+COMMAND='["python","-m","app.cli","grant-operator","<email>","--by","<your name>"]'
+# or: '["python","-m","app.cli","revoke-operator","<email>"]' or '["python","-m","app.cli","list-operators"]'
+OVERRIDES="$(jq -n --argjson c "$COMMAND" '{containerOverrides:[{name:"migrate",command:$c}]}')"
+aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type FARGATE --group manual-job \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
+  --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text
+```
+
+Read the result in the `/pp-dev/api` log group, stream `migrate/migrate/<task id>`. Review the list of operators every
+month with `list-operators` and revoke anyone who no longer needs access. Operators have no two-factor sign-in (owner
+decision); their sessions end after 30 minutes without activity, they can only take down and restore listings, and every
+action is audited (`marketplace.take_down`, `marketplace.restore`, `marketplace.dismiss`, no agency).
+
+### 12.4 Reports and their retention
+
+Reports are kept in `listing_reports`. The daily `purge-applications` job also clears reporters' IP hashes after 30 days
+and deletes resolved reports 12 months after resolution; its output now has `report_ip_hashes_cleared` and
+`reports_deleted`. Report notes and emails are never logged.
 
 ## Cost control (dev)
 
