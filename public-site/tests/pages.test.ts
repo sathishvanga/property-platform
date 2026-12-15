@@ -7,7 +7,7 @@ import { GET as reportGet, POST as reportPost } from "@/app/property/[slug]/repo
 import { GET as sitemapRoute } from "@/app/sitemap.xml/route";
 import { GET as robotsRoute } from "@/app/robots.txt/route";
 import { GET as anyOther } from "@/app/[...path]/route";
-import { AREAS, CARD, FakeApi, GONE, LISTING, paths, searchOut } from "./fake-api";
+import { AREAS, CARD, FakeApi, GONE, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 
 const api = new FakeApi();
 const SITE = "https://homes.example.com";
@@ -135,6 +135,16 @@ describe("listing page", () => {
     expect(ld.contentLocation.address).toEqual({ "@type": "PostalAddress", addressLocality: "Leeds", postalCode: "LS6", addressCountry: "GB" });
   });
 
+  test("structured data lists only safe image URLs", async () => {
+    const photos = [{ ...PHOTO, large_url: "javascript:alert(1)" }, { ...PHOTO }];
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, photos } });
+    const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+    const body = await r.text();
+    const ld = JSON.parse(body.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] ?? "{}");
+    expect(ld.image).toEqual([PHOTO.large_url]);
+    expect(body).not.toContain("javascript:");
+  });
+
   test("a removed listing answers 410 with a way back to search", async () => {
     api.on("GET", paths.listing("abcdefABCDEF"), GONE);
     for (const slug of ["abcdefABCDEF", "not-a-slug"]) {
@@ -203,6 +213,20 @@ describe("report a listing", () => {
     const invalid = await post({ note: "No reason" });
     expect(invalid.status).toBe(422);
     expect(await invalid.text()).toContain("No reason</textarea>");
+  });
+
+  test("a post that is not a form gets the form back with a 422, not a 500", async () => {
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
+    const r = await reportPost(
+      req(`/property/${LISTING.slug}/report`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"reason":"scam"}' }),
+      params({ slug: LISTING.slug }),
+    );
+    expect(r.status).toBe(422);
+    expect(r.headers.get("cache-control")).toBe("no-store");
+    const page = await r.text();
+    expect(page).toContain(`<form method="post" action="/property/${LISTING.slug}/report">`);
+    expect(page).toContain("Choose what is wrong with the listing");
+    expect(api.seen.some((s) => s.path === paths.reports)).toBe(false);
   });
 });
 

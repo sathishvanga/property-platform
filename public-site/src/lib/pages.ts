@@ -204,7 +204,19 @@ export function reportPage(request: Request, slug: string): Promise<Response> {
 export function submitReport(request: Request, slug: string): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     if (!SLUG.test(slug)) return gone(cfg);
-    const form = await request.formData();
+    let form: FormData;
+    try {
+      form = await request.formData();
+    } catch {
+      // Not a form post (wrong content type or a broken body): show the form again.
+      const listing = await api.listing(slug);
+      if (!listing.ok) {
+        if (listing.problem.status === 410 || listing.problem.status === 404) return gone(cfg);
+        throw apiFailure("listing", listing.problem);
+      }
+      const errors = { reason: "Choose what is wrong with the listing" };
+      return reportResponse(cfg, slug, listing.data.headline, EMPTY, errors, null, 422);
+    }
     const text = (k: string) => String(form.get(k) ?? "").trim();
     const values: ReportValues = { reason: text("reason"), note: text("note"), contact_email: text("contact_email") };
     const sent = await api.report({

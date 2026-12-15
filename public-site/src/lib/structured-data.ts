@@ -1,5 +1,6 @@
 import type { Listing } from "@/api/client";
 import type { SiteConfig } from "@/config";
+import { safeImageUrl } from "@/views/listing";
 
 /** schema.org data for a listing page. Public fields only; never a street address. */
 export function listingJsonLd(listing: Listing, cfg: SiteConfig): Record<string, unknown> {
@@ -12,7 +13,8 @@ export function listingJsonLd(listing: Listing, cfg: SiteConfig): Record<string,
     name: listing.headline,
     description: listing.description,
     datePosted: listing.published_at,
-    image: listing.photos.map((p) => p.large_url),
+    // The same http(s)-only rule as the page's img tags.
+    image: listing.photos.map((p) => safeImageUrl(p.large_url)).filter((u): u is string => u !== null),
     offers: {
       "@type": "Offer",
       price,
