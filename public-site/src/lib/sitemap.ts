@@ -1,15 +1,24 @@
-import type { Areas } from "@/api/client";
+import type { Areas, SitemapEntry } from "@/api/client";
 import type { SiteConfig } from "@/config";
 import { escapeHtml } from "@/views/html";
 
-export function sitemapXml(cfg: SiteConfig, areas: Areas, slugs: string[]): string {
-  const paths = ["/to-rent"];
+// One sitemap file holds at most 50,000 URLs (sitemaps.org); the newest listings are kept.
+const MAX_URLS = 50_000;
+
+export function sitemapXml(cfg: SiteConfig, areas: Areas, listings: SitemapEntry[]): string {
+  const entries: { path: string; lastmod?: string }[] = [{ path: "/to-rent" }];
   for (const town of areas.towns) {
-    paths.push(`/to-rent/${town.slug}`);
-    for (const d of town.districts) paths.push(`/to-rent/${town.slug}/${d.slug}`);
+    entries.push({ path: `/to-rent/${town.slug}` });
+    for (const d of town.districts) entries.push({ path: `/to-rent/${town.slug}/${d.slug}` });
   }
-  for (const slug of slugs) paths.push(`/property/${slug}`);
-  const urls = paths.map((p) => `<url><loc>${escapeHtml(cfg.siteUrl + p)}</loc></url>`).join("\n");
+  for (const l of listings) entries.push({ path: `/property/${l.slug}`, lastmod: l.updated_at });
+  const urls = entries
+    .slice(0, MAX_URLS)
+    .map((e) => {
+      const lastmod = e.lastmod ? `<lastmod>${escapeHtml(e.lastmod)}</lastmod>` : "";
+      return `<url><loc>${escapeHtml(cfg.siteUrl + e.path)}</loc>${lastmod}</url>`;
+    })
+    .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`;
 }
 

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     rate_limit_auth_per_minute: int = Field(30, ge=1)
     rate_limit_invite_per_minute: int = Field(20, ge=1)
     rate_limit_public_per_minute: int = Field(60, ge=1)  # public listing and marketplace reads
+    # GET /public/marketplace/sitemap: its own bucket, so the crawler fetching sitemap.xml (whose
+    # address the site forwards) is not refused for having spent the public one on pages.
+    rate_limit_sitemap_per_minute: int = Field(10, ge=1)
     rate_limit_reports_per_hour: int = Field(5, ge=1)  # public "Report this listing", per IP
     # Key for the salted hash of a reporter's IP address. Required outside local.
     report_ip_salt: str = LOCAL_REPORT_IP_SALT

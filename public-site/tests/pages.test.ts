@@ -98,9 +98,14 @@ describe("search pages", () => {
     expect(town.status).toBe(200);
     expect(body).toContain("<h1>Homes to rent in Leeds</h1>");
     expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent/leeds">`);
-    expect(api.seen.find((s) => s.path === paths.search)?.query.get("location")).toBe("Leeds");
+    // Town only: `location` would also match listings elsewhere whose area label is "Leeds".
+    const townQuery = api.seen.find((s) => s.path === paths.search)?.query;
+    expect([townQuery?.get("town"), townQuery?.get("location"), townQuery?.get("district")]).toEqual(["Leeds", null, null]);
+    api.seen.length = 0;
     const district = await districtPage(req("/to-rent/leeds/ls6"), params({ town: "leeds", district: "ls6" }));
     expect(district.status).toBe(200);
+    const districtQuery = api.seen.find((s) => s.path === paths.search)?.query;
+    expect([districtQuery?.get("town"), districtQuery?.get("district"), districtQuery?.get("location")]).toEqual(["Leeds", "LS6", null]);
     expect(await district.text()).toContain("Homes to rent in LS6, Leeds");
     expect((await areaPage(req("/to-rent/york"), params({ town: "york" }))).status).toBe(404);
     expect((await districtPage(req("/to-rent/leeds/ls1"), params({ town: "leeds", district: "ls1" }))).status).toBe(404);
@@ -202,17 +207,40 @@ describe("report a listing", () => {
 });
 
 describe("sitemap, robots and unknown paths", () => {
-  test("the sitemap lists the search, area and listing pages", async () => {
-    api.on("GET", paths.search, (seen) => {
-      const page = Number(seen.query.get("page") ?? "1");
-      return { status: 200, body: searchOut([{ ...CARD, slug: page === 1 ? "aaaaaaaaaaaa" : "bbbbbbbbbbbb" }], page, 25, 2) };
+  test("the sitemap lists the search, area and listing pages from two API calls", async () => {
+    api.on("GET", paths.sitemap, {
+      status: 200,
+      body: {
+        listings: [
+          { slug: "aaaaaaaaaaaa", updated_at: "2026-12-10T09:00:00Z" },
+          { slug: "bbbbbbbbbbbb", updated_at: "2026-12-11T10:30:00.123456Z" },
+        ],
+      },
     });
     const r = await sitemapRoute(req("/sitemap.xml"));
     const xml = await r.text();
     expect(r.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-    for (const path of ["/to-rent", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1", "/property/aaaaaaaaaaaa", "/property/bbbbbbbbbbbb"]) {
-      expect(xml).toContain(`<loc>${SITE}${path}</loc>`);
+    for (const path of ["/to-rent", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
+      expect(xml).toContain(`<url><loc>${SITE}${path}</loc></url>`);
     }
+    expect(xml).toContain(`<url><loc>${SITE}/property/aaaaaaaaaaaa</loc><lastmod>2026-12-10T09:00:00Z</lastmod></url>`);
+    expect(xml).toContain(`<url><loc>${SITE}/property/bbbbbbbbbbbb</loc><lastmod>2026-12-11T10:30:00.123456Z</lastmod></url>`);
+    // No page walk: one call for the areas, one for the slugs, both with the crawler's address.
+    expect(api.seen.map((s) => s.path).sort()).toEqual([paths.areas, paths.sitemap].sort());
+    expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
+  });
+
+  test("an API rate limit is a 429 with Retry-After, not a 503", async () => {
+    api.on("GET", paths.sitemap, { status: 429, body: { type: "rate-limited", status: 429 } });
+    const limited = await sitemapRoute(req("/sitemap.xml"));
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("60");
+    expect(limited.headers.get("cache-control")).toBe("no-store");
+    api.on("GET", paths.search, { status: 429, body: { type: "rate-limited", status: 429 } });
+    const page = await searchRoute(req("/to-rent"));
+    expect(page.status).toBe(429);
+    expect(page.headers.get("retry-after")).toBe("60");
+    expect(await page.text()).toContain("Too many requests");
   });
 
   test("robots allows the public pages only", async () => {

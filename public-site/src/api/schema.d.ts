@@ -898,6 +898,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/marketplace/sitemap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sitemap */
+        get: operations["sitemap_api_v1_public_marketplace_sitemap_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenancies": {
         parameters: {
             query?: never;
@@ -2291,6 +2308,24 @@ export interface components {
             total: number;
             /** Total Pages */
             total_pages: number;
+        };
+        /** SitemapEntryOut */
+        SitemapEntryOut: {
+            /** Slug */
+            slug: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * SitemapOut
+         * @description Live listings for sitemap.xml, newest first, at most SITEMAP_MAX_LISTINGS.
+         */
+        SitemapOut: {
+            /** Listings */
+            listings: components["schemas"]["SitemapEntryOut"][];
         };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
@@ -4297,6 +4332,8 @@ export interface operations {
         parameters: {
             query?: {
                 location?: string | null;
+                town?: string | null;
+                district?: string | null;
                 near?: string | null;
                 radius_miles?: number | null;
                 min_rent_pcm?: number | null;
@@ -4332,6 +4369,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sitemap_api_v1_public_marketplace_sitemap_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SitemapOut"];
                 };
             };
         };

@@ -20,6 +20,7 @@ from app.marketplace.schemas import (
     ReportIn,
     ReportReceivedOut,
     SearchOut,
+    SitemapOut,
 )
 
 router = APIRouter(prefix="/api/v1/public/marketplace", tags=["marketplace"])
@@ -77,6 +78,17 @@ async def suggest_locations(
 @router.get("/areas", response_model=AreasOut, dependencies=_public)
 async def list_areas(response: Response, db: AsyncSession = Depends(get_db)) -> AreasOut:
     out = await search.areas(db)
+    response.headers["Cache-Control"] = CACHE_CONTROL
+    return out
+
+
+@router.get(
+    "/sitemap",
+    response_model=SitemapOut,
+    dependencies=[Depends(rate_limit("sitemap", "rate_limit_sitemap_per_minute"))],
+)
+async def sitemap(response: Response, db: AsyncSession = Depends(get_db)) -> SitemapOut:
+    out = await search.sitemap(db)
     response.headers["Cache-Control"] = CACHE_CONTROL
     return out
 

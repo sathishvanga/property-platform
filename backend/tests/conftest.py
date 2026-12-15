@@ -81,6 +81,7 @@ def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
         rate_limit_auth_per_minute=10_000,
         rate_limit_invite_per_minute=10_000,
         rate_limit_public_per_minute=10_000,
+        rate_limit_sitemap_per_minute=10_000,
         rate_limit_reports_per_hour=10_000,
         media_bucket="test-media",
         media_public_base_url="https://media.test/media",

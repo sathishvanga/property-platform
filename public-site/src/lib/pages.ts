@@ -1,6 +1,6 @@
-import { ApiUnavailable, marketplaceApi, type Areas, type Location, type MarketplaceApi } from "@/api/client";
+import { apiFailure, ApiRateLimited, ApiUnavailable, marketplaceApi, type Areas, type Location, type MarketplaceApi, type SearchQuery } from "@/api/client";
 import { config, type SiteConfig } from "@/config";
-import { goneBody, GONE_TITLE, notFoundBody, unavailableBody } from "@/views/errors";
+import { goneBody, GONE_TITLE, notFoundBody, rateLimitedBody, unavailableBody } from "@/views/errors";
 import { html } from "@/views/html";
 import { page } from "@/views/layout";
 import { listingBody } from "@/views/listing";
@@ -12,7 +12,8 @@ import { robotsTxt, sitemapXml } from "./sitemap";
 import { listingJsonLd } from "./structured-data";
 
 const SLUG = /^[A-Za-z0-9]{12}$/;
-const MAX_SITEMAP_PAGES = 1000;
+// The API rate-limit window: when to try again after a 429.
+const RETRY_AFTER_SECONDS = "60";
 export const TOO_MANY_REPORTS = "Too many reports, please try again later";
 export const REPORT_SENT = "Thank you. Your report has been sent to our team.";
 
@@ -32,11 +33,23 @@ function unavailable(cfg: SiteConfig): Response {
   );
 }
 
+/** The API limited this visitor's address: a 429 that nothing may cache. */
+function rateLimited(cfg: SiteConfig): Response {
+  const r = htmlResponse(
+    page(cfg, { title: "Too many requests", description: "Too many requests", canonicalPath: null, noindex: true }, rateLimitedBody()),
+    429,
+    NO_STORE,
+  );
+  r.headers.set("retry-after", RETRY_AFTER_SECONDS);
+  return r;
+}
+
 async function guarded(request: Request, run: (ctx: Ctx) => Promise<Response>): Promise<Response> {
   const ctx = context(request);
   try {
     return await run(ctx);
   } catch (error) {
+    if (error instanceof ApiRateLimited) return rateLimited(ctx.cfg);
     if (error instanceof ApiUnavailable) return unavailable(ctx.cfg);
     throw error;
   }
@@ -55,7 +68,7 @@ function gone(cfg: SiteConfig): Response {
 
 async function areas(api: MarketplaceApi): Promise<Areas> {
   const result = await api.areas();
-  if (!result.ok) throw new ApiUnavailable(`areas answered ${result.problem.status}`);
+  if (!result.ok) throw apiFailure("areas", result.problem);
   return result.data;
 }
 
@@ -69,6 +82,8 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
     let title = "Homes to rent";
     let path = "/to-rent";
     let place: string | null = null;
+    // Exact town (and district): `location` would also match other towns' area labels.
+    const areaQuery: Pick<SearchQuery, "town" | "district"> = {};
     if (area.town) {
       const town = all.towns.find((t) => t.slug === area.town);
       const district = area.district ? town?.districts.find((d) => d.slug === area.district) : undefined;
@@ -76,10 +91,13 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
       place = district ? district.district : town.name;
       title = district ? `Homes to rent in ${district.district}, ${town.name}` : `Homes to rent in ${town.name}`;
       path = district ? `/to-rent/${town.slug}/${district.slug}` : `/to-rent/${town.slug}`;
+      areaQuery.town = town.name;
+      if (district) areaQuery.district = district.district;
     }
     // On an area page the area is the place searched; the form shows the other filters only.
     const formState = place ? { ...state, location: "", near: "" } : state;
-    const { query, errors } = toQuery(place ? { ...formState, location: place } : state);
+    const { query: filters, errors } = toQuery(formState);
+    const query: SearchQuery = { ...filters, ...areaQuery };
     let body = html``;
     let status = 200;
     let fieldErrors: FieldErrors = errors;
@@ -98,7 +116,7 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
         status = 422;
         fieldErrors = apiFieldErrors(found.problem.errors);
       } else {
-        throw new ApiUnavailable(`search answered ${found.problem.status}`);
+        throw apiFailure("search", found.problem);
       }
     }
     const doc = page(
@@ -125,7 +143,7 @@ export function listingPage(request: Request, slug: string): Promise<Response> {
     const found = await api.listing(slug);
     if (!found.ok) {
       if (found.problem.status === 410 || found.problem.status === 404) return gone(cfg);
-      throw new ApiUnavailable(`listing answered ${found.problem.status}`);
+      throw apiFailure("listing", found.problem);
     }
     const listing = found.data;
     const doc = page(
@@ -166,7 +184,10 @@ export function reportPage(request: Request, slug: string): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     if (!SLUG.test(slug)) return gone(cfg);
     const found = await api.listing(slug);
-    if (!found.ok) return gone(cfg);
+    if (!found.ok) {
+      if (found.problem.status === 410 || found.problem.status === 404) return gone(cfg);
+      throw apiFailure("listing", found.problem);
+    }
     if (new URL(request.url).searchParams.get("sent") === "1") {
       const doc = page(
         cfg,
@@ -212,15 +233,11 @@ export function submitReport(request: Request, slug: string): Promise<Response> 
 /** sitemap.xml: the search page, every area page with live listings and every listing. */
 export function sitemap(request: Request): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
+    // Two calls, not a walk through the search pages (which spent the visitor's public limit).
     const all = await areas(api);
-    const slugs: string[] = [];
-    for (let n = 1; n <= MAX_SITEMAP_PAGES; n += 1) {
-      const found = await api.search({ page: n });
-      if (!found.ok) throw new ApiUnavailable(`search answered ${found.problem.status}`);
-      slugs.push(...found.data.items.map((i) => i.slug));
-      if (n >= found.data.total_pages) break;
-    }
-    return textResponse(sitemapXml(cfg, all, slugs), "application/xml; charset=utf-8");
+    const found = await api.sitemap();
+    if (!found.ok) throw apiFailure("sitemap", found.problem);
+    return textResponse(sitemapXml(cfg, all, found.data.listings), "application/xml; charset=utf-8");
   });
 }
 

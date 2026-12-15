@@ -25,6 +25,7 @@ beforeAll(async () => {
   api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
   api.on("GET", paths.listing("abcdefABCDEF"), GONE);
   api.on("POST", paths.reports, { status: 202, body: { received: true } });
+  api.on("GET", paths.sitemap, { status: 200, body: { listings: [{ slug: LISTING.slug, updated_at: "2026-12-10T09:00:00Z" }] } });
   const port = await freePort();
   base = `http://127.0.0.1:${port}`;
   site = spawn("node_modules/.bin/next", ["start", "-p", String(port), "-H", "127.0.0.1"], {
@@ -75,7 +76,7 @@ test("every page type answers the right status with no scripts and no cookies", 
 test("sitemap and robots", async () => {
   const sitemap = await get("/sitemap.xml");
   expect(sitemap.status).toBe(200);
-  expect(sitemap.body).toContain("<loc>https://homes.example.com/property/k3J9xQ2mP0aZ</loc>");
+  expect(sitemap.body).toContain("<loc>https://homes.example.com/property/k3J9xQ2mP0aZ</loc><lastmod>2026-12-10T09:00:00Z</lastmod>");
   const robots = await get("/robots.txt");
   expect(robots.body).toContain("Sitemap: https://homes.example.com/sitemap.xml");
 });

@@ -21,12 +21,15 @@ from app.marketplace.models import MarketplaceListing, Postcode, PostcodeSector
 from app.marketplace.schemas import (
     PAGE_SIZE,
     RADII_MILES,
+    SITEMAP_MAX_LISTINGS,
     AreasOut,
     DistrictCountOut,
     LocationOut,
     MarketplaceCardOut,
     MarketplaceListingOut,
     SearchOut,
+    SitemapEntryOut,
+    SitemapOut,
     SortOrder,
     TownCountOut,
 )
@@ -43,6 +46,9 @@ class SearchQuery(BaseModel):
     """Query string of GET /search. Rents are whole pounds per month."""
 
     location: str | None = Field(None, min_length=1, max_length=100)
+    # Exact town or postcode district only (area pages); `location` also matches area labels.
+    town: str | None = Field(None, min_length=1, max_length=100)
+    district: str | None = Field(None, min_length=1, max_length=10)
     near: str | None = Field(None, min_length=1, max_length=100)
     radius_miles: float | None = None
     min_rent_pcm: int | None = Field(None, ge=0, le=1_000_000)
@@ -144,6 +150,10 @@ def _filters(q: SearchQuery) -> list[ColumnElement[bool]]:
     where: list[ColumnElement[bool]] = [M.hidden_at.is_(None)]
     if q.location:
         where.append(_location(q.location))
+    if q.town:
+        where.append(func.lower(M.town) == re.sub(r"\s+", " ", q.town.strip()).lower())
+    if q.district:
+        where.append(M.postcode_district == q.district.upper().replace(" ", ""))
     if q.min_rent_pcm is not None:
         where.append(M.rent_pcm_pence >= q.min_rent_pcm * 100)
     if q.max_rent_pcm is not None:
@@ -309,3 +319,14 @@ async def areas(db: AsyncSession) -> AreasOut:
             DistrictCountOut(district=district, slug=area_slug(district), count=count)
         )
     return AreasOut(towns=sorted(towns.values(), key=lambda t: t.slug))
+
+
+async def sitemap(db: AsyncSession) -> SitemapOut:
+    """Every live slug in one query, for sitemap.xml (one call instead of a page walk)."""
+    rows = await db.execute(
+        select(M.slug, M.updated_at)
+        .where(M.hidden_at.is_(None))
+        .order_by(M.published_at.desc(), M.listing_id)
+        .limit(SITEMAP_MAX_LISTINGS)
+    )
+    return SitemapOut(listings=[SitemapEntryOut(slug=s, updated_at=u) for s, u in rows])

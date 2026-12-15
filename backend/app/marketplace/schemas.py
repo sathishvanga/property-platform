@@ -12,6 +12,8 @@ SortOrder = Literal["newest", "price_asc", "price_desc", "nearest"]
 LocationKind = Literal["town", "district", "area"]
 RADII_MILES = (0.5, 1.0, 3.0, 5.0, 10.0, 20.0)
 PAGE_SIZE = 24
+# One sitemap file holds at most 50,000 URLs (sitemaps.org).
+SITEMAP_MAX_LISTINGS = 50_000
 
 
 class MarketplaceCardOut(BaseModel):
@@ -88,6 +90,17 @@ class TownCountOut(BaseModel):
 
 class AreasOut(BaseModel):
     towns: list[TownCountOut]
+
+
+class SitemapEntryOut(BaseModel):
+    slug: str
+    updated_at: datetime  # the last real change of the public copy
+
+
+class SitemapOut(BaseModel):
+    """Live listings for sitemap.xml, newest first, at most SITEMAP_MAX_LISTINGS."""
+
+    listings: list[SitemapEntryOut]
 
 
 class ReportIn(BaseModel):

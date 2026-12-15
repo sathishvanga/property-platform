@@ -3537,6 +3537,42 @@
         "title": "SearchOut",
         "type": "object"
       },
+      "SitemapEntryOut": {
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "updated_at"
+        ],
+        "title": "SitemapEntryOut",
+        "type": "object"
+      },
+      "SitemapOut": {
+        "description": "Live listings for sitemap.xml, newest first, at most SITEMAP_MAX_LISTINGS.",
+        "properties": {
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/SitemapEntryOut"
+            },
+            "title": "Listings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "listings"
+        ],
+        "title": "SitemapOut",
+        "type": "object"
+      },
       "SwitchMembershipIn": {
         "properties": {
           "membership_id": {
@@ -6964,6 +7000,42 @@
           },
           {
             "in": "query",
+            "name": "town",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Town"
+            }
+          },
+          {
+            "in": "query",
+            "name": "district",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 10,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "District"
+            }
+          },
+          {
+            "in": "query",
             "name": "near",
             "required": false,
             "schema": {
@@ -7193,6 +7265,27 @@
           }
         },
         "summary": "Search Listings",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
+    "/api/v1/public/marketplace/sitemap": {
+      "get": {
+        "operationId": "sitemap_api_v1_public_marketplace_sitemap_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SitemapOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sitemap",
         "tags": [
           "marketplace"
         ]

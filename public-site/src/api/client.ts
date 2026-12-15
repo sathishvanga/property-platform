@@ -8,6 +8,7 @@ export type Card = Schemas["MarketplaceCardOut"];
 export type Listing = Schemas["MarketplaceListingOut"];
 export type Areas = Schemas["AreasOut"];
 export type Location = Schemas["LocationOut"];
+export type SitemapEntry = Schemas["SitemapEntryOut"];
 export type ReportIn = Schemas["ReportIn"];
 export type SearchQuery = NonNullable<paths["/api/v1/public/marketplace/search"]["get"]["parameters"]["query"]>;
 
@@ -17,6 +18,14 @@ export type Result<T> = { ok: true; data: T } | { ok: false; problem: Problem };
 
 /** The API could not be reached, timed out or failed (5xx): the site answers 503. */
 export class ApiUnavailable extends Error {}
+
+/** The API refused the visitor's address for now (429): the site answers 429, not 503. */
+export class ApiRateLimited extends Error {}
+
+/** The error for an API answer a page cannot use. */
+export function apiFailure(what: string, problem: Problem): Error {
+  return problem.status === 429 ? new ApiRateLimited(`${what} answered 429`) : new ApiUnavailable(`${what} answered ${problem.status}`);
+}
 
 const TIMEOUT_MS = 5000;
 const PREFIX = "/api/v1/public/marketplace";
@@ -56,6 +65,7 @@ export function marketplaceApi(cfg: SiteConfig, forwardedFor: string | null) {
     locations: (q: string) =>
       call(() => client.GET(`${PREFIX}/locations`, { params: { query: { q } }, headers, signal: signal() })),
     areas: () => call(() => client.GET(`${PREFIX}/areas`, { headers, signal: signal() })),
+    sitemap: () => call(() => client.GET(`${PREFIX}/sitemap`, { headers, signal: signal() })),
     report: (body: ReportIn) =>
       call(() => client.POST(`${PREFIX}/reports`, { body, headers, signal: signal() })),
   };

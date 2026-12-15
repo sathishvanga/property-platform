@@ -348,3 +348,56 @@ async def test_search_and_detail_share_the_public_limit(
         (await limited.get(f"{BASE}/areas")).status_code,
     ]
     assert codes == [200, 410, 429]
+
+
+async def test_sitemap_lists_live_slugs_with_their_last_change(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    sector = new_sector()
+    await create_postcode_sector(migrator_engine, sector, town=_town())
+    _, live, slug = await _live(migrator_engine, sector=sector)
+    agency, hidden, hidden_slug = await _live(migrator_engine, sector=sector)
+    await take_down_row(migrator_engine, agency, hidden, await create_user(migrator_engine))
+
+    r = await client.get(f"{BASE}/sitemap")
+    assert r.status_code == 200, r.text
+    assert r.headers["cache-control"] == "public, max-age=60"
+    entries = {e["slug"]: e for e in r.json()["listings"]}
+    assert hidden_slug not in entries
+    assert set(entries[slug]) == {"slug", "updated_at"}
+    async with migrator_engine.connect() as conn:
+        updated = (
+            await conn.execute(
+                text("SELECT updated_at FROM marketplace_listings WHERE listing_id = :l"),
+                {"l": live},
+            )
+        ).scalar_one()
+    assert entries[slug]["updated_at"].replace("Z", "+00:00") == updated.isoformat()
+
+
+async def test_town_and_district_filters_match_only_that_place(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """Area pages use these: `location` would also match an area label of the same name."""
+    sector, other_sector, town = new_sector(), new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    await create_postcode_sector(migrator_engine, other_sector, town=_town())
+    _, _, in_town = await _live(migrator_engine, sector=sector)
+    _, _, labelled = await _live(migrator_engine, sector=other_sector, area_label=town)
+    assert set(await _slugs(client, location=town)) == {in_town, labelled}
+    assert await _slugs(client, town=town.lower()) == [in_town]
+    district = sector.split(" ")[0]
+    assert await _slugs(client, town=town, district=district.lower()) == [in_town]
+    assert await _slugs(client, district=other_sector.split(" ")[0], town=town) == []
+
+
+async def test_the_sitemap_has_its_own_limit(
+    limited: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The site builds sitemap.xml with the crawler's address: the public bucket being spent
+    must not break it."""
+    monkeypatch.setattr("app.core.ratelimit._now", lambda: 1_700_000_200.0)
+    for _ in range(3):
+        await limited.get(f"{BASE}/areas")
+    assert (await limited.get(f"{BASE}/areas")).status_code == 429
+    assert (await limited.get(f"{BASE}/sitemap")).status_code == 200

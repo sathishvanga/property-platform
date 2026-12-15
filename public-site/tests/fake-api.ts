@@ -60,6 +60,7 @@ export const paths = {
   areas: `${PREFIX}/areas`,
   locations: `${PREFIX}/locations`,
   reports: `${PREFIX}/reports`,
+  sitemap: `${PREFIX}/sitemap`,
   listing: (slug: string) => `${PREFIX}/listings/${slug}`,
 };
 

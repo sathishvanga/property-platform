@@ -18,3 +18,8 @@ export function unavailableBody(): Html {
   return html`<h1>Temporarily unavailable</h1>
 <p>We can't show homes to rent right now. Please try again in a few minutes.</p>`;
 }
+
+export function rateLimitedBody(): Html {
+  return html`<h1>Too many requests</h1>
+<p>Please wait a minute and try again.</p>`;
+}
