@@ -550,45 +550,55 @@ OPERATOR_ENDPOINTS: list[tuple[str, str, Any]] = [
 OPERATOR_ROUTES = {(m, p.split("?")[0].replace("{slug}", "{}")) for m, p, _ in OPERATOR_ENDPOINTS}
 # Routes that are deliberately outside this matrix. Every /api/v1 route must be in the matrix
 # or here, so a new route fails the coverage test until someone classifies it.
-NOT_AGENCY_RECORD_ROUTES = {
-    # Sign-in and session: no agency records (part A tests cover them).
-    ("GET", "/api/v1/auth/callback"),
-    ("GET", "/api/v1/auth/login"),
-    ("POST", "/api/v1/auth/logout"),
-    ("GET", "/api/v1/auth/me"),
-    ("POST", "/api/v1/auth/me/notices/dismiss"),
-    ("POST", "/api/v1/auth/switch-membership"),
-    # Part A staff and audit routes, covered by the part A tests earlier in this file.
+# Routes that need an active membership (get_ctx) but have no record id to aim at another
+# agency: staff, audit, the active workspace and the session's membership switch. A platform
+# operator without a membership must get 403 on all of them.
+AGENCY_SCOPED_EXEMPT = {
     ("GET", "/api/v1/audit"),
     ("GET", "/api/v1/members"),
     ("POST", "/api/v1/members/invite"),
     ("DELETE", "/api/v1/members/{}"),
     ("POST", "/api/v1/members/{}/resend-invite"),
-    # Global reference data, the same for every agency.
-    ("GET", "/api/v1/check-types"),
-    # Public and sign-in-only: the listing is looked up by its public slug (no agency scope
-    # for the caller), and applying makes the caller an applicant of the listing's agency
-    # by design; both are tested in their own task files.
-    ("GET", "/api/v1/public/listings/{}"),
-    ("POST", "/api/v1/apply/{}"),
-    # Workspaces: creation makes the caller's own new workspace; "current" reads and edits
-    # only the active membership's agency. Tested in test_workspaces_api.py and by
-    # test_workspace_routes_reach_only_the_active_workspace below.
-    ("POST", "/api/v1/workspaces"),
+    ("POST", "/api/v1/auth/switch-membership"),
+    # "current" reads and edits only the active membership's agency. Tested in
+    # test_workspaces_api.py and by test_workspace_routes_reach_only_the_active_workspace.
     ("GET", "/api/v1/workspaces/current"),
     ("PATCH", "/api/v1/workspaces/current"),
-    # Public marketplace (sub-project 5a): no session and no agency scope; it reads only the
-    # public copy and the postcode tables. Tested in test_marketplace_public_api.py and
-    # test_marketplace_reports.py.
+}
+# Sign-in and session routes: no agency records (part A tests cover them).
+AUTH_EXEMPT = {
+    ("GET", "/api/v1/auth/callback"),
+    ("GET", "/api/v1/auth/login"),
+    ("POST", "/api/v1/auth/logout"),
+    ("GET", "/api/v1/auth/me"),
+    ("POST", "/api/v1/auth/me/notices/dismiss"),
+}
+# Global reference data, public lookups by slug, and sign-in-only routes that make the caller
+# an applicant or the owner of a new workspace by design (tested in their own task files).
+OPEN_EXEMPT = {
+    ("GET", "/api/v1/check-types"),
+    ("GET", "/api/v1/public/listings/{}"),
+    ("POST", "/api/v1/apply/{}"),
+    ("POST", "/api/v1/workspaces"),
+}
+# Public marketplace (sub-project 5a): no session and no agency scope; it reads only the
+# public copy and the postcode tables. Tested in test_marketplace_public_api.py and
+# test_marketplace_reports.py.
+MARKETPLACE_EXEMPT = {
     ("GET", "/api/v1/public/marketplace/search"),
     ("GET", "/api/v1/public/marketplace/listings/{}"),
     ("GET", "/api/v1/public/marketplace/locations"),
     ("GET", "/api/v1/public/marketplace/areas"),
     ("POST", "/api/v1/public/marketplace/reports"),
-    # Platform operator routes: never an agency scope, public listing fields and report
-    # contents only. OPERATOR_ROUTES below pins that every other caller is refused.
-    *OPERATOR_ROUTES,
 }
+# Platform operator routes: never an agency scope, public listing fields and report contents
+# only. test_operator_routes_refuse_every_member_role pins that every other caller is refused.
+OPERATOR_EXEMPT = set(OPERATOR_ROUTES)
+# Every /api/v1 route must be in the matrix or here, so a new route fails the coverage test
+# until someone classifies it.
+NOT_AGENCY_RECORD_ROUTES = (
+    AGENCY_SCOPED_EXEMPT | AUTH_EXEMPT | OPEN_EXEMPT | MARKETPLACE_EXEMPT | OPERATOR_EXEMPT
+)
 NON_API_ROUTES = {"/api/health/live", "/api/health/ready"}
 # The lettings permissions each role must hold (spec section 3), as literals.
 EXPECTED_LETTINGS_PERMISSIONS = {
@@ -807,6 +817,16 @@ def test_matrix_covers_every_route(app: FastAPI) -> None:
     exempt = {(m, _template(p)) for m, p in NOT_AGENCY_RECORD_ROUTES}
     assert covered.isdisjoint(exempt)
     assert api_v1 == covered | exempt  # unclassified routes and stale entries both fail
+    buckets = [AGENCY_SCOPED_EXEMPT, AUTH_EXEMPT, OPEN_EXEMPT, MARKETPLACE_EXEMPT, OPERATOR_EXEMPT]
+    assert sum(len(b) for b in buckets) == len(NOT_AGENCY_RECORD_ROUTES)  # buckets are disjoint
+    # A new operator route cannot skip the member-role refusal test.
+    operator_paths = {
+        (m.upper(), path.replace("{slug}", "{}"))
+        for path, ops in paths.items()
+        if path.startswith("/api/v1/operator/")
+        for m in ops
+    }
+    assert operator_paths == OPERATOR_ROUTES
 
 
 async def test_role_permissions_match_the_spec(migrator_engine: AsyncEngine) -> None:
@@ -1348,6 +1368,7 @@ async def test_an_operator_without_membership_reaches_no_agency_route(
     mode: str,
     client: AsyncClient,
     cognito: FakeCognito,
+    idp: FakeIdentityProvider,
     issuer: FakeIssuer,
     migrator_engine: AsyncEngine,
 ) -> None:
@@ -1361,14 +1382,26 @@ async def test_an_operator_without_membership_reaches_no_agency_route(
         assert _problem(r) == FORBIDDEN, (method, path, r.text)
     for path, _, _ in LIST_ENDPOINTS:
         assert _problem(await client.get(path, headers=h)) == FORBIDDEN, path
-    for method, path in (
-        ("GET", "/api/v1/members"),
-        ("GET", "/api/v1/audit"),
-        ("GET", "/api/v1/workspaces/current"),
-        ("PATCH", "/api/v1/workspaces/current"),
-    ):
-        r = await client.request(method, path, headers=h, json={"name": "X"})
-        assert _problem(r) == FORBIDDEN, (method, path)
+    users_before = dict(idp.users)
+    member_id = str(world["agency"])  # any id: the refusal comes before any lookup
+    for method, path in sorted(AGENCY_SCOPED_EXEMPT):
+        url = path.replace("{}", member_id)
+        body: dict[str, Any] = {
+            "name": "X",
+            "email": "x@example.com",
+            "full_name": "X",
+            "role": "tenant",
+            "membership_id": member_id,
+        }
+        r = await client.request(method, url, headers=h, json=body if method != "GET" else None)
+        if path == "/api/v1/auth/switch-membership" and mode == "bearer":
+            # Bearer clients cannot switch at all (refused before any lookup).
+            assert r.status_code == 400, (method, path, r.text)
+        else:
+            assert _problem(r) == FORBIDDEN, (method, path, r.text)
+    assert idp.users == users_before and idp.disabled == [] and idp.invites_resent == []
+    if mode == "cookie":  # the refused switch left the session without a membership
+        assert (await me(client))["active_membership_id"] is None
     assert await _snapshot(migrator_engine, world) == before
     # ...while the operator routes answer.
     assert (await client.get("/api/v1/operator/reports", headers=h)).status_code == 200
