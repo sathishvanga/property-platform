@@ -56,7 +56,6 @@ export function StartWorkspace() {
         if (!existing) throw error;
         membershipId = existing.id;
       }
-      // Switching yields the MFA setup session when TOTP is not set up yet; routes then show MfaSetup.
       await switchMembership(membershipId);
     },
     onSuccess: () => navigate("/home", { replace: true }),
@@ -124,7 +123,6 @@ export function StartWorkspace() {
               />
             </div>
           </Card>
-          <p className="text-sm text-body">You will set up two-factor sign-in next if it is not on yet, because you will handle tenants' personal data.</p>
           <FormError error={create.error} fallback="Could not create your workspace. Please try again." />
           <Button type="submit" className="w-full" loading={create.isPending}>
             Create workspace

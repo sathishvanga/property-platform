@@ -70,15 +70,6 @@ test("a user with no access starts a workspace from the access screen and lands 
   expect(screen.getAllByText("My properties").length).toBeGreaterThan(0);
 });
 
-test("when two-factor sign-in is not set up, the setup screen takes over after creating", async () => {
-  workspaceApi({ before: NO_ACCESS, after: { ...OWNER_ACTIVE, mfa_setup_required: true, permissions: [] } });
-  server.use(http.post("*/api/v1/auth/mfa/setup", () => HttpResponse.json({ secret: "S", otpauth_uri: "otpauth://totp/x?secret=S" })));
-  renderWithProviders(<AppRoutes />, { route: "/start-workspace" });
-  await userEvent.click(await screen.findByRole("button", { name: "Create workspace" }));
-  expect(await screen.findByRole("heading", { name: "Set up two-factor sign-in" })).toBeInTheDocument();
-  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
-});
-
 test("empty fields are refused before calling the API", async () => {
   const calls = workspaceApi({ before: NO_ACCESS, after: OWNER_ACTIVE });
   renderWithProviders(<AppRoutes />, { route: "/start-workspace" });

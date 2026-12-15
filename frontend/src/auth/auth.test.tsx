@@ -1,11 +1,13 @@
 import { act, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { SESSION_EXPIRED_EVENT } from "@/api/client";
+import { useEffect } from "react";
+import { api, SESSION_EXPIRED_EVENT } from "@/api/client";
 import { AppRoutes } from "@/routes";
 import { meFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
+import { useAuth } from "./AuthProvider";
 import { SessionExpiredNotice } from "./SessionExpiredNotice";
 import { loginRedirect } from "./loginRedirect";
 
@@ -82,4 +84,33 @@ test("a 401 on /me is not retried", async () => {
   renderWithProviders(<AppRoutes />);
   expect(await screen.findByText(/One Property\./)).toBeInTheDocument();
   expect(calls).toBe(1);
+});
+
+/** Writes once on mount, like a screen that saves something as soon as it opens. */
+function WritesOnMount() {
+  useEffect(() => {
+    void api.POST("/api/v1/auth/me/notices/dismiss");
+  }, []);
+  return <p>written</p>;
+}
+
+function WhenSignedIn() {
+  const { me } = useAuth();
+  return me ? <WritesOnMount /> : null;
+}
+
+test("after /me loads, the first write carries the CSRF token, even under StrictMode", async () => {
+  const sent: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff", { csrf_token: "tok-1" }))),
+    http.post("*/api/v1/auth/me/notices/dismiss", ({ request }) => {
+      sent.push(request.headers.get("X-CSRF-Token"));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<WhenSignedIn />, { strict: true });
+  expect(await screen.findByText("written")).toBeInTheDocument();
+  await vi.waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  // Child effects run before the provider's own effect, so the token must be set before render.
+  expect(sent.every((token) => token === "tok-1")).toBe(true);
 });

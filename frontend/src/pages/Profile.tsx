@@ -57,13 +57,14 @@ export function Profile() {
           ))}
         </Card>
       )}
-      <Card title="Settings">
-        {can("staff.view") && <ListRow title="Team" subtitle="Invite and manage people" onClick={() => navigate("/team")} />}
-        {!ownWorkspaceMembership(me) && (
-          <ListRow title="Manage my own properties" subtitle="Let and manage your own properties" onClick={() => navigate("/start-workspace")} />
-        )}
-        <ListRow title="Two-factor sign-in" subtitle="Use an authenticator app when you sign in" onClick={() => navigate("/mfa-setup")} />
-      </Card>
+      {(can("staff.view") || !ownWorkspaceMembership(me)) && (
+        <Card title="Settings">
+          {can("staff.view") && <ListRow title="Team" subtitle="Invite and manage people" onClick={() => navigate("/team")} />}
+          {!ownWorkspaceMembership(me) && (
+            <ListRow title="Manage my own properties" subtitle="Let and manage your own properties" onClick={() => navigate("/start-workspace")} />
+          )}
+        </Card>
+      )}
       <Button variant="secondary" className="w-full" loading={logout.isPending} onClick={() => logout.mutate()}>
         Log out
       </Button>

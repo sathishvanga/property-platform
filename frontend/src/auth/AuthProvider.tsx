@@ -31,7 +31,7 @@ async function fetchMe(): Promise<Me | null> {
   }
   const me = unwrap(result);
   // Set the token before any screen renders: child effects run before this provider's effect,
-  // so a screen that writes on mount (two-factor setup) would otherwise send no token.
+  // so a screen that writes on mount would otherwise send no token.
   setCsrfToken(me.csrf_token);
   return me;
 }

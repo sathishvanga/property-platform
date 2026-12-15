@@ -8,7 +8,6 @@ import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
-import { MfaSetup } from "@/pages/MfaSetup";
 import { MyApplications } from "@/pages/MyApplications";
 import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
@@ -47,7 +46,7 @@ export function AppRoutes() {
   // and stays mounted while /me changes after an application is sent.
   return (
     <Routes>
-      <Route path="/apply/:slug" element={me?.mfa_setup_required ? <MfaSetup /> : <ApplyPage />} />
+      <Route path="/apply/:slug" element={<ApplyPage />} />
       <Route path="*" element={<MainRoutes />} />
     </Routes>
   );
@@ -59,13 +58,6 @@ function MainRoutes() {
     return (
       <Routes>
         <Route path="*" element={<Welcome />} />
-      </Routes>
-    );
-  }
-  if (me.mfa_setup_required) {
-    return (
-      <Routes>
-        <Route path="*" element={<MfaSetup />} />
       </Routes>
     );
   }
@@ -99,7 +91,6 @@ function MainRoutes() {
         <Route path="/applications" element={<ApplicationsList />} />
         <Route path="/applications/:applicationId" element={<ApplicationDetail />} />
         <Route path="/my-applications" element={<MyApplications />} />
-        <Route path="/mfa-setup" element={<MfaSetup />} />
         <Route path="/start-workspace" element={<StartWorkspace />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />

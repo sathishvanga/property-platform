@@ -57,8 +57,10 @@ test("owners cannot open the Team page and the profile has no Team link", async 
   expect(screen.getByText("This page is not part of managing your own properties.")).toBeInTheDocument();
   first.unmount();
   renderWithProviders(<AppRoutes />, { route: "/profile" });
-  const settings = await screen.findByRole("region", { name: "Settings" });
-  expect(within(settings).queryByRole("button", { name: /Team/ })).toBeNull();
+  await screen.findByRole("button", { name: "Log out" });
+  expect(screen.queryByRole("button", { name: /Team/ })).toBeNull();
+  // An owner has nothing left under Settings, so the empty card is not shown.
+  expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
 });
 
 test("the listings page lists every listing and opens its editor", async () => {
