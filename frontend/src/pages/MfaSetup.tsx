@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
@@ -9,6 +9,8 @@ import { externalRedirect } from "@/auth/externalRedirect";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { Button, Card, Spinner, useToast } from "@/ui";
 
+type SetupData = { secret: string; otpauth_uri: string };
+
 export function MfaSetup() {
   const { refresh, logout: signOut } = useAuth();
   const toast = useToast();
@@ -16,7 +18,17 @@ export function MfaSetup() {
   const [code, setCode] = useState("");
   const [done, setDone] = useState(false);
 
-  const setup = useMutation({ gcTime: 0, mutationFn: async () => unwrap(await api.POST("/api/v1/auth/mfa/setup")) });
+  // The secret lives in this screen's state, not in a mutation: under StrictMode (dev) React re-mounts
+  // the screen and TanStack Query detaches the mutation's observer, so its result would never arrive.
+  const [secret, setSecret] = useState<SetupData | null>(null);
+  const [setupError, setSetupError] = useState<unknown>(null);
+  const start = useCallback(() => {
+    setSetupError(null);
+    api
+      .POST("/api/v1/auth/mfa/setup")
+      .then((res) => setSecret(unwrap(res)))
+      .catch((err: unknown) => setSetupError(err));
+  }, []);
   const logout = useMutation({
     mutationFn: signOut,
     onSuccess: (logoutUrl) => externalRedirect.go(logoutUrl),
@@ -26,7 +38,7 @@ export function MfaSetup() {
     gcTime: 0,
     mutationFn: async () => unwrap(await api.POST("/api/v1/auth/mfa/verify", { body: { code } })),
     onSuccess: async (data) => {
-      setup.reset();
+      setSecret(null);
       if (data.relogin_required) {
         setDone(true);
         return;
@@ -38,21 +50,14 @@ export function MfaSetup() {
   });
 
   // Start once: each call creates a new secret in Cognito, and StrictMode runs effects twice in development.
+  // The secret is dropped with the component's state on unmount.
   const started = useRef(false);
-  const { mutate: start, reset: resetSetup } = setup;
-  const resetTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
-    // Drop the secret from the mutation cache on unmount. The reset is deferred so a StrictMode
-    // re-mount (which runs cleanup immediately) cancels it instead of discarding the in-flight result.
-    window.clearTimeout(resetTimer.current);
     if (!started.current) {
       started.current = true;
       start();
     }
-    return () => {
-      resetTimer.current = window.setTimeout(() => resetSetup(), 0);
-    };
-  }, [start, resetSetup]);
+  }, [start]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -70,15 +75,15 @@ export function MfaSetup() {
       ) : (
         <Card>
           <p className="text-sm text-body">Scan this code with an authenticator app (such as Google Authenticator or 1Password), then enter the 6-digit code it shows.</p>
-          {setup.data ? (
+          {secret ? (
             <div className="my-4 flex flex-col items-center gap-3">
-              <QRCodeSVG value={setup.data.otpauth_uri} size={176} />
-              <code className="break-all rounded-lg bg-surface px-3 py-2 text-xs">{setup.data.secret}</code>
+              <QRCodeSVG value={secret.otpauth_uri} size={176} />
+              <code className="break-all rounded-lg bg-surface px-3 py-2 text-xs">{secret.secret}</code>
             </div>
-          ) : setup.error ? (
+          ) : setupError ? (
             <div className="my-4 space-y-2">
               <p role="alert" className="text-sm text-red-700">
-                {setup.error instanceof ApiError ? setup.error.message : "Could not start two-factor setup"}
+                {setupError instanceof ApiError ? setupError.message : "Could not start two-factor setup"}
               </p>
               <Button variant="secondary" onClick={() => start()}>Try again</Button>
             </div>
@@ -107,7 +112,7 @@ export function MfaSetup() {
                 {verify.error instanceof ApiError ? verify.error.message : "Something went wrong"}
               </p>
             )}
-            <Button type="submit" className="w-full" disabled={code.length !== 6 || !setup.data} loading={verify.isPending}>Turn on</Button>
+            <Button type="submit" className="w-full" disabled={code.length !== 6 || !secret} loading={verify.isPending}>Turn on</Button>
           </form>
         </Card>
       )}

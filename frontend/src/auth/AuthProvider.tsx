@@ -23,8 +23,15 @@ export const ME_KEY = ["me"] as const;
 
 async function fetchMe(): Promise<Me | null> {
   const result = await api.GET("/api/v1/auth/me");
-  if (result.response.status === 401) return null;
-  return unwrap(result);
+  if (result.response.status === 401) {
+    setCsrfToken(null);
+    return null;
+  }
+  const me = unwrap(result);
+  // Set the token before any screen renders: child effects run before this provider's effect,
+  // so a screen that writes on mount (two-factor setup) would otherwise send no token.
+  setCsrfToken(me.csrf_token);
+  return me;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {

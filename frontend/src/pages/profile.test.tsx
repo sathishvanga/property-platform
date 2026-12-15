@@ -166,3 +166,23 @@ test("a tenant membership in someone else's workspace is not called Your propert
   expect(switched).toEqual({ membership_id: "m-tenant" });
   expect(await screen.findByRole("status")).toHaveTextContent("Now viewing as Tenant");
 });
+
+test("MFA setup shows the secret under StrictMode, asks Cognito once and sends the CSRF token", async () => {
+  let calls = 0;
+  let csrf: string | null = null;
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(meFixture("agency_staff", { mfa_setup_required: true, permissions: [], csrf_token: "tok-1" })),
+    ),
+    http.post("*/api/v1/auth/mfa/setup", ({ request }) => {
+      calls += 1;
+      csrf = request.headers.get("X-CSRF-Token");
+      return HttpResponse.json({ secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP" });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home", strict: true });
+  expect(await screen.findByText("JBSWY3DPEHPK3PXP")).toBeInTheDocument();
+  expect(calls).toBe(1);
+  // The request starts as soon as the screen mounts, so the CSRF token must already be set.
+  expect(csrf).toBe("tok-1");
+});
