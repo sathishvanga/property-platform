@@ -5,6 +5,7 @@ import string
 from datetime import datetime
 from uuid import UUID
 
+from fastapi.exceptions import RequestValidationError
 from sqlalchemy import func
 
 from app.access.own import require_own_resource
@@ -30,6 +31,7 @@ from app.listings.schemas import (
     PublicListingOut,
     PublicPhoto,
 )
+from app.marketplace.rules import deposit_cap_message, england_deposit_cap
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
 
@@ -57,6 +59,27 @@ def new_slug() -> str:
 def postcode_district(postcode: str) -> str:
     """Outward code only: "E14 5AB" -> "E14" (postcodes are stored normalised)."""
     return postcode.split(" ", 1)[0]
+
+
+def check_deposit(
+    jurisdiction: str, deposit_pence: int | None, rent_pence: int, rent_frequency: str
+) -> None:
+    """England: at most 5 weeks' rent (6 weeks at £50,000 a year or more). Elsewhere the
+    schema's not-negative check is the only rule (spec 5.4)."""
+    if deposit_pence is None or jurisdiction != "england":
+        return
+    cap = england_deposit_cap(rent_pence, rent_frequency)
+    if not cap.allows(deposit_pence, rent_pence, rent_frequency):
+        raise RequestValidationError(
+            [
+                {
+                    "type": "value_error",
+                    "loc": ("body", "deposit_pence"),
+                    "msg": deposit_cap_message(cap),
+                    "input": deposit_pence,
+                }
+            ]
+        )
 
 
 async def _audit(ctx: Ctx, action: str, listing_id: UUID, **metadata: object) -> None:
@@ -97,6 +120,7 @@ async def create_listing(ctx: Ctx, property_id: UUID, body: ListingIn) -> UUID:
     prop = await get_property_for_update(ctx, property_id)
     if prop.archived_at is not None:
         raise Conflict("This property is archived")
+    check_deposit(prop.jurisdiction, body.deposit_pence, body.rent_pence, body.rent_frequency)
     if await repo.has_open_listing(ctx.db, property_id):
         raise Conflict("This property already has a listing. Close it to start a new one.")
     listing_id = await repo.insert_listing(
@@ -117,6 +141,16 @@ async def update_listing(ctx: Ctx, listing_id: UUID, body: ListingUpdate) -> Non
     values = {k: v for k, v in body.model_dump(exclude_unset=True).items() if getattr(row, k) != v}
     if not values:
         return
+    if values.keys() & {"deposit_pence", "rent_pence", "rent_frequency"}:
+        prop = await property_repo.get_property(ctx.db, row.property_id)
+        if prop is None:  # pragma: no cover - locked by _locked above
+            raise NotFound("property not found")
+        check_deposit(
+            prop.jurisdiction,
+            values.get("deposit_pence", row.deposit_pence),
+            values.get("rent_pence", row.rent_pence),
+            values.get("rent_frequency", row.rent_frequency),
+        )
     if (
         row.status == "published"
         and "available_from" in values
@@ -350,6 +384,7 @@ def _listing_out(
         area_label=row.area_label,
         rent_pence=row.rent_pence,
         rent_frequency=row.rent_frequency,
+        deposit_pence=row.deposit_pence,
         available_from=row.available_from,
         accepting_applications=row.accepting_applications,
         published_at=row.published_at,
@@ -424,6 +459,7 @@ def to_public(
         furnishing=row.furnishing,
         rent_pence=row.rent_pence,
         rent_frequency=row.rent_frequency,
+        deposit_pence=row.deposit_pence,
         available_from=row.available_from,
         accepting_applications=row.accepting_applications,
         photos=[

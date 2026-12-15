@@ -42,6 +42,7 @@ class Listing(Base):
     area_label: Mapped[str] = mapped_column(Text)
     rent_pence: Mapped[int] = mapped_column(BigInteger)
     rent_frequency: Mapped[str] = mapped_column(Text)
+    deposit_pence: Mapped[int | None] = mapped_column(BigInteger)
     available_from: Mapped[date] = mapped_column(Date)
     accepting_applications: Mapped[bool] = mapped_column(Boolean, server_default="true")
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

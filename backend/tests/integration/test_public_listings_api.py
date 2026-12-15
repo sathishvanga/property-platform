@@ -38,6 +38,7 @@ SPEC_FIELDS = {
     "furnishing",
     "rent_pence",
     "rent_frequency",
+    "deposit_pence",  # spec 2026-12-16, 5.4
     "available_from",
     "accepting_applications",
     "photos",

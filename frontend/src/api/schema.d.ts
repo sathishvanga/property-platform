@@ -1183,6 +1183,8 @@ export interface components {
              * Format: date
              */
             available_from: string;
+            /** Deposit Pence */
+            deposit_pence?: number | null;
             /** Description */
             description: string;
             /** Headline */
@@ -1210,6 +1212,8 @@ export interface components {
             available_from: string;
             /** Closed At */
             closed_at: string | null;
+            /** Deposit Pence */
+            deposit_pence: number | null;
             /** Description */
             description: string;
             /** Headline */
@@ -1247,7 +1251,7 @@ export interface components {
         };
         /**
          * ListingUpdate
-         * @description Only the fields sent are changed; none of them may be null.
+         * @description Only the fields sent are changed; none of them may be null except the deposit.
          */
         ListingUpdate: {
             /** Accepting Applications */
@@ -1256,6 +1260,8 @@ export interface components {
             area_label?: string | null;
             /** Available From */
             available_from?: string | null;
+            /** Deposit Pence */
+            deposit_pence?: number | null;
             /** Description */
             description?: string | null;
             /** Headline */
@@ -1703,7 +1709,8 @@ export interface components {
         };
         /**
          * PublicListingOut
-         * @description Spec section 8, exactly. Never add address, landlord, tenant or internal fields.
+         * @description Spec section 8, exactly, plus the deposit (2026-12-16 spec 5.4). Never add address,
+         *     landlord, tenant or internal fields.
          */
         PublicListingOut: {
             /** Accepting Applications */
@@ -1720,6 +1727,8 @@ export interface components {
             bathrooms: number;
             /** Bedrooms */
             bedrooms: number;
+            /** Deposit Pence */
+            deposit_pence: number | null;
             /** Description */
             description: string;
             /**

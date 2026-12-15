@@ -18,12 +18,18 @@ class ListingIn(BaseModel):
     area_label: str = Field(min_length=1, max_length=80)
     rent_pence: int = Field(gt=0, le=MAX_RENT_PENCE)
     rent_frequency: RentFrequency
+    # Optional (spec 2026-12-16, 5.4); the England cap is checked by the service.
+    deposit_pence: int | None = Field(None, ge=0, le=MAX_RENT_PENCE)
     available_from: date
     accepting_applications: bool = True
 
 
+# The only listing field that may be sent as null (to remove the deposit).
+NULLABLE_ON_UPDATE = frozenset({"deposit_pence"})
+
+
 class ListingUpdate(BaseModel):
-    """Only the fields sent are changed; none of them may be null."""
+    """Only the fields sent are changed; none of them may be null except the deposit."""
 
     model_config = ConfigDict(str_strip_whitespace=True)
     headline: str | None = Field(None, min_length=1, max_length=120)
@@ -31,12 +37,17 @@ class ListingUpdate(BaseModel):
     area_label: str | None = Field(None, min_length=1, max_length=80)
     rent_pence: int | None = Field(None, gt=0, le=MAX_RENT_PENCE)
     rent_frequency: RentFrequency | None = None
+    deposit_pence: int | None = Field(None, ge=0, le=MAX_RENT_PENCE)
     available_from: date | None = None
     accepting_applications: bool | None = None
 
     @model_validator(mode="after")
     def _not_null(self) -> Self:
-        nulled = [f for f in self.model_fields_set if getattr(self, f) is None]
+        nulled = [
+            f
+            for f in self.model_fields_set
+            if getattr(self, f) is None and f not in NULLABLE_ON_UPDATE
+        ]
         if nulled:
             raise ValueError(f"These fields cannot be empty: {', '.join(sorted(nulled))}")
         return self
@@ -63,6 +74,7 @@ class ListingOut(BaseModel):
     area_label: str
     rent_pence: int
     rent_frequency: RentFrequency
+    deposit_pence: int | None
     available_from: date
     accepting_applications: bool
     published_at: datetime | None
@@ -100,7 +112,8 @@ class PublicPhoto(BaseModel):
 
 
 class PublicListingOut(BaseModel):
-    """Spec section 8, exactly. Never add address, landlord, tenant or internal fields."""
+    """Spec section 8, exactly, plus the deposit (2026-12-16 spec 5.4). Never add address,
+    landlord, tenant or internal fields."""
 
     model_config = ConfigDict(extra="forbid")
     slug: str
@@ -115,6 +128,7 @@ class PublicListingOut(BaseModel):
     furnishing: Furnishing
     rent_pence: int
     rent_frequency: RentFrequency
+    deposit_pence: int | None
     available_from: date
     accepting_applications: bool
     photos: list[PublicPhoto]

@@ -38,6 +38,7 @@ class ListingRow:
     area_label: str
     rent_pence: int
     rent_frequency: str
+    deposit_pence: int | None
     available_from: date
     accepting_applications: bool
     published_at: datetime | None
@@ -57,6 +58,7 @@ _LISTING_COLUMNS = (
     Listing.area_label,
     Listing.rent_pence,
     Listing.rent_frequency,
+    Listing.deposit_pence,
     Listing.available_from,
     Listing.accepting_applications,
     Listing.published_at,
@@ -90,6 +92,7 @@ class PublicListingRow:
     furnishing: str
     rent_pence: int
     rent_frequency: str
+    deposit_pence: int | None
     available_from: date
     accepting_applications: bool
     listing_id: UUID
@@ -280,6 +283,7 @@ async def get_public_listing(db: AsyncSession, slug: str) -> PublicListingRow | 
             Property.furnishing,
             Listing.rent_pence,
             Listing.rent_frequency,
+            Listing.deposit_pence,
             Listing.available_from,
             Listing.accepting_applications,
             Listing.id,

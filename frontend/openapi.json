@@ -909,6 +909,19 @@
             "title": "Available From",
             "type": "string"
           },
+          "deposit_pence": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Pence"
+          },
           "description": {
             "maxLength": 5000,
             "minLength": 1,
@@ -977,6 +990,17 @@
               }
             ],
             "title": "Closed At"
+          },
+          "deposit_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Pence"
           },
           "description": {
             "title": "Description",
@@ -1056,6 +1080,7 @@
           "area_label",
           "rent_pence",
           "rent_frequency",
+          "deposit_pence",
           "available_from",
           "accepting_applications",
           "published_at",
@@ -1067,7 +1092,7 @@
         "type": "object"
       },
       "ListingUpdate": {
-        "description": "Only the fields sent are changed; none of them may be null.",
+        "description": "Only the fields sent are changed; none of them may be null except the deposit.",
         "properties": {
           "accepting_applications": {
             "anyOf": [
@@ -1104,6 +1129,19 @@
               }
             ],
             "title": "Available From"
+          },
+          "deposit_pence": {
+            "anyOf": [
+              {
+                "maximum": 100000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Pence"
           },
           "description": {
             "anyOf": [
@@ -2459,7 +2497,7 @@
       },
       "PublicListingOut": {
         "additionalProperties": false,
-        "description": "Spec section 8, exactly. Never add address, landlord, tenant or internal fields.",
+        "description": "Spec section 8, exactly, plus the deposit (2026-12-16 spec 5.4). Never add address,\nlandlord, tenant or internal fields.",
         "properties": {
           "accepting_applications": {
             "title": "Accepting Applications",
@@ -2484,6 +2522,17 @@
           "bedrooms": {
             "title": "Bedrooms",
             "type": "integer"
+          },
+          "deposit_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Pence"
           },
           "description": {
             "title": "Description",
@@ -2556,6 +2605,7 @@
           "furnishing",
           "rent_pence",
           "rent_frequency",
+          "deposit_pence",
           "available_from",
           "accepting_applications",
           "photos"

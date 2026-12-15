@@ -231,6 +231,7 @@ export function listingFixture(overrides: Partial<Schemas["ListingOut"]> = {}): 
     area_label: "Canary Wharf",
     rent_pence: 145000,
     rent_frequency: "monthly",
+    deposit_pence: null,
     available_from: "2027-01-15",
     accepting_applications: true,
     published_at: null,
@@ -255,6 +256,7 @@ export const PUBLIC_LISTING: Schemas["PublicListingOut"] = {
   furnishing: "furnished",
   rent_pence: 145000,
   rent_frequency: "monthly",
+  deposit_pence: null,
   available_from: "2027-01-15",
   accepting_applications: true,
   photos: [
