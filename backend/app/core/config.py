@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     rate_limit_reports_per_hour: int = Field(5, ge=1)  # public "Report this listing", per IP
     # Key for the salted hash of a reporter's IP address. Required outside local.
     report_ip_salt: str = LOCAL_REPORT_IP_SALT
+    # Platform operators' sessions end after this much inactivity (spec 7.2).
+    operator_session_idle_seconds: int = Field(1800, ge=300, le=86400)
 
     # Number of trusted proxies appending to X-Forwarded-For (CloudFront + ALB = 2).
     trusted_proxy_hops: int = Field(0, ge=0)

@@ -1556,6 +1556,13 @@
             "title": "New Memberships",
             "type": "array"
           },
+          "operator_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operator Permissions",
+            "type": "array"
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -1573,7 +1580,8 @@
           "active_membership_id",
           "permissions",
           "csrf_token",
-          "new_memberships"
+          "new_memberships",
+          "operator_permissions"
         ],
         "title": "MeOut",
         "type": "object"

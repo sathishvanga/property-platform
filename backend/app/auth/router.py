@@ -28,6 +28,7 @@ from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
 from app.core.errors import BadRequest, Forbidden, Unauthorized
 from app.core.ratelimit import rate_limit
+from app.marketplace.operators import is_operator, operator_permissions
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -153,6 +154,8 @@ async def _finish_callback(
     if outcome.refused or outcome.user_id is None:
         return _app_redirect(settings, "/?login_error=failed")
 
+    # Operators get the shorter idle timeout from the start (spec 7.2).
+    operator = await is_operator(db, outcome.user_id)
     old = request.cookies.get(settings.cookie_name)
     if old:
         await store.delete(old)  # rotate: never reuse a pre-login session id
@@ -170,6 +173,7 @@ async def _finish_callback(
             # None for a user-only session (no memberships yet, e.g. a new applicant).
             active_membership_id=str(outcome.membership.id) if outcome.membership else None,
             new_membership_ids=[str(i) for i in outcome.new_membership_ids],
+            idle_seconds=settings.operator_session_idle_seconds if operator else None,
         )
     )
     # Re-checked here even though only validated values are ever stored.
@@ -230,6 +234,7 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
             for m in memberships
             if str(m.id) in pending_notice
         ],
+        operator_permissions=sorted(await operator_permissions(db, auth.user_id)),
     )
 
 

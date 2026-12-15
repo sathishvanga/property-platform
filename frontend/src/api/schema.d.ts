@@ -1493,6 +1493,8 @@ export interface components {
             memberships: components["schemas"]["MembershipOut"][];
             /** New Memberships */
             new_memberships: components["schemas"]["NewMembershipOut"][];
+            /** Operator Permissions */
+            operator_permissions: string[];
             /** Permissions */
             permissions: string[];
             user: components["schemas"]["UserOut"];

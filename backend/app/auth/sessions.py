@@ -36,6 +36,8 @@ class SessionData:
     # Bumped every time access/refresh tokens are replaced, so a stale save cannot roll them back.
     token_version: int = 0
     new_membership_ids: list[str] = field(default_factory=list)
+    # A shorter idle timeout for this session (platform operators); None means the default.
+    idle_seconds: int | None = None
 
 
 class OAuthState(NamedTuple):
@@ -66,13 +68,16 @@ class SessionStore:
         self._absolute = absolute_seconds
         self._clock = clock
 
+    def _idle_for(self, data: SessionData) -> int:
+        return min(self._idle, data.idle_seconds) if data.idle_seconds else self._idle
+
     def _ttl(self, data: SessionData) -> int:
         remaining_absolute = self._absolute - (self._clock() - data.created_at)
-        return max(1, int(min(self._idle, remaining_absolute)))
+        return max(1, int(min(self._idle_for(data), remaining_absolute)))
 
     def _expired(self, data: SessionData) -> bool:
         now = self._clock()
-        return now - data.last_seen > self._idle or now - data.created_at > self._absolute
+        return now - data.last_seen > self._idle_for(data) or now - data.created_at > self._absolute
 
     async def create(self, data: SessionData) -> str:
         session_id = secrets.token_urlsafe(32)

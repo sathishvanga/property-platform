@@ -198,3 +198,22 @@ async def test_touch_keeps_other_fields_from_the_stored_copy(redis: Redis) -> No
     assert await store.touch(sid) is True
     got = await store.get(sid)
     assert got is not None and got.active_membership_id == "m9" and got.last_seen == clock.now
+
+
+async def test_a_session_can_have_a_shorter_idle_timeout(redis: Redis) -> None:
+    clock = Clock()
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)
+    data = _data(clock)
+    data.idle_seconds = 300  # platform operators (spec 2026-12-16, 7.2)
+    sid = await store.create(data)
+    assert 0 < await redis.ttl("sess:" + hashlib.sha256(sid.encode()).hexdigest()) <= 300
+    clock.now += 299
+    assert await store.get(sid) is not None and await store.touch(sid)
+    clock.now += 301
+    assert await store.get(sid) is None
+    # A longer value never extends the default.
+    longer = _data(clock)
+    longer.idle_seconds = 5000
+    sid = await store.create(longer)
+    clock.now += 601
+    assert await store.get(sid) is None

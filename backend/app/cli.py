@@ -17,6 +17,12 @@ from app.access.slugs import unique_agency_slug
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
+from app.marketplace.operators import (
+    OperatorRefused,
+    grant_operator,
+    list_operators,
+    revoke_operator,
+)
 from app.marketplace.postcodes import PostcodeFileError, import_postcodes
 from app.marketplace.reports import purge_reports
 from app.marketplace.sync import rebuild_marketplace
@@ -165,6 +171,14 @@ async def _run(
             # The owner role: the reference tables are read-only for the runtime role.
             result = await import_postcodes(engine, args.file, args.names)
             print(json.dumps(result.as_dict()))
+        elif args.command == "grant-operator":
+            user_id = await grant_operator(engine, email=args.email, granted_by=args.by)
+            print(json.dumps({"user_id": str(user_id), "operator": True}))
+        elif args.command == "revoke-operator":
+            user_id = await revoke_operator(engine, email=args.email)
+            print(json.dumps({"user_id": str(user_id), "operator": False}))
+        elif args.command == "list-operators":
+            print(json.dumps(await list_operators(engine)))
     finally:
         await engine.dispose()
 
@@ -184,6 +198,12 @@ def main() -> None:
     imp = sub.add_parser("import-postcodes")
     imp.add_argument("file", type=Path)
     imp.add_argument("--names", required=True, action="append", type=Path)
+    grant = sub.add_parser("grant-operator")
+    grant.add_argument("email")
+    grant.add_argument("--by", required=True, help="who is granting it (kept for review)")
+    revoke = sub.add_parser("revoke-operator")
+    revoke.add_argument("email")
+    sub.add_parser("list-operators")
     exp = sub.add_parser("export-openapi")
     exp.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -192,7 +212,13 @@ def main() -> None:
         return
     try:
         asyncio.run(_run(args, get_settings()))
-    except (SeedRefused, RetryRefused, PostcodeFileError, FileNotFoundError) as exc:
+    except (
+        SeedRefused,
+        RetryRefused,
+        PostcodeFileError,
+        OperatorRefused,
+        FileNotFoundError,
+    ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
     except TimeoutError:

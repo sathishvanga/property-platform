@@ -33,6 +33,8 @@ class MeOut(BaseModel):
     permissions: list[str]
     csrf_token: str | None
     new_memberships: list[NewMembershipOut]
+    # Platform operator permissions (spec 2026-12-16, 7.2); empty for everyone else.
+    operator_permissions: list[str]
 
 
 class SwitchMembershipIn(BaseModel):

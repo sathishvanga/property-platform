@@ -78,3 +78,9 @@ def test_report_ip_salt_is_required_outside_local() -> None:
         Settings(env="dev", report_ip_salt="too-short", **cognito)
     assert Settings(env="dev", report_ip_salt="s" * 32, **cognito).report_ip_salt == "s" * 32
     assert Settings().report_ip_salt  # local has a default
+
+
+def test_operator_idle_timeout_defaults_to_thirty_minutes() -> None:
+    assert Settings().operator_session_idle_seconds == 1800
+    with pytest.raises(ValidationError):
+        Settings(operator_session_idle_seconds=60)

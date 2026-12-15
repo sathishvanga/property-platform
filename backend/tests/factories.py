@@ -544,6 +544,15 @@ async def marketplace_row(engine: AsyncEngine, listing_id: UUID) -> dict[str, An
     return dict(row._mapping) if row else None
 
 
+async def make_operator(engine: AsyncEngine, user_id: UUID) -> None:
+    """Grant the platform operator role (what `grant-operator` does, without the audit row)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("INSERT INTO platform_operators (user_id, created_by) VALUES (:u, 'tests')"),
+            {"u": user_id},
+        )
+
+
 async def take_down_row(
     engine: AsyncEngine, agency_id: UUID, listing_id: UUID, operator: UUID, reason: str = "scam"
 ) -> None:

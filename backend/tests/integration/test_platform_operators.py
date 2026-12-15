@@ -1,0 +1,127 @@
+"""The platform operator role (spec 7.2): commands, sign-in, idle timeout, refusals."""
+
+import argparse
+import json
+import uuid
+from typing import Any
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app import cli
+from app.auth.sessions import SessionStore
+from app.core.config import Settings
+from app.marketplace.operators import (
+    OperatorRefused,
+    grant_operator,
+    list_operators,
+    revoke_operator,
+)
+from tests.auth_helpers import login_as, login_with_role, me
+from tests.factories import create_user, make_operator, set_user_erased
+from tests.fakes import FakeIdentityProvider
+from tests.oidc_fakes import FakeCognito
+
+pytestmark = pytest.mark.integration
+OPERATOR_PERMISSIONS = [
+    "marketplace.listings.moderate",
+    "marketplace.listings.view",
+    "marketplace.reports.view",
+]
+
+
+async def _operator_rows(engine: AsyncEngine, action: str, user: uuid.UUID) -> list[str]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT outcome FROM audit_log WHERE agency_id IS NULL AND action = :a "
+                "AND target_id = :t ORDER BY id"
+            ),
+            {"a": action, "t": str(user)},
+        )
+        return [r[0] for r in rows]
+
+
+async def test_grant_list_and_revoke_by_command(migrator_engine: AsyncEngine) -> None:
+    email = f"ops-{uuid.uuid4().hex[:8]}@example.com"
+    user = await create_user(migrator_engine, email=email)
+    assert await grant_operator(migrator_engine, email=email.upper(), granted_by="Owner") == user
+    listed = {o["email"]: o for o in await list_operators(migrator_engine)}
+    assert listed[email]["granted_by"] == "Owner" and listed[email]["granted_at"]
+    with pytest.raises(OperatorRefused, match="already a platform operator"):
+        await grant_operator(migrator_engine, email=email, granted_by="Owner")
+    assert await revoke_operator(migrator_engine, email=email) == user
+    assert email not in {o["email"] for o in await list_operators(migrator_engine)}
+    with pytest.raises(OperatorRefused, match="not a platform operator"):
+        await revoke_operator(migrator_engine, email=email)
+    assert await _operator_rows(migrator_engine, "operator.grant", user) == ["allowed"]
+    assert await _operator_rows(migrator_engine, "operator.revoke", user) == ["allowed"]
+
+
+async def test_grant_refuses_unknown_and_erased_people(migrator_engine: AsyncEngine) -> None:
+    with pytest.raises(OperatorRefused, match="must sign in once"):
+        await grant_operator(migrator_engine, email="nobody@example.com", granted_by="Owner")
+    email = f"gone-{uuid.uuid4().hex[:8]}@example.com"
+    user = await create_user(migrator_engine, email=email)
+    await set_user_erased(migrator_engine, user)
+    with pytest.raises(OperatorRefused):
+        await grant_operator(migrator_engine, email=f"erased+{user}@invalid", granted_by="Owner")
+
+
+async def test_operator_commands_run_as_the_owner_and_print_json(
+    settings: Settings,
+    migrator_engine: AsyncEngine,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    email = f"ops-{uuid.uuid4().hex[:8]}@example.com"
+    user = await create_user(migrator_engine, email=email)
+    assert not {"grant-operator", "revoke-operator", "list-operators"} & cli.APP_USER_COMMANDS
+    await cli._run(argparse.Namespace(command="grant-operator", email=email, by="Owner"), settings)
+    assert json.loads(capsys.readouterr().out) == {"user_id": str(user), "operator": True}
+    await cli._run(argparse.Namespace(command="list-operators"), settings)
+    assert email in {o["email"] for o in json.loads(capsys.readouterr().out)}
+    await cli._run(argparse.Namespace(command="revoke-operator", email=email), settings)
+    assert json.loads(capsys.readouterr().out) == {"user_id": str(user), "operator": False}
+
+
+async def _sign_in_operator(
+    client: AsyncClient, cognito: FakeCognito, engine: AsyncEngine
+) -> dict[str, Any]:
+    sub, email = f"sub-{uuid.uuid4()}", f"ops-{uuid.uuid4().hex[:8]}@example.com"
+    user = await create_user(engine, sub=sub, email=email)
+    await make_operator(engine, user)
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.status_code == 302, r.text
+    return {"user": user, "sub": sub, "email": email}
+
+
+async def test_operator_without_membership_signs_in_with_operator_permissions(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine, app: FastAPI
+) -> None:
+    await _sign_in_operator(client, cognito, migrator_engine)
+    body = await me(client)
+    assert body["memberships"] == [] and body["active_membership_id"] is None
+    assert body["permissions"] == []
+    assert body["operator_permissions"] == OPERATOR_PERMISSIONS
+    # The session carries the 30-minute idle timeout from sign-in.
+    store: SessionStore = app.state.session_store
+    sid = client.cookies.get("session")
+    assert sid is not None
+    data = await store.get(sid)
+    assert data is not None and data.idle_seconds == 1800
+
+
+async def test_other_people_have_no_operator_permissions_and_keep_the_default_timeout(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    app: FastAPI,
+) -> None:
+    await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    assert (await me(client))["operator_permissions"] == []
+    data = await app.state.session_store.get(client.cookies.get("session"))
+    assert data is not None and data.idle_seconds is None
