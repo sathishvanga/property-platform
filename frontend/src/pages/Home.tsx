@@ -56,7 +56,9 @@ export function Home() {
       <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
       <Card title="What you can do now">
         <p className="text-sm text-body">
-          {selfManaged && activeMembership?.role === "owner_landlord"
+          {activeMembership?.role === "tenant"
+            ? "See your tenancy, and manage your profile and sign-in security."
+            : selfManaged && activeMembership?.role === "owner_landlord"
             ? "Add your properties, publish listings, choose tenants and run tenancies from the menu."
             : selfManaged
               ? "See the properties you co-own, and manage your profile and sign-in security."

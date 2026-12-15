@@ -282,3 +282,30 @@ test("the agency property form still asks who decides applications", async () =>
   renderWithProviders(<AppRoutes />, { route: "/properties/new" });
   expect(await screen.findByLabelText("Who decides applications")).toBeInTheDocument();
 });
+
+function signInToPrivateLandlordAs(role: "tenant" | "landlord") {
+  const m = { id: "m-pl", agency_id: "a-pl", agency_name: "Private landlord", agency_kind: "self_managed" as const, role };
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(meFixture(role, { memberships: [m], active_membership_id: "m-pl", permissions: ["profile.view", "tenancies.view"] })),
+    ),
+  );
+}
+
+test("a private landlord's tenant gets tenant wording, not owner wording", async () => {
+  signInToPrivateLandlordAs("tenant");
+  const first = renderWithProviders(<AppRoutes />, { route: "/properties" });
+  expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
+  expect(screen.getByText("If you think you should, ask your landlord.")).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/your own properties|agency/i);
+  first.unmount();
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByText("See your tenancy, and manage your profile and sign-in security.")).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/co-own|agency/i);
+});
+
+test("a co-owner asks the owner when a page is not theirs", async () => {
+  signInToPrivateLandlordAs("landlord");
+  renderWithProviders(<AppRoutes />, { route: "/team" });
+  expect(await screen.findByText("If you think you should, ask the owner of these properties.")).toBeInTheDocument();
+});
