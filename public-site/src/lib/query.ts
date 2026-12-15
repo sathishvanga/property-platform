@@ -1,0 +1,93 @@
+import type { SearchQuery } from "@/api/client";
+
+/** What the search form holds: strings exactly as typed (re-shown on errors). */
+export type SearchState = {
+  location: string;
+  near: string;
+  radius_miles: string;
+  min_rent_pcm: string;
+  max_rent_pcm: string;
+  min_beds: string;
+  max_beds: string;
+  property_type: string[];
+  furnishing: string[];
+  available_by: string;
+  accepting_applications: boolean;
+  sort: string;
+  page: string;
+};
+
+export type FieldErrors = Record<string, string>;
+
+const TEXT = ["location", "near", "radius_miles", "min_rent_pcm", "max_rent_pcm", "min_beds", "max_beds", "available_by", "sort", "page"] as const;
+const WHOLE = ["min_rent_pcm", "max_rent_pcm", "min_beds", "max_beds", "page"] as const;
+
+export function readState(params: URLSearchParams): SearchState {
+  const text = (k: string) => (params.get(k) ?? "").trim();
+  return {
+    location: text("location"),
+    near: text("near"),
+    radius_miles: text("radius_miles"),
+    min_rent_pcm: text("min_rent_pcm"),
+    max_rent_pcm: text("max_rent_pcm"),
+    min_beds: text("min_beds"),
+    max_beds: text("max_beds"),
+    property_type: params.getAll("property_type").filter(Boolean),
+    furnishing: params.getAll("furnishing").filter(Boolean),
+    available_by: text("available_by"),
+    accepting_applications: ["on", "true", "1"].includes(text("accepting_applications")),
+    sort: text("sort"),
+    page: text("page"),
+  };
+}
+
+/** The API query, or field errors for values that are not numbers at all. */
+export function toQuery(state: SearchState): { query: SearchQuery; errors: FieldErrors } {
+  const errors: FieldErrors = {};
+  const query: Record<string, unknown> = {};
+  for (const key of TEXT) {
+    const value = state[key];
+    if (!value) continue;
+    if ((WHOLE as readonly string[]).includes(key)) {
+      if (!/^\d{1,9}$/.test(value)) errors[key] = "Enter a whole number";
+      else query[key] = Number(value);
+    } else if (key === "radius_miles") {
+      if (!/^\d+(\.\d+)?$/.test(value)) errors[key] = "Choose a radius";
+      else query[key] = Number(value);
+    } else {
+      query[key] = value;
+    }
+  }
+  if (state.property_type.length) query.property_type = state.property_type;
+  if (state.furnishing.length) query.furnishing = state.furnishing;
+  if (state.accepting_applications) query.accepting_applications = true;
+  return { query: query as SearchQuery, errors };
+}
+
+/** Field errors from an API 422 (`loc: ["query", field]`). */
+export function apiFieldErrors(errors: { loc: (string | number)[]; msg: string }[] | undefined): FieldErrors {
+  const out: FieldErrors = {};
+  for (const e of errors ?? []) {
+    const field = String(e.loc[e.loc.length - 1] ?? "");
+    if (field && !(field in out)) out[field] = e.msg;
+  }
+  return out;
+}
+
+/** Query string for a link that keeps the current filters (for example the next page). */
+export function linkQuery(state: SearchState, overrides: Partial<Record<keyof SearchState, string>> = {}): string {
+  const params = new URLSearchParams();
+  for (const key of TEXT) {
+    const value = overrides[key] ?? state[key];
+    if (value) params.set(key, value);
+  }
+  state.property_type.forEach((v) => params.append("property_type", v));
+  state.furnishing.forEach((v) => params.append("furnishing", v));
+  if (state.accepting_applications) params.set("accepting_applications", "on");
+  const text = params.toString();
+  return text ? `?${text}` : "";
+}
+
+export function hasFilters(state: SearchState): boolean {
+  return linkQuery({ ...state, page: "", sort: "" }) !== "";
+}
