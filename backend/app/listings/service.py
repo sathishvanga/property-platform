@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import func
 
+from app.access.own import require_own_resource
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit
 from app.auth.deps import Ctx
@@ -71,9 +72,14 @@ async def _audit(ctx: Ctx, action: str, listing_id: UUID, **metadata: object) ->
     )
 
 
-async def _locked(ctx: Ctx, listing_id: UUID) -> repo.ListingRow:
+async def _visible(ctx: Ctx, listing_id: UUID, action: str) -> None:
+    """Resolver check; a landlord refused here (listings.manage_own) is audited as `action`."""
+    await require_own_resource(ctx, KIND, listing_id, agency_wide="listings.manage", action=action)
+
+
+async def _locked(ctx: Ctx, listing_id: UUID, action: str) -> repo.ListingRow:
     """Resolver check, then lock the property and the listing (always in that order)."""
-    await require_resource(ctx, KIND, listing_id)
+    await _visible(ctx, listing_id, action)
     row = await repo.get_listing(ctx.db, listing_id)
     if row is None:  # pragma: no cover - the resolver just saw it in this transaction
         raise NotFound(f"{KIND} not found")
@@ -85,6 +91,9 @@ async def _locked(ctx: Ctx, listing_id: UUID) -> repo.ListingRow:
 
 
 async def create_listing(ctx: Ctx, property_id: UUID, body: ListingIn) -> UUID:
+    await require_own_resource(
+        ctx, "property", property_id, agency_wide="listings.manage", action="listing.create"
+    )
     prop = await get_property_for_update(ctx, property_id)
     if prop.archived_at is not None:
         raise Conflict("This property is archived")
@@ -102,7 +111,7 @@ async def create_listing(ctx: Ctx, property_id: UUID, body: ListingIn) -> UUID:
 
 
 async def update_listing(ctx: Ctx, listing_id: UUID, body: ListingUpdate) -> None:
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.update")
     if row.status == "closed":
         raise Conflict("This listing is closed")
     values = {k: v for k, v in body.model_dump(exclude_unset=True).items() if getattr(row, k) != v}
@@ -133,7 +142,7 @@ def public_keys_for(slug: str, photo_ids: list[UUID]) -> list[str]:
 
 async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
     """Checks, then copies every ready photo to the public prefix before the commit."""
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.publish")
     if row.status != "draft":
         raise Conflict("Only a draft listing can be published")
     prop = await property_repo.get_property(ctx.db, row.property_id)
@@ -167,7 +176,7 @@ async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
 
 async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
     """Close the listing. Returns the public keys to delete after the commit."""
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.close")
     if row.status == "closed":
         raise Conflict("This listing is already closed")
     await repo.update_listing(
@@ -183,7 +192,7 @@ async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
 
 
 async def start_photo_upload(ctx: Ctx, media: MediaStore, listing_id: UUID) -> PhotoUploadOut:
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.photo_add")
     if row.status == "closed":
         raise Conflict("This listing is closed")
     if await repo.count_live_photos(ctx.db, listing_id) >= MAX_PHOTOS_PER_LISTING:
@@ -212,7 +221,7 @@ async def complete_photo(
     decoding or writing: check unlocked, end the transaction, do the I/O, then lock, re-check
     `pending` and record the result. On a missing or invalid upload the photo is marked
     rejected and `InvalidPhoto` is raised; the router commits that before answering 422."""
-    await require_resource(ctx, KIND, listing_id)
+    await _visible(ctx, listing_id, "listing.photo_add")
     pre = await repo.get_listing(ctx.db, listing_id)
     photo = await repo.get_photo(ctx.db, listing_id, photo_id)
     if pre is None or photo is None:
@@ -240,7 +249,7 @@ async def complete_photo(
         failure = "We could not find the uploaded photo. Upload it again."
 
     await _rescope(ctx)
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.photo_add")
     current = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
     if current is None:
         raise NotFound("photo not found")
@@ -264,7 +273,7 @@ async def complete_photo(
 
 
 async def reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> None:
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.update")
     if row.status == "closed":
         raise Conflict("This listing is closed")
     photos = await repo.list_photos(ctx.db, [listing_id])
@@ -280,7 +289,7 @@ async def reorder_photos(ctx: Ctx, listing_id: UUID, photo_ids: list[UUID]) -> N
 
 async def delete_photo(ctx: Ctx, listing_id: UUID, photo_id: UUID) -> list[str]:
     """Delete the photo row. Returns every object key to delete after the commit."""
-    row = await _locked(ctx, listing_id)
+    row = await _locked(ctx, listing_id, "listing.photo_remove")
     if row.status == "closed":
         raise Conflict("This listing is closed")
     photo = await repo.get_photo(ctx.db, listing_id, photo_id, for_update=True)
@@ -348,6 +357,12 @@ def _listing_out(
         photos=[_photo_out(media, row.agency_id, p) for p in photos if p.listing_id == row.id],
         apply_path=f"/apply/{row.slug}",
     )
+
+
+async def view_listing(ctx: Ctx, media: MediaStore, listing_id: UUID) -> ListingOut:
+    """GET /listings/{id}: the detail, with a refused landlord audited as `listing.view`."""
+    await _visible(ctx, listing_id, "listing.view")
+    return await get_listing_detail(ctx, media, listing_id)
 
 
 async def get_listing_detail(ctx: Ctx, media: MediaStore, listing_id: UUID) -> ListingOut:

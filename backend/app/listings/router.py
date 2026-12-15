@@ -18,7 +18,9 @@ from app.listings.schemas import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["listings"])
-_manage = require("listings.manage")
+# Every listing route: agency-wide, or a landlord for the listings of their own properties
+# (ListingResolver keeps them to those).
+_manage = require("listings.manage", "listings.manage_own")
 
 
 def _slots(request: Request) -> asyncio.Semaphore:
@@ -63,7 +65,7 @@ async def create_listing(
 async def get_listing(
     listing_id: UUID, ctx: Ctx = Depends(_manage), media: MediaStore = Depends(_media)
 ) -> ListingOut:
-    return await service.get_listing_detail(ctx, media, listing_id)
+    return await service.view_listing(ctx, media, listing_id)
 
 
 @router.patch("/listings/{listing_id}", response_model=ListingOut)

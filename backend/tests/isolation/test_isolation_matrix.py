@@ -496,6 +496,8 @@ OWN_VARIANT = {
 OWN_ROUTES = {
     ("POST", "/api/v1/properties"),
     ("PATCH", "/api/v1/properties/{property}"),
+    ("GET", "/api/v1/listings"),
+    *((m, p) for m, p, _, perm in RECORD_ENDPOINTS if perm == "listings.manage"),
 }
 
 
@@ -990,7 +992,7 @@ async def test_lettings_lists_never_show_other_agency(
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
-        if permission not in permissions:
+        if not _accepted("GET", path, permission) & permissions:
             for url in (plain, filtered):
                 r = await client.get(url, headers=h)
                 assert _problem(r) == FORBIDDEN, (url, r.text)

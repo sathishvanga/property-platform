@@ -9,7 +9,8 @@ from app.properties.models import PropertyLandlord
 
 class ListingResolver:
     """Agency-wide for `listings.manage`; otherwise listings of properties the caller is a
-    landlord of (landlords have no listing routes today; applications use this rule)."""
+    landlord of (landlords reach the listing routes through `listings.manage_own`, and
+    applications use the same rule)."""
 
     def visible_ids(self, ctx: Ctx) -> Select[tuple[UUID]] | None:
         if ctx.has("listings.manage"):

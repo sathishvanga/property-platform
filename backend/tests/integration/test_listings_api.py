@@ -11,7 +11,6 @@ from tests.auth_helpers import bearer_for_role, login_with_role
 from tests.factories import (
     audit_rows,
     create_agency,
-    create_landlord_link,
     create_listing,
     create_listing_photo,
     create_property,
@@ -252,12 +251,13 @@ async def test_roles_without_listings_manage_are_denied_and_audited(
     issuer: FakeIssuer,
     migrator_engine: AsyncEngine,
 ) -> None:
-    landlord = await bearer_for_role(issuer, idp, migrator_engine, "landlord")
-    agency = landlord["agency"]
+    # Landlords hold listings.manage_own (test_landlord_own_listings_api.py); tenants hold
+    # neither permission.
+    tenant = await bearer_for_role(issuer, idp, migrator_engine, "tenant")
+    agency = tenant["agency"]
     prop = await create_property(migrator_engine, agency)
-    await create_landlord_link(migrator_engine, agency, prop, landlord["user"])
     listing = await create_listing(migrator_engine, agency, prop)
-    h = landlord["headers"]
+    h = tenant["headers"]
     assert (await client.get("/api/v1/listings", headers=h)).status_code == 403
     assert (await client.get(f"/api/v1/listings/{listing}", headers=h)).status_code == 403
     r = await client.post(f"/api/v1/properties/{prop}/listing", headers=h, json=_body())
