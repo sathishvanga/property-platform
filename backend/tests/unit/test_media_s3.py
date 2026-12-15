@@ -90,6 +90,23 @@ async def test_ensure_bucket_allows_browser_uploads_from_web_origin() -> None:
     assert set(rule["AllowedMethods"]) == {"POST", "GET"}
 
 
+async def test_ensure_bucket_lets_anyone_read_public_photos_only() -> None:
+    # Locally the browser loads listing photos straight from moto; in AWS CloudFront serves public/.
+    with mock_aws():
+        client = boto3.client("s3", region_name="eu-west-2")
+        await S3MediaStore(Settings(media_bucket="pub-bucket"), client=client).ensure_bucket()
+        policy = json.loads(client.get_bucket_policy(Bucket="pub-bucket")["Policy"])
+    assert policy["Statement"] == [
+        {
+            "Sid": "PublicListingPhotos",
+            "Effect": "Allow",
+            "Principal": "*",
+            "Action": "s3:GetObject",
+            "Resource": "arn:aws:s3:::pub-bucket/public/*",
+        }
+    ]
+
+
 async def test_access_denied_means_missing() -> None:
     # The app role has no s3:ListBucket, so S3 reports a missing key as 403 AccessDenied.
     client = boto3.client(

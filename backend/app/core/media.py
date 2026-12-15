@@ -5,6 +5,7 @@ boto3 is synchronous, so every call runs in a worker thread.
 """
 
 import asyncio
+import json
 import os
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -182,8 +183,9 @@ class S3MediaStore:
         await asyncio.to_thread(self._client.delete_object, Bucket=self._bucket, Key=key)
 
     async def ensure_bucket(self) -> None:
-        """Local development only: create the bucket in moto if it is missing and allow browser
-        uploads and reads from the web origin (CORS)."""
+        """Local development only: create the bucket in moto if it is missing, allow browser
+        uploads and reads from the web origin (CORS), and let anyone read public/ (listing photos),
+        which CloudFront serves in AWS. private/ stays readable only through signed URLs."""
 
         def _create() -> None:
             try:
@@ -205,6 +207,23 @@ class S3MediaStore:
                         }
                     ]
                 },
+            )
+            self._client.put_bucket_policy(
+                Bucket=self._bucket,
+                Policy=json.dumps(
+                    {
+                        "Version": "2012-10-17",
+                        "Statement": [
+                            {
+                                "Sid": "PublicListingPhotos",
+                                "Effect": "Allow",
+                                "Principal": "*",
+                                "Action": "s3:GetObject",
+                                "Resource": f"arn:aws:s3:::{self._bucket}/public/*",
+                            }
+                        ],
+                    }
+                ),
             )
 
         await asyncio.to_thread(_create)
