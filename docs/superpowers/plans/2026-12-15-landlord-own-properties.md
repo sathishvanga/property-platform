@@ -27,7 +27,7 @@ Every Foundation, sub-project 2 and sub-project 3 global constraint still applie
 - Wording for these landlords stays agency wording ("your agency"): they work in an agency.
 - Names, emails and free text never go into logs or audit metadata (ids, keys and reasons only).
 - No em dashes in any file (use a hyphen or rephrase); UK English; no company names.
-- Commits: Conventional Commits on branch `landlord-own-properties`, each message ending with the trailer `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`. Never commit to `main`, never push, deploy, call AWS, or run the e2e or live browser run.
+- Commits: Conventional Commits on branch `landlord-own-properties`, each message ending with the trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Never commit to `main`, never push, deploy, call AWS, or run the e2e or live browser run.
 - Run backend commands from `backend/`, frontend commands from `frontend/`. Integration tests use the testcontainers fixtures in `backend/tests/conftest.py` (Docker must be running) and are marked `pytestmark = pytest.mark.integration`.
 - Backend gate for every backend task: `uv run ruff check . && uv run ruff format --check . && uv run mypy app` plus the task's tests. Frontend gate: `npm run lint && npm run typecheck` plus the task's tests.
 - If Vitest cannot resolve `qrcode.react`, the local `node_modules` predates that dependency: run `npm ci` in `frontend/` once.
@@ -469,7 +469,7 @@ Expected: PASS (the isolation matrix is unchanged at this point: no route accept
 
 ```bash
 git add backend/migrations/versions/0012_landlord_own_properties.py backend/app/access/service.py backend/app/auth/deps.py backend/tests/integration/test_landlord_own_permissions.py backend/tests/integration/test_deps.py backend/tests/integration/test_reference_data.py backend/tests/integration/test_auth_routes.py
-git commit -m "feat(access): properties.manage_own and listings.manage_own for landlords in an agency" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+git commit -m "feat(access): properties.manage_own and listings.manage_own for landlords in an agency" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
@@ -987,7 +987,7 @@ Expected: PASS.
 
 ```bash
 git add backend/app/access/own.py backend/app/properties/router.py backend/app/properties/service.py backend/tests/integration/test_landlord_own_properties_api.py backend/tests/integration/test_properties_api.py backend/tests/isolation/test_isolation_matrix.py
-git commit -m "feat(properties): landlords in an agency add and edit their own properties" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+git commit -m "feat(properties): landlords in an agency add and edit their own properties" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
@@ -1479,7 +1479,7 @@ Expected: PASS.
 
 ```bash
 git add backend/app/listings/router.py backend/app/listings/service.py backend/app/listings/resolver.py backend/tests/integration/test_landlord_own_listings_api.py backend/tests/integration/test_listings_api.py backend/tests/isolation/test_isolation_matrix.py
-git commit -m "feat(listings): landlords in an agency run the listings of their own properties" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+git commit -m "feat(listings): landlords in an agency run the listings of their own properties" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
@@ -1615,7 +1615,7 @@ Expected: PASS, coverage at least 85% (`app/access/own.py` 100%).
 
 ```bash
 git add backend/tests/isolation/test_isolation_matrix.py
-git commit -m "test(isolation): landlord own-property routes, allowed and refused" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+git commit -m "test(isolation): landlord own-property routes, allowed and refused" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
@@ -2134,7 +2134,7 @@ Expected: PASS (33 test files, 299 tests); lint, typecheck and build clean.
 
 ```bash
 git add frontend/src/auth/AuthProvider.tsx frontend/src/layout/nav.ts frontend/src/pages/properties/PropertiesList.tsx frontend/src/pages/properties/PropertyActions.tsx frontend/src/pages/properties/PropertyDetail.tsx frontend/src/pages/properties/PropertyForm.tsx frontend/src/pages/listings/ListingsList.tsx frontend/src/pages/listings/ListingEditor.tsx frontend/src/test/fixtures.ts frontend/src/pages/properties/landlord-own.test.tsx frontend/src/pages/properties/properties.test.tsx frontend/src/pages/properties/landlords.test.tsx frontend/src/pages/properties/property-form.test.tsx frontend/src/pages/listings/listing.test.tsx frontend/src/pages/owner.test.tsx
-git commit -m "feat(frontend): landlords add and edit their own properties and run their listings" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+git commit -m "feat(frontend): landlords add and edit their own properties and run their listings" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
@@ -2191,7 +2191,7 @@ Expected: no output (no em dash added).
 
 ```bash
 git add docs/runbooks/local-dev.md
-git commit -m "docs: runbook steps for a landlord adding and letting their own property" -m "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
+git commit -m "docs: runbook steps for a landlord adding and letting their own property" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
 ```
 
 ---
