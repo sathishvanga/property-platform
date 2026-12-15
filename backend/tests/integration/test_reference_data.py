@@ -70,6 +70,12 @@ EXPECTED = {
         "personal_data.erase",
         "workspace.manage",
     },
+    # Migration 0013: the platform operator (never a membership role).
+    "platform_operator": {
+        "marketplace.reports.view",
+        "marketplace.listings.view",
+        "marketplace.listings.moderate",
+    },
 }
 
 

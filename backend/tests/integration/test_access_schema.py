@@ -44,6 +44,7 @@ async def test_roles_and_permissions_seeded(migrator_engine: AsyncEngine) -> Non
         "tenant",
         "applicant",
         "owner_landlord",
+        "platform_operator",  # migration 0013: held through platform_operators only
     ]
     assert set(admin_perms) >= {
         "audit.view",
