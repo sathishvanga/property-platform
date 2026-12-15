@@ -59,6 +59,27 @@ jobs:
       - run: npm audit --omit=dev --audit-level=high
         working-directory: frontend
 
+  public-site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults: { run: { working-directory: public-site } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: public-site/package-lock.json }
+      - run: npm ci
+      # The site's types come from frontend/openapi.json, which the frontend job checks against
+      # the backend export.
+      - name: OpenAPI types drift check
+        run: npm run gen:api && git diff --exit-code -- src/api/schema.d.ts
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Pages over HTTP without JavaScript (built site, fake API)
+        run: npm run test:http
+      - run: npm audit --omit=dev --audit-level=high
+
   infra:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -99,6 +120,15 @@ jobs:
         uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: pp-api:ci
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Build public site image
+        run: docker build -t pp-public-site:ci public-site
+      - name: Public site image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: pp-public-site:ci
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"

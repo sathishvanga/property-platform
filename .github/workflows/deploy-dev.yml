@@ -63,11 +63,24 @@ jobs:
           fi
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
+      - name: Build and push the public site image (linux/arm64, tag = commit SHA)
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          SITE_IMAGE="${REGISTRY}/pp-dev-public-site:${IMAGE_TAG}"
+          if aws ecr describe-images --repository-name pp-dev-public-site --image-ids "imageTag=${IMAGE_TAG}" >/dev/null 2>&1; then
+            echo "Image ${SITE_IMAGE} already exists, skipping build"
+          else
+            docker buildx build --platform linux/arm64 -t "$SITE_IMAGE" --push public-site
+          fi
+
       - name: Run database migrations with the new image
         run: scripts/run-migrations.sh "$IMAGE"
 
-      - name: Record image tag
-        run: aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$IMAGE_TAG" --overwrite
+      - name: Record image tags
+        run: |
+          aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$IMAGE_TAG" --overwrite
+          aws ssm put-parameter --name /pp/dev/site-image-tag --type String --value "$IMAGE_TAG" --overwrite
 
       - uses: astral-sh/setup-uv@v4
         with: { version: "0.5.11", enable-cache: true }
@@ -112,3 +125,6 @@ jobs:
           code="$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://origin.dev.${PP_DOMAIN_NAME}/api/health/ready" || true)"
           case "$code" in 403|000) echo "origin protected ($code)";; *) echo "origin reachable without CloudFront (got $code)" >&2; exit 1;; esac
           test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/team")" = "200"
+          # The public site answers its own paths (robots.txt needs no database).
+          curl -fsS --max-time 10 "https://dev.${PP_DOMAIN_NAME}/robots.txt" | grep -q "Allow: /to-rent"
+          test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/to-rent")" = "200"
