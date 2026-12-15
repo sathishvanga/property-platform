@@ -28,8 +28,7 @@ def test_user_pool_policy() -> None:
             "UsernameAttributes": ["email"],
             "UsernameConfiguration": {"CaseSensitive": False},
             "AdminCreateUserConfig": Match.object_like({"AllowAdminCreateUserOnly": False}),
-            "MfaConfiguration": "OPTIONAL",
-            "EnabledMfas": ["SOFTWARE_TOKEN_MFA"],
+            "MfaConfiguration": "OFF",
             "Policies": {
                 "PasswordPolicy": Match.object_like(
                     {"MinimumLength": 12, "RequireSymbols": True, "TemporaryPasswordValidityDays": 7}
@@ -45,15 +44,29 @@ def test_client_is_public_pkce_code_flow() -> None:
         {
             "GenerateSecret": False,
             "AllowedOAuthFlows": ["code"],
-            "AllowedOAuthScopes": Match.array_with(
-                ["openid", "email", "profile", "aws.cognito.signin.user.admin"]
-            ),
             "CallbackURLs": ["https://dev.example.com/api/v1/auth/callback"],
             "LogoutURLs": ["https://dev.example.com/"],
             "PreventUserExistenceErrors": "ENABLED",
             "EnableTokenRevocation": True,
         },
     )
+
+
+def test_mfa_is_off() -> None:
+    pools = build().find_resources("AWS::Cognito::UserPool")
+    assert len(pools) == 1
+    props = next(iter(pools.values()))["Properties"]
+    assert props["MfaConfiguration"] == "OFF"
+    assert "EnabledMfas" not in props
+
+
+def test_every_client_has_only_openid_email_profile_scopes() -> None:
+    clients = _clients(build("http://localhost:5173"))
+    assert len(clients) == 2
+    for client in clients.values():
+        scopes = client["AllowedOAuthScopes"]
+        assert sorted(scopes) == ["email", "openid", "profile"]
+        assert "aws.cognito.signin.user.admin" not in scopes
 
 
 def test_hosted_domain() -> None:

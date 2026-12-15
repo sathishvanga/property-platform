@@ -61,8 +61,7 @@ class AuthStack(cdk.Stack):
                 email=cognito.StandardAttribute(required=True, mutable=True),
                 fullname=cognito.StandardAttribute(required=False, mutable=True),
             ),
-            mfa=cognito.Mfa.OPTIONAL,
-            mfa_second_factor=cognito.MfaSecondFactor(sms=False, otp=True),
+            mfa=cognito.Mfa.OFF,
             password_policy=cognito.PasswordPolicy(
                 min_length=12,
                 require_lowercase=True,
@@ -111,7 +110,6 @@ class AuthStack(cdk.Stack):
                         cognito.OAuthScope.OPENID,
                         cognito.OAuthScope.EMAIL,
                         cognito.OAuthScope.PROFILE,
-                        cognito.OAuthScope.COGNITO_ADMIN,
                     ],
                     callback_urls=[f"{b}/api/v1/auth/callback" for b in base_urls],
                     logout_urls=[f"{b}/" for b in base_urls],
