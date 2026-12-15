@@ -61,3 +61,13 @@ export const PERSON_KIND_LABELS: Record<string, string> = {
   joint_applicant: "Joint applicant",
   occupier: "Adult occupier",
 };
+
+// Spec 2026-12-16, 7.1: why a listing was reported or taken down.
+export const REPORT_REASON_LABELS: Record<string, string> = {
+  scam: "Suspected scam",
+  discriminatory: "Discriminatory content",
+  misleading: "Misleading information",
+  already_let: "Already let",
+  offensive: "Offensive content",
+  other: "Other",
+};

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { components } from "@/api/schema";
-import { formatDate, formatRent } from "@/lib/format";
+import { formatDate, formatMoney, formatRent } from "@/lib/format";
 import { FURNISHING_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Card } from "@/ui";
 
@@ -12,6 +12,7 @@ export function ListingSummary({ listing }: { listing: PublicListingOut }) {
   const main = photos[current];
   const facts = [
     { label: "Rent", value: formatRent(listing.rent_pence, listing.rent_frequency) },
+    ...(listing.deposit_pence != null ? [{ label: "Deposit", value: formatMoney(listing.deposit_pence) }] : []),
     { label: "Available from", value: formatDate(listing.available_from) },
     { label: "Bedrooms", value: String(listing.bedrooms) },
     { label: "Bathrooms", value: String(listing.bathrooms) },

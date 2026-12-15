@@ -59,6 +59,7 @@ test("creates a draft listing after client-side validation", async () => {
     area_label: "Canary Wharf",
     rent_pence: 145000,
     rent_frequency: "monthly",
+    deposit_pence: null,
     available_from: "2027-01-15",
     accepting_applications: true,
   });
@@ -463,4 +464,48 @@ test("a listing that fails to load is reported on the property card", async () =
   const card = await screen.findByRole("region", { name: "Listing" });
   expect(await within(card).findByText("Could not load the listing.")).toBeInTheDocument();
   expect(within(card).queryByText("No open listing.")).not.toBeInTheDocument();
+});
+
+test("the deposit is optional, checked as pounds and refused by the API over the England cap", async () => {
+  setup("agency_staff", listingFixture({ deposit_pence: 150000 }));
+  const bodies: unknown[] = [];
+  server.use(
+    http.patch("*/api/v1/listings/l-alder", async ({ request }) => {
+      bodies.push(await request.json());
+      return HttpResponse.json(
+        {
+          type: "validation-error",
+          title: "Invalid request",
+          status: 422,
+          errors: [{ loc: ["body", "deposit_pence"], msg: "The deposit cannot be more than 5 weeks' rent (£1,673.07) for a property in England." }],
+        },
+        { status: 422 },
+      );
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  const deposit = await screen.findByLabelText("Deposit (£, optional)");
+  expect(deposit).toHaveValue("1500");
+  await userEvent.clear(deposit);
+  await userEvent.type(deposit, "lots");
+  await userEvent.click(screen.getByRole("button", { name: "Save listing" }));
+  expect(await screen.findByLabelText("Deposit (£, optional)")).toHaveAccessibleDescription(
+    expect.stringContaining("Enter the deposit in pounds, like 1500, or leave it empty"),
+  );
+  expect(bodies).toEqual([]);
+  await userEvent.clear(deposit);
+  await userEvent.type(deposit, "1,700");
+  await userEvent.click(screen.getByRole("button", { name: "Save listing" }));
+  expect(await screen.findByText("The deposit cannot be more than 5 weeks' rent (£1,673.07) for a property in England.")).toBeInTheDocument();
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({ deposit_pence: 170000 });
+});
+
+test("a listing taken down by the platform shows the banner and can still be edited", async () => {
+  setup("agency_admin", listingFixture({ status: "published", moderation: { reason: "misleading", hidden_at: "2026-12-16T10:00:00Z" } }));
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Removed from the marketplace by the platform: Misleading information. Contact support to appeal.",
+  );
+  expect(screen.getByRole("button", { name: "Save listing" })).toBeEnabled();
 });

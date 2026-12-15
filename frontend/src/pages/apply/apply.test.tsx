@@ -155,3 +155,10 @@ test("the add buttons stop at 10 people", async () => {
   expect(screen.getByRole("button", { name: "Add a joint applicant" })).toBeDisabled();
   expect(screen.getByText("10 of 10 people, including you.")).toBeInTheDocument();
 });
+
+test("the deposit is shown when the listing has one", async () => {
+  listing({ deposit_pence: 150000 });
+  renderWithProviders(<AppRoutes />, { route: ROUTE });
+  expect(await screen.findByText("Deposit")).toBeInTheDocument();
+  expect(screen.getByText("£1,500")).toBeInTheDocument();
+});
