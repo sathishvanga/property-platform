@@ -21,6 +21,9 @@ from app.properties.schemas import (
 router = APIRouter(prefix="/api/v1/properties", tags=["properties"])
 # Creating a property or adding a landlord may send a Cognito invite.
 _invite_limit = Depends(rate_limit("invite", "rate_limit_invite_per_minute"))
+# Adding and editing: agency-wide, or a landlord for their own properties (the resolver keeps
+# them to those). Archiving and landlord changes stay with `properties.manage` alone.
+_manage_or_own = require("properties.manage", "properties.manage_own")
 
 
 @router.get("", response_model=Page[PropertyListItem])
@@ -44,7 +47,7 @@ async def list_properties(
 
 @router.post("", response_model=PropertyOut, status_code=201, dependencies=[_invite_limit])
 async def create_property(
-    body: PropertyIn, request: Request, ctx: Ctx = Depends(require("properties.manage"))
+    body: PropertyIn, request: Request, ctx: Ctx = Depends(_manage_or_own)
 ) -> PropertyOut:
     property_id = await service.create_property(ctx, request.app.state.idp, body)
     out = await service.get_property_detail(ctx, property_id)
@@ -70,7 +73,7 @@ async def get_property_access(
 
 @router.patch("/{property_id}", response_model=PropertyOut)
 async def update_property(
-    property_id: UUID, body: PropertyUpdate, ctx: Ctx = Depends(require("properties.manage"))
+    property_id: UUID, body: PropertyUpdate, ctx: Ctx = Depends(_manage_or_own)
 ) -> PropertyOut:
     await service.update_property(ctx, property_id, body)
     out = await service.get_property_detail(ctx, property_id)

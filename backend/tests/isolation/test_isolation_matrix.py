@@ -487,6 +487,25 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
 # Record routes answered only for a landlord of the property (agency roles get 404 too).
 LANDLORD_ONLY_ROUTES = {"/api/v1/properties/{property}/access"}
 
+# Routes that also accept the `_own` variant of their permission (migration 0012): a landlord
+# reaches them for their own properties, so against anyone else's records they get 404.
+OWN_VARIANT = {
+    "properties.manage": "properties.manage_own",
+    "listings.manage": "listings.manage_own",
+}
+OWN_ROUTES = {
+    ("POST", "/api/v1/properties"),
+    ("PATCH", "/api/v1/properties/{property}"),
+}
+
+
+def _accepted(method: str, path: str, permission: str) -> set[str]:
+    """The permissions a route accepts: its own, plus the `_own` variant on OWN_ROUTES."""
+    if (method, path) in OWN_ROUTES:
+        return {permission, OWN_VARIANT[permission]}
+    return {permission}
+
+
 # Collection routes: lists are checked by the list tests, creation by the creation test.
 LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/properties", "properties.view", "property_id"),
@@ -795,7 +814,8 @@ async def _assert_records_unreachable(
     for method, path, body, permission in RECORD_ENDPOINTS:
         r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
         got[(method, path)] = _problem(r)
-        expected[(method, path)] = NOT_FOUND if permission in permissions else FORBIDDEN
+        allowed = _accepted(method, path, permission) & permissions
+        expected[(method, path)] = NOT_FOUND if allowed else FORBIDDEN
     assert got == expected
     assert await _snapshot(engine, world_b) == before
     assert idp.users == invited_before and idp.disabled == []  # no invite, no disable
@@ -921,8 +941,10 @@ async def test_property_creation_stays_in_the_callers_agency(
     permissions = await _role_permissions(migrator_engine, role)
     before = await _snapshot(migrator_engine, world_b)
     for method, path, body, permission in CREATE_ENDPOINTS:
+        if permission not in permissions:  # a landlord adds a property as its own landlord
+            body = {k: v for k, v in body.items() if k != "landlord"}
         r = await client.request(method, path, headers=h, json=body)
-        if permission in permissions:
+        if _accepted(method, path, permission) & permissions:
             assert r.status_code == 201, r.text
             created = r.json()["id"]
         else:

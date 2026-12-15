@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import Select
 
+from app.access.own import acts_as_own, require_own_resource
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, invite_member
 from app.auth.deps import Ctx
@@ -66,6 +67,9 @@ def _invalid(field: str, message: str, value: object) -> RequestValidationError:
 SELF_MANAGED_AUTHORITY = "In your own workspace the landlord always decides"
 OWN_EMAIL_INVITE = "You already manage this property as its owner, so invite someone else"
 OWNER_STAYS_PRIMARY = "You manage this property, so you stay its main landlord"
+# A landlord adding a property in an agency (properties.manage_own, spec 2026-12-15).
+OWN_LANDLORD = "You are the landlord of properties you add"
+OWN_AUTHORITY = "Properties you add start with you deciding applications"
 
 
 def _not_archived(row: PropertyRow) -> None:
@@ -108,13 +112,19 @@ async def _resolve_landlord(
 async def create_property(ctx: Ctx, idp: IdentityProvider, body: PropertyIn) -> UUID:
     """In an agency the given landlord is the primary one. In a self-managed workspace the
     owner is always the primary landlord (a given landlord becomes a co-owner) and the
-    landlord always decides (clarification 4)."""
+    landlord always decides (clarification 4). A landlord adding a property in an agency
+    (`properties.manage_own`) becomes its only, primary landlord and decides its applications."""
     self_managed = ctx.agency_kind == "self_managed"
+    own = acts_as_own(ctx, "properties.manage")
+    if own and body.landlord is not None:
+        raise _invalid("landlord", OWN_LANDLORD, None)
+    if own and body.approval_authority != "landlord":
+        raise _invalid("approval_authority", OWN_AUTHORITY, body.approval_authority)
     if self_managed and body.approval_authority != "landlord":
         raise _invalid("approval_authority", SELF_MANAGED_AUTHORITY, body.approval_authority)
-    if body.landlord is None and not self_managed:
+    if body.landlord is None and not (self_managed or own):
         raise _invalid("landlord", "Field required", None)
-    landlords: list[tuple[UUID, bool]] = [(ctx.user_id, False)] if self_managed else []
+    landlords: list[tuple[UUID, bool]] = [(ctx.user_id, False)] if self_managed or own else []
     if body.landlord is not None:
         landlord_id, invited = await _resolve_landlord(ctx, idp, body.landlord)
         if landlord_id != ctx.user_id or not self_managed:
@@ -144,6 +154,9 @@ async def create_property(ctx: Ctx, idp: IdentityProvider, body: PropertyIn) -> 
 
 
 async def update_property(ctx: Ctx, property_id: UUID, body: PropertyUpdate) -> None:
+    await require_own_resource(
+        ctx, KIND, property_id, agency_wide="properties.manage", action="property.update"
+    )
     row = await get_property_for_update(ctx, property_id)
     _not_archived(row)
     values = body.model_dump(exclude_unset=True)

@@ -305,10 +305,10 @@ async def test_landlord_sees_only_own_properties(
     assert {lo["email"] for lo in detail["landlords"]} == {None}  # no co-landlord emails
     assert (await client.get(f"/api/v1/properties/{theirs}")).status_code == 404
     assert (await client.get(f"/api/v1/properties/{uuid4()}")).status_code == 404
-    r = await client.patch(
-        f"/api/v1/properties/{mine}", headers={"X-CSRF-Token": me["csrf"]}, json={"town": "X"}
+    r = await client.post(
+        f"/api/v1/properties/{mine}/archive", headers={"X-CSRF-Token": me["csrf"]}
     )
-    assert r.status_code == 403
+    assert r.status_code == 403  # archiving stays with the agency (properties.manage)
     denied = await audit_rows(migrator_engine, agency, "permission.properties.manage")
     assert denied and denied[-1]["outcome"] == "denied"
 
@@ -398,7 +398,8 @@ async def test_bearer_landlord_resolver_and_denial(
     r = await client.post(
         "/api/v1/properties", headers=a["headers"], json=_body({"user_id": str(existing)})
     )
-    assert r.status_code == 403
+    assert r.status_code == 422  # a landlord adds properties only as their own landlord
+    assert r.json()["errors"][0]["loc"] == ["body", "landlord"]
 
 
 async def test_csrf_required_for_cookie_writes(
