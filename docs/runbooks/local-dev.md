@@ -54,6 +54,22 @@
    (never one used on the deployed dev site) and reset the
    database (`docker compose down -v`, then `docker compose up --build`), which also removes every other local record.
 
+## Trying the landlord flow locally
+
+A landlord in an agency adds and lets their own properties (`properties.manage_own` and `listings.manage_own`,
+migration 0012). This is the live check for that change; agents do not run it.
+
+1. As the agency admin, open **Team** and invite a landlord with a throwaway address on a real inbox (role
+   **Landlord**). Cognito emails a temporary password. Sign in as the landlord in a private window.
+2. As the landlord, open **My properties** and choose **Add property**. There is no landlord or "who decides" step;
+   the form says "You will be this property's landlord and decide its applications." Add the property.
+3. On the new property's page, **Edit** is shown; **Archive** and the landlord controls are not. Choose
+   **Create listing**, fill it in, add a photo and publish it. It goes live straight away, with no approval step, and
+   **Listings** in the sidebar shows it.
+4. As the agency admin, open **Properties**: the landlord's property and its listing are there, and the admin can edit
+   the property and close the listing.
+5. Invite a second landlord the same way: they see neither the first landlord's property nor its listing.
+
 Running the retention purge by hand: `docker compose run --rm api python -m app.cli purge-applications`.
 
 ## Using the dev S3 bucket from your laptop
