@@ -42,6 +42,10 @@ class EnvConfig:
         return f"/pp/{self.env}/image-tag"
 
     @property
+    def site_image_tag_param(self) -> str:
+        return f"/pp/{self.env}/site-image-tag"
+
+    @property
     def cognito_domain_prefix(self) -> str:
         return f"pp-{self.env}-{self.account}"
 

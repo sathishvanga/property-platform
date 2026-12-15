@@ -26,7 +26,17 @@ def build(cfg: EnvConfig, context: dict[str, object] | None = None) -> tuple[Tem
         env=env,
     )
     reg = RegistryStack(app, "Reg", cfg=cfg, env=env)
-    stack = AppStack(app, "App", cfg=cfg, vpc=net.vpc, data=data, auth=auth, repo=reg.repo, env=env)
+    stack = AppStack(
+        app,
+        "App",
+        cfg=cfg,
+        vpc=net.vpc,
+        data=data,
+        auth=auth,
+        repo=reg.repo,
+        site_repo=reg.site_repo,
+        env=env,
+    )
     return Template.from_stack(stack), Template.from_stack(reg)
 
 
@@ -70,7 +80,7 @@ def test_service_and_task(cfg: EnvConfig) -> None:
                         "Name": "api",
                         "PortMappings": [Match.object_like({"ContainerPort": 8000})],
                         "Environment": Match.array_with([{"Name": "PP_ENV", "Value": "dev"}]),
-                        "Secrets": [Match.object_like({"Name": "PP_DATABASE_SECRET"})],
+                        "Secrets": Match.array_with([Match.object_like({"Name": "PP_DATABASE_SECRET"})]),
                     }
                 )
             ],
@@ -412,3 +422,92 @@ def test_jobs_security_group_reaches_database_only(cfg: EnvConfig) -> None:
         if jobs_id in json.dumps(r["Properties"].get("SourceSecurityGroupId", ""))
     ]
     assert [r["FromPort"] for r in from_jobs] == [5432]
+
+
+# ---- Public marketplace site (sub-project 5a) ----
+
+
+def _task(t: Template, family: str) -> dict:
+    (td,) = t.find_resources("AWS::ECS::TaskDefinition", {"Properties": {"Family": family}}).values()
+    return td["Properties"]
+
+
+def test_site_repository_and_image_tag(cfg: EnvConfig) -> None:
+    t, reg = build(cfg)
+    reg.has_resource_properties(
+        "AWS::ECR::Repository",
+        {"RepositoryName": "pp-dev-public-site", "ImageTagMutability": "IMMUTABLE"},
+    )
+    params = t.to_json()["Parameters"]
+    assert any(p.get("Default") == "/pp/dev/site-image-tag" for p in params.values())
+
+
+def test_site_task_has_no_secrets_and_calls_the_api_inside_the_vpc(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    td = _task(t, "pp-dev-public-site")
+    (container,) = td["ContainerDefinitions"]
+    assert "Secrets" not in container
+    assert container["PortMappings"] == [{"ContainerPort": 3000, "Protocol": "tcp"}]
+    env = {e["Name"]: e["Value"] for e in container["Environment"]}
+    assert env == {
+        "MARKETPLACE_API_URL": "http://api.pp-dev.internal:8000",
+        "SITE_URL": "https://dev.example.com",
+        "APP_URL": "https://dev.example.com",
+    }
+    # The site's task role has no policy at all: no S3, Cognito, Secrets Manager or database.
+    role_ref = td["TaskRoleArn"]["Fn::GetAtt"][0]
+    attached = [
+        p
+        for p in t.find_resources("AWS::IAM::Policy").values()
+        if any(r["Ref"] == role_ref for r in p["Properties"]["Roles"])
+    ]
+    assert attached == []
+
+
+def test_site_reaches_the_api_only_never_the_database_or_redis(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    (site_sg,) = t.find_resources(
+        "AWS::EC2::SecurityGroup", {"Properties": {"GroupDescription": "Public site tasks - API only"}}
+    ).keys()
+    ingress = [r["Properties"] for r in t.find_resources("AWS::EC2::SecurityGroupIngress").values()]
+    from_site = [
+        r for r in ingress if r.get("SourceSecurityGroupId", {}).get("Fn::GetAtt", [None])[0] == site_sg
+    ]
+    assert [(r["FromPort"], r["ToPort"]) for r in from_site] == [(8000, 8000)]
+    to_site = [r for r in ingress if r.get("GroupId", {}).get("Fn::GetAtt", [None])[0] == site_sg]
+    assert [(r["FromPort"], r["ToPort"]) for r in to_site] == [(3000, 3000)]
+
+
+def test_api_registers_in_private_dns_for_the_site(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties("AWS::ServiceDiscovery::PrivateDnsNamespace", {"Name": "pp-dev.internal"})
+    t.has_resource_properties(
+        "AWS::ServiceDiscovery::Service",
+        {"Name": "api", "DnsConfig": Match.object_like({"DnsRecords": [{"TTL": 10, "Type": "A"}]})},
+    )
+
+
+def test_site_paths_go_to_the_site_before_the_api_rule(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    rules = [r["Properties"] for r in t.find_resources("AWS::ElasticLoadBalancingV2::ListenerRule").values()]
+    by_priority = {r["Priority"]: r for r in rules}
+    assert sorted(by_priority) == [5, 6, 10]
+    paths = []
+    for priority in (5, 6):
+        conditions = by_priority[priority]["Conditions"]
+        assert {c["Field"] for c in conditions} == {"http-header", "path-pattern"}
+        values = [c for c in conditions if c["Field"] == "path-pattern"][0]["PathPatternConfig"]["Values"]
+        assert len(values) + 1 <= 5  # the load balancer's limit on condition values per rule
+        paths += values
+    assert paths == ["/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt"]
+    t.has_resource_properties(
+        "AWS::ElasticLoadBalancingV2::TargetGroup", {"Port": 3000, "HealthCheckPath": "/robots.txt"}
+    )
+
+
+def test_api_and_migrate_get_the_report_salt_secret(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties("AWS::SecretsManager::Secret", {"Name": "pp-dev/report-ip-salt"})
+    for family in ("pp-dev-api", "pp-dev-migrate"):
+        (container,) = _task(t, family)["ContainerDefinitions"]
+        assert "PP_REPORT_IP_SALT" in {s["Name"] for s in container["Secrets"]}

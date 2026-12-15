@@ -141,3 +141,23 @@ def test_deploy_role_has_no_media_or_scheduler_access(cfg: EnvConfig) -> None:
         assert "ppdata" not in rendered.lower(), st
         actions = [st["Action"]] if isinstance(st["Action"], str) else st["Action"]
         assert not any(a.startswith("scheduler:") for a in actions), st
+
+
+def test_can_push_the_public_site_image_and_record_its_tag(cfg: EnvConfig) -> None:
+    t = build(cfg)
+    statements = [
+        s
+        for p in t.find_resources("AWS::IAM::Policy").values()
+        for s in p["Properties"]["PolicyDocument"]["Statement"]
+    ]
+    push = [s for s in statements if "ecr:PutImage" in s["Action"]]
+    assert len(push) == 1
+    assert push[0]["Resource"] == [
+        "arn:aws:ecr:eu-west-2:111122223333:repository/pp-dev-api",
+        "arn:aws:ecr:eu-west-2:111122223333:repository/pp-dev-public-site",
+    ]
+    tags = [s for s in statements if s["Action"] == ["ssm:GetParameter", "ssm:PutParameter"]]
+    assert tags[0]["Resource"] == [
+        "arn:aws:ssm:eu-west-2:111122223333:parameter/pp/dev/image-tag",
+        "arn:aws:ssm:eu-west-2:111122223333:parameter/pp/dev/site-image-tag",
+    ]

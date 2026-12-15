@@ -242,3 +242,47 @@ def test_csp_allows_media_bucket_for_uploads_and_previews_only(cfg: EnvConfig) -
     assert directives["default-src"] == "'self'"
     assert directives["frame-ancestors"] == "'none'"
     assert directives["form-action"] == "'self' https://*.amazoncognito.com"
+
+
+def test_public_site_paths_are_cached_for_sixty_seconds(cfg: EnvConfig) -> None:
+    web, _ = build(cfg)
+    (policy,) = [
+        p["Properties"]["CachePolicyConfig"]
+        for p in web.find_resources("AWS::CloudFront::CachePolicy").values()
+        if p["Properties"]["CachePolicyConfig"]["Name"] == "pp-dev-site"
+    ]
+    assert (policy["DefaultTTL"], policy["MinTTL"], policy["MaxTTL"]) == (60, 0, 60)
+    key = policy["ParametersInCacheKeyAndForwardedToOrigin"]
+    assert key["QueryStringsConfig"] == {"QueryStringBehavior": "all"}
+    assert key["CookiesConfig"] == {"CookieBehavior": "none"}
+    assert key["HeadersConfig"] == {"HeaderBehavior": "none"}
+    for path in ("/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt"):
+        behaviour = _behaviour(web, path)
+        assert behaviour["TargetOriginId"] == _behaviour(web, "/api/*")["TargetOriginId"]
+        assert behaviour["ViewerProtocolPolicy"] == "redirect-to-https"
+        assert (
+            "POST" in behaviour["AllowedMethods"]
+            if path == "/property/*"
+            else "POST" not in behaviour["AllowedMethods"]
+        )
+    # Every other path is unchanged: the app from S3, /api/* to the API, /media/* from the bucket.
+    paths = [b["PathPattern"] for b in _distribution_config(web)["CacheBehaviors"]]
+    assert sorted(paths) == sorted(
+        ["/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt", "/api/*", "/media/*"]
+    )
+
+
+def test_public_site_gets_no_cookies_or_viewer_headers(cfg: EnvConfig) -> None:
+    web, _ = build(cfg)
+    web.has_resource_properties(
+        "AWS::CloudFront::OriginRequestPolicy",
+        {
+            "OriginRequestPolicyConfig": {
+                "Name": "pp-dev-site",
+                "Comment": Match.any_value(),
+                "CookiesConfig": {"CookieBehavior": "none"},
+                "HeadersConfig": {"HeaderBehavior": "none"},
+                "QueryStringsConfig": {"QueryStringBehavior": "all"},
+            }
+        },
+    )

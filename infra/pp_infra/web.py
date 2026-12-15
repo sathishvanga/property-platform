@@ -10,7 +10,7 @@ from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
 from constructs import Construct
 
-from pp_infra.app_service import ORIGIN_HEADER
+from pp_infra.app_service import ORIGIN_HEADER, SITE_PATHS
 from pp_infra.config import EnvConfig
 
 MEDIA_BEHAVIOUR = "/media/*"
@@ -150,11 +150,53 @@ class WebStack(cdk.Stack):
             header_behavior=cloudfront.CacheHeaderBehavior.none(),
             query_string_behavior=cloudfront.CacheQueryStringBehavior.none(),
         )
+        # Public marketplace pages (spec 5a, section 9): cached for 60 seconds, keyed on the query
+        # string (search filters) only; no cookies or viewer headers reach the site. CloudFront
+        # adds X-Forwarded-For itself, so the API still sees the visitor's address.
+        site_cache = cloudfront.CachePolicy(
+            self,
+            "SiteCache",
+            cache_policy_name=f"{cfg.prefix}-site",
+            comment="Public marketplace pages",
+            default_ttl=cdk.Duration.seconds(60),
+            min_ttl=cdk.Duration.seconds(0),
+            max_ttl=cdk.Duration.seconds(60),
+            cookie_behavior=cloudfront.CacheCookieBehavior.none(),
+            header_behavior=cloudfront.CacheHeaderBehavior.none(),
+            query_string_behavior=cloudfront.CacheQueryStringBehavior.all(),
+            enable_accept_encoding_gzip=True,
+            enable_accept_encoding_brotli=True,
+        )
+        site_request = cloudfront.OriginRequestPolicy(
+            self,
+            "SiteRequest",
+            origin_request_policy_name=f"{cfg.prefix}-site",
+            comment="Public marketplace pages: query string only",
+            cookie_behavior=cloudfront.OriginRequestCookieBehavior.none(),
+            header_behavior=cloudfront.OriginRequestHeaderBehavior.none(),
+            query_string_behavior=cloudfront.OriginRequestQueryStringBehavior.all(),
+        )
         api_origin = origins.HttpOrigin(
             cfg.origin_host,
             protocol_policy=cloudfront.OriginProtocolPolicy.HTTPS_ONLY,
             custom_headers={ORIGIN_HEADER: origin_secret.secret_value.unsafe_unwrap()},
         )
+        site_behaviours = {
+            path: cloudfront.BehaviorOptions(
+                origin=api_origin,
+                viewer_protocol_policy=cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+                # The report form posts to /property/{slug}/report.
+                allowed_methods=cloudfront.AllowedMethods.ALLOW_ALL
+                if path == "/property/*"
+                else cloudfront.AllowedMethods.ALLOW_GET_HEAD,
+                cache_policy=site_cache,
+                origin_request_policy=site_request,
+                response_headers_policy=headers,
+                compress=True,
+            )
+            for paths in SITE_PATHS
+            for path in paths
+        }
         self.distribution = cloudfront.Distribution(
             self,
             "Cdn",
@@ -177,6 +219,7 @@ class WebStack(cdk.Stack):
                 ],
             ),
             additional_behaviors={
+                **site_behaviours,
                 # CloudFront -> ALB -> ECS: X-Forwarded-For ends with client, CloudFront (2 trusted hops).
                 "/api/*": cloudfront.BehaviorOptions(
                     origin=api_origin,

@@ -26,7 +26,17 @@ def build(cfg: EnvConfig) -> Template:
         env=env,
     )
     reg = RegistryStack(app, "Reg", cfg=cfg, env=env)
-    a = AppStack(app, "App", cfg=cfg, vpc=net.vpc, data=data, auth=auth, repo=reg.repo, env=env)
+    a = AppStack(
+        app,
+        "App",
+        cfg=cfg,
+        vpc=net.vpc,
+        data=data,
+        auth=auth,
+        repo=reg.repo,
+        site_repo=reg.site_repo,
+        env=env,
+    )
     mon = MonitoringStack(
         app,
         "Mon",

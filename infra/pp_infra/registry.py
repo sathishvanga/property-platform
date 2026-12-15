@@ -20,3 +20,14 @@ class RegistryStack(cdk.Stack):
             removal_policy=cdk.RemovalPolicy.DESTROY,
             empty_on_delete=True,
         )
+        # The public marketplace site (Next.js), sub-project 5a.
+        self.site_repo = ecr.Repository(
+            self,
+            "PublicSite",
+            repository_name=f"{cfg.prefix}-public-site",
+            image_tag_mutability=ecr.TagMutability.IMMUTABLE,
+            image_scan_on_push=True,
+            lifecycle_rules=[ecr.LifecycleRule(max_image_count=30)],
+            removal_policy=cdk.RemovalPolicy.DESTROY,
+            empty_on_delete=True,
+        )

@@ -49,11 +49,17 @@ class CicdStack(cdk.Stack):
                 "ecr:BatchGetImage",
                 "ecr:DescribeImages",
             ],
-            [f"arn:aws:ecr:{region}:{acct}:repository/{p}-api"],
+            [
+                f"arn:aws:ecr:{region}:{acct}:repository/{p}-api",
+                f"arn:aws:ecr:{region}:{acct}:repository/{p}-public-site",
+            ],
         )
         allow(
             ["ssm:GetParameter", "ssm:PutParameter"],
-            [f"arn:aws:ssm:{region}:{acct}:parameter{cfg.image_tag_param}"],
+            [
+                f"arn:aws:ssm:{region}:{acct}:parameter{cfg.image_tag_param}",
+                f"arn:aws:ssm:{region}:{acct}:parameter{cfg.site_image_tag_param}",
+            ],
         )
         allow(
             [

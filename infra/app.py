@@ -29,7 +29,15 @@ auth = AuthStack(
 data = DataStack(app, f"PpData-{cfg.env}", cfg=cfg, vpc=network.vpc, env=env)
 registry = RegistryStack(app, f"PpRegistry-{cfg.env}", cfg=cfg, env=env)
 app_stack = AppStack(
-    app, f"PpApp-{cfg.env}", cfg=cfg, vpc=network.vpc, data=data, auth=auth, repo=registry.repo, env=env
+    app,
+    f"PpApp-{cfg.env}",
+    cfg=cfg,
+    vpc=network.vpc,
+    data=data,
+    auth=auth,
+    repo=registry.repo,
+    site_repo=registry.site_repo,
+    env=env,
 )
 us_east = cdk.Environment(account=cfg.account, region="us-east-1")
 edge = EdgeCertStack(app, f"PpEdgeCert-{cfg.env}", cfg=cfg, env=us_east, cross_region_references=True)

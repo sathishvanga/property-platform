@@ -13,6 +13,7 @@ from aws_cdk import aws_route53 as route53
 from aws_cdk import aws_route53_targets as targets
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_secretsmanager as secretsmanager
+from aws_cdk import aws_servicediscovery as servicediscovery
 from aws_cdk import aws_ssm as ssm
 from aws_cdk import custom_resources as cr
 from constructs import Construct
@@ -26,6 +27,10 @@ APPLICATION_RETENTION_DAYS = 180
 PURGE_COMMAND = ["python", "-m", "app.cli", "purge-applications"]
 # ECS task group of the scheduled purge task; PpMonitoring matches stopped tasks on it.
 PURGE_TASK_GROUP = "purge-applications"
+# Paths CloudFront and the load balancer send to the public marketplace site (spec 5a, section 9).
+# Two listener rules: a rule allows at most five condition values in total.
+SITE_PATHS = (("/to-rent*", "/property/*"), ("/sitemap.xml", "/robots.txt"))
+SITE_PORT = 3000
 
 
 class AppStack(cdk.Stack):
@@ -39,6 +44,7 @@ class AppStack(cdk.Stack):
         data: DataStack,
         auth: AuthStack,
         repo: ecr.IRepository,
+        site_repo: ecr.IRepository,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -66,8 +72,23 @@ class AppStack(cdk.Stack):
             ),
         )
 
+        # Key for the salted hash of reporters' IP addresses (public "Report this listing").
+        report_salt = secretsmanager.Secret(
+            self,
+            "ReportIpSalt",
+            secret_name=f"{cfg.prefix}/report-ip-salt",
+            description="Key for hashing the IP address of people who report a listing",
+            generate_secret_string=secretsmanager.SecretStringGenerator(
+                exclude_punctuation=True, password_length=48
+            ),
+        )
+
         # --- Containers -------------------------------------------------------------------------
         self.cluster = ecs.Cluster(self, "Cluster", cluster_name=cfg.prefix, vpc=vpc)
+        # Private DNS so the public site reaches the API inside the VPC (api.<prefix>.internal).
+        namespace = self.cluster.add_default_cloud_map_namespace(
+            name=f"{cfg.prefix}.internal", vpc=vpc, use_for_service_connect=False
+        )
         log_group = logs.LogGroup(
             self,
             "ApiLogs",
@@ -111,7 +132,10 @@ class AppStack(cdk.Stack):
                 "PP_MEDIA_PUBLIC_BASE_URL": f"https://{cfg.web_host}/media",
                 "PP_APPLICATION_RETENTION_DAYS": str(APPLICATION_RETENTION_DAYS),
             },
-            secrets={"PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret)},
+            secrets={
+                "PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret),
+                "PP_REPORT_IP_SALT": ecs.Secret.from_secrets_manager(report_salt),
+            },
             logging=ecs.LogDrivers.aws_logs(stream_prefix="api", log_group=log_group),
             # The slim image has no curl; liveness only (readiness needs the DB login, see desired count).
             health_check=ecs.HealthCheck(
@@ -146,6 +170,8 @@ class AppStack(cdk.Stack):
             secrets={
                 "PP_MIGRATOR_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_migrator_secret),
                 "PP_APP_USER_PASSWORD": ecs.Secret.from_secrets_manager(data.db_app_secret, "password"),
+                # The settings refuse to load outside local without it (CLI commands included).
+                "PP_REPORT_IP_SALT": ecs.Secret.from_secrets_manager(report_salt),
             },
             logging=ecs.LogDrivers.aws_logs(stream_prefix="migrate", log_group=log_group),
         )
@@ -225,6 +251,70 @@ class AppStack(cdk.Stack):
             min_healthy_percent=100,
             max_healthy_percent=200,
             health_check_grace_period=cdk.Duration.seconds(60),
+            cloud_map_options=ecs.CloudMapOptions(
+                name="api",
+                cloud_map_namespace=namespace,
+                dns_record_type=servicediscovery.DnsRecordType.A,
+                dns_ttl=cdk.Duration.seconds(10),
+            ),
+        )
+
+        # --- Public marketplace site --------------------------------------------------------------
+        # No database, no Redis, no secrets and no AWS permissions: it calls the API only.
+        site_logs = logs.LogGroup(
+            self,
+            "SiteLogs",
+            log_group_name=f"/{cfg.prefix}/site",
+            retention=logs.RetentionDays.ONE_MONTH,
+            removal_policy=cdk.RemovalPolicy.DESTROY,
+        )
+        site_tag = ssm.StringParameter.value_for_string_parameter(self, cfg.site_image_tag_param)
+        site_task = ecs.FargateTaskDefinition(
+            self,
+            "SiteTask",
+            family=f"{cfg.prefix}-public-site",
+            cpu=256,
+            memory_limit_mib=512,
+            runtime_platform=platform,
+        )
+        site_task.add_container(
+            "site",
+            container_name="site",
+            image=ecs.ContainerImage.from_ecr_repository(site_repo, tag=site_tag),
+            port_mappings=[ecs.PortMapping(container_port=SITE_PORT)],
+            environment={
+                "MARKETPLACE_API_URL": f"http://api.{cfg.prefix}.internal:8000",
+                "SITE_URL": f"https://{cfg.web_host}",
+                "APP_URL": f"https://{cfg.web_host}",
+            },
+            logging=ecs.LogDrivers.aws_logs(stream_prefix="site", log_group=site_logs),
+            health_check=ecs.HealthCheck(
+                command=[
+                    "CMD-SHELL",
+                    f"wget -q -O /dev/null http://127.0.0.1:{SITE_PORT}/robots.txt || exit 1",
+                ],
+                interval=cdk.Duration.seconds(30),
+                timeout=cdk.Duration.seconds(5),
+                retries=3,
+                start_period=cdk.Duration.seconds(30),
+            ),
+        )
+        site_sg = ec2.SecurityGroup(self, "SiteSg", vpc=vpc, description="Public site tasks - API only")
+        service_sg.add_ingress_rule(site_sg, ec2.Port.tcp(8000), "API from the public site")
+        self.site_service = ecs.FargateService(
+            self,
+            "SiteService",
+            service_name=f"{cfg.prefix}-public-site",
+            cluster=self.cluster,
+            task_definition=site_task,
+            desired_count=desired_count,
+            vpc_subnets=private,
+            security_groups=[site_sg],
+            assign_public_ip=False,
+            circuit_breaker=ecs.DeploymentCircuitBreaker(enable=True, rollback=True),
+            min_healthy_percent=100,
+            max_healthy_percent=200,
+            health_check_grace_period=cdk.Duration.seconds(60),
         )
 
         # --- Load balancer (CloudFront only) -------------------------------------------------------
@@ -258,6 +348,7 @@ class AppStack(cdk.Stack):
             allow_all_outbound=False,
         )
         alb_sg.add_egress_rule(service_sg, ec2.Port.tcp(8000), "API tasks only")
+        alb_sg.add_egress_rule(site_sg, ec2.Port.tcp(SITE_PORT), "Public site tasks only")
         ec2.CfnSecurityGroupIngress(
             self,
             "AlbFromCloudFront",
@@ -269,6 +360,7 @@ class AppStack(cdk.Stack):
             description="HTTPS from CloudFront",
         )
         service_sg.add_ingress_rule(alb_sg, ec2.Port.tcp(8000), "API from ALB")
+        site_sg.add_ingress_rule(alb_sg, ec2.Port.tcp(SITE_PORT), "Public site from ALB")
 
         self.alb = elbv2.ApplicationLoadBalancer(
             self,
@@ -309,6 +401,30 @@ class AppStack(cdk.Stack):
                 path="/api/health/ready", healthy_threshold_count=2, interval=cdk.Duration.seconds(15)
             ),
         )
+        self.site_target_group = elbv2.ApplicationTargetGroup(
+            self,
+            "SiteTargets",
+            vpc=vpc,
+            port=SITE_PORT,
+            protocol=elbv2.ApplicationProtocol.HTTP,
+            target_type=elbv2.TargetType.IP,
+            targets=[self.site_service],
+            deregistration_delay=cdk.Duration.seconds(30),
+            health_check=elbv2.HealthCheck(
+                path="/robots.txt", healthy_threshold_count=2, interval=cdk.Duration.seconds(15)
+            ),
+        )
+        origin_header = elbv2.ListenerCondition.http_header(
+            ORIGIN_HEADER, [self.origin_secret.secret_value.unsafe_unwrap()]
+        )
+        # Before the API rule (priority 10), which matches every path from CloudFront.
+        for n, paths in enumerate(SITE_PATHS):
+            listener.add_action(
+                f"SiteFromCloudFront{n + 1}",
+                priority=5 + n,
+                conditions=[origin_header, elbv2.ListenerCondition.path_patterns(list(paths))],
+                action=elbv2.ListenerAction.forward([self.site_target_group]),
+            )
         listener.add_action(
             "FromCloudFront",
             priority=10,
@@ -398,6 +514,7 @@ class AppStack(cdk.Stack):
 
         cdk.CfnOutput(self, "ClusterName", value=self.cluster.cluster_name)
         cdk.CfnOutput(self, "ServiceName", value=self.service.service_name)
+        cdk.CfnOutput(self, "SiteServiceName", value=self.site_service.service_name)
         cdk.CfnOutput(self, "MigrateTaskFamily", value=f"{cfg.prefix}-migrate")
         cdk.CfnOutput(self, "MigrateSecurityGroupId", value=migrate_sg.security_group_id)
 
