@@ -595,10 +595,13 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.decide",
         "people.view",
     },
+    # The two `_own` permissions: migration 0012. Owners never hold them.
     "landlord": {
         "properties.view",
         "properties.set_approval",
+        "properties.manage_own",
         "tenancies.view",
+        "listings.manage_own",
         "applications.view",
         "applications.decide",
     },
@@ -924,6 +927,74 @@ async def test_owner_requests_work_in_their_own_workspace(
         r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
         assert r.status_code not in (403, 404), (method, path, r.text)
         assert r.status_code < 500, (method, path, r.text)
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_landlord_own_routes_work_on_own_property_and_agency_actions_stay_refused(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Positive control for `_own` (spec 2026-12-15): a landlord's requests on their own
+    property work for every route in OWN_ROUTES, while archive and landlord changes stay 403."""
+    agency = await create_agency(migrator_engine)
+    for method, path, body, permission in RECORD_ENDPOINTS:
+        if permission not in OWN_VARIANT:  # only the agency-wide manage routes
+            continue
+        world = await _lettings_world(migrator_engine, agency)
+        h = await _as_user(
+            mode,
+            client,
+            cognito,
+            idp,
+            issuer,
+            migrator_engine,
+            "landlord",
+            agency,
+            world["landlord"],
+        )
+        r = await client.request(method, _fill(path, world), headers=h, json=_fill(body, world))
+        if (method, path) in OWN_ROUTES:
+            assert r.status_code not in (403, 404), (method, path, r.text)
+            assert r.status_code < 500, (method, path, r.text)
+        else:
+            assert _problem(r) == FORBIDDEN, (method, path, r.text)
+    for method, path, body, _ in CREATE_ENDPOINTS:
+        own_body = {k: v for k, v in body.items() if k != "landlord"}
+        r = await client.request(method, path, headers=h, json=own_body)
+        assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_landlord_own_routes_never_reach_another_landlords_records(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Same agency: landlord A gets 404 from every `_own` route aimed at landlord B's
+    property and listing, each refusal is audited, and nothing of B's changes."""
+    world_a = await _lettings_world(migrator_engine)
+    agency = world_a["agency"]
+    world_b = await _lettings_world(migrator_engine, agency)
+    h = await _as_user(
+        mode, client, cognito, idp, issuer, migrator_engine, "landlord", agency, world_a["landlord"]
+    )
+    before = await _snapshot(migrator_engine, world_b)
+    denied_before = await _denied_count(migrator_engine, agency)
+    own_routes = [e for e in RECORD_ENDPOINTS if (e[0], e[1]) in OWN_ROUTES]
+    for method, path, body, _ in own_routes:
+        r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
+        assert _problem(r) == NOT_FOUND, (method, path, r.text)
+    assert await _snapshot(migrator_engine, world_b) == before
+    assert await _denied_count(migrator_engine, agency) - denied_before == len(own_routes)
+    listed = {i["id"] for i in await _all_items(client, "/api/v1/listings?limit=100", h)}
+    assert listed == {str(world_a["listing"])}
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)
