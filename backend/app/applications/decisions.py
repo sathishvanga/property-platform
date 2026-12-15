@@ -12,6 +12,7 @@ from app.applications.service import KIND, decide_allowed, get_visible
 from app.auth.deps import Ctx
 from app.core.errors import Conflict, Forbidden
 from app.listings.models import Listing
+from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
 from app.tenancies.service import TenantSpec, create_draft_tenancy
@@ -102,6 +103,7 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
         .where(Listing.id == row.listing_id)
         .values(accepting_applications=False, updated_at=func.now())
     )
+    await sync_marketplace_listing(ctx.db, row.listing_id)
     await audit(
         ctx.db,
         agency_id=ctx.agency_id,

@@ -14,6 +14,7 @@ from app.core.errors import BadRequest, Conflict, NotFound
 from app.core.media import MediaStore
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings.media_keys import SIZES, public_key
+from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.address import one_line_address
 from app.properties.service import get_property_for_update
@@ -282,6 +283,8 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
         raise
     closed = await repo.close_open_listings(ctx.db, row.property_id)
     for c in closed:
+        # Same transaction and agency scope: a let property leaves the marketplace at once.
+        await sync_marketplace_listing(ctx.db, c.id)
         await audit(
             ctx.db,
             agency_id=ctx.agency_id,

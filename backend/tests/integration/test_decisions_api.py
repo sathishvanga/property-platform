@@ -19,6 +19,8 @@ from tests.factories import (
     create_membership,
     create_property,
     create_user,
+    marketplace_row,
+    sync_listing,
 )
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeIssuer
@@ -251,6 +253,23 @@ async def test_approve_creates_draft_tenancy_with_all_joint_applicants(
     assert other.json()["status"] == "submitted"  # stays open until decided
     detail = await client.get(f"/api/v1/applications/{world['application']}", headers=h)
     assert detail.json()["tenancy_id"] == tenancy_id and detail.json()["can_decide"] is False
+
+
+async def test_approve_stops_the_marketplace_copy_accepting_applications(
+    client: AsyncClient,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    world = await _world(migrator_engine, checks="passed")
+    await sync_listing(migrator_engine, world["agency"], world["listing"])
+    before = await marketplace_row(migrator_engine, world["listing"])
+    assert before is not None and before["accepting_applications"] is True
+    h = await _caller(issuer, idp, migrator_engine, world, "landlord")
+    r = await client.post(f"/api/v1/applications/{world['application']}/approve", headers=h)
+    assert r.status_code == 200, r.text
+    after = await marketplace_row(migrator_engine, world["listing"])
+    assert after is not None and after["accepting_applications"] is False
 
 
 async def test_concurrent_approve_exactly_one_wins(

@@ -20,7 +20,9 @@ from tests.factories import (
     create_property,
     create_tenancy,
     create_user,
+    marketplace_row,
     set_user_erased,
+    sync_listing,
 )
 from tests.fakes import FakeIdentityProvider, FakeMediaStore
 from tests.oidc_fakes import FakeCognito, FakeIssuer
@@ -305,6 +307,25 @@ async def test_activate_invites_grants_and_closes_listing(
     close = (await audit_rows(migrator_engine, agency, "listing.close"))[-1]
     assert close["target_id"] == str(listing)
     assert close["metadata"] == {"reason": "tenancy_activated", "tenancy_id": str(tenancy)}
+
+
+async def test_activate_removes_the_closed_listing_from_the_marketplace(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    member = await _member(migrator_engine, agency)
+    tenancy = await create_tenancy(migrator_engine, agency, prop, start_date=START)
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=member, is_lead=True)
+    listing = await create_listing(migrator_engine, agency, prop, status="published")
+    await sync_listing(migrator_engine, agency, listing)
+    assert await marketplace_row(migrator_engine, listing) is not None
+
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    assert await marketplace_row(migrator_engine, listing) is None
 
 
 async def test_activate_overlap_is_409_and_sends_no_invites(
