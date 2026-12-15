@@ -119,6 +119,12 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
   ],
 };
 
+/** The platform operator's area (spec 2026-12-16, section 8). */
+export const OPERATOR_SIDEBAR: NavItem[] = [
+  { label: "Reports", to: "/operator/reports", icon: "alert", permission: "marketplace.reports.view" },
+  { label: "Listings", to: "/operator/listings", icon: "search", permission: "marketplace.listings.view" },
+];
+
 export const COMING_SOON_ROUTES = [
   { path: "/agreements", title: "Agreements" },
   { path: "/finance", title: "Finance" },

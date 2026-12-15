@@ -18,6 +18,9 @@ type AuthApi = {
   can: (permission: string) => boolean;
   /** True when the user holds any of the permissions (for example `properties.manage` or its `_own` variant). */
   canAny: (...permissions: string[]) => boolean;
+  /** A platform operator (held through the platform, never through a membership). */
+  isOperator: boolean;
+  canOperate: (permission: string) => boolean;
 };
 
 const AuthContext = createContext<AuthApi | null>(null);
@@ -66,6 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       role: activeMembership?.role ?? null,
       can: (permission) => me?.permissions.includes(permission) ?? false,
       canAny: (...permissions) => permissions.some((p) => me?.permissions.includes(p) ?? false),
+      isOperator: (me?.operator_permissions.length ?? 0) > 0,
+      canOperate: (permission) => me?.operator_permissions.includes(permission) ?? false,
     };
   }, [me, query.isPending, query.isError, refetch, queryClient]);
 

@@ -9,6 +9,10 @@ import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
 import { MyApplications } from "@/pages/MyApplications";
+import { ListingLookup } from "@/pages/operator/ListingLookup";
+import { OperatorLayout } from "@/pages/operator/OperatorLayout";
+import { OperatorListing } from "@/pages/operator/OperatorListing";
+import { ReportsQueue } from "@/pages/operator/ReportsQueue";
 import { NotFound } from "@/pages/NotFound";
 import { Profile } from "@/pages/Profile";
 import { ListingEditor } from "@/pages/listings/ListingEditor";
@@ -52,8 +56,20 @@ export function AppRoutes() {
   );
 }
 
+/** The platform operator's area; OperatorLayout answers "not found" to everyone else. */
+function operatorRoutes() {
+  return (
+    <Route path="/operator" element={<OperatorLayout />}>
+      <Route index element={<Navigate to="/operator/reports" replace />} />
+      <Route path="reports" element={<ReportsQueue />} />
+      <Route path="listings" element={<ListingLookup />} />
+      <Route path="listings/:slug" element={<OperatorListing />} />
+    </Route>
+  );
+}
+
 function MainRoutes() {
-  const { me, role } = useAuth();
+  const { me, role, isOperator } = useAuth();
   if (!me) {
     return (
       <Routes>
@@ -62,16 +78,19 @@ function MainRoutes() {
     );
   }
   if (!me.active_membership_id) {
+    // An operator without a membership lands in the operator area (spec 7.2).
     return (
       <Routes>
         <Route path="/start-workspace" element={<StartWorkspace />} />
-        <Route path="*" element={<AccessChanged />} />
+        {operatorRoutes()}
+        <Route path="*" element={isOperator ? <Navigate to="/operator/reports" replace /> : <AccessChanged />} />
       </Routes>
     );
   }
   return (
     <Routes>
       <Route path="/" element={<Navigate to={homePath(roleGroup(role))} replace />} />
+      {operatorRoutes()}
       <Route element={<AppLayout />}>
         <Route path="/home" element={<Home />} />
         <Route path="/profile" element={<Profile />} />

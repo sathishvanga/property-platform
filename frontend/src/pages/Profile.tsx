@@ -8,7 +8,7 @@ import { ROLE_LABELS } from "@/layout/nav";
 import { Button, Card, KeyValue, ListRow, useToast } from "@/ui";
 
 export function Profile() {
-  const { me, activeMembership, switchMembership, logout: signOut, can } = useAuth();
+  const { me, activeMembership, switchMembership, logout: signOut, can, isOperator } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
 
@@ -55,6 +55,11 @@ export function Profile() {
               onClick={() => switchTo.mutate(m.id)}
             />
           ))}
+        </Card>
+      )}
+      {isOperator && (
+        <Card title="Platform">
+          <ListRow title="Operator area" subtitle="Reports and listings on the marketplace" onClick={() => navigate("/operator/reports")} />
         </Card>
       )}
       {(can("staff.view") || !ownWorkspaceMembership(me)) && (
