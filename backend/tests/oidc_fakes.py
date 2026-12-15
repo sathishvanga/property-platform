@@ -54,7 +54,7 @@ class FakeIssuer:
             "client_id": self.client_id,
             "iss": self.issuer,
             "token_use": "access",
-            "scope": "openid email profile aws.cognito.signin.user.admin",
+            "scope": "openid email profile",
             "iat": now,
             "exp": now + 3600,
         }

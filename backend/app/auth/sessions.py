@@ -33,7 +33,6 @@ class SessionData:
     created_at: float
     last_seen: float
     active_membership_id: str | None = None
-    mfa_setup_only: bool = False
     # Bumped every time access/refresh tokens are replaced, so a stale save cannot roll them back.
     token_version: int = 0
     new_membership_ids: list[str] = field(default_factory=list)

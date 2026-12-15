@@ -2,7 +2,6 @@ import uuid
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from botocore.exceptions import ClientError
 from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -56,7 +55,7 @@ async def test_invited_landlord_logs_in_and_membership_activates(
         "properties.view",
         "tenancies.view",
     ]
-    assert body["csrf_token"] and body["mfa_setup_required"] is False
+    assert body["csrf_token"] and "mfa_setup_required" not in body
 
 
 async def test_state_cannot_be_reused(
@@ -89,33 +88,6 @@ async def test_callback_cancelled_and_failed_exchange(
     assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
 
 
-async def test_idp_failure_redirects_failed_without_leaking(
-    client: AsyncClient,
-    cognito: FakeCognito,
-    idp: FakeIdentityProvider,
-    migrator_engine: AsyncEngine,
-) -> None:
-    sub, email = _ids()
-    agency = await create_agency(migrator_engine)
-    await create_membership(
-        migrator_engine,
-        agency,
-        await create_user(migrator_engine, sub=sub, email=email),
-        "agency_admin",
-    )
-
-    async def boom(access_token: str) -> bool:
-        raise ClientError(
-            {"Error": {"Code": "Boom", "Message": "secret-aws-text"}}, "GetUserPoolMfaConfig"
-        )
-
-    idp.totp_enabled = boom  # type: ignore[method-assign]
-    r = await login_as(client, cognito, sub=sub, email=email)
-    assert r.headers["location"] == "http://test/?login_error=failed"
-    assert not any(c.startswith("session=") for c in r.headers.get_list("set-cookie"))
-    assert "secret-aws-text" not in r.text
-
-
 async def test_user_without_membership_gets_user_only_session(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
@@ -140,7 +112,46 @@ async def test_user_without_membership_gets_user_only_session(
     assert (outcome, user_only) == ("allowed", "true")
 
 
-async def test_staff_without_totp_gets_mfa_setup_session(
+@pytest.mark.parametrize(
+    ("role", "permission"),
+    [("agency_admin", "staff.invite"), ("agency_staff", "properties.view")],
+)
+async def test_elevated_login_gets_a_full_session_at_once(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+    role: str,
+    permission: str,
+) -> None:
+    sub, email = _ids()
+    agency = await create_agency(migrator_engine)
+    membership = await create_membership(
+        migrator_engine,
+        agency,
+        await create_user(migrator_engine, sub=sub, email=email),
+        role,
+    )
+    r = await login_as(client, cognito, sub=sub, email=email)
+    assert r.headers["location"] == "http://test/"
+    body = await me(client)
+    assert "mfa_setup_required" not in body
+    assert body["active_membership_id"] == str(membership)
+    assert permission in body["permissions"]
+    async with migrator_engine.connect() as conn:
+        metadata = (
+            await conn.execute(
+                text(
+                    "SELECT a.metadata FROM audit_log a "
+                    "JOIN users u ON u.id = a.actor_user_id "
+                    "WHERE u.cognito_sub = :s AND a.action = 'auth.login'"
+                ),
+                {"s": sub},
+            )
+        ).scalar_one()
+    assert "mfa_setup_only" not in (metadata or {})
+
+
+async def test_two_factor_endpoints_are_gone(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
     sub, email = _ids()
@@ -149,32 +160,14 @@ async def test_staff_without_totp_gets_mfa_setup_session(
         migrator_engine,
         agency,
         await create_user(migrator_engine, sub=sub, email=email),
-        "agency_staff",
-    )
-    r = await login_as(client, cognito, sub=sub, email=email)
-    assert r.headers["location"] == "http://test/mfa-setup"
-    body = await me(client)
-    assert body["mfa_setup_required"] is True and body["permissions"] == []
-
-
-async def test_admin_with_totp_gets_full_session(
-    client: AsyncClient,
-    cognito: FakeCognito,
-    idp: FakeIdentityProvider,
-    migrator_engine: AsyncEngine,
-) -> None:
-    sub, email = _ids()
-    idp.totp_subs.add(sub)
-    agency = await create_agency(migrator_engine)
-    await create_membership(
-        migrator_engine,
-        agency,
-        await create_user(migrator_engine, sub=sub, email=email),
         "agency_admin",
     )
-    r = await login_as(client, cognito, sub=sub, email=email)
-    assert r.headers["location"] == "http://test/"
-    assert "staff.invite" in (await me(client))["permissions"]
+    await login_as(client, cognito, sub=sub, email=email)
+    csrf = (await me(client))["csrf_token"]
+    headers = {"X-CSRF-Token": csrf}
+    assert (await client.post("/api/v1/auth/mfa/setup", headers=headers)).status_code == 404
+    verify = await client.post("/api/v1/auth/mfa/verify", headers=headers, json={"code": "123456"})
+    assert verify.status_code == 404
 
 
 async def test_switch_membership(

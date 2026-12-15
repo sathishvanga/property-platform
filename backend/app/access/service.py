@@ -22,8 +22,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-# Roles that must have TOTP enrolled (spec MFA rule); not an authorization gate. Also never
-# granted through `grant_membership`.
+# Roles that are granted deliberately (through an invite or the workspace function), never as a
+# side effect: `grant_membership` refuses them. Not an authorization gate.
 ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff", "owner_landlord"})
 # Migration 0012: a landlord in an agency may add properties and run listings, but only for the
 # properties they are a landlord of. Each agency-wide permission maps to its `_own` variant.
@@ -240,8 +240,9 @@ async def grant_membership(
 ) -> repo.MembershipRow:
     """Give the user an active membership with this role in the agency (idempotent: an existing
     pending or removed one becomes active; reactivating a removed membership is deliberate, so
-    callers must decide that). Elevated roles are refused: they only become active through
-    invite plus login, where MFA is evaluated. Sets the agency scope; the caller audits."""
+    callers must decide that). Elevated roles are refused: they are granted deliberately
+    (an invite or the workspace function), not as a side effect of this call. Sets the agency
+    scope; the caller audits."""
     if role_key in ELEVATED_ROLES:
         raise ValueError(f"role {role_key} cannot be granted directly")
     await set_db_scope(db, agency_id=agency_id)

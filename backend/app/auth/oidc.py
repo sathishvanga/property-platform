@@ -13,7 +13,7 @@ from jwt.types import Options as JwtOptions
 
 from app.core.config import Settings
 
-SCOPES = "openid email profile aws.cognito.signin.user.admin"
+SCOPES = "openid email profile"
 JWKS_MIN_REFETCH_SECONDS = 60
 # Deliberately longer than the 8 s overall budget the refresh path puts around the call
 # (asyncio.timeout in auth/deps.py), so that budget is what normally fires. Any httpx timeout is

@@ -1,4 +1,5 @@
-"""owner_landlord in sessions: agency_kind everywhere, MFA required, never granted directly."""
+"""owner_landlord in sessions: agency_kind everywhere, full session at once, never granted
+directly."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -45,20 +46,22 @@ def _ids() -> tuple[str, str]:
     return f"sub-{uuid.uuid4()}", f"o-{uuid.uuid4().hex[:10]}@example.test"
 
 
-def test_owner_landlord_requires_mfa() -> None:
+def test_owner_landlord_is_granted_deliberately() -> None:
     assert "owner_landlord" in ELEVATED_ROLES
 
 
-async def test_owner_without_totp_gets_mfa_setup_session(
+async def test_owner_login_gets_a_full_session_at_once(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
     sub, email = _ids()
     user = await create_user(migrator_engine, sub=sub, email=email)
-    await create_self_managed_workspace(migrator_engine, user)
+    _, owner_m = await create_self_managed_workspace(migrator_engine, user)
     r = await login_as(client, cognito, sub=sub, email=email)
-    assert r.headers["location"] == "http://test/mfa-setup"
+    assert r.headers["location"] == "http://test/"
     body = await me(client)
-    assert body["mfa_setup_required"] is True and body["permissions"] == []
+    assert "mfa_setup_required" not in body
+    assert body["active_membership_id"] == str(owner_m)
+    assert "workspace.manage" in body["permissions"]
 
 
 async def test_me_lists_agency_kind_for_every_membership(
@@ -68,7 +71,6 @@ async def test_me_lists_agency_kind_for_every_membership(
     migrator_engine: AsyncEngine,
 ) -> None:
     sub, email = _ids()
-    idp.totp_subs.add(sub)
     user = await create_user(migrator_engine, sub=sub, email=email)
     agency = await create_agency(migrator_engine, "Zeta Lettings")
     await create_membership(migrator_engine, agency, user, "landlord")
@@ -95,7 +97,6 @@ async def test_ctx_exposes_agency_kind(
     _, owner_m = await create_self_managed_workspace(migrator_engine, user)
     agency = await create_agency(migrator_engine)
     tenant_m = await create_membership(migrator_engine, agency, user, "tenant")
-    idp.totp_subs.add(sub)
     auth = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
     r = await c.get("/probe/kind", headers={**auth, "X-Membership-Id": str(owner_m)})
     assert r.json() == {"agency_kind": "self_managed", "role": "owner_landlord"}
@@ -103,7 +104,7 @@ async def test_ctx_exposes_agency_kind(
     assert r.json() == {"agency_kind": "agency", "role": "tenant"}
 
 
-async def test_bearer_owner_without_totp_is_refused(
+async def test_bearer_owner_is_accepted(
     c: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
 ) -> None:
     sub, _ = _ids()
@@ -116,7 +117,8 @@ async def test_bearer_owner_without_totp_is_refused(
             "X-Membership-Id": str(owner_m),
         },
     )
-    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
+    assert r.status_code == 200
+    assert r.json() == {"agency_kind": "self_managed", "role": "owner_landlord"}
 
 
 async def test_grant_membership_refuses_owner_landlord(
@@ -148,7 +150,6 @@ async def test_invite_cannot_name_owner_landlord(
     migrator_engine: AsyncEngine,
 ) -> None:
     sub, email = _ids()
-    idp.totp_subs.add(sub)
     agency = await create_agency(migrator_engine)
     admin = await create_user(migrator_engine, sub=sub, email=email)
     await create_membership(migrator_engine, agency, admin, "agency_admin")

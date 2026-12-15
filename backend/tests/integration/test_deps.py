@@ -139,19 +139,22 @@ async def test_removed_membership_is_403_on_next_request(
     assert (await c.get("/probe/view")).status_code == 403
 
 
-async def test_mfa_setup_only_session_is_blocked(
+async def test_session_stored_with_old_two_factor_flag_gets_full_access(
     c: AsyncClient, app: FastAPI, admin: dict[str, object]
 ) -> None:
+    import hashlib
+    import json
+
     sid, _ = await make_session(
-        app,
-        user_id=admin["user"],
-        sub=admin["sub"],
-        membership_id=admin["membership"],
-        mfa_setup_only=True,
+        app, user_id=admin["user"], sub=admin["sub"], membership_id=admin["membership"]
     )  # type: ignore[arg-type]
+    redis = app.state.redis
+    key = f"sess:{hashlib.sha256(sid.encode()).hexdigest()}"
+    stored = json.loads(await redis.get(key))
+    stored["mfa_setup_only"] = True  # written by a build that still had two-factor sign-in
+    await redis.set(key, json.dumps(stored))
     c.cookies.set("session", sid)
-    r = await c.get("/probe/view")
-    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
+    assert (await c.get("/probe/view")).status_code == 200
 
 
 async def test_expiring_access_token_is_refreshed(
@@ -192,7 +195,6 @@ async def test_failed_refresh_ends_session(
 async def test_bearer_token_with_membership_header(
     c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
 ) -> None:
-    idp.totp_subs.add(str(admin["sub"]))
     token = issuer.access_token(str(admin["sub"]))
     headers = {"Authorization": f"Bearer {token}", "X-Membership-Id": str(admin["membership"])}
     assert (await c.get("/probe/view", headers=headers)).status_code == 200
@@ -222,114 +224,6 @@ def _bearer(issuer: FakeIssuer, sub: object, membership: object) -> dict[str, st
         "Authorization": f"Bearer {issuer.access_token(str(sub))}",
         "X-Membership-Id": str(membership),
     }
-
-
-def _count_totp_calls(idp: FakeIdentityProvider) -> list[int]:
-    calls = [0]
-    original = idp.totp_enabled
-
-    async def counted(access_token: str) -> bool:
-        calls[0] += 1
-        return await original(access_token)
-
-    idp.totp_enabled = counted  # type: ignore[method-assign]
-    return calls
-
-
-async def test_bearer_elevated_role_without_totp_is_blocked(
-    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer
-) -> None:
-    r = await c.get("/probe/view", headers=_bearer(issuer, admin["sub"], admin["membership"]))
-    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
-
-
-async def test_bearer_elevated_role_with_totp_is_cached(
-    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
-) -> None:
-    idp.totp_subs.add(str(admin["sub"]))
-    calls = _count_totp_calls(idp)
-    headers = _bearer(issuer, admin["sub"], admin["membership"])
-    assert (await c.get("/probe/view", headers=headers)).status_code == 200
-    assert (await c.get("/probe/view", headers=headers)).status_code == 200
-    assert calls[0] == 1
-
-
-async def test_bearer_negative_result_is_not_cached(
-    c: AsyncClient, admin: dict[str, object], issuer: FakeIssuer, idp: FakeIdentityProvider
-) -> None:
-    headers = _bearer(issuer, admin["sub"], admin["membership"])
-    assert (await c.get("/probe/view", headers=headers)).status_code == 403
-    idp.totp_subs.add(str(admin["sub"]))
-    assert (await c.get("/probe/view", headers=headers)).status_code == 200
-
-
-async def test_bearer_idp_error_fails_closed_without_aws_text(
-    c: AsyncClient,
-    admin: dict[str, object],
-    issuer: FakeIssuer,
-    idp: FakeIdentityProvider,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    from botocore.exceptions import ClientError
-
-    async def boom(access_token: str) -> bool:
-        raise ClientError({"Error": {"Code": "X", "Message": "secret-aws-text"}}, "GetUser")
-
-    idp.totp_enabled = boom  # type: ignore[method-assign]
-    r = await c.get("/probe/view", headers=_bearer(issuer, admin["sub"], admin["membership"]))
-    assert r.status_code in (401, 403)
-    assert "secret-aws-text" not in r.text
-    assert any(
-        getattr(rec, "fields", {}).get("error_type") == "ClientError" for rec in caplog.records
-    )
-
-
-async def test_bearer_non_elevated_role_does_not_call_idp(
-    c: AsyncClient, migrator_engine: AsyncEngine, issuer: FakeIssuer, idp: FakeIdentityProvider
-) -> None:
-    agency = await create_agency(migrator_engine)
-    sub = f"sub-{uuid.uuid4()}"
-    user = await create_user(migrator_engine, sub=sub)
-    m = await create_membership(migrator_engine, agency, user, "tenant")
-    calls = _count_totp_calls(idp)
-    r = await c.get("/probe/view", headers=_bearer(issuer, sub, m))
-    assert r.status_code == 403 and r.json()["type"] == "forbidden"
-    assert calls[0] == 0
-
-
-async def test_bearer_requires_totp_when_any_active_membership_is_elevated(
-    c: AsyncClient, migrator_engine: AsyncEngine, issuer: FakeIssuer, idp: FakeIdentityProvider
-) -> None:
-    sub = f"sub-{uuid.uuid4()}"
-    user = await create_user(migrator_engine, sub=sub)
-    await create_membership(
-        migrator_engine, await create_agency(migrator_engine), user, "agency_staff"
-    )
-    landlord = await create_membership(
-        migrator_engine, await create_agency(migrator_engine), user, "landlord"
-    )
-    headers = _bearer(issuer, sub, landlord)
-    r = await c.get("/probe/view", headers=headers)
-    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
-    idp.totp_subs.add(sub)
-    r = await c.get("/probe/view", headers=headers)
-    assert r.status_code == 403 and r.json()["type"] == "forbidden"  # MFA ok, landlord lacks perm
-
-
-async def test_bearer_removed_elevated_membership_does_not_force_totp(
-    c: AsyncClient, migrator_engine: AsyncEngine, issuer: FakeIssuer, idp: FakeIdentityProvider
-) -> None:
-    sub = f"sub-{uuid.uuid4()}"
-    user = await create_user(migrator_engine, sub=sub)
-    await create_membership(
-        migrator_engine, await create_agency(migrator_engine), user, "agency_staff", "removed"
-    )
-    tenant = await create_membership(
-        migrator_engine, await create_agency(migrator_engine), user, "tenant"
-    )
-    calls = _count_totp_calls(idp)
-    r = await c.get("/probe/view", headers=_bearer(issuer, sub, tenant))
-    assert r.status_code == 403 and r.json()["type"] == "forbidden" and calls[0] == 0
 
 
 async def _expiring_session(

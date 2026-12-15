@@ -3,26 +3,21 @@ import logging
 import re
 import secrets
 import time
-from urllib.parse import quote
 from uuid import UUID
 
-from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
 from app.access.models import MembershipStatus
-from app.access.service import ELEVATED_ROLES, audit, load_active_membership
+from app.access.service import audit, load_active_membership
 from app.auth.deps import AuthState, current_auth, get_store
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, new_pkce
 from app.auth.schemas import (
     LogoutOut,
     MembershipOut,
     MeOut,
-    MfaSetupOut,
-    MfaVerifyIn,
-    MfaVerifyOut,
     NewMembershipOut,
     SwitchMembershipIn,
     UserOut,
@@ -31,12 +26,11 @@ from app.auth.service import finish_login
 from app.auth.sessions import OAUTH_STATE_TTL, SessionData, SessionStore, hash_binding
 from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
-from app.core.errors import BadRequest, Forbidden, ServiceUnavailable, Unauthorized
+from app.core.errors import BadRequest, Forbidden, Unauthorized
 from app.core.ratelimit import rate_limit
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
-OTP_ISSUER = "Property Platform"
 # The only place a login may return to: the apply page of a listing. Anything else is ignored,
 # so the login endpoint can never be used as an open redirect.
 RETURN_TO_PATTERN = re.compile(r"/apply/[A-Za-z0-9]{12}")
@@ -154,14 +148,7 @@ async def _finish_callback(
         log.warning("login failed", extra={"fields": {"reason": type(exc).__name__}})
         return _app_redirect(settings, "/?login_error=failed")
 
-    try:
-        outcome = await finish_login(
-            db, request.app.state.idp, id_claims=id_claims, access_token=tokens.access_token
-        )
-    except (ClientError, BotoCoreError) as exc:
-        await db.rollback()
-        log.warning("login failed", extra={"fields": {"reason": type(exc).__name__}})
-        return _app_redirect(settings, "/?login_error=failed")
+    outcome = await finish_login(db, id_claims=id_claims)
     await db.commit()
     if outcome.refused or outcome.user_id is None:
         return _app_redirect(settings, "/?login_error=failed")
@@ -182,15 +169,11 @@ async def _finish_callback(
             last_seen=now,
             # None for a user-only session (no memberships yet, e.g. a new applicant).
             active_membership_id=str(outcome.membership.id) if outcome.membership else None,
-            mfa_setup_only=outcome.mfa_setup_only,
             new_membership_ids=[str(i) for i in outcome.new_membership_ids],
         )
     )
-    if outcome.mfa_setup_only:
-        target = "/mfa-setup"
-    else:
-        # Re-checked here even though only validated values are ever stored.
-        target = safe_return_to(return_to) or "/"
+    # Re-checked here even though only validated values are ever stored.
+    target = safe_return_to(return_to) or "/"
     response = _app_redirect(settings, target)
     response.set_cookie(
         settings.cookie_name,
@@ -217,15 +200,13 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
     ]
     permissions: list[str] = []
     active_membership_id: UUID | None = None
-    if auth.membership_id and not auth.mfa_setup_only:
+    if auth.membership_id:
         active = await load_active_membership(
             db, user_id=auth.user_id, membership_id=auth.membership_id
         )
         if active:
             permissions = sorted(active.permissions)
             active_membership_id = auth.membership_id
-    elif auth.membership_id:
-        active_membership_id = auth.membership_id
     pending_notice = set(auth.session.new_membership_ids) if auth.session else set()
     return MeOut(
         user=UserOut(id=user.id, email=user.email, full_name=user.full_name),
@@ -242,7 +223,6 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
         active_membership_id=active_membership_id,
         permissions=permissions,
         csrf_token=auth.session.csrf_token if auth.session else None,
-        mfa_setup_required=auth.mfa_setup_only,
         new_memberships=[
             NewMembershipOut(
                 id=m.id, agency_name=m.agency_name, agency_kind=m.agency_kind, role=m.role_key
@@ -265,21 +245,9 @@ async def dismiss_notices(
     return Response(status_code=204)
 
 
-async def _totp_enabled(request: Request, access_token: str) -> bool:
-    try:
-        enabled: bool = await request.app.state.idp.totp_enabled(access_token)
-    except Exception as exc:  # fail closed; never surface provider text
-        log.warning(
-            "totp status lookup failed", extra={"fields": {"error_type": type(exc).__name__}}
-        )
-        raise ServiceUnavailable("could not verify two-factor status; try again") from exc
-    return enabled
-
-
 @router.post("/switch-membership", status_code=204, response_class=Response)
 async def switch_membership(
     body: SwitchMembershipIn,
-    request: Request,
     auth: AuthState = Depends(current_auth),
     store: SessionStore = Depends(get_store),
     db: AsyncSession = Depends(get_db),
@@ -301,10 +269,6 @@ async def switch_membership(
         )
         await db.commit()
         raise Forbidden("membership is not available")
-    # A membership gained after sign-in (e.g. a new workspace) is held to the login MFA rule:
-    # an elevated role without TOTP gets the restricted "set up MFA" session.
-    if active.role_key in ELEVATED_ROLES and not auth.session.mfa_setup_only:
-        auth.session.mfa_setup_only = not await _totp_enabled(request, auth.access_token)
     auth.session.active_membership_id = str(active.membership_id)
     if not await store.save(auth.session_id, auth.session):
         raise Unauthorized()
@@ -353,76 +317,3 @@ async def logout(
         samesite="lax",
     )
     return LogoutOut(logout_url=_oidc(request).logout_url())
-
-
-@router.post(
-    "/mfa/setup",
-    response_model=MfaSetupOut,
-    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
-)
-async def mfa_setup(
-    request: Request, auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)
-) -> MfaSetupOut:
-    await set_db_scope(db, user_id=auth.user_id)
-    user = await repo.get_user(db, auth.user_id)
-    if user is None:
-        raise Unauthorized()
-    try:
-        secret = await request.app.state.idp.start_totp(auth.access_token)
-    except Exception as exc:  # never surface provider text
-        log.warning("totp setup failed", extra={"fields": {"reason": type(exc).__name__}})
-        raise ServiceUnavailable("could not start two-factor setup; try again") from exc
-    label = quote(f"{OTP_ISSUER}:{user.email}", safe=":@")
-    uri = f"otpauth://totp/{label}?secret={secret}&issuer={quote(OTP_ISSUER)}"
-    return MfaSetupOut(secret=secret, otpauth_uri=uri)
-
-
-@router.post(
-    "/mfa/verify",
-    response_model=MfaVerifyOut,
-    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
-)
-async def mfa_verify(
-    request: Request,
-    response: Response,
-    body: MfaVerifyIn,
-    auth: AuthState = Depends(current_auth),
-    store: SessionStore = Depends(get_store),
-    db: AsyncSession = Depends(get_db),
-) -> MfaVerifyOut:
-    try:
-        verified = await request.app.state.idp.verify_totp(auth.access_token, body.code)
-    except Exception as exc:  # never surface provider text
-        log.warning("totp verify failed", extra={"fields": {"reason": type(exc).__name__}})
-        raise ServiceUnavailable("could not verify the code; try again") from exc
-    if not verified:
-        raise BadRequest("that code did not match; try the next one")
-    await set_db_scope(db, user_id=auth.user_id)
-    agency_id = None
-    if auth.membership_id:
-        active = await load_active_membership(
-            db, user_id=auth.user_id, membership_id=auth.membership_id
-        )
-        agency_id = active.agency_id if active else None
-    if agency_id:
-        await set_db_scope(db, agency_id=agency_id)
-    await audit(
-        db,
-        agency_id=agency_id,
-        actor_user_id=auth.user_id,
-        action="auth.mfa_enabled",
-        outcome="allowed",
-    )
-    await db.commit()
-    if auth.mfa_setup_only and auth.session_id:
-        await store.delete(auth.session_id)
-        settings = _settings(request)
-        response.delete_cookie(
-            settings.cookie_name,
-            path="/",
-            secure=settings.cookie_secure,
-            httponly=True,
-            samesite="lax",
-        )
-        return MfaVerifyOut(relogin_required=True)
-    return MfaVerifyOut(relogin_required=False)

@@ -10,7 +10,6 @@ from httpx import AsyncClient, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.access.service import ELEVATED_ROLES
 from app.auth.sessions import SessionData, SessionStore
 from tests.factories import (
     create_agency,
@@ -32,7 +31,6 @@ async def make_session(
     access_token: str = "at",
     refresh_token: str = "rt",
     expires_in: int = 3600,
-    mfa_setup_only: bool = False,
 ) -> tuple[str, str]:
     store: SessionStore = app.state.session_store
     now = time.time()
@@ -48,7 +46,6 @@ async def make_session(
             created_at=now,
             last_seen=now,
             active_membership_id=str(membership_id) if membership_id else None,
-            mfa_setup_only=mfa_setup_only,
         )
     )
     return sid, csrf
@@ -79,7 +76,7 @@ async def login_with_role(
     role: str,
     agency_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """Sign in (cookie session) as a new member with `role`, TOTP on for elevated roles.
+    """Sign in (cookie session) as a new member with `role`.
 
     For `owner_landlord`: with no `agency_id` a new user opens a new self-managed workspace;
     with the id of an existing workspace, its owner signs in."""
@@ -94,8 +91,6 @@ async def login_with_role(
         agency = agency_id or await create_agency(engine)
         user = await create_user(engine, sub=sub, email=email)
         membership = await create_membership(engine, agency, user, role)
-    if role in ELEVATED_ROLES:
-        idp.totp_subs.add(sub)
     r = await login_as(client, cognito, sub=sub, email=email)
     assert r.status_code == 302, r.text
     csrf = (await me(client))["csrf_token"]
@@ -117,7 +112,7 @@ async def bearer_for_role(
     agency_id: UUID | None = None,
     user_id: UUID | None = None,
 ) -> dict[str, Any]:
-    """A bearer-token caller with an active membership (TOTP on for elevated roles).
+    """A bearer-token caller with an active membership.
 
     Pass `user_id` to give an existing user (e.g. a property's landlord) a token; that user
     must have been created with a known sub, so a new user is created when it is omitted.
@@ -156,8 +151,6 @@ async def bearer_for_role(
             ).scalar_one_or_none()
     if membership is None:
         membership = await create_membership(engine, agency, user, role)
-    if role in ELEVATED_ROLES:
-        idp.totp_subs.add(sub)
     return {
         "agency": agency,
         "user": user,

@@ -206,7 +206,6 @@ async def _bearer_admin(
     sub = f"sub-{uuid4()}"
     user = await create_user(engine, sub=sub, email=f"bearer-{uuid4().hex[:8]}@example.test")
     membership = await create_membership(engine, agency, user, "agency_admin")
-    idp.totp_subs.add(sub)
     token = issuer.access_token(sub)
     return user, membership, {"Authorization": f"Bearer {token}"}
 
@@ -540,14 +539,12 @@ COLLECTION_ROUTES = {("GET", p) for p, _, _ in LIST_ENDPOINTS} | {
 # Routes that are deliberately outside this matrix. Every /api/v1 route must be in the matrix
 # or here, so a new route fails the coverage test until someone classifies it.
 NOT_AGENCY_RECORD_ROUTES = {
-    # Sign-in, session and MFA: no agency records (part A tests cover them).
+    # Sign-in and session: no agency records (part A tests cover them).
     ("GET", "/api/v1/auth/callback"),
     ("GET", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/logout"),
     ("GET", "/api/v1/auth/me"),
     ("POST", "/api/v1/auth/me/notices/dismiss"),
-    ("POST", "/api/v1/auth/mfa/setup"),
-    ("POST", "/api/v1/auth/mfa/verify"),
     ("POST", "/api/v1/auth/switch-membership"),
     # Part A staff and audit routes, covered by the part A tests earlier in this file.
     ("GET", "/api/v1/audit"),
@@ -710,7 +707,7 @@ async def _snapshot(engine: AsyncEngine, world: dict[str, UUID]) -> list[tuple[A
 
 
 def _problem(r: Any) -> tuple[int, str]:
-    """Status and problem type, so a CSRF or MFA 403 cannot pass as a permission 403."""
+    """Status and problem type, so a CSRF 403 cannot pass as a permission 403."""
     body = r.json() if r.content else {}
     return r.status_code, body.get("type", "")
 

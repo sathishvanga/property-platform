@@ -7,8 +7,6 @@ from botocore.exceptions import ClientError
 
 from app.core.config import Settings
 
-TOTP = "SOFTWARE_TOKEN_MFA"
-
 
 @dataclass(frozen=True)
 class CreatedUser:
@@ -22,9 +20,6 @@ class CreatedUser:
 class IdentityProvider(Protocol):
     async def create_user(self, email: str, full_name: str) -> CreatedUser: ...
     async def resend_invite(self, email: str) -> None: ...
-    async def totp_enabled(self, access_token: str) -> bool: ...
-    async def start_totp(self, access_token: str) -> str: ...
-    async def verify_totp(self, access_token: str, code: str) -> bool: ...
     async def disable_user(self, sub: str) -> None: ...
 
 
@@ -79,38 +74,6 @@ class CognitoIdentityProvider:
             MessageAction="RESEND",
             DesiredDeliveryMediums=["EMAIL"],
         )
-
-    async def totp_enabled(self, access_token: str) -> bool:
-        r = await self._call("get_user", AccessToken=access_token)
-        return TOTP in r.get("UserMFASettingList", []) and r.get("PreferredMfaSetting") == TOTP
-
-    async def start_totp(self, access_token: str) -> str:
-        r = await self._call("associate_software_token", AccessToken=access_token)
-        return str(r["SecretCode"])
-
-    async def verify_totp(self, access_token: str, code: str) -> bool:
-        try:
-            r = await self._call(
-                "verify_software_token",
-                AccessToken=access_token,
-                UserCode=code,
-                FriendlyDeviceName="Authenticator app",
-            )
-        except ClientError as exc:
-            if exc.response["Error"]["Code"] in (
-                "CodeMismatchException",
-                "EnableSoftwareTokenMFAException",
-            ):
-                return False
-            raise
-        if r.get("Status") != "SUCCESS":
-            return False
-        await self._call(
-            "set_user_mfa_preference",
-            AccessToken=access_token,
-            SoftwareTokenMfaSettings={"Enabled": True, "PreferredMfa": True},
-        )
-        return True
 
     async def disable_user(self, sub: str) -> None:
         # With email as the sign-in attribute, the Cognito username is the user's sub.

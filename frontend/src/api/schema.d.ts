@@ -263,40 +263,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/mfa/setup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mfa Setup */
-        post: operations["mfa_setup_api_v1_auth_mfa_setup_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/auth/mfa/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mfa Verify */
-        post: operations["mfa_verify_api_v1_auth_mfa_verify_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/switch-membership": {
         parameters: {
             query?: never;
@@ -1312,8 +1278,6 @@ export interface components {
             csrf_token: string | null;
             /** Memberships */
             memberships: components["schemas"]["MembershipOut"][];
-            /** Mfa Setup Required */
-            mfa_setup_required: boolean;
             /** New Memberships */
             new_memberships: components["schemas"]["NewMembershipOut"][];
             /** Permissions */
@@ -1367,23 +1331,6 @@ export interface components {
             id: string;
             /** Role */
             role: string;
-        };
-        /** MfaSetupOut */
-        MfaSetupOut: {
-            /** Otpauth Uri */
-            otpauth_uri: string;
-            /** Secret */
-            secret: string;
-        };
-        /** MfaVerifyIn */
-        MfaVerifyIn: {
-            /** Code */
-            code: string;
-        };
-        /** MfaVerifyOut */
-        MfaVerifyOut: {
-            /** Relogin Required */
-            relogin_required: boolean;
         };
         /** NewMembershipOut */
         NewMembershipOut: {
@@ -2557,59 +2504,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    mfa_setup_api_v1_auth_mfa_setup_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MfaSetupOut"];
-                };
-            };
-        };
-    };
-    mfa_verify_api_v1_auth_mfa_verify_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MfaVerifyIn"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MfaVerifyOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };

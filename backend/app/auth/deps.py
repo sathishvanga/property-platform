@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import logging
 import secrets
 import time
@@ -13,15 +12,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
-from app.access.models import MembershipStatus
-from app.access.service import ELEVATED_ROLES, audit, load_active_membership
+from app.access.service import audit, load_active_membership
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, OidcTransientError, RefreshRejected
 from app.auth.sessions import SessionData, SessionStore
 from app.core.db import get_db, set_db_scope
 from app.core.errors import (
     CsrfFailed,
     Forbidden,
-    MfaSetupRequired,
     ServiceUnavailable,
     Unauthorized,
 )
@@ -31,7 +28,6 @@ UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 MEMBERSHIP_HEADER = "X-Membership-Id"
 CSRF_HEADER = "X-CSRF-Token"
 REFRESH_MARGIN_SECONDS = 60
-MFA_CACHE_TTL_SECONDS = 300
 # Timing invariant: REFRESH_CALL_BUDGET_SECONDS (6) < REFRESH_LOCK_WAIT_SECONDS (8) < Cognito's
 # 10 s rotation grace period < the lock TTL (sessions.REFRESH_LOCK_TTL, 20 s). The httpx timeout
 # (oidc.TOKEN_TIMEOUT) is longer than the budget on purpose, so the budget is what fires. The
@@ -54,7 +50,6 @@ class AuthState:
     session_id: str | None
     session: SessionData | None
     membership_id: UUID | None
-    mfa_setup_only: bool
 
 
 @dataclass
@@ -112,7 +107,6 @@ async def _bearer_auth(request: Request, token: str, db: AsyncSession) -> AuthSt
         session_id=None,
         session=None,
         membership_id=_parse_uuid(request.headers.get(MEMBERSHIP_HEADER)),
-        mfa_setup_only=False,
     )
 
 
@@ -239,7 +233,6 @@ async def _cookie_auth(request: Request, store: SessionStore) -> AuthState:
         session_id=session_id,
         session=data,
         membership_id=_parse_uuid(data.active_membership_id),
-        mfa_setup_only=data.mfa_setup_only,
     )
 
 
@@ -266,38 +259,10 @@ async def current_auth(
     return auth
 
 
-async def _require_totp_for_bearer(request: Request, access_token: str) -> None:
-    """Bearer tokens carry no MFA claim, so ask the IdP; cache only a positive answer."""
-    redis = request.app.state.redis
-    key = "mfa:" + hashlib.sha256(access_token.encode()).hexdigest()
-    if await redis.get(key):
-        return
-    try:
-        enabled = await request.app.state.idp.totp_enabled(access_token)
-    except Exception as exc:  # fail closed; never surface provider text
-        log.warning(
-            "totp status lookup failed", extra={"fields": {"error_type": type(exc).__name__}}
-        )
-        raise Forbidden("could not verify two-factor status") from exc
-    if not enabled:
-        raise MfaSetupRequired()
-    await redis.set(key, "1", ex=MFA_CACHE_TTL_SECONDS)
-
-
-async def _has_elevated_membership(db: AsyncSession, user_id: UUID) -> bool:
-    return any(
-        m.status == MembershipStatus.active and m.role_key in ELEVATED_ROLES
-        for m in await repo.list_user_memberships(db, user_id)
-    )
-
-
 async def get_ctx(
-    request: Request,
     auth: AuthState = Depends(current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> Ctx:
-    if auth.mfa_setup_only:
-        raise MfaSetupRequired()
     if auth.membership_id is None:
         await set_db_scope(db, user_id=auth.user_id)
         await audit(
@@ -315,10 +280,6 @@ async def get_ctx(
     )
     if active is None:
         raise Forbidden("membership is not active")
-    if auth.session is None and await _has_elevated_membership(db, auth.user_id):
-        # Same rule as the cookie login path: any active elevated membership requires TOTP,
-        # whichever membership this request selected.
-        await _require_totp_for_bearer(request, auth.access_token)
     await set_db_scope(db, agency_id=active.agency_id, user_id=auth.user_id)
     info = get_request_info()
     if info is not None:
@@ -338,24 +299,18 @@ async def get_ctx(
 
 
 async def require_user(
-    request: Request,
     auth: AuthState = Depends(current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> UserCtx:
     """Any valid session or bearer token, with or without a membership.
 
     A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
-    `/auth/me/notices/dismiss`, `/auth/mfa/setup` and `/auth/mfa/verify` (own account only),
-    `POST /workspaces` (creates the caller's own workspace), and `/apply/{slug}` and
-    `GET /check-types` (global data, no personal data); every agency route
-    uses `require(...)`. The DB scope carries the user
-    only, so row-level security hides all agency-owned rows until the route sets an agency.
+    `/auth/me/notices/dismiss`, `POST /workspaces` (creates the caller's own workspace), and
+    `/apply/{slug}` and `GET /check-types` (global data, no personal data); every agency route
+    uses `require(...)`. The DB scope carries the user only, so row-level security hides all
+    agency-owned rows until the route sets an agency.
     """
-    if auth.mfa_setup_only:
-        raise MfaSetupRequired()
     await set_db_scope(db, user_id=auth.user_id)
-    if auth.session is None and await _has_elevated_membership(db, auth.user_id):
-        await _require_totp_for_bearer(request, auth.access_token)
     info = get_request_info()
     if info is not None:
         info.user_id = str(auth.user_id)

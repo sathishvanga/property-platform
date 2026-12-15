@@ -125,6 +125,24 @@ async def test_get_ignores_unknown_keys_and_defaults_missing_ones(redis: Redis) 
     assert got is not None and got.user_id == "u1" and got.new_membership_ids == []
 
 
+async def test_session_from_before_two_factor_removal_still_loads(redis: Redis) -> None:
+    """A session stored by a build that still had `mfa_setup_only` loads and saves cleanly."""
+    import json
+
+    clock = Clock()
+    store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)
+    sid = await store.create(_data(clock))
+    key = f"sess:{hashlib.sha256(sid.encode()).hexdigest()}"
+    stored = json.loads(await redis.get(key))
+    stored["mfa_setup_only"] = True
+    await redis.set(key, json.dumps(stored))
+    got = await store.get(sid)
+    assert got is not None and got.user_id == "u1" and got.csrf_token == "csrf"
+    assert not hasattr(got, "mfa_setup_only")
+    assert await store.save(sid, got)
+    assert "mfa_setup_only" not in json.loads(await redis.get(key))
+
+
 async def test_stale_save_does_not_roll_back_rotated_tokens(redis: Redis) -> None:
     clock = Clock()
     store = SessionStore(redis, idle_seconds=600, absolute_seconds=1200, clock=clock)

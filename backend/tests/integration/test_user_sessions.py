@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.auth.deps import Ctx, UserCtx, require, require_user
 from tests.auth_helpers import make_session, me
 from tests.factories import create_agency, create_membership, create_user
-from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -117,7 +116,7 @@ async def test_member_also_returns_to_apply_page(
     assert r.headers["location"] == f"http://test{APPLY_PATH}"
 
 
-async def test_mfa_setup_wins_over_return_to(
+async def test_staff_also_returns_to_apply_page(
     c: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
     sub, email = _ids()
@@ -125,7 +124,7 @@ async def test_mfa_setup_wins_over_return_to(
     user = await create_user(migrator_engine, sub=sub, email=email)
     await create_membership(migrator_engine, agency, user, "agency_staff")
     r = await _login(c, cognito, sub=sub, email=email, return_to=APPLY_PATH)
-    assert r.headers["location"] == "http://test/mfa-setup"
+    assert r.headers["location"] == f"http://test{APPLY_PATH}"
 
 
 async def test_unverified_new_identity_is_refused_without_a_user_row(
@@ -192,9 +191,6 @@ async def test_require_user_rules(
     ok = await _with_session(c, sid).post("/probe/user", headers={"X-CSRF-Token": csrf})
     # The user scope alone shows no agency-owned rows.
     assert ok.status_code == 200 and ok.json()["visible_audit_rows"] == "0"
-    mfa_sid, _ = await make_session(app, user_id=user, sub="s3", mfa_setup_only=True)
-    r = await _with_session(c, mfa_sid).get("/probe/user")
-    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
 
 
 async def test_require_user_with_bearer(
@@ -206,11 +202,8 @@ async def test_require_user_with_bearer(
     assert r.status_code == 200 and r.json() == {"user_id": str(user)}
 
 
-async def test_require_user_bearer_for_staff_needs_totp(
-    c: AsyncClient,
-    issuer: FakeIssuer,
-    idp: FakeIdentityProvider,
-    migrator_engine: AsyncEngine,
+async def test_require_user_bearer_for_staff(
+    c: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
 ) -> None:
     sub = f"sub-{uuid.uuid4()}"
     user = await create_user(migrator_engine, sub=sub)
@@ -219,9 +212,7 @@ async def test_require_user_bearer_for_staff_needs_totp(
     )
     headers = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
     r = await c.get("/probe/user", headers=headers)
-    assert r.status_code == 403 and r.json()["type"] == "mfa-setup-required"
-    idp.totp_subs.add(sub)
-    assert (await c.get("/probe/user", headers=headers)).status_code == 200
+    assert r.status_code == 200 and r.json() == {"user_id": str(user)}
 
 
 async def _user_id(engine: AsyncEngine, sub: str) -> uuid.UUID:

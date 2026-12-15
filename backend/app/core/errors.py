@@ -46,10 +46,6 @@ class CsrfFailed(ProblemError):
     status, type_, title = 403, "csrf-failed", "Security check failed"
 
 
-class MfaSetupRequired(ProblemError):
-    status, type_, title = 403, "mfa-setup-required", "Set up two-factor sign-in to continue"
-
-
 class NotFound(ProblemError):
     status, type_, title = 404, "not-found", "Not found"
 

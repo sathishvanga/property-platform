@@ -42,7 +42,7 @@ def test_authorize_url_contains_required_params() -> None:
     assert q["redirect_uri"] == ["https://app.test/api/v1/auth/callback"]
     assert q["code_challenge_method"] == ["S256"]
     assert q["state"] == ["state-1"] and q["nonce"] == ["nonce-1"]
-    assert "aws.cognito.signin.user.admin" in q["scope"][0].split()
+    assert q["scope"] == ["openid email profile"]
 
 
 @respx.mock

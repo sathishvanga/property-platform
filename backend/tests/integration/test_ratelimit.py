@@ -39,12 +39,6 @@ async def test_login_is_rate_limited(limited: AsyncClient) -> None:
     assert r.headers["retry-after"] == "60" and r.json()["type"] == "rate-limited"
 
 
-async def test_mfa_endpoints_are_rate_limited(limited: AsyncClient) -> None:
-    codes = [(await limited.post("/api/v1/auth/mfa/setup")).status_code for _ in range(4)]
-    assert codes[:3] != [429] * 3 and codes[3] == 429
-    assert (await limited.post("/api/v1/auth/mfa/verify")).status_code == 429
-
-
 async def test_invite_is_rate_limited(limited: AsyncClient) -> None:
     codes = [(await limited.post("/api/v1/members/invite", json={})).status_code for _ in range(3)]
     assert 429 not in codes[:2] and codes[2] == 429

@@ -1,4 +1,4 @@
-"""POST /workspaces, GET and PATCH /workspaces/current, and the MFA rule on switching."""
+"""POST /workspaces, GET and PATCH /workspaces/current, and switching into a new workspace."""
 
 import uuid
 from typing import Any
@@ -146,11 +146,8 @@ async def test_anonymous_cannot_create(client: AsyncClient) -> None:
     assert (await client.post("/api/v1/workspaces", json=BODY)).status_code == 401
 
 
-async def test_switch_to_new_workspace_needs_mfa(
-    client: AsyncClient,
-    cognito: FakeCognito,
-    idp: FakeIdentityProvider,
-    migrator_engine: AsyncEngine,
+async def test_switch_to_new_workspace_gives_full_session(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
     caller = await _user_only_session(client, cognito, migrator_engine)
     created = (await client.post("/api/v1/workspaces", headers=caller["h"], json=BODY)).json()
@@ -161,72 +158,15 @@ async def test_switch_to_new_workspace_needs_mfa(
     )
     assert r.status_code == 204
     body = await me(client)
-    assert body["mfa_setup_required"] is True and body["permissions"] == []
+    assert "mfa_setup_required" not in body
     assert body["active_membership_id"] == created["membership_id"]
-    blocked = await client.get("/api/v1/workspaces/current")
-    assert blocked.status_code == 403 and blocked.json()["type"] == "mfa-setup-required"
-
-    # After enrolling (the existing MFA flow), signing in again gives the full session.
-    assert (await client.post("/api/v1/auth/mfa/setup", headers=caller["h"])).status_code == 200
-    verify = await client.post(
-        "/api/v1/auth/mfa/verify", headers=caller["h"], json={"code": idp.valid_code}
-    )
-    assert verify.json() == {"relogin_required": True}
-    email = f"o-{uuid.uuid4().hex[:10]}@example.test"
-    await login_as(client, cognito, sub=caller["sub"], email=email)
-    body = await me(client)
-    assert body["mfa_setup_required"] is False
-    assert body["active_membership_id"] == created["membership_id"]
-    assert "workspace.manage" in body["permissions"]
-
-
-async def test_switch_with_totp_gives_full_session(
-    client: AsyncClient,
-    cognito: FakeCognito,
-    idp: FakeIdentityProvider,
-    migrator_engine: AsyncEngine,
-) -> None:
-    caller = await _user_only_session(client, cognito, migrator_engine)
-    idp.totp_subs.add(caller["sub"])
-    created = (await client.post("/api/v1/workspaces", headers=caller["h"], json=BODY)).json()
-    r = await client.post(
-        "/api/v1/auth/switch-membership",
-        headers=caller["h"],
-        json={"membership_id": created["membership_id"]},
-    )
-    assert r.status_code == 204
-    body = await me(client)
-    assert body["mfa_setup_required"] is False
     assert "properties.manage" in body["permissions"]
     current = await client.get("/api/v1/workspaces/current")
     assert current.status_code == 200 and current.json() == created["workspace"]
 
 
-async def test_switch_fails_closed_when_totp_status_is_unknown(
-    client: AsyncClient,
-    cognito: FakeCognito,
-    idp: FakeIdentityProvider,
-    migrator_engine: AsyncEngine,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    caller = await _user_only_session(client, cognito, migrator_engine)
-    created = (await client.post("/api/v1/workspaces", headers=caller["h"], json=BODY)).json()
-
-    async def broken(_: str) -> bool:
-        raise RuntimeError("provider down")
-
-    monkeypatch.setattr(idp, "totp_enabled", broken)
-    r = await client.post(
-        "/api/v1/auth/switch-membership",
-        headers=caller["h"],
-        json={"membership_id": created["membership_id"]},
-    )
-    assert r.status_code == 503
-    assert (await me(client))["active_membership_id"] is None
-
-
-async def test_bearer_creates_and_then_needs_totp(
-    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+async def test_bearer_creates_and_then_uses_the_workspace(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
 ) -> None:
     sub = f"sub-{uuid.uuid4()}"
     await create_user(migrator_engine, sub=sub)
@@ -234,13 +174,8 @@ async def test_bearer_creates_and_then_needs_totp(
     r = await client.post("/api/v1/workspaces", headers=auth, json=BODY)
     assert r.status_code == 201, r.text
     scoped = {**auth, "X-Membership-Id": r.json()["membership_id"]}
-    blocked = await client.get("/api/v1/workspaces/current", headers=scoped)
-    assert blocked.status_code == 403 and blocked.json()["type"] == "mfa-setup-required"
-    # Once the user holds an elevated membership, user-only routes need TOTP too.
-    again = await client.post("/api/v1/workspaces", headers=auth, json=BODY)
-    assert again.status_code == 403 and again.json()["type"] == "mfa-setup-required"
-    idp.totp_subs.add(sub)
-    assert (await client.get("/api/v1/workspaces/current", headers=scoped)).status_code == 200
+    current = await client.get("/api/v1/workspaces/current", headers=scoped)
+    assert current.status_code == 200 and current.json() == r.json()["workspace"]
 
 
 async def test_member_of_an_agency_can_also_create_a_workspace(
