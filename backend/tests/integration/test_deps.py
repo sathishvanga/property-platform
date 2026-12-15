@@ -15,7 +15,12 @@ from app.auth import deps
 from app.auth.deps import Ctx, require
 from app.auth.oidc import RefreshRejected
 from tests.auth_helpers import make_session
-from tests.factories import create_agency, create_membership, create_user
+from tests.factories import (
+    create_agency,
+    create_membership,
+    create_self_managed_workspace,
+    create_user,
+)
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
@@ -32,6 +37,13 @@ async def view(ctx: Ctx = Depends(require("staff.view"))) -> dict[str, str]:
 @probe.post("/probe/invite")
 async def invite(ctx: Ctx = Depends(require("staff.invite"))) -> dict[str, str]:
     return {"ok": "yes"}
+
+
+@probe.get("/probe/manage")
+async def manage(
+    ctx: Ctx = Depends(require("properties.manage", "properties.manage_own")),
+) -> dict[str, str]:
+    return {"role": ctx.role_key}
 
 
 @pytest.fixture
@@ -565,3 +577,56 @@ async def test_waiter_with_a_still_valid_access_token_is_not_failed(
     c.cookies.set("session", sid)
     first, second = await asyncio.gather(c.get("/probe/view"), c.get("/probe/view"))
     assert first.status_code == second.status_code == 200
+
+
+async def _session_for(app: FastAPI, engine: AsyncEngine, agency: uuid.UUID, role: str) -> str:
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(engine, sub=sub)
+    membership = await create_membership(engine, agency, user, role)
+    sid, _ = await make_session(app, user_id=user, sub=sub, membership_id=membership)
+    return sid
+
+
+@pytest.mark.parametrize("role", ["agency_staff", "landlord"])
+async def test_require_accepts_any_of_the_given_permissions(
+    c: AsyncClient, app: FastAPI, migrator_engine: AsyncEngine, role: str
+) -> None:
+    agency = await create_agency(migrator_engine)
+    c.cookies.set("session", await _session_for(app, migrator_engine, agency, role))
+    r = await c.get("/probe/manage")
+    assert r.status_code == 200 and r.json() == {"role": role}
+
+
+async def test_require_with_alternatives_audits_the_refusal_under_the_first(
+    c: AsyncClient, app: FastAPI, migrator_engine: AsyncEngine
+) -> None:
+    agency = await create_agency(migrator_engine)
+    c.cookies.set("session", await _session_for(app, migrator_engine, agency, "tenant"))
+    r = await c.get("/probe/manage")
+    assert r.status_code == 403 and r.json()["type"] == "forbidden"
+    async with migrator_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT outcome, target_id, metadata FROM audit_log "
+                    "WHERE agency_id = :a AND action = 'permission.properties.manage'"
+                ),
+                {"a": agency},
+            )
+        ).one()
+    assert tuple(row) == (
+        "denied",
+        "properties.manage",
+        {"alternatives": ["properties.manage_own"]},
+    )
+
+
+async def test_own_permissions_do_not_apply_in_a_self_managed_workspace(
+    c: AsyncClient, app: FastAPI, migrator_engine: AsyncEngine
+) -> None:
+    """A co-owner holds the `landlord` role in someone's workspace: no `_own` permissions."""
+    workspace, _ = await create_self_managed_workspace(
+        migrator_engine, await create_user(migrator_engine)
+    )
+    c.cookies.set("session", await _session_for(app, migrator_engine, workspace, "landlord"))
+    assert (await c.get("/probe/manage")).status_code == 403

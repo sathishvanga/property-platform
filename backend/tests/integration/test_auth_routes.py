@@ -49,7 +49,9 @@ async def test_invited_landlord_logs_in_and_membership_activates(
     assert body["permissions"] == [
         "applications.decide",
         "applications.view",
+        "listings.manage_own",
         "profile.view",
+        "properties.manage_own",
         "properties.set_approval",
         "properties.view",
         "tenancies.view",

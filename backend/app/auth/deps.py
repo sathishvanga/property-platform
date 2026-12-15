@@ -362,9 +362,13 @@ async def require_user(
     return UserCtx(user_id=auth.user_id, db=db, auth=auth)
 
 
-def require(permission: str) -> Callable[..., Awaitable[Ctx]]:
+def require(permission: str, *alternatives: str) -> Callable[..., Awaitable[Ctx]]:
+    """The caller must hold `permission` or one of `alternatives` (for example an `_own`
+    variant). A refusal is audited under the first permission, naming the alternatives."""
+    accepted = frozenset((permission, *alternatives))
+
     async def dependency(ctx: Ctx = Depends(get_ctx)) -> Ctx:
-        if permission not in ctx.permissions:
+        if accepted.isdisjoint(ctx.permissions):
             await audit(
                 ctx.db,
                 agency_id=ctx.agency_id,
@@ -373,6 +377,7 @@ def require(permission: str) -> Callable[..., Awaitable[Ctx]]:
                 outcome="denied",
                 target_type="permission",
                 target_id=permission,
+                metadata={"alternatives": list(alternatives)} if alternatives else None,
             )
             await ctx.db.commit()
             raise Forbidden()

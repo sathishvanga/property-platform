@@ -41,11 +41,14 @@ EXPECTED = {
         "applications.decide",
         "people.view",
     },
+    # properties.manage_own and listings.manage_own: migration 0012.
     "landlord": {
         "profile.view",
         "properties.view",
         "properties.set_approval",
+        "properties.manage_own",
         "tenancies.view",
+        "listings.manage_own",
         "applications.view",
         "applications.decide",
     },

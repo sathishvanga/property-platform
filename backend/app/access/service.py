@@ -25,6 +25,15 @@ log = logging.getLogger(__name__)
 # Roles that must have TOTP enrolled (spec MFA rule); not an authorization gate. Also never
 # granted through `grant_membership`.
 ELEVATED_ROLES = frozenset({"agency_admin", "agency_staff", "owner_landlord"})
+# Migration 0012: a landlord in an agency may add properties and run listings, but only for the
+# properties they are a landlord of. Each agency-wide permission maps to its `_own` variant.
+OWN_PERMISSIONS = {
+    "properties.manage": "properties.manage_own",
+    "listings.manage": "listings.manage_own",
+}
+# Held only in an agency: in a self-managed workspace the owner already manages every property
+# and co-owners keep the rights they had (spec 2026-12-15: private-landlord workspaces unchanged).
+AGENCY_ONLY_PERMISSIONS = frozenset(OWN_PERMISSIONS.values())
 
 
 @dataclass(frozen=True)
@@ -85,6 +94,8 @@ async def load_active_membership(
     if m is None or m.user_id != user_id or m.status != MembershipStatus.active:
         return None
     perms = await repo.permissions_for_role(session, m.role_key)
+    if m.agency_kind != "agency":
+        perms = perms - AGENCY_ONLY_PERMISSIONS
     return ActiveMembership(m.id, m.agency_id, m.agency_name, m.agency_kind, m.role_key, perms)
 
 
