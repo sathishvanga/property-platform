@@ -6,6 +6,8 @@ from urllib.parse import quote
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+LOCAL_REPORT_IP_SALT = "local-only-report-ip-salt"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -34,7 +36,10 @@ class Settings(BaseSettings):
 
     rate_limit_auth_per_minute: int = Field(30, ge=1)
     rate_limit_invite_per_minute: int = Field(20, ge=1)
-    rate_limit_public_per_minute: int = Field(60, ge=1)  # public listing payload, per IP
+    rate_limit_public_per_minute: int = Field(60, ge=1)  # public listing and marketplace reads
+    rate_limit_reports_per_hour: int = Field(5, ge=1)  # public "Report this listing", per IP
+    # Key for the salted hash of a reporter's IP address. Required outside local.
+    report_ip_salt: str = LOCAL_REPORT_IP_SALT
 
     # Number of trusted proxies appending to X-Forwarded-For (CloudFront + ALB = 2).
     trusted_proxy_hops: int = Field(0, ge=0)
@@ -78,6 +83,14 @@ class Settings(BaseSettings):
             ]
             if missing:
                 raise ValueError(f"missing settings for env={self.env}: {', '.join(missing)}")
+        return self
+
+    @model_validator(mode="after")
+    def _report_salt_outside_local(self) -> Self:
+        if self.env != "local" and (
+            self.report_ip_salt == LOCAL_REPORT_IP_SALT or len(self.report_ip_salt) < 32
+        ):
+            raise ValueError("report_ip_salt must be set (32+ characters) outside local")
         return self
 
     @model_validator(mode="after")

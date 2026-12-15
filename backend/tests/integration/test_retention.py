@@ -229,7 +229,11 @@ async def test_cli_purge_applications_runs_as_app_user(
     rows = await _applications(migrator_engine, {application})
     assert rows[application][0] is True
     await cli._run(argparse.Namespace(command="purge-applications"), settings)
-    assert json.loads(capsys.readouterr().out) == {"purged": 0}
+    assert json.loads(capsys.readouterr().out) == {
+        "purged": 0,
+        "report_ip_hashes_cleared": 0,
+        "reports_deleted": 0,
+    }
 
 
 async def test_maintenance_function_returns_ids_only_to_app_user(

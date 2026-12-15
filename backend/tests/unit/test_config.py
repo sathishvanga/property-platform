@@ -64,3 +64,17 @@ def test_tests_do_not_read_a_developers_dotenv(
     (tmp_path / ".env").write_text("PP_MEDIA_BUCKET=from-dotenv\n")
     monkeypatch.chdir(tmp_path)
     assert Settings().media_bucket == ""
+
+
+def test_report_ip_salt_is_required_outside_local() -> None:
+    cognito = {
+        "cognito_user_pool_id": "eu-west-2_abc",
+        "cognito_client_id": "client",
+        "cognito_domain": "https://auth.example.co.uk",
+    }
+    with pytest.raises(ValidationError, match="report_ip_salt"):
+        Settings(env="dev", **cognito)
+    with pytest.raises(ValidationError, match="report_ip_salt"):
+        Settings(env="dev", report_ip_salt="too-short", **cognito)
+    assert Settings(env="dev", report_ip_salt="s" * 32, **cognito).report_ip_salt == "s" * 32
+    assert Settings().report_ip_salt  # local has a default

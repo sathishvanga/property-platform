@@ -2961,6 +2961,82 @@
         "title": "RejectIn",
         "type": "object"
       },
+      "ReportIn": {
+        "additionalProperties": false,
+        "description": "Public report form (spec 7.1). `website` is a honeypot that people never fill in.",
+        "properties": {
+          "contact_email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "enum": [
+              "scam",
+              "discriminatory",
+              "misleading",
+              "already_let",
+              "offensive",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "slug": {
+            "pattern": "^[A-Za-z0-9]{12}$",
+            "title": "Slug",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "slug",
+          "reason"
+        ],
+        "title": "ReportIn",
+        "type": "object"
+      },
+      "ReportReceivedOut": {
+        "properties": {
+          "received": {
+            "default": true,
+            "title": "Received",
+            "type": "boolean"
+          }
+        },
+        "title": "ReportReceivedOut",
+        "type": "object"
+      },
       "SearchOut": {
         "properties": {
           "items": {
@@ -6044,6 +6120,47 @@
           }
         },
         "summary": "Suggest Locations",
+        "tags": [
+          "marketplace"
+        ]
+      }
+    },
+    "/api/v1/public/marketplace/reports": {
+      "post": {
+        "operationId": "report_listing_api_v1_public_marketplace_reports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportReceivedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report Listing",
         "tags": [
           "marketplace"
         ]

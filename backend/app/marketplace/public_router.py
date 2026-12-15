@@ -1,6 +1,6 @@
 """Public marketplace API (spec 6.1): no session, no CSRF, no agency scope.
 
-Every read answers with `Cache-Control: public, max-age=60` (the 410 too).
+Every read answers with `Cache-Control: public, max-age=60` (the 410 too); reports never do.
 """
 
 import re
@@ -11,18 +11,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.errors import Gone
-from app.core.ratelimit import rate_limit
-from app.marketplace import search
+from app.core.ratelimit import client_ip, rate_limit
+from app.marketplace import reports, search
 from app.marketplace.schemas import (
     AreasOut,
     LocationOut,
     MarketplaceListingOut,
+    ReportIn,
+    ReportReceivedOut,
     SearchOut,
 )
 
 router = APIRouter(prefix="/api/v1/public/marketplace", tags=["marketplace"])
 CACHE_CONTROL = "public, max-age=60"
 SLUG = re.compile(r"[A-Za-z0-9]{12}")
+TOO_MANY_REPORTS = "Too many reports, please try again later"
 # Search and detail share the existing public limit (one bucket with the listing payload).
 _public = [Depends(rate_limit("public", "rate_limit_public_per_minute"))]
 
@@ -76,3 +79,34 @@ async def list_areas(response: Response, db: AsyncSession = Depends(get_db)) -> 
     out = await search.areas(db)
     response.headers["Cache-Control"] = CACHE_CONTROL
     return out
+
+
+@router.post(
+    "/reports",
+    response_model=ReportReceivedOut,
+    status_code=202,
+    dependencies=[
+        Depends(
+            rate_limit(
+                "reports",
+                "rate_limit_reports_per_hour",
+                window_seconds=3600,
+                detail=TOO_MANY_REPORTS,
+            )
+        )
+    ],
+)
+async def report_listing(
+    body: ReportIn, request: Request, response: Response, db: AsyncSession = Depends(get_db)
+) -> ReportReceivedOut:
+    settings = request.app.state.settings
+    stored = await reports.submit_report(
+        db,
+        body,
+        ip=client_ip(request, settings.trusted_proxy_hops),
+        salt=settings.report_ip_salt,
+    )
+    if stored:
+        await db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return ReportReceivedOut()

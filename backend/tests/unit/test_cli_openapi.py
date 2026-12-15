@@ -28,6 +28,7 @@ async def test_docs_routes_only_exist_in_local_env() -> None:
                 cognito_user_pool_id="p",
                 cognito_client_id="c",
                 cognito_domain="https://auth.test",
+                report_ip_salt="r" * 32,
             )
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:

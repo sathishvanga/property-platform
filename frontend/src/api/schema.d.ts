@@ -762,6 +762,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/marketplace/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Report Listing */
+        post: operations["report_listing_api_v1_public_marketplace_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/marketplace/search": {
         parameters: {
             query?: never;
@@ -1965,6 +1982,33 @@ export interface components {
         RejectIn: {
             /** Reason */
             reason: string;
+        };
+        /**
+         * ReportIn
+         * @description Public report form (spec 7.1). `website` is a honeypot that people never fill in.
+         */
+        ReportIn: {
+            /** Contact Email */
+            contact_email?: string | null;
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+            /** Slug */
+            slug: string;
+            /** Website */
+            website?: string | null;
+        };
+        /** ReportReceivedOut */
+        ReportReceivedOut: {
+            /**
+             * Received
+             * @default true
+             */
+            received: boolean;
         };
         /** SearchOut */
         SearchOut: {
@@ -3730,6 +3774,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LocationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_listing_api_v1_public_marketplace_reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportReceivedOut"];
                 };
             };
             /** @description Validation Error */

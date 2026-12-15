@@ -18,6 +18,7 @@ from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.marketplace.postcodes import PostcodeFileError, import_postcodes
+from app.marketplace.reports import purge_reports
 from app.marketplace.sync import rebuild_marketplace
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications
@@ -148,7 +149,16 @@ async def _run(
                 purged = await purge_applications(
                     engine, retention_days=settings.application_retention_days
                 )
-            print(json.dumps({"purged": purged}))
+                reports = await purge_reports(engine)
+            print(
+                json.dumps(
+                    {
+                        "purged": purged,
+                        "report_ip_hashes_cleared": reports.ip_hashes_cleared,
+                        "reports_deleted": reports.reports_deleted,
+                    }
+                )
+            )
         elif args.command == "rebuild-marketplace":
             print(json.dumps((await rebuild_marketplace(engine)).as_dict()))
         elif args.command == "import-postcodes":
