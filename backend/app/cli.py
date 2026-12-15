@@ -17,6 +17,8 @@ from app.access.slugs import unique_agency_slug
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
+from app.marketplace.postcodes import PostcodeFileError, import_postcodes
+from app.marketplace.sync import rebuild_marketplace
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications
 
@@ -104,7 +106,9 @@ def export_openapi(path: Path) -> None:
 
 
 # Maintenance commands run as the runtime role (subject to row-level security), not the owner.
-APP_USER_COMMANDS = frozenset({"retry-erasure-disable", "purge-applications"})
+APP_USER_COMMANDS = frozenset(
+    {"retry-erasure-disable", "purge-applications", "rebuild-marketplace"}
+)
 
 
 async def _run(
@@ -145,6 +149,12 @@ async def _run(
                     engine, retention_days=settings.application_retention_days
                 )
             print(json.dumps({"purged": purged}))
+        elif args.command == "rebuild-marketplace":
+            print(json.dumps((await rebuild_marketplace(engine)).as_dict()))
+        elif args.command == "import-postcodes":
+            # The owner role: the reference tables are read-only for the runtime role.
+            result = await import_postcodes(engine, args.file, args.names)
+            print(json.dumps(result.as_dict()))
     finally:
         await engine.dispose()
 
@@ -160,6 +170,10 @@ def main() -> None:
     retry = sub.add_parser("retry-erasure-disable")
     retry.add_argument("user_id", type=UUID)
     sub.add_parser("purge-applications")
+    sub.add_parser("rebuild-marketplace")
+    imp = sub.add_parser("import-postcodes")
+    imp.add_argument("file", type=Path)
+    imp.add_argument("--names", required=True, action="append", type=Path)
     exp = sub.add_parser("export-openapi")
     exp.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -168,7 +182,7 @@ def main() -> None:
         return
     try:
         asyncio.run(_run(args, get_settings()))
-    except (SeedRefused, RetryRefused) as exc:
+    except (SeedRefused, RetryRefused, PostcodeFileError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
     except TimeoutError:
