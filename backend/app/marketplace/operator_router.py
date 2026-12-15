@@ -53,7 +53,7 @@ async def take_down(
     slug: str, body: TakeDownIn, request: Request, ctx: OperatorCtx = Depends(_moderate)
 ) -> OperatorListingDetailOut:
     await moderation.take_down(ctx, slug, reason=body.reason, note=body.note)
-    out = await moderation.detail(ctx.db, slug, _base_url(request))
+    out = await moderation.detail(ctx.db, slug, _base_url(request), strict=False)
     await ctx.db.commit()
     return out
 
@@ -63,7 +63,7 @@ async def restore(
     slug: str, body: RestoreIn, request: Request, ctx: OperatorCtx = Depends(_moderate)
 ) -> OperatorListingDetailOut:
     await moderation.restore(ctx, slug, note=body.note)
-    out = await moderation.detail(ctx.db, slug, _base_url(request))
+    out = await moderation.detail(ctx.db, slug, _base_url(request), strict=False)
     await ctx.db.commit()
     return out
 
@@ -73,6 +73,6 @@ async def dismiss(
     slug: str, request: Request, ctx: OperatorCtx = Depends(_moderate)
 ) -> OperatorListingDetailOut:
     await moderation.dismiss(ctx, slug)
-    out = await moderation.detail(ctx.db, slug, _base_url(request))
+    out = await moderation.detail(ctx.db, slug, _base_url(request), strict=False)
     await ctx.db.commit()
     return out

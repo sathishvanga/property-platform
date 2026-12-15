@@ -118,11 +118,15 @@ async def lookup(db: AsyncSession, q: str, base_url: str) -> list[OperatorListin
     return [_operator_listing(r, base_url) for r in rows.scalars()]
 
 
-async def detail(db: AsyncSession, slug: str, base_url: str) -> OperatorListingDetailOut:
+async def detail(
+    db: AsyncSession, slug: str, base_url: str, *, strict: bool = True
+) -> OperatorListingDetailOut:
+    """The operator view of a slug. `strict` answers 404 when nothing at all is known; the
+    write routes pass False so an action on a listing that has left the copy still commits."""
     copy = await _copy(db, slug)
     moderation = await _open_moderation(db, slug)
     reports = await _open_reports(db, slug)
-    if copy is None and moderation is None and not reports:
+    if strict and copy is None and moderation is None and not reports:
         raise NotFound("listing not found")
     return OperatorListingDetailOut(
         slug=slug,

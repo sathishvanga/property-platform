@@ -343,3 +343,67 @@ async def test_the_agency_sees_the_take_down_and_editing_does_not_clear_it(
     assert row["hidden_reason"] == "discriminatory"
     listed = await client.get("/api/v1/listings", headers=h)
     assert [i["moderation"]["reason"] for i in listed.json()["items"]] == ["discriminatory"]
+
+
+async def _close(engine: AsyncEngine, live: dict[str, Any]) -> None:
+    """The agency closes the listing: its copy row goes (sync deletes unpublished listings)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(live["agency"])}
+        )
+        await conn.execute(
+            text("UPDATE listings SET status = 'closed', closed_at = now() WHERE id = :l"),
+            {"l": live["listing"]},
+        )
+    await sync_listing(engine, live["agency"], live["listing"])
+    assert await marketplace_row(engine, live["listing"]) is None
+
+
+async def test_dismiss_reports_on_a_listing_its_agency_has_closed(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    live = await _live(migrator_engine)
+    await _report(client, live["slug"], "scam", "f")
+    await _close(migrator_engine, live)
+    queue = (await client.get(f"{OP}/reports")).json()["items"]
+    assert [g["on_marketplace"] for g in queue if g["slug"] == live["slug"]] == [False]
+    r = await client.post(f"{OP}/listings/{live['slug']}/dismiss", headers=operator["h"])
+    assert r.status_code == 200, r.text
+    assert r.json()["listing"] is None and r.json()["open_reports"] == []
+    async with migrator_engine.connect() as conn:
+        resolution = (
+            await conn.execute(
+                text("SELECT resolution FROM listing_reports WHERE listing_id = :l"),
+                {"l": live["listing"]},
+            )
+        ).scalar_one()
+    assert resolution == "dismissed"
+    queue = (await client.get(f"{OP}/reports")).json()["items"]
+    assert live["slug"] not in {g["slug"] for g in queue}
+
+
+async def test_restore_a_taken_down_listing_that_was_then_closed(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    live = await _live(migrator_engine)
+    slug, h = live["slug"], operator["h"]
+    await client.post(
+        f"{OP}/listings/{slug}/take-down", headers=h, json={"reason": "scam", "note": "Fake"}
+    )
+    await _close(migrator_engine, live)
+    r = await client.post(f"{OP}/listings/{slug}/restore", headers=h, json={"note": "Closed now"})
+    assert r.status_code == 200, r.text
+    assert r.json()["listing"] is None and r.json()["moderation"] is None
+    async with migrator_engine.connect() as conn:
+        kept = (
+            await conn.execute(
+                text(
+                    "SELECT note, restore_note, restored_at IS NOT NULL FROM listing_moderation "
+                    "WHERE listing_id = :l"
+                ),
+                {"l": live["listing"]},
+            )
+        ).one()
+    assert tuple(kept) == ("Fake", "Closed now", True)
+    assert await marketplace_row(migrator_engine, live["listing"]) is None
+    assert (await client.get(f"{PUBLIC}/listings/{slug}")).status_code == 410
