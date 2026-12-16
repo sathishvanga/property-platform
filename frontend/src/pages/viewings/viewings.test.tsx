@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { QueryClient } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import { londonToIso, todayIso } from "@/lib/format";
 import { AppRoutes } from "@/routes";
@@ -29,6 +30,12 @@ function inDays(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return todayIso(d);
+}
+
+/** An application already in the cache, as when staff came from its page (the Viewing row). */
+function cachedApplication(queryClient: QueryClient) {
+  queryClient.setQueryData(["application", "app-1"], applicationFixture());
+  return () => queryClient.getQueryState(["application", "app-1"])?.isInvalidated;
 }
 
 function detail(viewing: ReturnType<typeof viewingFixture>) {
@@ -79,7 +86,8 @@ test("staff offer a time, with the London offset and the API's booking rules", a
       return HttpResponse.json(viewingFixture({ status: "scheduled", starts_at: londonToIso(inDays(5), "10:30"), duration_minutes: 45 }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
+  const applicationStale = cachedApplication(queryClient);
   expect(await screen.findByRole("heading", { level: 1, name: "Amelia Grant" })).toBeInTheDocument();
   const request = screen.getByRole("region", { name: "Request" });
   expect(within(request).getByText("14 Jan 2027, morning")).toBeInTheDocument();
@@ -96,6 +104,7 @@ test("staff offer a time, with the London offset and the API's booking rules", a
   await userEvent.type(within(dialog).getByLabelText("Arrival instructions (optional)"), "Ring flat 2");
   await userEvent.click(within(dialog).getByRole("button", { name: "Book viewing" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Viewing booked");
+  expect(applicationStale()).toBe(true);
   expect(body).toEqual({ starts_at: londonToIso(inDays(5), "10:30"), duration_minutes: 45, arrival_instructions: "Ring flat 2" });
   expect(await screen.findByRole("button", { name: "Move viewing" })).toBeInTheDocument();
 });
@@ -119,7 +128,8 @@ test("staff cancel with a reason and an internal note", async () => {
       return HttpResponse.json(viewingFixture({ status: "cancelled", cancel_reason: "no_suitable_time", can_cancel: false, can_schedule: false }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
+  const applicationStale = cachedApplication(queryClient);
   const booking = await screen.findByRole("region", { name: "Booking" });
   expect(within(booking).getByText("14 Jan 2027, 10:30 (30 minutes)")).toBeInTheDocument();
   expect(within(booking).getByText("Confirmed")).toBeInTheDocument();
@@ -129,6 +139,7 @@ test("staff cancel with a reason and an internal note", async () => {
   await userEvent.type(within(dialog).getByLabelText("Internal note (optional)"), "Only weekends");
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel viewing" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Viewing cancelled");
+  expect(applicationStale()).toBe(true);
   expect(body).toEqual({ reason: "no_suitable_time", note: "Only weekends" });
   expect(await screen.findByText("No suitable time could be found")).toBeInTheDocument();
 });
@@ -143,13 +154,15 @@ test("staff record the outcome once the time has passed", async () => {
       return HttpResponse.json(viewingFixture({ status: "no_show", starts_at: "2026-12-01T10:30:00Z", outcome_at: "2026-12-01T12:00:00Z", can_record_outcome: true, can_schedule: false, can_cancel: false }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
+  const applicationStale = cachedApplication(queryClient);
   expect(await screen.findByText("Outcome needed")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Record outcome" }));
   const dialog = screen.getByRole("dialog", { name: "Record outcome" });
   await userEvent.click(within(dialog).getByLabelText("No-show"));
   await userEvent.click(within(dialog).getByRole("button", { name: "Save outcome" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Outcome saved");
+  expect(applicationStale()).toBe(true);
   expect(body).toEqual({ outcome: "no_show", note: null });
   expect(await screen.findByText("No-show")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/agency/i);

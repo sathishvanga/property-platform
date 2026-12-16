@@ -23,7 +23,10 @@ function useSaved(viewing: ViewingOut, onClose: () => void) {
   const toast = useToast();
   return async (updated: ViewingOut, message: string) => {
     queryClient.setQueryData(["viewing", viewing.id], updated);
-    await queryClient.invalidateQueries({ queryKey: ["viewings"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["viewings"] }),
+      queryClient.invalidateQueries({ queryKey: ["application"] }), // its Viewing row
+    ]);
     toast.show(message);
     onClose();
   };
