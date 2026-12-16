@@ -3,12 +3,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from uuid import UUID
 
-from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership, invite_member, remove_role_membership
-from app.agreements.models import Agreement
+from app.agreements import repository as agreements_repo
+from app.agreements.workflow import close_agreement
 from app.auth.deps import Ctx
 from app.auth.idp import IdentityProvider
 from app.core.display import display_email, display_name
@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 KIND = "tenancy"
 FROZEN_WHEN_ACTIVE = ("start_date", "end_date", "rent_pence", "rent_frequency")
 OVERLAP_MESSAGE = "This tenancy overlaps another active tenancy on the property"
+DRAFT_CANCEL_REASON = "The draft tenancy was cancelled"
 
 
 @dataclass(frozen=True)
@@ -354,12 +355,33 @@ async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
 
 
 async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
-    """Cancel a draft: its tenant rows and the tenancy go in one transaction."""
+    """Remove a draft. If its agreement has any file or history, the draft is cancelled
+    instead (kept, with its tenants, for the record) and the agreement is cancelled with the
+    reason (spec section 2). Otherwise the agreement, the tenant rows and the tenancy go in one
+    transaction, as before."""
     row = await _locked(ctx, tenancy_id)
     if row.status != "draft":
         raise Conflict("Only a draft tenancy can be deleted")
-    # Its agreement (migration 0015) has no uploads before the agreements API exists: it goes too.
-    await ctx.db.execute(delete(Agreement).where(Agreement.tenancy_id == tenancy_id))
+    agreement_id = await agreements_repo.latest_for_tenancy(ctx.db, tenancy_id)
+    agreement = (
+        await agreements_repo.get_agreement(ctx.db, agreement_id, for_update=True)
+        if agreement_id
+        else None
+    )
+    if agreement is not None and await agreements_repo.has_files_or_events(ctx.db, agreement.id):
+        if agreement.status != "cancelled":
+            await close_agreement(ctx, agreement, DRAFT_CANCEL_REASON)
+        await repo.mark_cancelled(ctx.db, tenancy_id, ctx.user_id)
+        await _audit(
+            ctx,
+            "tenancy.cancel",
+            tenancy_id,
+            property_id=str(row.property_id),
+            agreement_id=str(agreement.id),
+        )
+        return
+    if agreement is not None:
+        await agreements_repo.delete_agreement(ctx.db, agreement.id)
     await repo.delete_tenants(ctx.db, tenancy_id)
     await repo.delete_tenancy(ctx.db, tenancy_id)
     await _audit(

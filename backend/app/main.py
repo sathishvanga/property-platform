@@ -9,6 +9,8 @@ from fastapi.telemetry import TelemetryConfig
 
 from app.access.resources import register_resolver
 from app.access.router import router as access_router
+from app.agreements.resolver import AgreementResolver
+from app.agreements.router import router as agreements_router
 from app.applications.resolver import ApplicationResolver
 from app.applications.router import router as applications_router
 from app.auth.deps import drain_refresh_tasks
@@ -133,6 +135,8 @@ def create_app(
     register_resolver("application", ApplicationResolver())
     app.include_router(viewings_router)
     register_resolver("viewing", ViewingResolver())
+    app.include_router(agreements_router)
+    register_resolver("agreement", AgreementResolver())
     app.include_router(people_router)
     # Public marketplace and platform operators: no agency scope, no resolver.
     app.include_router(marketplace_router)

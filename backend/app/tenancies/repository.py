@@ -41,6 +41,7 @@ class TenancyRow:
     ended_on: date | None
     end_reason: str | None
     created_at: datetime
+    cancelled_at: datetime | None
 
 
 _TENANCY_COLUMNS = (
@@ -57,6 +58,7 @@ _TENANCY_COLUMNS = (
     Tenancy.ended_on,
     Tenancy.end_reason,
     Tenancy.created_at,
+    Tenancy.cancelled_at,
 )
 
 
@@ -241,6 +243,12 @@ async def mark_active(db: AsyncSession, tenancy_id: UUID, actor: UUID) -> None:
 async def mark_ended(db: AsyncSession, tenancy_id: UUID, ended_on: date, reason: str) -> None:
     await update_tenancy(
         db, tenancy_id, {"status": "ended", "ended_on": ended_on, "end_reason": reason}
+    )
+
+
+async def mark_cancelled(db: AsyncSession, tenancy_id: UUID, actor: UUID) -> None:
+    await update_tenancy(
+        db, tenancy_id, {"status": "cancelled", "cancelled_at": func.now(), "cancelled_by": actor}
     )
 
 

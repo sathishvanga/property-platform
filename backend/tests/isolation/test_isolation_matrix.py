@@ -26,6 +26,7 @@ from tests.factories import (
     create_user,
     create_viewing,
     make_operator,
+    set_agreement_state,
     sync_listing,
     workspace_owner,
 )
@@ -340,8 +341,9 @@ async def _lettings_world(
     engine: AsyncEngine, agency: UUID | None = None, approval_authority: str | None = None
 ) -> dict[str, UUID]:
     """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
-    published listing with a photo, an application whose lead is an applicant member, and that
-    applicant's viewing request for the listing.
+    published listing with a photo, an application whose lead is an applicant member, that
+    applicant's viewing request for the listing, and the draft's agreement under review (its
+    unsigned file and the tenant's received signed copy).
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -373,6 +375,7 @@ async def _lettings_world(
         ).scalar_one()
     await create_application_check(engine, agency, person, "affordability")  # apply makes these
     viewing = await create_viewing(engine, agency, listing, applicant)
+    agreement = await set_agreement_state(engine, agency, tenancy, "under_agency_review")
     return {
         "agency": agency,
         "property": prop,
@@ -385,6 +388,9 @@ async def _lettings_world(
         "application": application,
         "person": person,
         "viewing": viewing,
+        "agreement": agreement["agreement"],
+        "agreement_file": agreement["unsigned"],
+        "signer": agreement["signers"][0],
     }
 
 
@@ -493,6 +499,44 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ("POST", "/api/v1/viewings/{viewing}/confirm", None, "viewings.request"),
     ("POST", "/api/v1/viewings/{viewing}/cancel", {"reason": "other"}, "viewings.manage"),
     ("POST", "/api/v1/viewings/{viewing}/outcome", {"outcome": "attended"}, "viewings.manage"),
+    ("GET", "/api/v1/tenancies/{tenancy}/agreement", None, "agreements.view"),
+    ("GET", "/api/v1/agreements/{agreement}", None, "agreements.view"),
+    ("GET", "/api/v1/agreements/{agreement}/events", None, "agreements.view"),
+    (
+        "POST",
+        "/api/v1/agreements/{agreement}/files/presign",
+        {"kind": "unsigned"},
+        "agreements.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/agreements/{agreement}/files",
+        {"upload_id": "{agreement_file}", "kind": "unsigned", "filename": "a.pdf"},
+        "agreements.manage",
+    ),
+    (
+        "GET",
+        "/api/v1/agreements/{agreement}/files/{agreement_file}/download",
+        None,
+        "agreements.view",
+    ),
+    ("POST", "/api/v1/agreements/{agreement}/approve", None, "agreements.approve"),
+    ("POST", "/api/v1/agreements/{agreement}/release", {}, "agreements.manage"),
+    ("POST", "/api/v1/agreements/{agreement}/review", None, "agreements.manage"),
+    ("POST", "/api/v1/agreements/{agreement}/signers/{signer}/accept", None, "agreements.manage"),
+    (
+        "POST",
+        "/api/v1/agreements/{agreement}/signers/{signer}/correction",
+        {"reason": "Unsigned"},
+        "agreements.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/agreements/{agreement}/complete",
+        {"executed_file_id": "{agreement_file}"},
+        "agreements.manage",
+    ),
+    ("POST", "/api/v1/agreements/{agreement}/cancel", {"reason": "Wrong"}, "agreements.manage"),
 ]
 
 # Record routes answered only for a landlord of the property (agency roles get 404 too).
@@ -513,8 +557,13 @@ OWN_ROUTES = {
 
 
 # Routes that accept a second permission besides their own: the requester cancels their own
-# viewing with viewings.request (spec 2026-12-16 viewings, 6.2).
-ALSO_ACCEPTS = {("POST", "/api/v1/viewings/{viewing}/cancel"): "viewings.request"}
+# viewing with viewings.request (spec 2026-12-16 viewings, 6.2); a signer uploads their own
+# signed copy with agreements.sign (spec 2026-12-13 agreements, section 5).
+ALSO_ACCEPTS = {
+    ("POST", "/api/v1/viewings/{viewing}/cancel"): "viewings.request",
+    ("POST", "/api/v1/agreements/{agreement}/files/presign"): "agreements.sign",
+    ("POST", "/api/v1/agreements/{agreement}/files"): "agreements.sign",
+}
 
 
 def _accepted(method: str, path: str, permission: str) -> set[str]:
@@ -535,6 +584,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/listings", "listings.manage", "property_id"),
     ("/api/v1/applications", "applications.view", "property_id"),
     ("/api/v1/viewings", "viewings.view", "property_id"),
+    ("/api/v1/agreements", "agreements.view", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -587,6 +637,9 @@ AGENCY_SCOPED_EXEMPT = {
     # Counts for the active agency only (viewings.manage, which sees the whole agency anyway).
     # Tested in test_viewings_api.py.
     ("GET", "/api/v1/viewings/summary"),
+    # Counts for the active agency only (agreements.manage sees the whole agency anyway).
+    # Tested in test_agreements_api.py.
+    ("GET", "/api/v1/agreements/summary"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
@@ -778,6 +831,14 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "FROM viewings WHERE id = :id",
         "viewing",
     ),
+    (
+        "SELECT status, title, landlord_approved_at, cancel_reason FROM agreements WHERE id = :id",
+        "agreement",
+    ),
+    ("SELECT count(*) FROM agreement_files WHERE agreement_id = :id", "agreement"),
+    ("SELECT count(*) FROM agreement_events WHERE agreement_id = :id", "agreement"),
+    ("SELECT status, correction_reason FROM agreement_signers WHERE id = :id", "signer"),
+    ("SELECT count(*) FROM agreements WHERE tenancy_id = :id", "tenancy"),
 ]
 
 
@@ -990,6 +1051,7 @@ async def test_matrix_requests_work_in_the_callers_own_agency(
                     "properties.set_approval": "landlord",
                     "applications.apply": "applicant",
                     "viewings.request": "applicant",
+                    "agreements.approve": "landlord",
                 }[permission]
             )
             h = await _as_user(
@@ -1157,6 +1219,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/listings": "listing",
         "/api/v1/applications": "application",
         "/api/v1/viewings": "viewing",
+        "/api/v1/agreements": "agreement",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
@@ -1193,8 +1256,12 @@ async def test_resolvers_keep_people_to_their_own_records(
             f"/api/v1/tenancies/{world_a['tenancy']}",
             f"/api/v1/applications/{world_a['application']}",
             f"/api/v1/viewings/{world_a['viewing']}",
+            f"/api/v1/agreements/{world_a['agreement']}",
         ],
-        "tenant": [f"/api/v1/tenancies/{world_a['tenancy']}"],
+        "tenant": [
+            f"/api/v1/tenancies/{world_a['tenancy']}",
+            f"/api/v1/agreements/{world_a['agreement']}",
+        ],
         "applicant": [
             f"/api/v1/applications/{world_a['application']}",
             f"/api/v1/viewings/{world_a['viewing']}",
@@ -1206,8 +1273,9 @@ async def test_resolvers_keep_people_to_their_own_records(
             "/api/v1/tenancies",
             "/api/v1/applications",
             "/api/v1/viewings",
+            "/api/v1/agreements",
         ],
-        "tenant": ["/api/v1/tenancies"],
+        "tenant": ["/api/v1/tenancies", "/api/v1/agreements"],
         "applicant": ["/api/v1/applications", "/api/v1/viewings"],
     }
     for role, paths in own.items():
@@ -1307,8 +1375,20 @@ async def test_resolvers_refuse_writes_on_other_peoples_records(
     )
     assert _problem(r) == FORBIDDEN, r.text
 
-    # Tenant A holds no tenancy write permission, on B's tenancy or its own.
+    # Tenant A uploads only to its own signer record, never to B's agreement.
     h = await login("tenant", world_a)
+    presign = "/api/v1/agreements/{}/files/presign"
+    signed = {"kind": "signed", "signer_id": str(world_b["signer"])}
+    r = await client.post(presign.format(world_b["agreement"]), headers=h, json=signed)
+    assert _problem(r) == NOT_FOUND, r.text
+    r = await client.post(
+        presign.format(world_a["agreement"]),
+        headers=h,
+        json={"kind": "signed", "signer_id": str(world_a["signer"])},
+    )
+    assert r.status_code == 200, r.text  # its own signer record
+
+    # Tenant A holds no tenancy write permission, on B's tenancy or its own.
     refusals = 0
     for tenancy in (world_b["tenancy"], world_a["tenancy"]):
         for method, suffix, body in [
@@ -1334,6 +1414,7 @@ def _kind(path: str) -> str:
         "tenancies": "tenancy",
         "applications": "application",
         "viewings": "viewing",
+        "agreements": "agreement",
     }[path.split("/")[3]]
 
 
