@@ -79,6 +79,34 @@ test("confirming and cancelling", async () => {
   expect(cancelBody).toEqual({ reason: "applicant_cancelled" });
 });
 
+test.each([
+  ["confirm", "Confirm I can attend the viewing of Bright two-bed flat near the river", "This viewing is already finished or cancelled"],
+  ["cancel", "Cancel the viewing of Bright two-bed flat near the river", "This viewing is already finished or cancelled"],
+])("a refused %s refreshes the list so the buttons match", async (action, button, detail) => {
+  let loads = 0;
+  const cancelledNow = viewingListItem({ ...MINE[1], status: "cancelled", cancel_reason: "no_suitable_time", can_confirm: false, can_cancel: false });
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant"))),
+    http.get("*/api/v1/viewings", () => {
+      loads += 1;
+      return HttpResponse.json({ items: loads === 1 ? MINE : [MINE[0], cancelledNow, MINE[2]], next_cursor: null });
+    }),
+    http.post(`*/api/v1/viewings/:id/${action}`, () => HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail }, { status: 409 })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-viewings" });
+  const booked = await screen.findByRole("listitem", { name: "Bright two-bed flat near the river" });
+  await userEvent.click(within(booked).getByRole("button", { name: button }));
+  if (action === "cancel") {
+    const dialog = screen.getByRole("dialog", { name: "Cancel this viewing?" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel viewing" }));
+  }
+  expect(await screen.findByText(detail)).toBeInTheDocument();
+  const refreshed = await screen.findByRole("listitem", { name: "Bright two-bed flat near the river" });
+  await within(refreshed).findByText("Cancelled");
+  expect(within(refreshed).queryByRole("button")).toBeNull();
+  expect(loads).toBe(2);
+});
+
 test("no viewings yet", async () => {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant"))));
   renderWithProviders(<AppRoutes />, { route: "/my-viewings" });

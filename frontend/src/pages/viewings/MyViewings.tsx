@@ -53,14 +53,22 @@ function MyViewingsBody() {
     unwrap(await api.GET("/api/v1/viewings", { params: { query: { cursor: cursor ?? undefined, limit: 25 } } })),
   );
   const done = async (message: string) => {
-    await queryClient.invalidateQueries({ queryKey: ["viewings"] });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["viewings"] }),
+      queryClient.invalidateQueries({ queryKey: ["application"] }), // its Viewing row
+    ]);
     toast.show(message);
+  };
+  // A refusal (usually 409: the viewing changed meanwhile) reloads the list so the buttons match.
+  const refused = (fallback: string) => (e: Error) => {
+    toast.show(errorText(e, fallback), "error");
+    void queryClient.invalidateQueries({ queryKey: ["viewings"] });
   };
   const confirm = useMutation({
     mutationFn: async (id: string) =>
       unwrap(await api.POST("/api/v1/viewings/{viewing_id}/confirm", { params: { path: { viewing_id: id } } })),
     onSuccess: () => done("Viewing confirmed"),
-    onError: (e) => toast.show(errorText(e, "Could not confirm the viewing"), "error"),
+    onError: refused("Could not confirm the viewing"),
   });
   const cancel = useMutation({
     mutationFn: async (id: string) =>
@@ -71,7 +79,7 @@ function MyViewingsBody() {
         }),
       ),
     onSuccess: () => done("Viewing cancelled"),
-    onError: (e) => toast.show(errorText(e, "Could not cancel the viewing"), "error"),
+    onError: refused("Could not cancel the viewing"),
     onSettled: () => setToCancel(null),
   });
   return (
