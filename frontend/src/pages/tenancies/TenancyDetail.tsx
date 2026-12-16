@@ -5,6 +5,7 @@ import { formatDate, formatRent } from "@/lib/format";
 import { roleGroup } from "@/layout/nav";
 import { END_REASON_LABELS, JURISDICTION_LABELS, label } from "@/lib/labels";
 import { Badge, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { AgreementCard } from "../agreements/AgreementCard";
 import { Forbidden } from "../Forbidden";
 import { ActiveManagement } from "./ActiveManagement";
 import { DraftManagement } from "./DraftManagement";
@@ -45,6 +46,7 @@ function TenantsCard({ tenancy }: { tenancy: TenancyOut }) {
 }
 
 function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
+  const { can } = useAuth();
   const query = useTenancyQuery(tenancyId);
   if (query.isPending) return <Spinner />;
   if (query.isError) return <LoadError error={query.error} thing="tenancy" />;
@@ -71,6 +73,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
         </Card>
         <TenantsCard tenancy={t} />
       </div>
+      {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}
       {t.can_manage && t.status === "active" && <ActiveManagement key={`${t.id}-active`} tenancy={t} />}
     </div>

@@ -5,6 +5,7 @@ export type Schemas = components["schemas"];
 export type Role = "agency_admin" | "agency_staff" | "landlord" | "tenant" | "applicant" | "owner_landlord";
 
 const AGENCY_PERMS = [
+  "agreements.manage", "agreements.view",
   "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view",
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
   "viewings.manage", "viewings.view",
@@ -16,15 +17,16 @@ const OWNER_EXCLUDED = new Set(["staff.view", "staff.invite", "staff.remove", "p
 const PERMS: Record<Role, string[]> = {
   agency_admin: ADMIN_PERMS,
   // Overview contract (S-B1): agency_admin's grants minus the staff and approval keys, plus workspace.manage.
-  owner_landlord: [...ADMIN_PERMS.filter((p) => !OWNER_EXCLUDED.has(p)), "workspace.manage"].sort(),
+  owner_landlord: [...ADMIN_PERMS.filter((p) => !OWNER_EXCLUDED.has(p)), "agreements.sign", "workspace.manage"].sort(),
   agency_staff: AGENCY_PERMS,
   // listings.manage_own and properties.manage_own: migration 0012 (agency landlords only).
   landlord: [
+    "agreements.approve", "agreements.sign", "agreements.view",
     "applications.decide", "applications.view", "listings.manage_own", "profile.view", "properties.manage_own",
     "properties.set_approval", "properties.view", "tenancies.view", "viewings.view",
   ],
-  tenant: ["profile.view", "tenancies.view"],
-  applicant: ["applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view"],
+  tenant: ["agreements.sign", "agreements.view", "profile.view", "tenancies.view"],
+  applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view"],
 };
 
 export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
@@ -174,6 +176,8 @@ export function tenancyFixture(overrides: Partial<Schemas["TenancyOut"]> = {}): 
     landlord_names: ["James Anderson"],
     agency_name: "Prime Property Management",
     can_manage: true,
+    agreement_status: "completed",
+    cancelled_at: null,
     ...overrides,
   };
 }
@@ -189,6 +193,7 @@ export const TENANCY_LIST: Schemas["TenancyListItem"][] = [
     rent_pence: 185000,
     rent_frequency: "monthly",
     lead_tenant_name: "Sarah Williams",
+    agreement_status: "completed",
   },
 ];
 
@@ -424,6 +429,7 @@ export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Sc
     can_erase: true,
     erase_blockers: [],
     erase_confirm_with: "full_name",
+    erase_notice: null,
     ...overrides,
   };
 }
@@ -507,6 +513,99 @@ export function viewingFixture(overrides: Partial<Schemas["ViewingOut"]> = {}): 
     can_confirm: false,
     can_cancel: true,
     can_record_outcome: false,
+    ...overrides,
+  };
+}
+
+// ---- Agreements (sub-project 4) ----
+export function agreementFileFixture(overrides: Partial<Schemas["AgreementFileOut"]> = {}): Schemas["AgreementFileOut"] {
+  return {
+    id: "f-v1",
+    kind: "unsigned",
+    version_no: 1,
+    version_label: "v1",
+    display_filename: "AST 2027.pdf",
+    content_type: "application/pdf",
+    size_bytes: 250_000,
+    scan_status: "clean",
+    created_at: "2026-12-14T09:00:00Z",
+    uploaded_by_name: "Emma Carter",
+    signer_id: null,
+    on_behalf: false,
+    on_behalf_reason: null,
+    signed_against_file_id: null,
+    is_current: true,
+    purged: false,
+    can_download: true,
+    ...overrides,
+  };
+}
+
+export function agreementSignerFixture(overrides: Partial<Schemas["AgreementSignerOut"]> = {}): Schemas["AgreementSignerOut"] {
+  return {
+    id: "s-sarah",
+    party: "tenant",
+    name: "Sarah Williams",
+    has_account: true,
+    is_me: false,
+    status: "awaiting",
+    correction_reason: null,
+    current_file_id: null,
+    accepted_at: null,
+    can_upload: false,
+    can_accept: false,
+    can_request_correction: false,
+    ...overrides,
+  };
+}
+
+export function agreementFixture(overrides: Partial<Schemas["AgreementOut"]> = {}): Schemas["AgreementOut"] {
+  return {
+    id: "ag-1",
+    tenancy_id: "t-riverside",
+    property_id: "p-riverside",
+    property_address: "24 Riverside Apartments, London E14 2AB",
+    tenancy_status: "draft",
+    status: "awaiting_agency_upload",
+    title: null,
+    document_type: null,
+    jurisdiction: "england",
+    signing_deadline: null,
+    landlord_approval_required: false,
+    landlord_approved_at: null,
+    waiting_for_landlord: false,
+    released_at: null,
+    completed_at: null,
+    executed_file_id: null,
+    cancelled_at: null,
+    cancel_reason: null,
+    files_purged: false,
+    created_at: "2026-12-14T08:00:00Z",
+    signers: [],
+    files: [],
+    can_upload_unsigned: false,
+    can_approve: false,
+    can_release: false,
+    can_start_review: false,
+    can_complete: false,
+    can_cancel: false,
+    landlord_choices: [],
+    ...overrides,
+  };
+}
+
+export function agreementListItem(overrides: Partial<Schemas["AgreementListItem"]> = {}): Schemas["AgreementListItem"] {
+  return {
+    id: "ag-1",
+    tenancy_id: "t-riverside",
+    property_id: "p-riverside",
+    property_address: "24 Riverside Apartments, London E14 2AB",
+    status: "awaiting_agency_upload",
+    title: null,
+    signing_deadline: null,
+    waiting_for_landlord: false,
+    action_needed: false,
+    updated_at: "2026-12-14T09:00:00Z",
     ...overrides,
   };
 }

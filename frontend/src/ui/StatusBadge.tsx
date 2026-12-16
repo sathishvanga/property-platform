@@ -9,6 +9,7 @@ const STAFF: Record<string, [string, BadgeTone]> = {
   draft: ["Draft", "gray"],
   active: ["Active", "green"],
   ended: ["Ended", "gray"],
+  cancelled: ["Cancelled", "gray"],
   published: ["Published", "green"],
   closed: ["Closed", "gray"],
   submitted: ["Awaiting review", "amber"],

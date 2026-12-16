@@ -69,3 +69,12 @@ test("rejects on abort and timeout, and honours a lower-case content-type field"
   FakeXhr.last!.ontimeout?.();
   await expect(slow).rejects.toBeInstanceOf(UploadError);
 });
+
+test("leaves the content type out when the policy does not name it", async () => {
+  const done = s3Upload.post({ url: "https://bucket.test/", fields: { key: "incoming/a/b/u" } }, file, () => {}, { sendContentType: false });
+  const xhr = FakeXhr.last!;
+  expect([...xhr.body!.keys()]).toEqual(["key", "file"]);
+  xhr.status = 204;
+  xhr.onload?.();
+  await done;
+});

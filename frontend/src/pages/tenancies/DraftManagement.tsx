@@ -130,8 +130,11 @@ function TenantsEditCard({ tenancy, rows, setRows }: { tenancy: TenancyOut; rows
   );
 }
 
+export const AGREEMENT_FIRST = "The tenancy agreement must be completed before the tenancy can start.";
+
 function ActivateCard({ tenancy, dirty, onDiscard }: { tenancy: TenancyOut; dirty: boolean; onDiscard: () => void }) {
   const toast = useToast();
+  const agreementDone = tenancy.agreement_status === "completed";
   const refresh = useRefresh(tenancy);
   const [confirming, setConfirming] = useState(false);
   const activate = useMutation({
@@ -150,13 +153,14 @@ function ActivateCard({ tenancy, dirty, onDiscard }: { tenancy: TenancyOut; dirt
   return (
     <Card title="Start the tenancy">
       <p className="text-sm text-body">Activate when the tenancy is agreed. Activating uses the saved terms and tenants.</p>
+      {!agreementDone && <p className="mt-2 text-sm font-semibold text-navy">{AGREEMENT_FIRST}</p>}
       {dirty && (
         <p className="mt-2 text-sm font-semibold text-red-700">
           Save or discard your changes first.{" "}
           <button type="button" className="underline" onClick={onDiscard}>Discard changes</button>
         </p>
       )}
-      <Button className="mt-3 w-full md:w-auto" disabled={dirty} onClick={() => setConfirming(true)}>Activate tenancy</Button>
+      <Button className="mt-3 w-full md:w-auto" disabled={dirty || !agreementDone} onClick={() => setConfirming(true)}>Activate tenancy</Button>
       <Dialog
         open={confirming}
         title="Activate this tenancy?"
@@ -186,6 +190,8 @@ function ActivateCard({ tenancy, dirty, onDiscard }: { tenancy: TenancyOut; dirt
 }
 
 function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
+  // An agreement with any upload makes the draft cancelled (kept for the record), not deleted.
+  const keeps = tenancy.agreement_status !== null && tenancy.agreement_status !== "awaiting_agency_upload";
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -194,7 +200,7 @@ function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
     mutationFn: async () =>
       unwrap(await api.DELETE("/api/v1/tenancies/{tenancy_id}", { params: { path: { tenancy_id: tenancy.id } } })),
     onSuccess: async () => {
-      toast.show("Draft tenancy deleted");
+      toast.show(keeps ? "Draft tenancy cancelled" : "Draft tenancy deleted");
       navigate(`/properties/${tenancy.property_id}`);
       queryClient.removeQueries({ queryKey: ["tenancy", tenancy.id] });
       void queryClient.invalidateQueries({ queryKey: ["tenancies"] });
@@ -206,21 +212,29 @@ function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
     setConfirming(false);
   };
   return (
-    <Card title="Delete the draft">
-      <p className="text-sm text-body">Not going ahead? Deleting a draft removes it completely. This can't be undone.</p>
-      <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setConfirming(true)}>Delete draft</Button>
+    <Card title={keeps ? "Cancel the draft" : "Delete the draft"}>
+      <p className="text-sm text-body">
+        {keeps
+          ? "Not going ahead? The agreement has uploads, so the draft is cancelled and kept for the record. This can't be undone."
+          : "Not going ahead? Deleting a draft removes it completely. This can't be undone."}
+      </p>
+      <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setConfirming(true)}>{keeps ? "Cancel draft" : "Delete draft"}</Button>
       <Dialog
         open={confirming}
-        title="Delete this draft tenancy?"
+        title={keeps ? "Cancel this draft tenancy?" : "Delete this draft tenancy?"}
         onClose={close}
         actions={
           <>
             <Button variant="secondary" onClick={close}>Cancel</Button>
-            <Button variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>Delete draft</Button>
+            <Button variant="destructive" loading={remove.isPending} onClick={() => remove.mutate()}>{keeps ? "Cancel draft" : "Delete draft"}</Button>
           </>
         }
       >
-        <p>The draft and its tenant list are removed. Nothing has been shared with the tenants.</p>
+        <p>
+          {keeps
+            ? "The draft and its agreement are cancelled. Every file stays in the history."
+            : "The draft and its tenant list are removed. Nothing has been shared with the tenants."}
+        </p>
         {remove.error != null && (
           <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 font-medium text-red-700">
             {errorText(remove.error, "Could not delete the draft tenancy")}

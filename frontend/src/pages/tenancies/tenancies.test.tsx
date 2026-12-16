@@ -40,7 +40,9 @@ test("creates a draft tenancy with an existing tenant and an invited joint tenan
       return HttpResponse.json(tenancyFixture({ id: "t-new", status: "draft", property_id: "p-alder" }), { status: 201 });
     }),
   );
-  tenancyReturns(tenancyFixture({ id: "t-new", status: "draft", property_id: "p-alder", property_address: "15 Alder Court, London E14 9XY" }));
+  tenancyReturns(
+    tenancyFixture({ id: "t-new", status: "draft", property_id: "p-alder", property_address: "15 Alder Court, London E14 9XY", agreement_status: null }),
+  );
   renderWithProviders(<AppRoutes />, { route: "/tenancies/new?property=p-alder" });
   expect(await screen.findByRole("heading", { level: 1, name: "New tenancy" })).toBeInTheDocument();
   expect(await screen.findByText("15 Alder Court, London E14 9XY")).toBeInTheDocument();
@@ -300,7 +302,7 @@ test("delete draft is hidden for active tenancies and for people who cannot mana
 
 test("cancelling the delete confirmation sends nothing", async () => {
   signIn("agency_admin");
-  tenancyReturns(tenancyFixture({ status: "draft" }));
+  tenancyReturns(tenancyFixture({ status: "draft" , agreement_status: "awaiting_agency_upload"}));
   let calls = 0;
   server.use(
     http.delete("*/api/v1/tenancies/t-riverside", () => {
@@ -319,7 +321,7 @@ test("cancelling the delete confirmation sends nothing", async () => {
 
 test("deleting a draft returns to the property", async () => {
   signIn("agency_admin");
-  tenancyReturns(tenancyFixture({ status: "draft", property_id: "p-alder" }));
+  tenancyReturns(tenancyFixture({ status: "draft", property_id: "p-alder" , agreement_status: "awaiting_agency_upload"}));
   let calls = 0;
   server.use(
     http.delete("*/api/v1/tenancies/t-riverside", () => {
@@ -338,7 +340,7 @@ test("deleting a draft returns to the property", async () => {
 
 test("a refused delete shows the server's reason", async () => {
   signIn("agency_admin");
-  tenancyReturns(tenancyFixture({ status: "draft" }));
+  tenancyReturns(tenancyFixture({ status: "draft" , agreement_status: "awaiting_agency_upload"}));
   server.use(
     http.delete("*/api/v1/tenancies/t-riverside", () =>
       HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "Only a draft tenancy can be deleted" }, { status: 409 }),

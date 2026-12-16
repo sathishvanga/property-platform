@@ -6,7 +6,8 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useCursorList } from "@/lib/useCursorList";
 import { errorText } from "@/api/errors";
 import { formatDate, formatRent } from "@/lib/format";
-import { Button, Card, StatusBadge } from "@/ui";
+import { Badge, Button, Card, StatusBadge } from "@/ui";
+import { agreementStatus } from "../agreements/labels";
 import { termText } from "./queries";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
@@ -35,13 +36,18 @@ export function TenanciesCard({ property }: { property: PropertyOut }) {
                   <span className="block truncate text-sm font-semibold text-navy">{t.lead_tenant_name ?? "No lead tenant yet"}</span>
                   <span className="block text-xs text-body">{termText(t, formatDate)}</span>
                   <span className="block text-xs text-body">{formatRent(t.rent_pence, t.rent_frequency)}</span>
+                  {t.status === "draft" && t.agreement_status && (
+                    <span className="mt-1 block">
+                      <Badge tone={agreementStatus(t.agreement_status, "staff")[1]}>Agreement: {agreementStatus(t.agreement_status, "staff")[0]}</Badge>
+                    </span>
+                  )}
                 </span>
                 <StatusBadge status={t.status} />
               </>
             );
             return (
               <li key={t.id}>
-                {canManage ? (
+                {canManage || can("agreements.approve") ? (
                   <Link to={`/tenancies/${t.id}`} className="flex items-center gap-3 py-2.5 hover:bg-surface">{body}</Link>
                 ) : (
                   <div className="flex items-center gap-3 py-2.5">{body}</div>
