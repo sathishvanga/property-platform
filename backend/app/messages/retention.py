@@ -17,12 +17,13 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, delete, func, or_, select, text, update
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.access.service import audit
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore
+from app.core.maintenance import each_agency, raise_if_failed
 from app.messages.models import Conversation, Message, MessageAttachment
 from app.notifications.models import Notification, NotificationLog
 from app.tenancies.models import Tenancy
@@ -256,27 +257,28 @@ async def purge_messages(
     notification_days: int,
     now: datetime | None = None,
 ) -> MessagePurge:
-    """One transaction per agency; returns the totals."""
+    """One transaction per agency; returns the totals. Raises `PurgeIncomplete` (after the
+    other agencies ran) if any agency failed."""
     moment = now or datetime.now(UTC)
-    async with AsyncSession(engine) as db:
-        async with db.begin():
-            agencies = list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
+
+    async def work(db: AsyncSession, agency_id: UUID) -> MessagePurge:
+        return await purge_agency_messages(
+            db,
+            store,
+            agency_id,
+            now=moment,
+            years=years,
+            cancelled_days=cancelled_days,
+            notification_days=notification_days,
+        )
+
+    done, failed = await each_agency(engine, "messages", work)
     total = MessagePurge()
-    for agency_id in agencies:
-        async with AsyncSession(engine) as db:
-            async with db.begin():
-                result = await purge_agency_messages(
-                    db,
-                    store,
-                    agency_id,
-                    now=moment,
-                    years=years,
-                    cancelled_days=cancelled_days,
-                    notification_days=notification_days,
-                )
+    for agency_id, result in done:
         total.add(result)
         if result.conversations:
             log.info(
                 "retention purged %d conversations for agency %s", result.conversations, agency_id
             )
+    raise_if_failed("messages", total, failed)
     return total

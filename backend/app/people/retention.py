@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.access.service import audit
 from app.applications.models import Application
 from app.core.db import set_db_scope
+from app.core.maintenance import each_agency, raise_if_failed
 from app.people.erasure import blank_application_personal_data, blank_viewing_personal_data
 from app.viewings.models import ENDED_VIEWING_STATUSES, Viewing
 
@@ -136,43 +137,39 @@ async def purge_agency_viewings(
     return len(expired)
 
 
-async def _agencies(engine: AsyncEngine) -> list[UUID]:
-    async with AsyncSession(engine) as db:
-        async with db.begin():
-            return list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
-
-
 async def purge_viewings(
     engine: AsyncEngine, *, retention_days: int, now: datetime | None = None
 ) -> int:
-    """One transaction per agency; returns the number of viewings purged."""
+    """One transaction per agency; returns the number of viewings purged. Raises
+    `PurgeIncomplete` (after the other agencies ran) if any agency failed."""
     moment = now or datetime.now(UTC)
-    total = 0
-    for agency_id in await _agencies(engine):
-        async with AsyncSession(engine) as db:
-            async with db.begin():
-                purged = await purge_agency_viewings(
-                    db, agency_id, retention_days=retention_days, now=moment
-                )
-        total += purged
+
+    async def work(db: AsyncSession, agency_id: UUID) -> int:
+        return await purge_agency_viewings(db, agency_id, retention_days=retention_days, now=moment)
+
+    done, failed = await each_agency(engine, "viewings", work)
+    for agency_id, purged in done:
         if purged:
             log.info("retention purged %d viewings for agency %s", purged, agency_id)
+    total = sum(purged for _, purged in done)
+    raise_if_failed("viewings", total, failed)
     return total
 
 
 async def purge_applications(
     engine: AsyncEngine, *, retention_days: int, now: datetime | None = None
 ) -> int:
-    """One transaction per agency; returns the number of applications purged."""
+    """One transaction per agency; returns the number of applications purged. Raises
+    `PurgeIncomplete` (after the other agencies ran) if any agency failed."""
     moment = now or datetime.now(UTC)
-    total = 0
-    for agency_id in await _agencies(engine):
-        async with AsyncSession(engine) as db:
-            async with db.begin():
-                purged = await purge_agency(
-                    db, agency_id, retention_days=retention_days, now=moment
-                )
-        total += purged
+
+    async def work(db: AsyncSession, agency_id: UUID) -> int:
+        return await purge_agency(db, agency_id, retention_days=retention_days, now=moment)
+
+    done, failed = await each_agency(engine, "applications", work)
+    for agency_id, purged in done:
         if purged:
             log.info("retention purged %d applications for agency %s", purged, agency_id)
+    total = sum(purged for _, purged in done)
+    raise_if_failed("applications", total, failed)
     return total

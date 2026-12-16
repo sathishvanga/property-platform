@@ -13,13 +13,14 @@ import logging
 from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
-from sqlalchemy import and_, case, func, or_, select, text, update
+from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.access.service import audit
 from app.agreements.models import Agreement, AgreementEvent, AgreementFile, AgreementSigner
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore
+from app.core.maintenance import each_agency, raise_if_failed
 from app.tenancies.models import Tenancy
 
 log = logging.getLogger(__name__)
@@ -177,19 +178,19 @@ async def purge_agreements(
     cancelled_days: int,
     now: datetime | None = None,
 ) -> int:
-    """One transaction per agency; returns the number of agreements purged."""
+    """One transaction per agency; returns the number of agreements purged. Raises
+    `PurgeIncomplete` (after the other agencies ran) if any agency failed."""
     moment = now or datetime.now(UTC)
-    async with AsyncSession(engine) as db:
-        async with db.begin():
-            agencies = list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
-    total = 0
-    for agency_id in agencies:
-        async with AsyncSession(engine) as db:
-            async with db.begin():
-                purged = await purge_agency_agreements(
-                    db, store, agency_id, now=moment, years=years, cancelled_days=cancelled_days
-                )
-        total += purged
+
+    async def work(db: AsyncSession, agency_id: UUID) -> int:
+        return await purge_agency_agreements(
+            db, store, agency_id, now=moment, years=years, cancelled_days=cancelled_days
+        )
+
+    done, failed = await each_agency(engine, "agreements", work)
+    for agency_id, purged in done:
         if purged:
             log.info("retention purged %d agreements for agency %s", purged, agency_id)
+    total = sum(purged for _, purged in done)
+    raise_if_failed("agreements", total, failed)
     return total

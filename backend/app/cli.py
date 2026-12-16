@@ -1,10 +1,13 @@
 import argparse
 import asyncio
 import json
+import logging
 import os
 import sys
 import uuid
+from collections.abc import Awaitable
 from pathlib import Path
+from typing import TypeVar, cast
 from uuid import UUID
 
 from sqlalchemy import text
@@ -19,6 +22,7 @@ from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore, S3DocumentStore
+from app.core.maintenance import PurgeIncomplete
 from app.marketplace.operators import (
     OperatorRefused,
     grant_operator,
@@ -26,11 +30,14 @@ from app.marketplace.operators import (
     revoke_operator,
 )
 from app.marketplace.postcodes import PostcodeFileError, import_postcodes
-from app.marketplace.reports import purge_reports
+from app.marketplace.reports import ReportPurge, purge_reports
 from app.marketplace.sync import rebuild_marketplace
-from app.messages.retention import purge_messages
+from app.messages.retention import MessagePurge, purge_messages
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications, purge_viewings
+
+log = logging.getLogger(__name__)
+T = TypeVar("T")
 
 
 class SeedRefused(Exception):
@@ -121,6 +128,82 @@ APP_USER_COMMANDS = frozenset(
 )
 
 
+class PurgeFailed(Exception):
+    """Some purge families or agencies failed; the others ran and their counters were printed."""
+
+
+async def _family(job: str, empty: T, failed: list[str], run: Awaitable[T]) -> T:
+    """Run one purge family; a failure is recorded and the next family still runs."""
+    try:
+        return await run
+    except PurgeIncomplete as exc:
+        failed.append(job)
+        return cast(T, exc.partial)
+    except Exception as exc:  # noqa: BLE001 - one family must not stop the others
+        failed.append(job)
+        log.error(
+            "retention purge failed",
+            extra={"fields": {"job": job, "error_type": type(exc).__name__}},
+        )
+        return empty
+
+
+async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentStore | None) -> None:
+    failed: list[str] = []
+    days = settings.application_retention_days
+    # A hung purge must exit non-zero: the scheduler only alarms on stopped tasks.
+    async with asyncio.timeout(settings.purge_timeout_seconds):
+        purged = await _family(
+            "applications", 0, failed, purge_applications(engine, retention_days=days)
+        )
+        viewings = await _family("viewings", 0, failed, purge_viewings(engine, retention_days=days))
+        reports = await _family("reports", ReportPurge(0, 0), failed, purge_reports(engine))
+        agreements = 0
+        store: DocumentStore | None = None
+        if settings.documents_bucket:
+            store = documents or S3DocumentStore(settings)
+            agreements = await _family(
+                "agreements",
+                0,
+                failed,
+                purge_agreements(
+                    engine,
+                    store,
+                    years=settings.agreement_retention_years,
+                    cancelled_days=settings.cancelled_agreement_retention_days,
+                ),
+            )
+        messages = await _family(
+            "messages",
+            MessagePurge(),
+            failed,
+            purge_messages(
+                engine,
+                store,
+                years=settings.message_retention_years,
+                cancelled_days=settings.cancelled_agreement_retention_days,
+                notification_days=settings.notification_retention_days,
+            ),
+        )
+    print(
+        json.dumps(
+            {
+                "purged": purged,
+                "viewings_purged": viewings,
+                "agreements_purged": agreements,
+                "conversations_purged": messages.conversations,
+                "unsent_attachments_purged": messages.unsent_attachments,
+                "notifications_deleted": messages.notifications,
+                "deliveries_deleted": messages.deliveries,
+                "report_ip_hashes_cleared": reports.ip_hashes_cleared,
+                "reports_deleted": reports.reports_deleted,
+            }
+        )
+    )
+    if failed:
+        raise PurgeFailed(f"purge incomplete: {', '.join(failed)} (see the error log)")
+
+
 async def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -156,47 +239,7 @@ async def _run(
                 )
             print(json.dumps({"user_id": str(args.user_id), "disabled": True}))
         elif args.command == "purge-applications":
-            # A hung purge must exit non-zero: the scheduler only alarms on stopped tasks.
-            async with asyncio.timeout(settings.purge_timeout_seconds):
-                purged = await purge_applications(
-                    engine, retention_days=settings.application_retention_days
-                )
-                viewings = await purge_viewings(
-                    engine, retention_days=settings.application_retention_days
-                )
-                reports = await purge_reports(engine)
-                agreements = 0
-                store: DocumentStore | None = None
-                if settings.documents_bucket:
-                    store = documents or S3DocumentStore(settings)
-                    agreements = await purge_agreements(
-                        engine,
-                        store,
-                        years=settings.agreement_retention_years,
-                        cancelled_days=settings.cancelled_agreement_retention_days,
-                    )
-                messages = await purge_messages(
-                    engine,
-                    store,
-                    years=settings.message_retention_years,
-                    cancelled_days=settings.cancelled_agreement_retention_days,
-                    notification_days=settings.notification_retention_days,
-                )
-            print(
-                json.dumps(
-                    {
-                        "purged": purged,
-                        "viewings_purged": viewings,
-                        "agreements_purged": agreements,
-                        "conversations_purged": messages.conversations,
-                        "unsent_attachments_purged": messages.unsent_attachments,
-                        "notifications_deleted": messages.notifications,
-                        "deliveries_deleted": messages.deliveries,
-                        "report_ip_hashes_cleared": reports.ip_hashes_cleared,
-                        "reports_deleted": reports.reports_deleted,
-                    }
-                )
-            )
+            await _purge(settings, engine, documents)
         elif args.command == "rebuild-marketplace":
             print(json.dumps((await rebuild_marketplace(engine)).as_dict()))
         elif args.command == "import-postcodes":
@@ -250,6 +293,7 @@ def main() -> None:
         PostcodeFileError,
         OperatorRefused,
         FileNotFoundError,
+        PurgeFailed,
     ) as exc:
         print(f"error: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
