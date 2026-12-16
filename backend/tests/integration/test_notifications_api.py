@@ -22,7 +22,7 @@ from tests.factories import (
     set_user_erased,
 )
 from tests.fakes import FakeDocumentStore, FakeEmailSender, FakeIdentityProvider
-from tests.integration.test_agreements_api import _upload, _world
+from tests.integration.test_agreements_api import _released, _upload, _world
 from tests.oidc_fakes import FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -360,3 +360,22 @@ async def test_crafted_cursors_on_the_notification_routes_are_400(
     for url in ("/api/v1/notifications", "/api/v1/me/notification-deliveries"):
         r = await client.get(url, headers=caller["headers"], params={"cursor": cursor})
         assert (r.status_code, r.json()["detail"]) == (400, "invalid cursor"), url
+
+
+async def test_a_tenant_recipient_sees_the_full_agreement_title_and_link(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    """Agreement titles are composed without a resolver: a tenant on the tenancy (no landlord
+    link, no manage permission) still sees the address and the agreements link."""
+    w = await _world(issuer, idp, migrator_engine)
+    await _released(client, documents, w)
+    listed = (await client.get("/api/v1/notifications", headers=w["tenant_h"][0])).json()
+    address = await _address(migrator_engine, w["agency"], w["property"])
+    released = [n for n in listed["items"] if n["type"] == "agreement.released"]
+    assert [(n["title"], n["link"], n["target_id"]) for n in released] == [
+        (f"Your agreement for {address} is ready to sign", "/agreements", str(w["agreement"]))
+    ]
