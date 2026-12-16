@@ -16,6 +16,9 @@ services:
       PP_S3_ENDPOINT_URL: !reset null
       PP_MEDIA_BUCKET: !reset null
       PP_MEDIA_PUBLIC_BASE_URL: !reset null
+      PP_DOCUMENTS_BUCKET: !reset null
+      # The dev documents bucket is scanned by GuardDuty: read its result tag.
+      PP_DOCUMENT_SCANNER: guardduty
       # Temporary credentials from your shell:
       #   eval "$(aws configure export-credentials --profile pp-personal --format env)"; export AWS_REGION=eu-west-2
       AWS_ACCESS_KEY_ID:

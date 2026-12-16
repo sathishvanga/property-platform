@@ -15,7 +15,12 @@ from testcontainers.redis import RedisContainer
 
 from app.core.config import Settings
 from app.main import create_app
-from tests.fakes import FakeIdentityProvider, FakeMediaStore
+from tests.fakes import (
+    FakeDocumentStore,
+    FakeEmailSender,
+    FakeIdentityProvider,
+    FakeMediaStore,
+)
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 # Tests must not read a developer's git-ignored backend/.env (it holds real local or dev values).
@@ -85,6 +90,8 @@ def settings(migrated_db: dict[str, str], redis_url: str) -> Settings:
         rate_limit_reports_per_hour=10_000,
         media_bucket="test-media",
         media_public_base_url="https://media.test/media",
+        documents_bucket="test-documents",
+        document_scanner="fake",
     )
 
 
@@ -109,10 +116,32 @@ def media() -> FakeMediaStore:
 
 
 @pytest.fixture
+def documents() -> FakeDocumentStore:
+    return FakeDocumentStore()
+
+
+@pytest.fixture
+def outbox() -> FakeEmailSender:
+    return FakeEmailSender()
+
+
+@pytest.fixture
 def app(
-    settings: Settings, idp: FakeIdentityProvider, cognito: FakeCognito, media: FakeMediaStore
+    settings: Settings,
+    idp: FakeIdentityProvider,
+    cognito: FakeCognito,
+    media: FakeMediaStore,
+    documents: FakeDocumentStore,
+    outbox: FakeEmailSender,
 ) -> FastAPI:
-    return create_app(settings, idp=idp, http_transport=cognito.transport(), media=media)
+    return create_app(
+        settings,
+        idp=idp,
+        http_transport=cognito.transport(),
+        media=media,
+        documents=documents,
+        email=outbox,
+    )
 
 
 @pytest.fixture

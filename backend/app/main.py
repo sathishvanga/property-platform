@@ -18,12 +18,15 @@ from app.auth.router import router as auth_router
 from app.auth.sessions import SessionStore
 from app.core.config import Settings, get_settings
 from app.core.db import build_engine, build_sessionmaker
+from app.core.documents import DocumentStore, S3DocumentStore
+from app.core.email import EmailSender, build_email_sender
 from app.core.errors import register_error_handlers
 from app.core.health import health_router
 from app.core.logging import configure_logging
 from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
+from app.core.scanning import build_scanner
 from app.listings.public_router import router as public_listings_router
 from app.listings.resolver import ListingResolver
 from app.listings.router import router as listings_router
@@ -58,6 +61,8 @@ def create_app(
     idp: IdentityProvider | None = None,
     http_transport: httpx.AsyncBaseTransport | None = None,
     media: MediaStore | None = None,
+    documents: DocumentStore | None = None,
+    email: EmailSender | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
@@ -82,6 +87,15 @@ def create_app(
             if settings.env == "local" and settings.s3_endpoint_url and settings.media_bucket:
                 await store.ensure_bucket()
             app.state.media = store
+        if documents is not None:
+            app.state.documents = documents
+        else:
+            doc_store = S3DocumentStore(settings)
+            if settings.env == "local" and settings.s3_endpoint_url and settings.documents_bucket:
+                await doc_store.ensure_bucket()
+            app.state.documents = doc_store
+        app.state.scanner = build_scanner(settings.document_scanner)
+        app.state.email = email or build_email_sender(settings)
         try:
             yield
         finally:

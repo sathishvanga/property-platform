@@ -3,7 +3,8 @@ import uuid
 from botocore.exceptions import ClientError
 
 from app.auth.idp import CreatedUser
-from app.core.media import MediaNotFound, PresignedPost
+from app.core.email import Email
+from app.core.media import MediaNotFound, MediaTooLarge, PresignedPost
 
 
 class FakeIdentityProvider:
@@ -77,3 +78,65 @@ class FakeMediaStore:
 
     def keys(self, prefix: str = "") -> set[str]:
         return {k for k in self.objects if k.startswith(prefix)}
+
+
+class FakeDocumentStore:
+    """In-memory DocumentStore: objects and their tags by key; deletes are recorded."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+        self.object_tags: dict[str, dict[str, str]] = {}
+        self.posts: list[tuple[str, int, int]] = []
+        self.gets: list[tuple[str, str, str, int]] = []
+        self.deleted: list[str] = []
+        self.delete_failures = 0  # the next N deletes raise
+
+    def presign_post(self, key: str, *, max_bytes: int, expires: int = 300) -> PresignedPost:
+        self.posts.append((key, max_bytes, expires))
+        return PresignedPost(url="https://documents.test/upload", fields={"key": key})
+
+    def presign_get(self, key: str, *, filename: str, content_type: str, expires: int = 300) -> str:
+        self.gets.append((key, filename, content_type, expires))
+        return f"https://documents.test/get/{key}?expires={expires}"
+
+    async def get(self, key: str, *, max_bytes: int) -> bytes:
+        if key not in self.objects:
+            raise MediaNotFound(key)
+        if len(self.objects[key]) > max_bytes:
+            raise MediaTooLarge(key)
+        return self.objects[key]
+
+    async def copy(self, src: str, dst: str) -> None:
+        if src not in self.objects:
+            raise MediaNotFound(src)
+        self.objects[dst] = self.objects[src]
+
+    async def tags(self, key: str) -> dict[str, str]:
+        return dict(self.object_tags.get(key, {}))
+
+    async def delete(self, key: str) -> None:
+        if self.delete_failures > 0:
+            self.delete_failures -= 1
+            raise ClientError(
+                {"Error": {"Code": "InternalError", "Message": "fake"}}, "DeleteObject"
+            )
+        self.deleted.append(key)
+        self.objects.pop(key, None)
+
+
+class FakeEmailSender:
+    """Records every message; `fail_next` makes the next N sends raise."""
+
+    def __init__(self) -> None:
+        self.sent: list[Email] = []
+        self.fail_next = 0
+
+    async def send(self, email: Email) -> str | None:
+        if self.fail_next > 0:
+            self.fail_next -= 1
+            raise ClientError({"Error": {"Code": "Throttling", "Message": "fake"}}, "SendEmail")
+        self.sent.append(email)
+        return f"msg-{len(self.sent)}"
+
+    def of_type(self, type_: str) -> list[Email]:
+        return [e for e in self.sent if e.type == type_]

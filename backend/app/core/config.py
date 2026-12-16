@@ -1,6 +1,6 @@
 import json
 from functools import lru_cache
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import quote
 
 from pydantic import Field, model_validator
@@ -59,6 +59,20 @@ class Settings(BaseSettings):
     # Successful viewing requests per user per hour (spec 5.3), counted like apply_rate_per_hour.
     viewing_request_rate_per_hour: int = Field(5, ge=1)
 
+    # Agreement documents (spec 4, section 7): a private bucket, never behind CloudFront. The
+    # scanner reads GuardDuty's result tag; "fake" (local and tests only) marks every file clean
+    # except one holding the EICAR test string.
+    documents_bucket: str = ""
+    document_scanner: Literal["guardduty", "fake"] = "guardduty"
+    # Retention (spec 4, section 8): completed agreements are kept this many years after the
+    # tenancy ends, cancelled ones this many days after cancellation.
+    agreement_retention_years: int = Field(6, ge=1, le=50)
+    cancelled_agreement_retention_days: int = Field(180, ge=1, le=3650)
+    # Transactional email: "log" writes the type and recipient id to the log (local and dev
+    # without email), "ses" sends through Amazon SES from `email_from`.
+    email_sender: Literal["log", "ses"] = "log"
+    email_from: str = ""
+
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
     log_level: str = "INFO"
@@ -105,6 +119,14 @@ class Settings(BaseSettings):
         if self.env != "local" and self.s3_endpoint_url:
             raise ValueError("s3_endpoint_url is only allowed when env=local")
         self.media_public_base_url = self.media_public_base_url.rstrip("/")
+        return self
+
+    @model_validator(mode="after")
+    def _real_scanner_and_email_outside_local(self) -> Self:
+        if self.env != "local" and self.document_scanner == "fake":
+            raise ValueError("document_scanner=fake is only allowed when env=local")
+        if self.email_sender == "ses" and "@" not in self.email_from:
+            raise ValueError("email_from must be set when email_sender=ses")
         return self
 
     @property
