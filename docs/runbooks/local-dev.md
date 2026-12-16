@@ -125,6 +125,42 @@ reporters' IP hashes after 30 days, deletes resolved reports 12 months after res
 internal note of viewings that ended more than `PP_APPLICATION_RETENTION_DAYS` days ago; its output has
 `viewings_purged`).
 
+## Trying agreements locally
+
+The agency uploads the agreement it chose for a draft tenancy; the tenant downloads it, signs it and uploads the signed
+copy; the agency reviews and completes it, and only then can the tenancy be activated. This is the live check for
+sub-project 4; agents do not run it. Locally, documents go to the moto bucket `pp-local-documents`, the fake scanner
+marks every file clean straight away (a file containing the EICAR test string is marked infected), and emails are only
+written to the API log as `email not sent (log sender)` with their type.
+
+1. As the agency admin, open a property whose **Approval** is "Landlord decides applications" and that has a landlord
+   with an account. Create a draft tenancy with one tenant who has an account (an applicant who applied for a listing
+   of this agency, for example) and save it. The tenancy page shows the **Agreement** card: "Awaiting agency upload".
+2. Choose **Upload agreement**, pick a PDF or DOCX of 20 MB or less, fill in the title, keep the jurisdiction, tick
+   "I confirm we are responsible for choosing a suitable agreement for this tenancy" and choose **Upload**. The card
+   shows "Waiting for landlord approval"; the API log shows an `agreement.approval_needed` email for the landlord.
+3. Sign in as the landlord (switch membership from Profile if needed), open the tenancy from the property page,
+   download the agreement and choose **Approve agreement**.
+4. As the admin, choose **Send for signature**, optionally tick the landlord as a signer, and send. The tenant's
+   `agreement.released` email appears in the API log.
+5. As the tenant (the applicant membership), open **Agreement** in the menu: "Ready to sign". Download it, then choose
+   **Upload signed copy** with a PDF, JPEG or PNG. The section says the copy was received and will be checked.
+6. As the admin, choose **Start review**, then **Accept** the tenant's copy (try **Ask for a correction** first if you
+   like: the tenant sees the reason and uploads again; both uploads stay in **Versions and copies**). When every
+   signer is accepted, choose **Mark completed** and pick the executed copy.
+7. **Activate tenancy** is now enabled. Activate it: the tenant gets the tenant role and **My tenancy** shows **Your
+   agreement** with the final signed copy.
+8. Optional: on another draft, upload a file whose content includes the EICAR test string
+   `X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`: the file shows "This file could not be
+   accepted" and cannot be downloaded or released. Then choose **Delete draft** on a draft whose agreement has an
+   upload: it reads **Cancel draft** and the draft is kept as "Cancelled".
+
+The Home **Action needed** card is fed by `GET /agreements?action_needed=true`, which lists only the agreements waiting
+on the signed-in person.
+
+The browser uploads straight to moto, so the `127.0.0.1 moto` line in `/etc/hosts` (as for photos) is needed. Running
+the retention purge by hand also purges agreement files that are past their retention (output `agreements_purged`).
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it

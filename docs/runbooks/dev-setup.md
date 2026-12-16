@@ -398,7 +398,7 @@ here needs a manual deploy.
 |---|---|
 | `PpData-dev` | Media bucket for listing photos (output `MediaBucketName`): private, all public access blocked, SSE-S3, TLS only, no versioning. `uploads/` objects expire after a day. CORS allows `POST` from `https://dev.<domain>` and, in dev, the local app origin (`http://localhost:5173`) only. Its bucket policy lets CloudFront read `public/*` and nothing else |
 | `PpWeb-dev` | `/media/*` CloudFront behaviour reading the media bucket's `public/` prefix through origin access control (1-hour cache). The content security policy also allows the media bucket's own address, for photo uploads and staff previews |
-| `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (the only group besides the API and migration ones allowed into Postgres; outbound is open because the task needs AWS APIs) |
+| `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs `python -m app.cli purge-applications` every day at 03:00 UK time (on the jobs task definition since sub-project 4, section 14), in security group `JobsSg` (the only group besides the API and migration ones allowed into Postgres; outbound is open because the task needs AWS APIs) |
 | `PpMonitoring-dev` | Alarm `pp-dev-purge-schedule-dropped` and EventBridge rule `pp-dev-purge-task-failed` (emails the alarm topic) |
 | `PpAuth-dev` | Cognito self sign-up, with an emailed verification code. In dev it also has the app client `LocalClient` (callback `http://localhost:5173/api/v1/auth/callback`, output `LocalClientId`) for the laptop app |
 
@@ -465,20 +465,23 @@ pipeline. There is no separate local pool stack. Steps are in
 
 ### 10.3 Running a job by hand (purge now, or retry an erasure)
 
-Both commands run on the API task definition in the jobs security group. `purge-applications` is safe to repeat: it only
-erases applications that were rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` days ago.
+Both commands run in the jobs security group. `purge-applications` runs on the **jobs** task definition (output
+`JobsTaskFamily`, container `jobs`), whose role is the only one allowed to delete agreement documents;
+`retry-erasure-disable` runs on the **API** task definition (output `ApiTaskFamily`, container `api`), whose role may
+disable Cognito users. `purge-applications` is safe to repeat: it only erases applications that were rejected or
+withdrawn more than `PP_APPLICATION_RETENTION_DAYS` days ago, and agreement files past their retention (section 14).
 `retry-erasure-disable <user_id>` is the follow-up when an erasure could not disable the person's Cognito user (an audit
 row `person.erase.idp_disable` with outcome `denied` records it, and the API logs an error).
 
 ```bash
 out() { aws cloudformation describe-stacks --stack-name PpApp-dev \
   --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-CLUSTER="$(out ClusterName)"; FAMILY="$(out ApiTaskFamily)"
-SG="$(out JobsSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
+CLUSTER="$(out ClusterName)"; SG="$(out JobsSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
 
-COMMAND='["python","-m","app.cli","purge-applications"]'
-# or: COMMAND='["python","-m","app.cli","retry-erasure-disable","<user id>"]'
-OVERRIDES="$(jq -n --argjson c "$COMMAND" '{containerOverrides:[{name:"api",command:$c}]}')"
+FAMILY="$(out JobsTaskFamily)"; CONTAINER=jobs; COMMAND='["python","-m","app.cli","purge-applications"]'
+# or: FAMILY="$(out ApiTaskFamily)"; CONTAINER=api
+#     COMMAND='["python","-m","app.cli","retry-erasure-disable","<user id>"]'
+OVERRIDES="$(jq -n --arg n "$CONTAINER" --argjson c "$COMMAND" '{containerOverrides:[{name:$n,command:$c}]}')"
 TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type FARGATE \
   --group manual-job \
   --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
@@ -488,19 +491,21 @@ for i in 1 2 3 4 5 6; do   # each wait polls for up to 10 minutes; stop after ab
   [ "$i" = 6 ] && { echo "Task $TASK_ARN is still running after an hour; check it in the console" >&2; exit 1; }
 done
 aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
-  --query "tasks[0].containers[?name=='api'] | [0].exitCode" --output text   # expect 0
-aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "api/api/${TASK_ARN##*/}" \
+  --query "tasks[0].containers[?name=='$CONTAINER'] | [0].exitCode" --output text   # expect 0
+aws logs get-log-events --log-group-name /pp-dev/api \
+  --log-stream-name "$CONTAINER/$CONTAINER/${TASK_ARN##*/}" \
   --query 'events[].message' --output text
 ```
 
 `--group manual-job` keeps hand-run tasks out of the `purge-applications` failure rule, so a failed manual run does not
-email the alarm topic; read its exit code instead. The task definition's health check expects the web server and reports
-the job container as unhealthy after about two minutes; ECS ignores that for one-off tasks and the job carries on.
+email the alarm topic; read its exit code instead. The API task definition's health check expects the web server and
+reports a retry container as unhealthy after about two minutes; ECS ignores that for one-off tasks and the job carries
+on. The jobs task definition has no health check.
 
 ### 10.4 The daily purge and its alerts
 
 The purge runs every day at **03:00 Europe/London** (the schedule `pp-dev-purge-applications` in group `pp-dev-jobs`). It
-runs the command `python -m app.cli purge-applications` on the API task definition and erases applications that were
+runs the command `python -m app.cli purge-applications` on the jobs task definition and erases applications that were
 rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` (180) days ago. The command has an overall time limit, so
 a hang exits non-zero instead of running on; a non-zero exit is what the failure alarm below reports. The purge also
 removes the `applicant` membership of a lead who has no unerased application left, so that person disappears from the
@@ -512,7 +517,7 @@ Two alerts cover failed runs, and both reach the alarm email:
   example the task definition or roles were changed by hand, or Fargate capacity was unavailable). Check
   `aws scheduler get-schedule ...` (10.1) and the most recent `Deploy dev` run, then run the purge by hand (10.3).
 - **"pp-dev purge-applications task failed" email:** the task started and exited non-zero, or failed to start. The email
-  gives the task ARN and stop code only. Read the log stream `api/api/<task id>` in `/pp-dev/api`, fix the cause, then run
+  gives the task ARN and stop code only. Read the log stream `jobs/jobs/<task id>` in `/pp-dev/api`, fix the cause, then run
   the purge by hand (10.3). A missed day is harmless: the next run erases everything that is due.
 
 ### 10.5 Cognito self sign-up
@@ -688,6 +693,74 @@ infrastructure, schedule or secret.
 - **Live check:** after the first deploy that includes this release, follow "Trying viewings locally" in
   `docs/runbooks/local-dev.md` on `https://dev.<domain>` (the public listing page is `/property/<slug>`, the request
   card is on `/apply/<slug>#viewing`).
+
+## 14. Agreements (sub-project 4)
+
+What changes: migration `0015` adds `agreements`, `agreement_signers`, `agreement_files`, `agreement_events` and
+`notification_log` (row-level security; files and events cannot be changed or deleted by the runtime role), the
+`cancelled` tenancy status and the permissions `agreements.view`, `agreements.manage`, `agreements.approve` and
+`agreements.sign` (ids 27 to 30). Every existing draft tenancy gets an agreement awaiting upload, so **existing drafts
+cannot be activated until their agreement is completed**; tenancies that are already active are not affected. Tell
+users before the deploy. `PpData-dev` gains the documents bucket and a GuardDuty malware protection plan, `PpApp-dev`
+the SES identity, new API settings and the jobs task definition, `PpWeb-dev` the documents bucket in `connect-src`.
+
+### 14.1 Before the first deploy that includes it (operator only)
+
+1. **GuardDuty Malware Protection for S3.** Check against the current AWS documentation, in eu-west-2, before
+   deploying: the service is available in the region; the IAM policy of `MalwareScanRole` in
+   `infra/pp_infra/data.py` matches the user guide's policy for a bucket with SSE-S3 (the plan fails to create, or
+   never tags, if a permission is missing); the result tag is still `GuardDutyMalwareScanStatus` with the values
+   `NO_THREATS_FOUND`, `THREATS_FOUND`, `UNSUPPORTED`, `ACCESS_DENIED` and `FAILED` (`backend/app/core/scanning.py`);
+   and the pricing (charged per GB scanned and per object). These were written from the plan, not verified against a
+   live account.
+2. **SES.** The `EmailIdentity` writes three DKIM `CNAME` records to the hosted zone; verification takes up to a few
+   hours. A new account is in the SES sandbox and can email verified addresses only: request production access for
+   eu-west-2 in the SES console (transactional mail, a low daily volume) before real tenants are invited. Mail is sent
+   from `no-reply@<domain>`. Until production access is granted, emails only reach verified recipient addresses, so
+   verify the addresses of your test users (for example you@example.com) in the SES console first.
+3. **Account and stack checks** (all with `--profile pp-personal`). Confirm GuardDuty Malware Protection for S3 is
+   available in eu-west-2 and note its pricing (point 1). Confirm the CDK bootstrap role can create
+   `AWS::GuardDuty::MalwareProtectionPlan` and the SES identity. Then run `cdk diff PpData-dev PpApp-dev --profile
+   pp-personal` and confirm the existing API service and its task definition are **not replaced** (the new jobs task
+   definition is added next to it). The GuardDuty tag name, values and scan-role policy were already checked against the
+   AWS user guide.
+4. Deploy in the usual order (10.0): `PpData-dev`, then `PpApp-dev`, then `PpWeb-dev` and `PpMonitoring-dev`.
+
+### 14.2 Checks after that deploy
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name "$1" \
+  --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+DOCS="$(out PpData-dev DocumentsBucketName)"
+aws s3api get-public-access-block --bucket "$DOCS" --query PublicAccessBlockConfiguration   # all true
+aws s3api get-bucket-lifecycle-configuration --bucket "$DOCS" --query 'Rules[].{id:ID,prefix:Prefix}'
+aws guardduty list-malware-protection-plans --query 'MalwareProtectionPlans[].MalwareProtectionPlanId'
+aws sesv2 get-email-identity --email-identity "$PP_DOMAIN_NAME" --query '{verified:VerifiedForSendingStatus,dkim:DkimAttributes.Status}'
+```
+
+Then follow "Trying agreements locally" in `docs/runbooks/local-dev.md` on `https://dev.<domain>`, with real inboxes.
+After the first upload, the file shows "Checking the file..." until GuardDuty tags it (usually under a minute); the
+card refreshes by itself. If it never clears, look in the API log for an error line carrying the AWS error code from the
+scan-result read: `AccessDenied` means the API role lacks `s3:GetObjectTagging` on `agreements/*` (the file stays
+"Checking the file..." until that is fixed). Otherwise check the plan's status in the GuardDuty console and
+`aws s3api get-object-tagging --bucket "$DOCS" --key agreements/<agency>/<agreement>/<file>`.
+
+### 14.3 Settings, retention and erasure
+
+- **Settings** (set by CDK): `PP_DOCUMENTS_BUCKET`, `PP_DOCUMENT_SCANNER=guardduty` (`fake` is refused outside local),
+  `PP_EMAIL_SENDER=ses`, `PP_EMAIL_FROM`. Optional: `PP_AGREEMENT_RETENTION_YEARS` (6) and
+  `PP_CANCELLED_AGREEMENT_RETENTION_DAYS` (180), both still subject to legal advice before go-live.
+- **Daily purge** (10.4): files of completed agreements are deleted 6 years after the tenancy ended, and of cancelled
+  agreements 180 days after cancellation; names, reasons and other parties' names are cleared, audited as
+  `agreement.purge`. Output gains `agreements_purged`. A storage error skips that agreement until the next run (logged).
+  Only the jobs task role may delete documents; the API role cannot.
+- **Erasure:** a person signing an agreement still in progress cannot be erased ("They are signing a tenancy agreement
+  that is still in progress."). Otherwise erasure goes ahead and leaves agreement files and signer records untouched;
+  the person page says "A signed agreement must be kept until <date>".
+- **Emails:** each attempt is logged in `notification_log` with its type and status (`sent`, `failed`, `skipped`); no
+  address, subject or body is stored. A failed send never undoes the action.
+- **Downgrade:** rolling back migration `0015` deletes cancelled tenancies and every agreement record; the documents
+  bucket keeps its objects (it is retained). Do not roll back after real use without a database snapshot.
 
 ## Cost control (dev)
 
