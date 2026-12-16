@@ -327,7 +327,11 @@ async def cancel(
 async def record_outcome(
     db: AsyncSession, seen: ViewingRow, *, outcome: str, by: UUID, note: str | None
 ) -> bool:
-    values: dict[str, Any] = {"status": outcome, "outcome_by": by, "outcome_at": func.now()}
+    """`outcome_at` is set when the outcome is first recorded and kept by a correction, so a
+    correction does not restart the retention clock (app/people/retention.py)."""
+    values: dict[str, Any] = {"status": outcome, "outcome_by": by}
+    if seen.outcome_at is None:
+        values["outcome_at"] = func.now()
     if note is not None:
         values["staff_note"] = note
     return await _apply(db, seen, values)

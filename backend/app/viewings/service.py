@@ -283,14 +283,16 @@ async def cancel(ctx: Ctx, viewing_id: UUID, body: CancelIn) -> None:
 
 
 async def record_outcome(ctx: Ctx, viewing_id: UUID, body: OutcomeIn) -> None:
-    """Once the start time has passed; may be corrected later, never back to booked."""
+    """Once the start time has passed; may be corrected later, never back to booked. A viewing
+    already blanked by erasure or retention stays blank: a correction there drops the note."""
     row = await get_visible(ctx, viewing_id)
     if row.status not in ("scheduled", *OUTCOMES):
         raise Conflict("Only a booked viewing can have an outcome recorded")
     if row.starts_at is None or row.starts_at > _now():
         raise Conflict("You can record the outcome once the viewing time has passed")
+    note = body.note if row.erased_at is None else None
     recorded = await repo.record_outcome(
-        ctx.db, row, outcome=body.outcome, by=ctx.user_id, note=body.note
+        ctx.db, row, outcome=body.outcome, by=ctx.user_id, note=note
     )
     if not recorded:
         raise Conflict(TRY_AGAIN)

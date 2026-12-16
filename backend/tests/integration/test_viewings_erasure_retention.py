@@ -227,3 +227,64 @@ async def test_a_viewing_keeps_the_applicant_membership_until_it_is_purged(
             )
         ).scalar_one()
     assert flag is True  # so the person may ask again later
+
+
+# ---- Blanked viewings stay blank ------------------------------------------------------------
+
+
+async def _note_and_outcome_at(engine: AsyncEngine, agency: UUID, viewing: UUID) -> Any:
+    async with engine.connect() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        return (
+            await conn.execute(
+                text("SELECT status, staff_note, outcome_at FROM viewings WHERE id = :v"),
+                {"v": viewing},
+            )
+        ).one()
+
+
+async def test_correcting_a_blanked_viewing_keeps_it_blank_and_keeps_its_end_time(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    app_engine: AsyncEngine,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency, listing = await _listing(migrator_engine)
+    viewing = await _ended(
+        migrator_engine, agency, listing, await create_user(migrator_engine), "attended", DAYS + 1
+    )
+    assert await purge_viewings(app_engine, retention_days=DAYS, now=NOW) == 1
+    before = await _note_and_outcome_at(migrator_engine, agency, viewing)
+    admin = (await bearer_for_role(issuer, idp, migrator_engine, "agency_admin", agency))["headers"]
+    r = await client.post(
+        f"/api/v1/viewings/{viewing}/outcome",
+        headers=admin,
+        json={"outcome": "no_show", "note": "About the erased person"},
+    )
+    assert r.status_code == 200, r.text
+    after = await _note_and_outcome_at(migrator_engine, agency, viewing)
+    assert (after[0], after[1]) == ("no_show", None)
+    assert after[2] == before[2]  # the retention clock is not restarted
+
+
+async def test_correcting_an_outcome_does_not_restart_the_retention_clock(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    agency, listing = await _listing(migrator_engine)
+    viewing = await _ended(
+        migrator_engine, agency, listing, await create_user(migrator_engine), "attended", 10
+    )
+    before = await _note_and_outcome_at(migrator_engine, agency, viewing)
+    admin = (await bearer_for_role(issuer, idp, migrator_engine, "agency_admin", agency))["headers"]
+    r = await client.post(
+        f"/api/v1/viewings/{viewing}/outcome",
+        headers=admin,
+        json={"outcome": "no_show", "note": "Corrected"},
+    )
+    assert r.status_code == 200, r.text
+    after = await _note_and_outcome_at(migrator_engine, agency, viewing)
+    assert tuple(after) == ("no_show", "Corrected", before[2])
