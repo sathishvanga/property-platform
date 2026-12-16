@@ -706,25 +706,24 @@ the SES identity, new API settings and the jobs task definition, `PpWeb-dev` the
 
 ### 14.1 Before the first deploy that includes it (operator only)
 
-1. **GuardDuty Malware Protection for S3.** Check against the current AWS documentation, in eu-west-2, before
-   deploying: the service is available in the region; the IAM policy of `MalwareScanRole` in
-   `infra/pp_infra/data.py` matches the user guide's policy for a bucket with SSE-S3 (the plan fails to create, or
-   never tags, if a permission is missing); the result tag is still `GuardDutyMalwareScanStatus` with the values
-   `NO_THREATS_FOUND`, `THREATS_FOUND`, `UNSUPPORTED`, `ACCESS_DENIED` and `FAILED` (`backend/app/core/scanning.py`);
-   and the pricing (charged per GB scanned and per object). These were written from the plan, not verified against a
-   live account.
+1. **GuardDuty Malware Protection for S3.** The scan tag name (`GuardDutyMalwareScanStatus`), its values
+   (`NO_THREATS_FOUND`, `THREATS_FOUND`, `UNSUPPORTED`, `ACCESS_DENIED`, `FAILED`; see `backend/app/core/scanning.py`)
+   and the `MalwareScanRole` policy in `infra/pp_infra/data.py` were checked against the AWS GuardDuty user guide. You
+   still check, in the current AWS documentation, that the service is available in eu-west-2 and what it costs (charged
+   per GB scanned and per object).
 2. **SES.** The `EmailIdentity` writes three DKIM `CNAME` records to the hosted zone; verification takes up to a few
    hours. A new account is in the SES sandbox and can email verified addresses only: request production access for
    eu-west-2 in the SES console (transactional mail, a low daily volume) before real tenants are invited. Mail is sent
    from `no-reply@<domain>`. Until production access is granted, emails only reach verified recipient addresses, so
    verify the addresses of your test users (for example you@example.com) in the SES console first.
-3. **Account and stack checks** (all with `--profile pp-personal`). Confirm GuardDuty Malware Protection for S3 is
-   available in eu-west-2 and note its pricing (point 1). Confirm the CDK bootstrap role can create
-   `AWS::GuardDuty::MalwareProtectionPlan` and the SES identity. Then run `npx cdk diff PpData-dev PpApp-dev --profile
-   pp-personal` from `infra/` and confirm the existing API service and its task definition are **not replaced** (the new jobs task
-   definition is added next to it). The GuardDuty tag name, values and scan-role policy were already checked against the
-   AWS user guide.
-4. Deploy in the usual order (10.0): `PpData-dev`, then `PpApp-dev`, then `PpWeb-dev` and `PpMonitoring-dev`.
+3. **Permissions.** `cdk deploy PpData-dev` creates `AWS::GuardDuty::MalwareProtectionPlan` and `cdk deploy PpApp-dev`
+   creates the SES identity. If CloudFormation reports AccessDenied for `guardduty:CreateMalwareProtectionPlan`,
+   `iam:PassRole` or `ses:CreateEmailIdentity`, re-bootstrap or extend the bootstrap execution policy (section 2) and
+   deploy again.
+4. **Diff.** From `infra/` with the section 1 variables exported, run `npx cdk diff PpData-dev PpAuth-dev PpApp-dev`.
+   A replaced resource shows as `[-/+]` (or "requires replacement"), not `[~]`. The existing API service and its task
+   definition must not show replacement; the jobs task definition appears as a new resource next to it.
+5. Deploy in the order of 10.0: `PpData-dev`, `PpAuth-dev`, `PpApp-dev`, then `PpWeb-dev` and `PpMonitoring-dev`.
 
 ### 14.2 Checks after that deploy
 
