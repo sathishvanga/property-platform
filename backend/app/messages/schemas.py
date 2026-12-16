@@ -4,13 +4,16 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.listings.schemas import PresignedPostOut
+
 ConversationKind = Literal["tenancy", "property"]
 RoleLabel = Literal["Agent", "Owner", "Landlord", "Tenant"]
 ScanStatus = Literal["pending", "clean", "infected", "failed"]
 
 
 class ConversationIn(BaseModel):
-    """Lengths are checked by the service so the messages match the spec word for word."""
+    """Lengths are checked by the service so the messages match the spec word for word. No
+    attachments here: an upload needs the conversation's id, so files are added in the thread."""
 
     kind: ConversationKind
     tenancy_id: UUID | None = None
@@ -21,6 +24,24 @@ class ConversationIn(BaseModel):
 
 class MessageIn(BaseModel):
     body: str = Field(max_length=20000)
+    # Confirmed attachments of this conversation; the service allows up to 5.
+    attachment_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+class AttachmentPresignIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(ge=1)
+
+
+class AttachmentPresignOut(BaseModel):
+    attachment_id: UUID
+    upload: PresignedPostOut
+    max_bytes: int
+
+
+class AttachmentDownloadOut(BaseModel):
+    url: str
+    expires_in: int
 
 
 class AttachmentOut(BaseModel):

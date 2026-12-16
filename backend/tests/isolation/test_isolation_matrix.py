@@ -16,6 +16,7 @@ from tests.factories import (
     create_agency,
     create_application,
     create_application_check,
+    create_attachment,
     create_conversation,
     create_landlord_link,
     create_listing,
@@ -347,7 +348,7 @@ async def _lettings_world(
     published listing with a photo, an application whose lead is an applicant member, that
     applicant's viewing request for the listing, the draft's agreement under review (its
     unsigned file and the tenant's received signed copy), and the tenant's tenancy conversation
-    with one message.
+    with one message and its attachment.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -382,6 +383,7 @@ async def _lettings_world(
     agreement = await set_agreement_state(engine, agency, tenancy, "under_agency_review")
     conversation = await create_conversation(engine, agency, prop, tenant, tenancy_id=tenancy)
     message = await create_message(engine, agency, conversation, tenant)
+    attachment = await create_attachment(engine, agency, conversation, tenant, message_id=message)
     return {
         "agency": agency,
         "property": prop,
@@ -399,6 +401,7 @@ async def _lettings_world(
         "signer": agreement["signers"][0],
         "conversation": conversation,
         "message": message,
+        "attachment": attachment,
     }
 
 
@@ -555,6 +558,24 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ("GET", "/api/v1/conversations/{conversation}/messages", None, "messages.use"),
     ("POST", "/api/v1/conversations/{conversation}/messages", {"body": "Hi"}, "messages.use"),
     ("POST", "/api/v1/conversations/{conversation}/read", None, "messages.use"),
+    (
+        "POST",
+        "/api/v1/conversations/{conversation}/attachments/presign",
+        {"filename": "a.pdf", "size_bytes": 10},
+        "messages.use",
+    ),
+    (
+        "POST",
+        "/api/v1/conversations/{conversation}/attachments/{attachment}/confirm",
+        None,
+        "messages.use",
+    ),
+    (
+        "GET",
+        "/api/v1/conversations/{conversation}/attachments/{attachment}/download",
+        None,
+        "messages.use",
+    ),
 ]
 
 # Record routes answered only for a landlord of the property (agency roles get 404 too).
@@ -883,6 +904,11 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
     ("SELECT count(*) FROM messages WHERE conversation_id = :id", "conversation"),
     ("SELECT count(*) FROM conversation_reads WHERE conversation_id = :id", "conversation"),
     ("SELECT count(*) FROM conversations WHERE property_id = :id", "property"),
+    (
+        "SELECT message_id, scan_status, display_filename FROM message_attachments "
+        "WHERE id = :id",
+        "attachment",
+    ),
 ]
 
 
@@ -1498,6 +1524,7 @@ async def test_conversations_keep_tenants_and_landlords_to_their_own(
                 ("GET", "/messages", None),
                 ("POST", "/messages", {"body": "Hi"}),
                 ("POST", "/read", None),
+                ("GET", f"/attachments/{world_a['attachment']}/download", None),
             ]:
                 r = await client.request(
                     method, f"/api/v1/conversations/{other}{suffix}", headers=h, json=body

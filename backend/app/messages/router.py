@@ -3,10 +3,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.auth.deps import Ctx, require
+from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.messages import service
 from app.messages.schemas import (
+    AttachmentDownloadOut,
+    AttachmentOut,
+    AttachmentPresignIn,
+    AttachmentPresignOut,
     ConversationIn,
     ConversationListItem,
     ConversationOut,
@@ -64,13 +69,20 @@ async def get_conversation(
 @router.get("/conversations/{conversation_id}/messages", response_model=Page[MessageOut])
 async def list_messages(
     conversation_id: UUID,
+    request: Request,
     before: str | None = None,
     limit: int = DEFAULT_LIMIT,
     ctx: Ctx = Depends(require("messages.use")),
 ) -> Page[MessageOut]:
-    return await service.list_messages(
-        ctx, conversation_id, before=before, limit=clamp_limit(limit)
+    files = None
+    if request.app.state.settings.documents_bucket:
+        files = (request.app.state.documents, request.app.state.scanner)
+    out = await service.list_messages(
+        ctx, conversation_id, before=before, limit=clamp_limit(limit), files=files
     )
+    if files is not None:
+        await ctx.db.commit()  # scan results read meanwhile
+    return out
 
 
 @router.post(
@@ -100,3 +112,52 @@ async def mark_conversation_read(
     await service.mark_read(ctx, conversation_id)
     await ctx.db.commit()
     return Response(status_code=204)
+
+
+@router.post(
+    "/conversations/{conversation_id}/attachments/presign", response_model=AttachmentPresignOut
+)
+async def presign_attachment(
+    conversation_id: UUID,
+    body: AttachmentPresignIn,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(require("messages.use")),
+) -> AttachmentPresignOut:
+    return await service.presign_attachment(ctx, request, store, conversation_id, body)
+
+
+@router.post(
+    "/conversations/{conversation_id}/attachments/{attachment_id}/confirm",
+    response_model=AttachmentOut,
+)
+async def confirm_attachment(
+    conversation_id: UUID,
+    attachment_id: UUID,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(require("messages.use")),
+) -> AttachmentOut:
+    out = await service.confirm_attachment(
+        ctx, request, store, request.app.state.scanner, conversation_id, attachment_id
+    )
+    await ctx.db.commit()
+    return out
+
+
+@router.get(
+    "/conversations/{conversation_id}/attachments/{attachment_id}/download",
+    response_model=AttachmentDownloadOut,
+)
+async def download_attachment(
+    conversation_id: UUID,
+    attachment_id: UUID,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(require("messages.use")),
+) -> AttachmentDownloadOut:
+    out = await service.download_attachment(
+        ctx, store, request.app.state.scanner, conversation_id, attachment_id
+    )
+    await ctx.db.commit()
+    return out

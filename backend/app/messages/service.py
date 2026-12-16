@@ -15,12 +15,18 @@ from app.access.resources import require_resource, visible_ids
 from app.access.service import audit
 from app.auth.deps import Ctx
 from app.core.display import display_name
+from app.core.documents import DocumentStore
 from app.core.errors import Conflict, Forbidden, NotFound, RateLimited
 from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.core.scanning import Scanner
+from app.messages import attachments
 from app.messages import repository as repo
 from app.messages.models import MAX_BODY, MAX_SUBJECT, WRITABLE_TENANCY_STATUSES, Conversation
 from app.messages.schemas import (
+    AttachmentDownloadOut,
     AttachmentOut,
+    AttachmentPresignIn,
+    AttachmentPresignOut,
     ConversationIn,
     ConversationListItem,
     ConversationOut,
@@ -34,6 +40,7 @@ from app.properties import repository as property_repo
 from app.viewings.rules import invalid
 
 KIND = "conversation"
+Files = tuple[DocumentStore, Scanner]
 RATE_WINDOW_SECONDS = 3600
 SUBJECT_MESSAGE = "Enter a subject of up to 120 characters"
 BODY_MESSAGE = "Enter a message of up to 5,000 characters"
@@ -251,11 +258,13 @@ async def create_conversation(ctx: Ctx, body: ConversationIn) -> tuple[UUID, UUI
         property_id=str(property_id),
         tenancy_id=str(tenancy_id) if tenancy_id else None,
     )
-    message_id = await _add_message(ctx, conversation_id, text)
+    message_id = await _add_message(ctx, conversation_id, text, [])
     return conversation_id, message_id
 
 
-async def _add_message(ctx: Ctx, conversation_id: UUID, text: str) -> UUID:
+async def _add_message(
+    ctx: Ctx, conversation_id: UUID, text: str, attachment_ids: list[UUID]
+) -> UUID:
     message_id = await repo.insert_message(
         ctx.db,
         agency_id=ctx.agency_id,
@@ -263,11 +272,12 @@ async def _add_message(ctx: Ctx, conversation_id: UUID, text: str) -> UUID:
         sender=ctx.user_id,
         body=text,
     )
+    count = await attachments.link(ctx, conversation_id, message_id, attachment_ids)
     await repo.mark_read(
         ctx.db, agency_id=ctx.agency_id, conversation_id=conversation_id, user_id=ctx.user_id
     )
     await _audit(
-        ctx, "message.send", conversation_id, message_id=str(message_id), attachment_count=0
+        ctx, "message.send", conversation_id, message_id=str(message_id), attachment_count=count
     )
     return message_id
 
@@ -293,10 +303,9 @@ async def count_message(request: Request, user_id: UUID) -> None:
         await pipe.execute()
 
 
-async def send_message(ctx: Ctx, conversation_id: UUID, body: MessageIn) -> UUID:
-    """A new message in an open conversation; the tenancy status and the archive state are
-    re-read under a share lock. Returns the message id. The caller commits."""
-    _, text = _check_text(None, body.body)
+async def writable_row(ctx: Ctx, conversation_id: UUID) -> repo.ConversationRow:
+    """A visible conversation that is still open; the tenancy status and the archive state are
+    re-read under a share lock so a change made meanwhile is seen (spec section 11)."""
     row = await visible_row(ctx, conversation_id)
     status, archived = await repo.lock_status(ctx.db, row)
     closed = (
@@ -304,7 +313,15 @@ async def send_message(ctx: Ctx, conversation_id: UUID, body: MessageIn) -> UUID
     )
     if closed:
         raise Conflict(closed)
-    return await _add_message(ctx, conversation_id, text)
+    return row
+
+
+async def send_message(ctx: Ctx, conversation_id: UUID, body: MessageIn) -> UUID:
+    """A new message, with its attachments, in an open conversation. Returns the message id.
+    The caller commits."""
+    _, text = _check_text(None, body.body)
+    await writable_row(ctx, conversation_id)
+    return await _add_message(ctx, conversation_id, text, body.attachment_ids)
 
 
 async def mark_read(ctx: Ctx, conversation_id: UUID) -> None:
@@ -317,10 +334,18 @@ async def mark_read(ctx: Ctx, conversation_id: UUID) -> None:
 
 
 async def message_outs(
-    ctx: Ctx, row: repo.ConversationRow, messages: list[repo.MessageRow]
+    ctx: Ctx,
+    row: repo.ConversationRow,
+    messages: list[repo.MessageRow],
+    files: Files | None = None,
 ) -> list[MessageOut]:
+    """Messages with their attachments; pending scans are read again when the document store
+    is configured (`files`)."""
     staff = await repo.staff_ids(ctx.db, ctx.agency_id, {m.sender_user_id for m in messages})
-    attachments: dict[UUID, list[AttachmentOut]] = {}
+    grouped = await attachments.for_messages(ctx.db, [m.id for m in messages])
+    if files is not None:
+        for message_id, rows in grouped.items():
+            grouped[message_id] = await attachments.refresh(ctx.db, files[0], files[1], rows)
     return [
         MessageOut(
             id=m.id,
@@ -331,7 +356,7 @@ async def message_outs(
             ),
             body="" if m.blanked_at else m.body,
             blanked=m.blanked_at is not None,
-            attachments=attachments.get(m.id, []),
+            attachments=[attachments.to_out(a) for a in grouped.get(m.id, [])],
             created_at=m.created_at,
         )
         for m in messages
@@ -339,7 +364,12 @@ async def message_outs(
 
 
 async def list_messages(
-    ctx: Ctx, conversation_id: UUID, *, before: str | None, limit: int
+    ctx: Ctx,
+    conversation_id: UUID,
+    *,
+    before: str | None,
+    limit: int,
+    files: Files | None = None,
 ) -> Page[MessageOut]:
     """Newest first; `before` is the previous page's `next_cursor` ("Load earlier messages")."""
     row = await visible_row(ctx, conversation_id)
@@ -350,7 +380,7 @@ async def list_messages(
     rows = await repo.list_messages(ctx.db, conversation_id, before=position, limit=limit)
     more = len(rows) > limit
     rows = rows[:limit]
-    items = await message_outs(ctx, row, rows)
+    items = await message_outs(ctx, row, rows, files)
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
     return Page[MessageOut](items=items, next_cursor=next_cursor)
 
@@ -361,3 +391,46 @@ async def get_message_out(ctx: Ctx, conversation_id: UUID, message_id: UUID) -> 
     if message is None:
         raise NotFound("message not found")
     return (await message_outs(ctx, row, [message]))[0]
+
+
+async def presign_attachment(
+    ctx: Ctx,
+    request: Request,
+    store: DocumentStore,
+    conversation_id: UUID,
+    body: AttachmentPresignIn,
+) -> AttachmentPresignOut:
+    await writable_row(ctx, conversation_id)
+    return await attachments.presign(ctx, request, store, conversation_id, body)
+
+
+async def confirm_attachment(
+    ctx: Ctx,
+    request: Request,
+    store: DocumentStore,
+    scanner: Scanner,
+    conversation_id: UUID,
+    attachment_id: UUID,
+) -> AttachmentOut:
+    await writable_row(ctx, conversation_id)
+    row = await attachments.confirm(ctx, request, store, scanner, conversation_id, attachment_id)
+    await _audit(
+        ctx,
+        "message.attachment_upload",
+        conversation_id,
+        attachment_id=str(attachment_id),
+        content_type=row.content_type,
+    )
+    return attachments.to_out(row)
+
+
+async def download_attachment(
+    ctx: Ctx, store: DocumentStore, scanner: Scanner, conversation_id: UUID, attachment_id: UUID
+) -> AttachmentDownloadOut:
+    """Readable on closed conversations too; every issued link is audited (spec 10.1)."""
+    await visible_row(ctx, conversation_id)
+    out = await attachments.download(ctx, store, scanner, conversation_id, attachment_id)
+    await _audit(
+        ctx, "message.attachment_download", conversation_id, attachment_id=str(attachment_id)
+    )
+    return out
