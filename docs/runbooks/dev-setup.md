@@ -763,6 +763,59 @@ scan-result read: `AccessDenied` means the API role lacks `s3:GetObjectTagging` 
 - **Downgrade:** rolling back migration `0015` deletes cancelled tenancies and every agreement record; the documents
   bucket keeps its objects (it is retained). Do not roll back after real use without a database snapshot.
 
+## 15. Messages and notifications (sub-project 7a)
+
+What changes: migration `0016` adds `conversations`, `messages`, `message_attachments`, `conversation_reads`,
+`notifications` (row-level security on all five; messages and conversations cannot be deleted by the runtime role, and a
+message can only ever be blanked by retention) and `notification_preferences` (per person, not per workspace), gives
+`notification_log` a link to the in-app entry, a `channel` and the status `suppressed`, and adds the permissions
+`messages.use` and `messages.manage` (ids 31 and 32). The agreement emails of sub-project 4 now go through the shared
+notification service: their wording is unchanged, each also creates an in-app entry, and the person who acted is no
+longer emailed about their own action. The normal deploy runs the migration (3d and 3e). `PpData-dev` widens the
+GuardDuty malware protection plan to the `messages/` prefix of the documents bucket, and `PpApp-dev` lets the API role
+read and write `messages/*` and the jobs role delete it. No new schedule, secret or third-party account; push and SMS
+are not part of 7a.
+
+- **Before the deploy (operator only):** from `infra/` with the section 1 variables exported, run
+  `npx cdk diff PpData-dev PpApp-dev`. Expect in-place changes (`[~]`) to the malware protection plan's protected
+  prefixes, the `MalwareScanRole` policy (its trust keeps the `aws:SourceAccount` condition) and the API and jobs task
+  role policies, plus a new API task definition revision, and nothing else. Adding a prefix to the plan is an in-place
+  update (CloudFormation: "Update requires: No interruption"). Confirm the diff shows no `[-/+]` replacement of the
+  plan, the documents bucket or the ECS services; if it does, stop and investigate before deploying. Deploy
+  `PpData-dev` before `PpApp-dev` (10.0).
+- **Settings** (all optional, defaults shown): `PP_MESSAGE_RATE_PER_HOUR` (60) successful messages per person per hour,
+  on top of the per-IP limit; `PP_MESSAGE_ATTACHMENT_MAX_BYTES` (10485760); `PP_MESSAGE_RETENTION_YEARS` (6);
+  `PP_NOTIFICATION_RETENTION_DAYS` (365). Retention periods are still subject to legal advice before go-live.
+- **Who can start a conversation:** an applicant on a draft tenancy can read and reply to a conversation but cannot
+  start one (the API returns 403); an active tenant can.
+- **Emails:** a message email names the sender's role and the address, never the message text: "You have a new
+  message from the agent about <address>". A recipient is emailed only when the conversation turns from read to unread
+  for them; agency staff are emailed only about conversations they started or wrote in (all staff get the in-app
+  entry); in a self-managed workspace the owners are always emailed. Each attempt is one `notification_log` row with
+  type and status (`sent`, `failed`, `skipped`, `suppressed`); no address, subject or body is stored.
+- **Attachments:** up to 5 PDF, JPEG or PNG files of at most 10 MB per message, uploaded to `incoming/` and stored under
+  `messages/<agency>/<conversation>/<attachment>`, so GuardDuty scans them; a file cannot be downloaded until it is
+  clean. Downloads are 5-minute links and are audited (`message.attachment_download`).
+- **Daily purge** (10.4): tenancy conversations are blanked 6 years after the tenancy ended, or 180 days after it was
+  cancelled (`PP_CANCELLED_AGREEMENT_RETENTION_DAYS`); property conversations 6 years after their last message. A purge
+  deletes the attachment objects, blanks bodies, the subject and file names, and keeps the rows (audited as
+  `conversation.purge`). Files never sent are removed after 24 hours; in-app entries and delivery rows older than
+  `PP_NOTIFICATION_RETENTION_DAYS` are deleted (audited as `notifications.purge` with counts). Output gains
+  `conversations_purged`, `unsent_attachments_purged`, `notifications_deleted` and `deliveries_deleted`. A storage error
+  skips that conversation until the next run (logged). Only the jobs task role may delete attachments.
+- **Erasure:** messages a person sent stay until their conversation's retention ends and show "Erased person"; the
+  person page says "Messages they sent are kept until <date>, then removed". Erasure deletes their in-app entries,
+  read states and notification preferences; delivery rows keep only the user id, type and status.
+- **Downgrade:** rolling back migration `0016` drops every conversation, message, attachment record, in-app entry and
+  preference, and the `suppressed` delivery rows; attachment objects stay in the documents bucket. Do not roll back
+  after real use without a database snapshot.
+- **Live check:** after the first deploy that includes this release, follow "Trying messages locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>` with real inboxes. An attachment shows "Checking file" until
+  GuardDuty tags it (usually under a minute; reload the thread). If it never clears, look in the API log for an
+  error line from the scan-result read: `AccessDenied` means the API role lacks `s3:GetObjectTagging` on `messages/*`.
+  Otherwise check that the plan lists `messages/` in the GuardDuty console and run
+  `aws s3api get-object-tagging --bucket "$DOCS" --key messages/<agency>/<conversation>/<attachment>` (14.2).
+
 ## Cost control (dev)
 
 Roughly USD 90-130 per month, mostly NAT gateway, ALB and RDS. Out of hours:

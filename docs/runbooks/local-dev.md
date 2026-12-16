@@ -161,6 +161,40 @@ on the signed-in person.
 The browser uploads straight to moto, so the `127.0.0.1 moto` line in `/etc/hosts` (as for photos) is needed. Running
 the retention purge by hand also purges agreement files that are past their retention (output `agreements_purged`).
 
+## Trying messages locally
+
+A tenant messages the agency about their tenancy with a file attached, the agency replies, and each side sees unread
+counts, notifications and delivery status. This is the live check for sub-project 7a; agents do not run it. Locally,
+attachments go to the moto bucket `pp-local-documents`, the fake scanner marks every file clean straight away (a file
+containing the EICAR test string is marked infected), and emails are only written to the API log as
+`email not sent (log sender)` with their type.
+
+1. Have an active tenancy whose tenant has an account (see "Trying agreements locally", or activate a draft), and an
+   agency staff member besides the admin. (An applicant on a draft tenancy can read and reply but cannot start a
+   conversation; the API returns 403.)
+2. As the tenant, open **My tenancy**: the **Messages** card reads "No conversations yet". Choose
+   **Start a conversation**, enter a subject and a message and choose **Send**. The thread opens.
+3. In the composer choose **Attach files** and pick a PDF of 10 MB or less: it shows "Uploading", then "Ready". Write
+   a short message and choose **Send**.
+4. As the agency admin, the header bell and the **Messages** menu entry show a count. Open **Messages**: the
+   conversation shows "2 unread" and "Tenant" as the last sender. No message email went to the admin or the other staff
+   member (staff are emailed only about conversations they started or wrote in). Open it, download the PDF, and reply.
+5. The API log shows one `message.received` email for the tenant. Under your reply choose **Delivery**: it reads
+   "Tenant, <name>: emailed". Send a second reply straight away: its delivery line reads "in the app only", because the
+   conversation is still unread for the tenant.
+6. As the tenant, open **Profile**: **Recent emails** lists "New message - Emailed". Untick
+   **Email me about messages**. Open the bell: the reply is listed; open it, which marks it read.
+7. As the admin, reply again. As the tenant there is a new in-app notification and no new email in the API log; under
+   the admin's reply, **Delivery** reads "Tenant, <name>: email off" (logged as `suppressed`).
+8. Optional: attach a file whose content includes the EICAR test string: it shows "This file could not be accepted"
+   and cannot be sent or downloaded. End the tenancy: the thread reads "This conversation is closed" and has no
+   composer; the landlord of the property never sees the conversation.
+
+Running the retention purge by hand also blanks conversations that are past their retention, removes attachments that
+were never sent after 24 hours, and deletes notifications and delivery rows older than
+`PP_NOTIFICATION_RETENTION_DAYS` (output `conversations_purged`, `unsent_attachments_purged`, `notifications_deleted`,
+`deliveries_deleted`).
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
