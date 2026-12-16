@@ -1,5 +1,5 @@
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.viewings import repository as viewings_repo
+from app.viewings.rules import london_today
 from tests.auth_helpers import bearer_for_role, login_as, me
 from tests.factories import (
     audit_rows,
@@ -34,7 +35,7 @@ ADDRESS = "1 River Street, London E14 5AB"
 
 
 def _day(offset: int) -> str:
-    return (date.today() + timedelta(days=offset)).isoformat()
+    return (london_today() + timedelta(days=offset)).isoformat()
 
 
 def _body(**overrides: Any) -> dict[str, Any]:
