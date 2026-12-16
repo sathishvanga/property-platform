@@ -1,3 +1,5 @@
+import json
+
 import aws_cdk as cdk
 from aws_cdk import aws_s3 as s3
 from aws_cdk import aws_secretsmanager as secretsmanager
@@ -27,6 +29,7 @@ def build(cfg: EnvConfig) -> tuple[Template, Template]:
         cert=edge.cert,
         origin_secret=secret,
         media_bucket=media,
+        documents_bucket=s3.Bucket(holder, "Documents"),
         env=env,
         cross_region_references=True,
     )
@@ -44,13 +47,16 @@ def _behaviour(web: Template, path: str) -> dict:
 
 
 def _csp(web: Template) -> str:
-    """The CSP with the imported media domain token rendered as <MEDIA>."""
+    """The CSP with the imported bucket domain tokens rendered as <MEDIA> and <DOCUMENTS>."""
     (policy,) = web.find_resources("AWS::CloudFront::ResponseHeadersPolicy").values()
     value = policy["Properties"]["ResponseHeadersPolicyConfig"]["SecurityHeadersConfig"][
         "ContentSecurityPolicy"
     ]["ContentSecurityPolicy"]
     parts = value["Fn::Join"][1]
-    return "".join(p if isinstance(p, str) else "<MEDIA>" for p in parts)
+    return "".join(
+        p if isinstance(p, str) else "<DOCUMENTS>" if "Documents" in json.dumps(p) else "<MEDIA>"
+        for p in parts
+    )
 
 
 def test_edge_cert(cfg: EnvConfig) -> None:
@@ -168,6 +174,7 @@ def test_names_match_ci_deploy_role(cfg: EnvConfig) -> None:
         cert=edge.cert,
         origin_secret=secret,
         media_bucket=s3.Bucket(holder, "Media"),
+        documents_bucket=s3.Bucket(holder, "Documents"),
         env=env,
         cross_region_references=True,
     )
@@ -237,7 +244,7 @@ def test_web_stack_does_not_edit_media_bucket_policy(cfg: EnvConfig) -> None:
 def test_csp_allows_media_bucket_for_uploads_and_previews_only(cfg: EnvConfig) -> None:
     csp = _csp(build(cfg)[0])
     directives = dict(d.strip().split(" ", 1) for d in csp.split(";"))
-    assert directives["connect-src"] == "'self' https://<MEDIA>"
+    assert directives["connect-src"] == "'self' https://<MEDIA> https://<DOCUMENTS>"
     assert directives["img-src"] == "'self' data: https://<MEDIA>"
     assert directives["default-src"] == "'self'"
     assert directives["frame-ancestors"] == "'none'"

@@ -325,7 +325,7 @@ def test_api_media_and_retention_environment(cfg: EnvConfig) -> None:
 def test_api_role_s3_scoped_to_three_prefixes(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     statements = _role_statements(t, "ApiTaskTaskRole")
-    s3_statements = [s for s in statements if "s3:" in json.dumps(s["Action"])]
+    s3_statements = [s for s in statements if s.get("Sid") == "MediaObjects"]
     assert len(s3_statements) == 1
     st = s3_statements[0]
     assert st["Action"] == ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
@@ -353,7 +353,7 @@ def test_purge_command_is_the_backend_cli() -> None:
     assert PURGE_TASK_GROUP == "purge-applications"
 
 
-def test_purge_schedule_runs_api_task_daily_in_london(cfg: EnvConfig) -> None:
+def test_purge_schedule_runs_the_jobs_task_daily_in_london(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     t.has_resource_properties("AWS::Scheduler::ScheduleGroup", {"Name": "pp-dev-jobs"})
     (schedule,) = t.find_resources("AWS::Scheduler::Schedule").values()
@@ -367,13 +367,13 @@ def test_purge_schedule_runs_api_task_daily_in_london(cfg: EnvConfig) -> None:
     target = props["Target"]
     assert target["Arn"]["Fn::GetAtt"][0].startswith("Cluster")
     assert target["RoleArn"]["Fn::GetAtt"][0].startswith("PurgeScheduleRole")
-    assert json.loads(target["Input"]) == {"containerOverrides": [{"name": "api", "command": PURGE_COMMAND}]}
+    assert json.loads(target["Input"]) == {"containerOverrides": [{"name": "jobs", "command": PURGE_COMMAND}]}
     assert target["RetryPolicy"] == {"MaximumRetryAttempts": 2, "MaximumEventAgeInSeconds": 3600}
     ecs_params = target["EcsParameters"]
     assert ecs_params["LaunchType"] == "FARGATE"
     assert ecs_params["TaskCount"] == 1
     assert ecs_params["Group"] == PURGE_TASK_GROUP
-    assert ecs_params["TaskDefinitionArn"]["Ref"].startswith("ApiTask")
+    assert ecs_params["TaskDefinitionArn"]["Ref"].startswith("JobsTask")
     vpc = ecs_params["NetworkConfiguration"]["AwsvpcConfiguration"]
     assert vpc["AssignPublicIp"] == "DISABLED"
     (sg,) = vpc["SecurityGroups"]
@@ -381,7 +381,7 @@ def test_purge_schedule_runs_api_task_daily_in_london(cfg: EnvConfig) -> None:
     assert "DependsOn" in schedule and any(d.startswith("JobsGroup") for d in schedule["DependsOn"])
 
 
-def test_schedule_role_can_only_run_the_api_task_and_pass_its_roles(cfg: EnvConfig) -> None:
+def test_schedule_role_can_only_run_the_jobs_task_and_pass_its_roles(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     t.has_resource_properties(
         "AWS::IAM::Role",
@@ -401,13 +401,13 @@ def test_schedule_role_can_only_run_the_api_task_and_pass_its_roles(cfg: EnvConf
     statements = _role_statements(t, "PurgeScheduleRole")
     assert sorted(json.dumps(s["Action"]) for s in statements) == ['"ecs:RunTask"', '"iam:PassRole"']
     run = next(s for s in statements if s["Action"] == "ecs:RunTask")
-    assert "task-definition/pp-dev-api:*" in json.dumps(run["Resource"])
+    assert "task-definition/pp-dev-jobs:*" in json.dumps(run["Resource"])
     assert "ecs:cluster" in run["Condition"]["ArnEquals"]
     pass_role = next(s for s in statements if s["Action"] == "iam:PassRole")
     assert pass_role["Condition"] == {"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}}
     refs = sorted(r["Fn::GetAtt"][0] for r in pass_role["Resource"])
     assert len(refs) == 2
-    assert refs[0].startswith("ApiTaskExecutionRole") and refs[1].startswith("ApiTaskTaskRole")
+    assert refs[0].startswith("JobsTaskExecutionRole") and refs[1].startswith("JobsTaskTaskRole")
 
 
 def test_jobs_security_group_reaches_database_only(cfg: EnvConfig) -> None:
@@ -511,3 +511,49 @@ def test_api_and_migrate_get_the_report_salt_secret(cfg: EnvConfig) -> None:
     for family in ("pp-dev-api", "pp-dev-migrate"):
         (container,) = _task(t, family)["ContainerDefinitions"]
         assert "PP_REPORT_IP_SALT" in {s["Name"] for s in container["Secrets"]}
+
+
+def test_api_role_reads_and_writes_documents_but_never_deletes_them(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    statements = {s.get("Sid"): s for s in _role_statements(t, "ApiTaskTaskRole")}
+    docs = statements["DocumentObjects"]
+    assert docs["Action"] == ["s3:GetObject", "s3:PutObject"]
+    assert sorted(r["Fn::Join"][1][1] for r in docs["Resource"]) == ["/agreements/*", "/incoming/*"]
+    tags = statements["DocumentScanResult"]
+    assert tags["Action"] == "s3:GetObjectTagging"
+    assert tags["Resource"]["Fn::Join"][1][1] == "/agreements/*"
+    for s in statements.values():
+        if "Documents" in json.dumps(s["Resource"]):
+            assert "s3:DeleteObject" not in json.dumps(s["Action"])
+    env = _api_env(t)
+    assert env["PP_DOCUMENT_SCANNER"] == "guardduty"
+    assert env["PP_EMAIL_SENDER"] == "ses"
+    assert env["PP_EMAIL_FROM"] == "no-reply@example.com"
+    assert "Fn::ImportValue" in json.dumps(env["PP_DOCUMENTS_BUCKET"])
+
+
+def test_only_the_jobs_role_deletes_agreement_documents(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    (delete,) = [
+        s for s in _role_statements(t, "JobsTaskTaskRole") if s.get("Sid") == "PurgeAgreementDocuments"
+    ]
+    assert delete["Action"] == "s3:DeleteObject"
+    assert delete["Resource"]["Fn::Join"][1][1] == "/agreements/*"
+    (jobs,) = t.find_resources("AWS::ECS::TaskDefinition", {"Properties": {"Family": "pp-dev-jobs"}}).values()
+    (container,) = jobs["Properties"]["ContainerDefinitions"]
+    assert container["Name"] == "jobs" and container["Command"] == PURGE_COMMAND
+    assert "HealthCheck" not in container
+    names = {e["Name"] for e in container["Environment"]}
+    assert {"PP_DOCUMENTS_BUCKET", "PP_APPLICATION_RETENTION_DAYS"} <= names
+    assert {s["Name"] for s in container["Secrets"]} == {"PP_DATABASE_SECRET", "PP_REPORT_IP_SALT"}
+
+
+def test_ses_domain_identity_and_send_permission(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    t.has_resource_properties("AWS::SES::EmailIdentity", {"EmailIdentity": "example.com"})
+    (send,) = [s for s in _role_statements(t, "ApiTaskTaskRole") if s.get("Sid") == "SendEmail"]
+    assert send["Action"] == "ses:SendEmail"
+    assert send["Condition"] == {"StringEquals": {"ses:FromAddress": "no-reply@example.com"}}
+    assert "SendEmail" not in json.dumps(_role_statements(t, "JobsTaskTaskRole"))
+    # DKIM records for the identity are written to the hosted zone
+    assert len(t.find_resources("AWS::Route53::RecordSet", {"Properties": {"Type": "CNAME"}})) >= 3

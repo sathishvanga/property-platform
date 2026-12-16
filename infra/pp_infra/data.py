@@ -3,6 +3,7 @@ from typing import Any
 import aws_cdk as cdk
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_elasticache as elasticache
+from aws_cdk import aws_guardduty as guardduty
 from aws_cdk import aws_iam as iam
 from aws_cdk import aws_rds as rds
 from aws_cdk import aws_s3 as s3
@@ -13,6 +14,10 @@ from pp_infra.config import EnvConfig
 
 # Every key the app writes starts with one of these (backend app/listings/media_keys.py).
 MEDIA_PREFIXES = ("uploads/", "private/", "public/")
+# Agreement documents (backend app/agreements/files.py): browser uploads land in incoming/ and
+# expire after a day; confirmed files live under agreements/, the prefix GuardDuty scans.
+DOCUMENT_UPLOAD_PREFIX = "incoming/"
+DOCUMENT_PREFIX = "agreements/"
 
 
 class DataStack(cdk.Stack):
@@ -161,3 +166,123 @@ class DataStack(cdk.Stack):
             )
         )
         cdk.CfnOutput(self, "MediaBucketName", value=self.media_bucket.bucket_name)
+
+        # --- Agreement documents (agreements spec section 7) --------------------------------------
+        # Separate from the media bucket and never behind CloudFront. Retained on stack deletion:
+        # signed agreements have a legal retention period; only the daily job deletes them.
+        self.documents_bucket = s3.Bucket(
+            self,
+            "Documents",
+            block_public_access=s3.BlockPublicAccess.BLOCK_ALL,
+            encryption=s3.BucketEncryption.S3_MANAGED,
+            enforce_ssl=True,
+            versioned=False,
+            object_ownership=s3.ObjectOwnership.BUCKET_OWNER_ENFORCED,
+            removal_policy=cdk.RemovalPolicy.RETAIN,
+            cors=[
+                s3.CorsRule(
+                    allowed_methods=[s3.HttpMethods.POST],
+                    allowed_origins=[f"https://{cfg.web_host}", *([cfg.local_app_origin] if is_dev else [])],
+                    allowed_headers=["*"],
+                    max_age=3000,
+                )
+            ],
+            lifecycle_rules=[
+                s3.LifecycleRule(
+                    id="expire-incoming", prefix=DOCUMENT_UPLOAD_PREFIX, expiration=cdk.Duration.days(1)
+                ),
+                s3.LifecycleRule(
+                    id="abort-incomplete-multipart",
+                    abort_incomplete_multipart_upload_after=cdk.Duration.days(1),
+                ),
+            ],
+        )
+        # GuardDuty Malware Protection for S3 scans each new object under agreements/ and writes its
+        # result to the GuardDutyMalwareScanStatus object tag, which the app reads. The role follows
+        # the GuardDuty user guide's policy for a bucket with SSE-S3 (re-check it before the first
+        # deploy: see the runbook).
+        scan_role = iam.Role(
+            self,
+            "MalwareScanRole",
+            description="GuardDuty Malware Protection - scan and tag agreement documents",
+            assumed_by=iam.ServicePrincipal("malware-protection-plan.guardduty.amazonaws.com"),
+        )
+        rule_arn = (
+            f"arn:{self.partition}:events:{self.region}:{self.account}"
+            ":rule/DO-NOT-DELETE-AmazonGuardDutyMalwareProtectionS3*"
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowManagedRuleToSendS3EventsToGuardDuty",
+                actions=["events:PutRule", "events:DeleteRule", "events:PutTargets", "events:RemoveTargets"],
+                resources=[rule_arn],
+                conditions={
+                    "StringLike": {"events:ManagedBy": "malware-protection-plan.guardduty.amazonaws.com"}
+                },
+            )
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowGuardDutyToMonitorEventBridgeManagedRule",
+                actions=["events:DescribeRule", "events:ListTargetsByRule"],
+                resources=[rule_arn],
+            )
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowPostScanTag",
+                actions=[
+                    "s3:PutObjectTagging",
+                    "s3:GetObjectTagging",
+                    "s3:PutObjectVersionTagging",
+                    "s3:GetObjectVersionTagging",
+                ],
+                resources=[self.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+            )
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowEnableS3EventBridgeEvents",
+                actions=["s3:PutBucketNotification", "s3:GetBucketNotification"],
+                resources=[self.documents_bucket.bucket_arn],
+            )
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowPutValidationObject",
+                actions=["s3:PutObject"],
+                resources=[
+                    self.documents_bucket.arn_for_objects("malware-protection-resource-validation-object")
+                ],
+            )
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowCheckBucketOwnership",
+                actions=["s3:ListBucket"],
+                resources=[self.documents_bucket.bucket_arn],
+            )
+        )
+        scan_role.add_to_policy(
+            iam.PolicyStatement(
+                sid="AllowMalwareScan",
+                actions=["s3:GetObject", "s3:GetObjectVersion"],
+                resources=[self.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+            )
+        )
+        plan = guardduty.CfnMalwareProtectionPlan(
+            self,
+            "DocumentsMalwareProtection",
+            role=scan_role.role_arn,
+            protected_resource=guardduty.CfnMalwareProtectionPlan.CFNProtectedResourceProperty(
+                s3_bucket=guardduty.CfnMalwareProtectionPlan.S3BucketProperty(
+                    bucket_name=self.documents_bucket.bucket_name,
+                    object_prefixes=[DOCUMENT_PREFIX],
+                )
+            ),
+            actions=guardduty.CfnMalwareProtectionPlan.CFNActionsProperty(
+                tagging=guardduty.CfnMalwareProtectionPlan.CFNTaggingProperty(status="ENABLED")
+            ),
+        )
+        plan.node.add_dependency(scan_role)
+        cdk.CfnOutput(self, "DocumentsBucketName", value=self.documents_bucket.bucket_name)

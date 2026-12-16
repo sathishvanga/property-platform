@@ -78,16 +78,29 @@ def test_redis_encrypted(cfg: EnvConfig) -> None:
     )
 
 
-def _media(t: Template) -> tuple[str, dict]:
-    buckets = t.find_resources("AWS::S3::Bucket")
+def _bucket(t: Template, prefix: str) -> tuple[str, dict]:
+    buckets = {k: v for k, v in t.find_resources("AWS::S3::Bucket").items() if k.startswith(prefix)}
     assert len(buckets) == 1
     ((logical_id, bucket),) = buckets.items()
     return logical_id, bucket["Properties"]
 
 
-def _media_policy_statements(t: Template) -> list[dict]:
-    (policy,) = t.find_resources("AWS::S3::BucketPolicy").values()
+def _media(t: Template) -> tuple[str, dict]:
+    return _bucket(t, "Media")
+
+
+def _policy_statements(t: Template, prefix: str) -> list[dict]:
+    logical_id, _ = _bucket(t, prefix)
+    (policy,) = [
+        p
+        for p in t.find_resources("AWS::S3::BucketPolicy").values()
+        if p["Properties"]["Bucket"] == {"Ref": logical_id}
+    ]
     return policy["Properties"]["PolicyDocument"]["Statement"]
+
+
+def _media_policy_statements(t: Template) -> list[dict]:
+    return _policy_statements(t, "Media")
 
 
 def test_media_bucket_is_private_and_encrypted(cfg: EnvConfig) -> None:
@@ -182,3 +195,62 @@ def test_media_cors_has_local_origin_in_dev_only(cfg: EnvConfig) -> None:
     assert custom["AllowedOrigins"][-1] == "http://127.0.0.1:3000"
     (prod,) = _cors(build(dataclasses.replace(cfg, env="prod")))
     assert prod["AllowedOrigins"] == ["https://prod.example.com"]
+
+
+def test_documents_bucket_is_private_encrypted_retained_and_not_public(cfg: EnvConfig) -> None:
+    t = build(cfg)
+    logical_id, props = _bucket(t, "Documents")
+    assert props["PublicAccessBlockConfiguration"] == {
+        "BlockPublicAcls": True,
+        "BlockPublicPolicy": True,
+        "IgnorePublicAcls": True,
+        "RestrictPublicBuckets": True,
+    }
+    assert props["BucketEncryption"] == {
+        "ServerSideEncryptionConfiguration": [{"ServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}}]
+    }
+    assert t.find_resources("AWS::S3::Bucket")[logical_id]["DeletionPolicy"] == "Retain"
+    statements = _policy_statements(t, "Documents")
+    # TLS only, and nothing else: no CloudFront or public read, and no auto-delete custom resource
+    assert [(s["Effect"], s["Condition"]) for s in statements] == [
+        ("Deny", {"Bool": {"aws:SecureTransport": "false"}})
+    ]
+    rules = {r["Id"]: r for r in props["LifecycleConfiguration"]["Rules"]}
+    assert rules["expire-incoming"]["Prefix"] == "incoming/"
+    assert rules["expire-incoming"]["ExpirationInDays"] == 1
+    assert [r for r in rules.values() if "ExpirationInDays" in r] == [rules["expire-incoming"]]
+    t.has_output("DocumentsBucketName", {})
+
+
+def test_guardduty_scans_and_tags_the_agreements_prefix(cfg: EnvConfig) -> None:
+    t = build(cfg)
+    logical_id, _ = _bucket(t, "Documents")
+    (plan,) = t.find_resources("AWS::GuardDuty::MalwareProtectionPlan").values()
+    props = plan["Properties"]
+    assert props["ProtectedResource"] == {
+        "S3Bucket": {"BucketName": {"Ref": logical_id}, "ObjectPrefixes": ["agreements/"]}
+    }
+    assert props["Actions"] == {"Tagging": {"Status": "ENABLED"}}
+    assert props["Role"]["Fn::GetAtt"][0].startswith("MalwareScanRole")
+    t.has_resource_properties(
+        "AWS::IAM::Role",
+        {
+            "AssumeRolePolicyDocument": {
+                "Statement": [
+                    Match.object_like(
+                        {"Principal": {"Service": "malware-protection-plan.guardduty.amazonaws.com"}}
+                    )
+                ]
+            }
+        },
+    )
+    (policy,) = [
+        p
+        for p in t.find_resources("AWS::IAM::Policy").values()
+        if p["Properties"]["Roles"][0]["Ref"].startswith("MalwareScanRole")
+    ]
+    sids = {s["Sid"] for s in policy["Properties"]["PolicyDocument"]["Statement"]}
+    assert {"AllowPostScanTag", "AllowMalwareScan", "AllowEnableS3EventBridgeEvents"} <= sids
+    for s in policy["Properties"]["PolicyDocument"]["Statement"]:
+        actions = [s["Action"]] if isinstance(s["Action"], str) else s["Action"]
+        assert "s3:DeleteObject" not in actions
