@@ -1,3 +1,5 @@
+import base64
+import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -208,17 +210,61 @@ async def test_who_may_start_which_kind(
     assert r.status_code == 422 and r.json()["errors"][0]["msg"] == "Choose a property"
 
 
-async def test_applicants_on_a_draft_tenancy_take_part_as_tenants(
+async def test_applicants_on_a_draft_tenancy_can_reply_but_not_start(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
     w = await _world(issuer, idp, migrator_engine, tenancy_status="draft", tenant_role="applicant")
     r = await client.post(
         "/api/v1/conversations", headers=w["tenant_h"], json=_tenancy_body(w["tenancy"])
     )
-    assert r.status_code == 201, r.text
-    assert r.json()["last_sender_role"] == "Tenant"
-    listed = (await client.get("/api/v1/conversations", headers=w["staff"])).json()["items"]
-    assert [c["id"] for c in listed] == [r.json()["id"]]
+    assert r.status_code == 403
+    assert r.json()["detail"] == "You cannot start this kind of conversation"
+    started = await client.post(
+        "/api/v1/conversations", headers=w["staff"], json=_tenancy_body(w["tenancy"])
+    )
+    assert started.status_code == 201, started.text
+    conversation = started.json()["id"]
+    got = await client.get(f"/api/v1/conversations/{conversation}", headers=w["tenant_h"])
+    assert got.status_code == 200 and got.json()["unread_count"] == 1
+    reply = await client.post(
+        f"/api/v1/conversations/{conversation}/messages",
+        headers=w["tenant_h"],
+        json={"body": "Thanks"},
+    )
+    assert reply.status_code == 201, reply.text
+    assert reply.json()["sender"]["role_label"] == "Tenant"
+
+
+def _bad_cursors() -> list[str]:
+    def enc(value: Any) -> str:
+        return base64.urlsafe_b64encode(json.dumps(value).encode()).decode()
+
+    return [
+        enc([datetime.now(UTC).isoformat(), "not-a-uuid"]),
+        enc(["not-a-timestamp", str(uuid4())]),
+        "%%%garbage%%%",
+    ]
+
+
+@pytest.mark.parametrize("cursor", _bad_cursors())
+async def test_a_crafted_cursor_is_a_400_not_a_500(
+    cursor: str,
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    conversation = await create_conversation(
+        migrator_engine, w["agency"], w["property"], w["staff_user"], tenancy_id=w["tenancy"]
+    )
+    for url, param in (
+        ("/api/v1/conversations", "cursor"),
+        (f"/api/v1/conversations/{conversation}/messages", "before"),
+    ):
+        r = await client.get(url, headers=w["staff"], params={param: cursor})
+        assert r.status_code == 400, (url, r.text)
+        assert r.json()["detail"] == "invalid cursor"
 
 
 async def test_in_a_self_managed_workspace_the_owner_is_the_managing_side(

@@ -1,3 +1,4 @@
+import hashlib
 from typing import Any
 from uuid import UUID
 
@@ -144,6 +145,7 @@ async def test_confirm_checks_the_real_format_the_size_and_the_uploader(
     idp: FakeIdentityProvider,
     migrator_engine: AsyncEngine,
     documents: FakeDocumentStore,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     w = await _world(issuer, idp, migrator_engine)
     conversation = await create_conversation(
@@ -161,14 +163,14 @@ async def test_confirm_checks_the_real_format_the_size_and_the_uploader(
     )
     assert r.status_code == 422
     assert r.json()["errors"][0]["msg"] == "Each file must be 10 MB or smaller"
-    app.state.settings.message_attachment_max_bytes = 10
+    monkeypatch.setattr(app.state.settings, "message_attachment_max_bytes", 10)
     # The upload is larger than the size declared at presign.
     r = await _upload(
         client, documents, w, conversation, w["tenant_h"], PDF[:5] + b"x" * 20, declared=5
     )
     assert r.status_code == 422
     assert r.json()["errors"][0]["msg"] == "Each file must be 10 MB or smaller"
-    app.state.settings.message_attachment_max_bytes = 10_485_760
+    monkeypatch.setattr(app.state.settings, "message_attachment_max_bytes", 10_485_760)
     # Bound to its uploader and conversation; a confirm without an upload is refused.
     r = await client.post(
         f"/api/v1/conversations/{conversation}/attachments/presign",
@@ -316,12 +318,13 @@ async def test_attachments_need_document_storage(
     issuer: FakeIssuer,
     idp: FakeIdentityProvider,
     migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     w = await _world(issuer, idp, migrator_engine)
     conversation = await create_conversation(
         migrator_engine, w["agency"], w["property"], w["staff_user"]
     )
-    app.state.settings.documents_bucket = ""
+    monkeypatch.setattr(app.state.settings, "documents_bucket", "")
     r = await client.post(
         f"/api/v1/conversations/{conversation}/attachments/presign",
         headers=w["staff"],
@@ -331,3 +334,37 @@ async def test_attachments_need_document_storage(
     # Threads still load without the store.
     r = await client.get(f"/api/v1/conversations/{conversation}/messages", headers=w["staff"])
     assert r.status_code == 200
+
+
+async def test_a_repeated_confirm_cannot_replace_the_stored_file(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    conversation = await create_conversation(
+        migrator_engine, w["agency"], w["property"], w["tenant"], tenancy_id=w["tenancy"]
+    )
+    first = (await _upload(client, documents, w, conversation, w["tenant_h"])).json()
+    key = stored_key(w["agency"], conversation, UUID(first["id"]))
+    # The presigned POST is reused to put a different file, then the upload is confirmed again.
+    documents.objects[incoming_key(w["agency"], conversation, UUID(first["id"]))] = PNG
+    r = await client.post(
+        f"/api/v1/conversations/{conversation}/attachments/{first['id']}/confirm",
+        headers=w["tenant_h"],
+    )
+    assert r.status_code == 422
+    assert documents.objects[key] == PDF
+    assert documents.put_types[key] == "application/pdf"
+    async with migrator_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT sha256, size_bytes, content_type FROM message_attachments WHERE id = :i"
+                ),
+                {"i": UUID(first["id"])},
+            )
+        ).one()
+    assert row == (hashlib.sha256(PDF).hexdigest(), len(PDF), "application/pdf")

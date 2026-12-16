@@ -7,6 +7,7 @@ archived. Messages are never edited or deleted. Audit rows hold ids and codes on
 """
 
 import time
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import Request
@@ -16,7 +17,7 @@ from app.access.service import audit
 from app.auth.deps import Ctx
 from app.core.display import display_name
 from app.core.documents import DocumentStore
-from app.core.errors import Conflict, Forbidden, NotFound, RateLimited
+from app.core.errors import BadRequest, Conflict, Forbidden, NotFound, RateLimited
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.core.scanning import Scanner
 from app.messages import attachments
@@ -160,10 +161,10 @@ async def list_conversations(
     if unread:
         stmt = stmt.where(repo.unread_count_expr(ctx.user_id) > 0)
     if cursor:
-        at, id_ = decode_cursor(cursor)
+        at, last_id = _decode(cursor)
         stmt = stmt.where(
             (Conversation.last_message_at < at)
-            | ((Conversation.last_message_at == at) & (Conversation.id < UUID(id_)))
+            | ((Conversation.last_message_at == at) & (Conversation.id < last_id))
         )
     stmt = stmt.order_by(Conversation.last_message_at.desc(), Conversation.id.desc()).limit(
         limit + 1
@@ -179,12 +180,20 @@ async def list_conversations(
     return Page[ConversationListItem](items=items, next_cursor=next_cursor)
 
 
+def _decode(cursor: str) -> tuple[datetime, UUID]:
+    at, id_ = decode_cursor(cursor)
+    try:
+        return at, UUID(id_)
+    except ValueError as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
 def _check_text(subject: str | None, body: str) -> tuple[str | None, str]:
     clean_subject = None
     if subject is not None:
         clean_subject = subject.strip()
         if not 1 <= len(clean_subject) <= MAX_SUBJECT:
-            raise invalid("subject", SUBJECT_MESSAGE, subject)
+            raise invalid("subject", SUBJECT_MESSAGE, None)
     clean_body = body.strip()
     if not 1 <= len(clean_body) <= MAX_BODY:
         raise invalid("body", BODY_MESSAGE, None)
@@ -221,6 +230,9 @@ async def _record_for_create(ctx: Ctx, body: ConversationIn) -> tuple[UUID, UUID
         if found is None:  # pragma: no cover - just checked by the resolver
             raise NotFound("tenancy not found")
         property_id, status = found
+        if not manage and status == "draft":
+            # Applicants on a draft tenancy may read and reply, never start (owner decision 2).
+            raise await _refuse_start(ctx, body)
         if closed_reason("tenancy", status, False):
             raise Conflict(CLOSED_TENANCY)
         return property_id, body.tenancy_id
@@ -375,8 +387,7 @@ async def list_messages(
     row = await visible_row(ctx, conversation_id)
     position = None
     if before:
-        at, id_ = decode_cursor(before)
-        position = (at, UUID(id_))
+        position = _decode(before)
     rows = await repo.list_messages(ctx.db, conversation_id, before=position, limit=limit)
     more = len(rows) > limit
     rows = rows[:limit]

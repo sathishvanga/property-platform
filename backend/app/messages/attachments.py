@@ -15,7 +15,7 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.agreements.files import JPEG, PDF, PNG, display_filename, sniff
-from app.agreements.uploads import _scan_result as scan_result
+from app.agreements.uploads import _scan_result
 from app.auth.deps import Ctx
 from app.core.documents import DocumentStore
 from app.core.errors import Conflict, NotFound, ProblemError
@@ -129,7 +129,7 @@ async def refresh(
     out = []
     for a in rows:
         if a.scan_status == "pending" and a.purged_at is None:
-            result = await scan_result(scanner, store, a.object_key)
+            result = await _scan_result(scanner, store, a.object_key, label="message attachment")
             if result != "pending":
                 await db.execute(
                     update(MessageAttachment)
@@ -205,6 +205,10 @@ async def confirm(
     content_type = sniff(data)
     if content_type not in TYPES:
         raise invalid("attachment_id", WRONG_TYPE, None)
+    # Consume the binding atomically before anything is stored: of two simultaneous or repeated
+    # confirms only one gets it, so the stored object cannot be overwritten afterwards.
+    if await request.app.state.redis.getdel(_binding_key(attachment_id)) is None:
+        raise invalid("attachment_id", NOT_FOUND_UPLOAD, None)
     key = stored_key(ctx.agency_id, conversation_id, attachment_id)
     # Write the bytes that were read, sniffed and hashed: the incoming object may have been
     # replaced since (the presigned POST can be reused until it expires).
@@ -223,9 +227,6 @@ async def confirm(
             sha256=hashlib.sha256(data).hexdigest(),
         )
     )
-    # Consume the binding atomically: of two simultaneous confirms only one gets it.
-    if await request.app.state.redis.getdel(_binding_key(attachment_id)) is None:
-        raise invalid("attachment_id", NOT_FOUND_UPLOAD, None)
     row = AttachmentRow(
         attachment_id,
         conversation_id,

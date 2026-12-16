@@ -325,7 +325,9 @@ async def _new_version(
     return []
 
 
-async def _scan_result(scanner: Scanner, store: DocumentStore, key: str) -> ScanResult:
+async def _scan_result(
+    scanner: Scanner, store: DocumentStore, key: str, *, label: str = "agreement"
+) -> ScanResult:
     """The scan result, or `pending` when the object or its tags cannot be read (a missing
     object must not become a 500; the file stays unserved until a result can be read).
     Only the error type is logged: never a key, a name or the storage error text."""
@@ -337,13 +339,13 @@ async def _scan_result(scanner: Scanner, store: DocumentStore, key: str) -> Scan
         code = exc.response.get("Error", {}).get("Code")
         if code not in _OBJECT_MISSING_CODES:
             log.error(
-                "agreement scan result unavailable",
+                f"{label} scan result unavailable",
                 extra={"fields": {"error_type": "ClientError", "aws_error_code": str(code)}},
             )
         return "pending"
     except BotoCoreError as exc:
         log.error(
-            "agreement scan result unavailable",
+            f"{label} scan result unavailable",
             extra={"fields": {"error_type": type(exc).__name__}},
         )
         return "pending"
