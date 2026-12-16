@@ -125,7 +125,8 @@ describe("listing page", () => {
     expect(body).toContain(`<link rel="canonical" href="${SITE}/property/k3J9xQ2mP0aZ">`);
     expect(body).toContain("<dt>Deposit</dt><dd>£1,500</dd>");
     expect(body).toContain("A bright flat &lt;b&gt;with&lt;/b&gt; a balcony.");
-    expect(body).toContain('href="https://app.example.com/apply/k3J9xQ2mP0aZ"');
+    expect(body).toContain('href="https://app.example.com/apply/k3J9xQ2mP0aZ">Apply for this home</a>');
+    expect(body).toContain('href="https://app.example.com/apply/k3J9xQ2mP0aZ#viewing">Request a viewing</a>');
     expect(body).toContain('href="/property/k3J9xQ2mP0aZ/report"');
     expect(body).toContain("Around LS6, Leeds");
     const ld = JSON.parse(body.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)?.[1] ?? "{}");
@@ -133,6 +134,16 @@ describe("listing page", () => {
     expect(ld.url).toBe(`${SITE}/property/k3J9xQ2mP0aZ`);
     expect(ld.offers).toMatchObject({ price: 1450, priceCurrency: "GBP" });
     expect(ld.contentLocation.address).toEqual({ "@type": "PostalAddress", addressLocality: "Leeds", postalCode: "LS6", addressCountry: "GB" });
+  });
+
+  test("a listing not accepting applications offers neither apply nor a viewing", async () => {
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, accepting_applications: false } });
+    const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(body).toContain("This home is not accepting applications at the moment.");
+    expect(body).not.toContain("/apply/");
+    expect(body).not.toContain("Request a viewing");
   });
 
   test("structured data lists only safe image URLs", async () => {

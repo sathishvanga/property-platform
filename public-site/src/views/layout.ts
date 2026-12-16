@@ -13,6 +13,7 @@ label{display:block;font-size:.9rem;font-weight:600}input,select{width:100%;padd
 fieldset{border:1px solid #c7cbd6;border-radius:8px}fieldset label{font-weight:400;display:flex;gap:6px;align-items:center}fieldset input{width:auto}
 .error{color:#b42318;font-size:.85rem}.notice{background:#fff;border-left:4px solid #1d4ed8;padding:12px;margin:12px 0}
 button,.button{display:inline-block;background:#1d4ed8;color:#fff;border:0;border-radius:8px;padding:10px 16px;font:inherit;font-weight:600;text-decoration:none;cursor:pointer}
+.button.secondary{background:#fff;color:#1d4ed8;border:1px solid #1d4ed8}.actions{display:flex;flex-wrap:wrap;gap:8px}
 ul.cards{list-style:none;padding:0;display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(260px,1fr))}
 .card{background:#fff;border-radius:12px;overflow:hidden}.card img{width:100%;height:auto;aspect-ratio:3/2;object-fit:cover;display:block}.card div{padding:12px}
 .price{font-weight:700;font-size:1.1rem}.muted{color:#5b6478;font-size:.9rem}

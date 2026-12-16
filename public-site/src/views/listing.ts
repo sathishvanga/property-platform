@@ -43,7 +43,7 @@ ${listing.description.split(/\n+/).map((para) => html`<p>${para}</p>`)}
 <p class="muted">Listed by ${listing.advertiser_label}</p>
 ${
   listing.accepting_applications
-    ? html`<p><a class="button" href="${applyHref(listing, cfg)}">Apply for this home</a></p>`
+    ? html`<p class="actions"><a class="button" href="${applyHref(listing, cfg)}">Apply for this home</a> <a class="button secondary" href="${applyHref(listing, cfg)}#viewing">Request a viewing</a></p>`
     : html`<p class="notice">This home is not accepting applications at the moment.</p>`
 }
 <p><a href="/property/${listing.slug}/report" rel="nofollow">Report this listing</a></p>
