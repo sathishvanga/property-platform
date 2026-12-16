@@ -720,8 +720,8 @@ the SES identity, new API settings and the jobs task definition, `PpWeb-dev` the
    verify the addresses of your test users (for example you@example.com) in the SES console first.
 3. **Account and stack checks** (all with `--profile pp-personal`). Confirm GuardDuty Malware Protection for S3 is
    available in eu-west-2 and note its pricing (point 1). Confirm the CDK bootstrap role can create
-   `AWS::GuardDuty::MalwareProtectionPlan` and the SES identity. Then run `cdk diff PpData-dev PpApp-dev --profile
-   pp-personal` and confirm the existing API service and its task definition are **not replaced** (the new jobs task
+   `AWS::GuardDuty::MalwareProtectionPlan` and the SES identity. Then run `npx cdk diff PpData-dev PpApp-dev --profile
+   pp-personal` from `infra/` and confirm the existing API service and its task definition are **not replaced** (the new jobs task
    definition is added next to it). The GuardDuty tag name, values and scan-role policy were already checked against the
    AWS user guide.
 4. Deploy in the usual order (10.0): `PpData-dev`, then `PpApp-dev`, then `PpWeb-dev` and `PpMonitoring-dev`.
