@@ -28,6 +28,7 @@ from app.marketplace.operators import (
 from app.marketplace.postcodes import PostcodeFileError, import_postcodes
 from app.marketplace.reports import purge_reports
 from app.marketplace.sync import rebuild_marketplace
+from app.messages.retention import purge_messages
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications, purge_viewings
 
@@ -165,19 +166,32 @@ async def _run(
                 )
                 reports = await purge_reports(engine)
                 agreements = 0
+                store: DocumentStore | None = None
                 if settings.documents_bucket:
+                    store = documents or S3DocumentStore(settings)
                     agreements = await purge_agreements(
                         engine,
-                        documents or S3DocumentStore(settings),
+                        store,
                         years=settings.agreement_retention_years,
                         cancelled_days=settings.cancelled_agreement_retention_days,
                     )
+                messages = await purge_messages(
+                    engine,
+                    store,
+                    years=settings.message_retention_years,
+                    cancelled_days=settings.cancelled_agreement_retention_days,
+                    notification_days=settings.notification_retention_days,
+                )
             print(
                 json.dumps(
                     {
                         "purged": purged,
                         "viewings_purged": viewings,
                         "agreements_purged": agreements,
+                        "conversations_purged": messages.conversations,
+                        "unsent_attachments_purged": messages.unsent_attachments,
+                        "notifications_deleted": messages.notifications,
+                        "deliveries_deleted": messages.deliveries,
                         "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                         "reports_deleted": reports.reports_deleted,
                     }

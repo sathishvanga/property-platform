@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.models import Agency, Membership, Permission, Role, User, role_permissions
 from app.agreements.models import CLOSED_STATUSES, Agreement, AgreementSigner
 from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
+from app.messages.models import Conversation, Message
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant
@@ -176,6 +177,36 @@ async def kept_agreements(db: AsyncSession, user_id: UUID) -> list[KeptAgreement
         )
     )
     return [KeptAgreement(*r) for r in await db.execute(stmt)]
+
+
+@dataclass(frozen=True)
+class KeptConversation:
+    kind: str
+    tenancy_status: str | None
+    ended_on: date | None
+    cancelled_at: datetime | None
+    last_message_at: datetime
+    messages: int
+
+
+async def kept_conversations(db: AsyncSession, user_id: UUID) -> list[KeptConversation]:
+    """Conversations (scoped agency) not yet purged in which the person sent messages, with how
+    many of theirs are kept (messages spec 10.2)."""
+    stmt = (
+        select(
+            Conversation.kind,
+            Tenancy.status,
+            Tenancy.ended_on,
+            Tenancy.cancelled_at,
+            Conversation.last_message_at,
+            func.count(Message.id),
+        )
+        .join(Message, Message.conversation_id == Conversation.id)
+        .outerjoin(Tenancy, Tenancy.id == Conversation.tenancy_id)
+        .where(Conversation.purged_at.is_(None), Message.sender_user_id == user_id)
+        .group_by(Conversation.id, Tenancy.id)
+    )
+    return [KeptConversation(*r) for r in await db.execute(stmt)]
 
 
 async def has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool:

@@ -17,16 +17,21 @@ Confirmation: the exact current name, or the email (case-insensitive) when the n
 Agreements are not touched (agreements spec section 8): signer records and every stored file
 stay until the agreement's retention ends, and the person page says until when. A person who is
 signing an agreement still in progress cannot be erased.
+Messages (messages spec 10.2): their in-app entries, read states and notification preferences
+are deleted; messages they sent and subjects they wrote stay until the conversation's retention
+ends (shown as "Erased person"), and the person page says until when. Delivery rows keep only
+the user id, type and status and are not changed.
 After the commit the identity-provider user is disabled (retried); a final failure is audited
 as `person.erase.idp_disable` (denied) for `python -m app.cli retry-erasure-disable <user_id>`.
 """
 
 import asyncio
 import logging
+from datetime import date
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Membership, User
@@ -38,6 +43,9 @@ from app.auth.idp import IdentityProvider
 from app.core.config import Settings
 from app.core.db import set_db_scope
 from app.core.errors import BadRequest, Conflict, NotFound
+from app.messages.models import ConversationRead
+from app.messages.retention import conversation_kept_until
+from app.notifications.models import Notification, NotificationPreference
 from app.people import repository as repo
 from app.tenancies.models import TenancyTenant
 from app.viewings.models import Viewing
@@ -155,7 +163,47 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
 
 
 async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
-    """Why some of the person's data stays after erasure, in plain words (spec section 8)."""
+    """Why some of the person's data stays after erasure, in plain words (agreements spec
+    section 8, messages spec 10.2)."""
+    parts = [
+        p
+        for p in (
+            await _agreement_notice(db, user_id, settings),
+            await _message_notice(db, user_id, settings),
+        )
+        if p
+    ]
+    return ". ".join(parts) or None
+
+
+def _day(d: date) -> str:
+    return f"{d.day} {d:%B %Y}"
+
+
+async def _message_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
+    dates = []
+    for k in await repo.kept_conversations(db, user_id):
+        until = conversation_kept_until(
+            kind=k.kind,
+            tenancy_status=k.tenancy_status,
+            ended_on=k.ended_on,
+            cancelled_at=k.cancelled_at,
+            last_message_at=k.last_message_at,
+            years=settings.message_retention_years,
+            cancelled_days=settings.cancelled_agreement_retention_days,
+        )
+        if until is None:
+            return (
+                "Messages they sent are kept until "
+                f"{settings.message_retention_years} years after the tenancy ends, then removed"
+            )
+        dates.append(until)
+    if not dates:
+        return None
+    return f"Messages they sent are kept until {_day(max(dates))}, then removed"
+
+
+async def _agreement_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
     dates = []
     for k in await repo.kept_agreements(db, user_id):
         until = kept_until(
@@ -175,8 +223,7 @@ async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> s
         dates.append(until)
     if not dates:
         return None
-    last = max(dates)
-    return f"A signed agreement must be kept until {last.day} {last:%B %Y}"
+    return f"A signed agreement must be kept until {_day(max(dates))}"
 
 
 async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
@@ -248,6 +295,17 @@ async def erase_person(
             .returning(TenancyTenant.id)
         )
     ).all()
+    entries = (
+        await ctx.db.execute(
+            delete(Notification)
+            .where(Notification.recipient_user_id == user_id)
+            .returning(Notification.id)
+        )
+    ).all()
+    await ctx.db.execute(delete(ConversationRead).where(ConversationRead.user_id == user_id))
+    await ctx.db.execute(
+        delete(NotificationPreference).where(NotificationPreference.user_id == user_id)
+    )
     removed = (
         await ctx.db.execute(
             update(Membership)
@@ -285,6 +343,10 @@ async def erase_person(
             "invites_erased": len(invites),
             "memberships_removed": len(removed),
             "agreements_kept": len(await repo.kept_agreements(ctx.db, user_id)),
+            "notifications_deleted": len(entries),
+            "messages_kept": sum(
+                k.messages for k in await repo.kept_conversations(ctx.db, user_id)
+            ),
         },
     )
     await ctx.db.commit()

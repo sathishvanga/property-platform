@@ -311,6 +311,8 @@ async def test_erase_blanks_every_listed_field(
         "agreements_kept": 0,
         "invites_erased": 1,
         "memberships_removed": 1,
+        "notifications_deleted": 0,
+        "messages_kept": 0,
     }
     assert await audit_rows(migrator_engine, agency, "person.erase.idp_disable") == []
     # Erased people render as "Erased person" in lists.

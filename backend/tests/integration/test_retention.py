@@ -233,6 +233,10 @@ async def test_cli_purge_applications_runs_as_app_user(
         "purged": 0,
         "viewings_purged": 0,
         "agreements_purged": 0,
+        "conversations_purged": 0,
+        "unsent_attachments_purged": 0,
+        "notifications_deleted": 0,
+        "deliveries_deleted": 0,
         "report_ip_hashes_cleared": 0,
         "reports_deleted": 0,
     }
