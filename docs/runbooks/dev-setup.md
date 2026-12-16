@@ -779,9 +779,11 @@ are not part of 7a.
 - **Before the deploy (operator only):** from `infra/` with the section 1 variables exported, run
   `npx cdk diff PpData-dev PpApp-dev`. Expect in-place changes (`[~]`) to the malware protection plan's protected
   prefixes, the `MalwareScanRole` policy (its trust keeps the `aws:SourceAccount` condition) and the API and jobs task
-  role policies, plus a new API task definition revision, and nothing else. Adding a prefix to the plan is an in-place
-  update (CloudFormation: "Update requires: No interruption"). Confirm the diff shows no `[-/+]` replacement of the
-  plan, the documents bucket or the ECS services; if it does, stop and investigate before deploying. Deploy
+  role policies, plus a new API task definition revision, and nothing else. The API task definition showing as `[-/+]`
+  is expected, as in 14.1 step 4: ECS registers a new revision and the service rolls onto it. Adding a prefix to the
+  plan is an in-place update (CloudFormation: "Update requires: No interruption"). Only the GuardDuty malware
+  protection plan, the documents bucket and the ECS services must not show `[-/+]` replacement; if any of them does,
+  stop and investigate before deploying. Deploy
   `PpData-dev` before `PpApp-dev` (10.0).
 - **Settings** (all optional, defaults shown): `PP_MESSAGE_RATE_PER_HOUR` (60) successful messages per person per hour,
   on top of the per-IP limit; `PP_MESSAGE_ATTACHMENT_MAX_BYTES` (10485760); `PP_MESSAGE_RETENTION_YEARS` (6);
