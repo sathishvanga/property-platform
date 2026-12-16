@@ -307,6 +307,7 @@ async def test_erase_blanks_every_listed_field(
     assert erase["target_id"] == str(p["user"]) and erase["target_type"] == "person"
     assert erase["metadata"] == {
         "applications_erased": 2,
+        "viewings_erased": 0,
         "invites_erased": 1,
         "memberships_removed": 1,
     }

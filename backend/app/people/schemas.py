@@ -9,6 +9,7 @@ from app.properties.schemas import MembershipStatusOut, TenancyStatus
 EraseBlocker = Literal[
     "active_tenancy",
     "open_application",
+    "open_viewing",
     "other_agency",
     "staff_member",
     "already_erased",

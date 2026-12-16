@@ -1003,6 +1003,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/viewings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Viewings */
+        get: operations["list_viewings_api_v1_viewings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/request/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request Viewing
+         * @description Works for a user-only session (no membership yet): the applicant membership is created
+         *     here, in the listing's agency, as applying does.
+         */
+        post: operations["request_viewing_api_v1_viewings_request__slug__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Viewings Summary */
+        get: operations["viewings_summary_api_v1_viewings_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/{viewing_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Viewing */
+        get: operations["get_viewing_api_v1_viewings__viewing_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/{viewing_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Viewing */
+        post: operations["cancel_viewing_api_v1_viewings__viewing_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/{viewing_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Viewing */
+        post: operations["confirm_viewing_api_v1_viewings__viewing_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/{viewing_id}/outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Viewing Outcome */
+        post: operations["record_viewing_outcome_api_v1_viewings__viewing_id__outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/viewings/{viewing_id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Schedule Viewing */
+        post: operations["schedule_viewing_api_v1_viewings__viewing_id__schedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces": {
         parameters: {
             query?: never;
@@ -1131,6 +1271,7 @@ export interface components {
             status: "submitted" | "under_review" | "approved" | "rejected" | "withdrawn";
             /** Tenancy Id */
             tenancy_id: string | null;
+            viewing: components["schemas"]["ApplicationViewingOut"] | null;
         };
         /** ApplicationPersonOut */
         ApplicationPersonOut: {
@@ -1154,6 +1295,21 @@ export interface components {
              * @enum {string}
              */
             kind: "lead" | "joint_applicant" | "occupier";
+        };
+        /**
+         * ApplicationViewingOut
+         * @description The lead applicant's latest viewing of the listing that was not cancelled.
+         */
+        ApplicationViewingOut: {
+            /** Note */
+            note: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "scheduled" | "attended" | "no_show";
         };
         /** ApplyIn */
         ApplyIn: {
@@ -1222,6 +1378,19 @@ export interface components {
             target_id: string | null;
             /** Target Type */
             target_type: string | null;
+        };
+        /**
+         * CancelIn
+         * @description `note` is internal and kept only when staff cancel; the requester's is ignored.
+         */
+        CancelIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "applicant_cancelled" | "no_longer_available" | "no_suitable_time" | "listing_closed" | "other";
         };
         /** CheckIn */
         CheckIn: {
@@ -1796,6 +1965,16 @@ export interface components {
             /** Town */
             town: string;
         };
+        /** OutcomeIn */
+        OutcomeIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "attended" | "no_show";
+        };
         /** Page[ApplicationListItem] */
         Page_ApplicationListItem_: {
             /** Items */
@@ -1838,6 +2017,13 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[ViewingListItem] */
+        Page_ViewingListItem_: {
+            /** Items */
+            items: components["schemas"]["ViewingListItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** PersonApplicationOut */
         PersonApplicationOut: {
             /**
@@ -1875,7 +2061,7 @@ export interface components {
             /** Email */
             email: string | null;
             /** Erase Blockers */
-            erase_blockers: ("active_tenancy" | "open_application" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties")[];
+            erase_blockers: ("active_tenancy" | "open_application" | "open_viewing" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties")[];
             /**
              * Erase Confirm With
              * @enum {string}
@@ -1948,6 +2134,23 @@ export interface components {
              */
             photo_id: string;
             upload: components["schemas"]["PresignedPostOut"];
+        };
+        /**
+         * PreferredTime
+         * @description A date and a part of the day. Count, range and duplicates are checked by the service
+         *     (app/viewings/rules.py) so the messages match the spec word for word.
+         */
+        PreferredTime: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Part
+             * @enum {string}
+             */
+            part: "morning" | "afternoon" | "evening";
         };
         /** PresignedPostOut */
         PresignedPostOut: {
@@ -2296,6 +2499,25 @@ export interface components {
             /** Note */
             note: string;
         };
+        /**
+         * ScheduleIn
+         * @description Book (or move) a time. The start carries its offset; the UI sends Europe/London.
+         */
+        ScheduleIn: {
+            /** Arrival Instructions */
+            arrival_instructions?: string | null;
+            /**
+             * Duration Minutes
+             * @default 30
+             * @enum {integer}
+             */
+            duration_minutes: 15 | 30 | 45 | 60;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
         /** SearchOut */
         SearchOut: {
             /** Items */
@@ -2603,6 +2825,147 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** ViewingListItem */
+        ViewingListItem: {
+            /** Address */
+            address: string;
+            /** Applicant Confirmed */
+            applicant_confirmed: boolean;
+            /** Arrival Instructions */
+            arrival_instructions: string | null;
+            /** Can Cancel */
+            can_cancel: boolean;
+            /** Can Confirm */
+            can_confirm: boolean;
+            /** Cancel Reason */
+            cancel_reason: ("applicant_cancelled" | "no_longer_available" | "no_suitable_time" | "listing_closed" | "other") | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration Minutes */
+            duration_minutes: number | null;
+            /** Headline */
+            headline: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Outcome Needed */
+            outcome_needed: boolean;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Requester Name */
+            requester_name: string;
+            /** Starts At */
+            starts_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "scheduled" | "attended" | "no_show" | "cancelled";
+        };
+        /** ViewingOut */
+        ViewingOut: {
+            /** Address */
+            address: string;
+            /** Applicant Confirmed At */
+            applicant_confirmed_at: string | null;
+            /** Arrival Instructions */
+            arrival_instructions: string | null;
+            /** Can Cancel */
+            can_cancel: boolean;
+            /** Can Confirm */
+            can_confirm: boolean;
+            /** Can Record Outcome */
+            can_record_outcome: boolean;
+            /** Can Schedule */
+            can_schedule: boolean;
+            /** Cancel Reason */
+            cancel_reason: ("applicant_cancelled" | "no_longer_available" | "no_suitable_time" | "listing_closed" | "other") | null;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Duration Minutes */
+            duration_minutes: number | null;
+            /** Headline */
+            headline: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Listing Id
+             * Format: uuid
+             */
+            listing_id: string;
+            /** Message */
+            message: string | null;
+            /** Outcome At */
+            outcome_at: string | null;
+            /** Preferred Times */
+            preferred_times: components["schemas"]["PreferredTime"][];
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            requester: components["schemas"]["ViewingRequesterOut"];
+            /** Staff Note */
+            staff_note: string | null;
+            /** Starts At */
+            starts_at: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "scheduled" | "attended" | "no_show" | "cancelled";
+        };
+        /** ViewingRequestIn */
+        ViewingRequestIn: {
+            /** Full Name */
+            full_name: string;
+            /** Message */
+            message?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Preferred Times */
+            preferred_times: components["schemas"]["PreferredTime"][];
+        };
+        /**
+         * ViewingRequesterOut
+         * @description Email and phone: agency and owner, and the requester themselves; null for others.
+         */
+        ViewingRequesterOut: {
+            /** Email */
+            email: string | null;
+            /** Name */
+            name: string;
+            /** Phone */
+            phone: string | null;
+        };
+        /** ViewingSummaryOut */
+        ViewingSummaryOut: {
+            /** Awaiting Time */
+            awaiting_time: number;
+            /** Outcome Needed */
+            outcome_needed: number;
         };
         /** WorkspaceCreatedOut */
         WorkspaceCreatedOut: {
@@ -4643,6 +5006,264 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_viewings_api_v1_viewings_get: {
+        parameters: {
+            query?: {
+                listing_id?: string | null;
+                property_id?: string | null;
+                status?: ("requested" | "scheduled" | "attended" | "no_show" | "cancelled") | null;
+                outcome_needed?: boolean;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ViewingListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_viewing_api_v1_viewings_request__slug__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ViewingRequestIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    viewings_summary_api_v1_viewings_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingSummaryOut"];
+                };
+            };
+        };
+    };
+    get_viewing_api_v1_viewings__viewing_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_viewing_api_v1_viewings__viewing_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_viewing_api_v1_viewings__viewing_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_viewing_outcome_api_v1_viewings__viewing_id__outcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutcomeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_viewing_api_v1_viewings__viewing_id__schedule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                viewing_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ViewingOut"];
                 };
             };
             /** @description Validation Error */

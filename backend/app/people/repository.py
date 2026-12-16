@@ -14,6 +14,7 @@ from app.applications.models import OPEN_APPLICATION_STATUSES, Application, Appl
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant
+from app.viewings.models import OPEN_VIEWING_STATUSES, Viewing
 
 STAFF_PERMISSION = "people.view"  # held only by agency staff roles
 
@@ -117,6 +118,16 @@ async def has_open_application(db: AsyncSession, user_id: UUID, email: str) -> b
             ),
             ApplicationPerson.application_id == Application.id,
             Application.status.in_(OPEN_APPLICATION_STATUSES),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_open_viewing(db: AsyncSession, user_id: UUID) -> bool:
+    """A requested or booked viewing in the scoped agency (row-level security)."""
+    stmt = select(
+        exists().where(
+            Viewing.requester_user_id == user_id, Viewing.status.in_(OPEN_VIEWING_STATUSES)
         )
     )
     return bool((await db.execute(stmt)).scalar_one())

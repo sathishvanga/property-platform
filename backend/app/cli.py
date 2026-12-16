@@ -27,7 +27,7 @@ from app.marketplace.postcodes import PostcodeFileError, import_postcodes
 from app.marketplace.reports import purge_reports
 from app.marketplace.sync import rebuild_marketplace
 from app.people.erasure import RetryRefused, retry_erasure_disable
-from app.people.retention import purge_applications
+from app.people.retention import purge_applications, purge_viewings
 
 
 class SeedRefused(Exception):
@@ -155,11 +155,15 @@ async def _run(
                 purged = await purge_applications(
                     engine, retention_days=settings.application_retention_days
                 )
+                viewings = await purge_viewings(
+                    engine, retention_days=settings.application_retention_days
+                )
                 reports = await purge_reports(engine)
             print(
                 json.dumps(
                     {
                         "purged": purged,
+                        "viewings_purged": viewings,
                         "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                         "reports_deleted": reports.reports_deleted,
                     }

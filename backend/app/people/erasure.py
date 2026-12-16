@@ -8,6 +8,8 @@ Confirmation: the exact current name, or the email (case-insensitive) when the n
 - applications they lead, via `blank_application_personal_data` (all statuses, including
   withdrawn): every person row as above, message and pets_detail -> NULL, decision_reason ->
   '' (rejected) or NULL, check notes -> NULL, erased_at set.
+- viewings they requested (all ended: an open one blocks erasure): message and staff_note ->
+  NULL, erased_at set. Status, times and outcome stay, so applications still show the viewing.
 - tenancy invite rows with their email (only drafts have invite rows): invite_full_name and
   invite_email -> ''. The draft then shows "Erased person" and cannot be activated until the
   row is replaced.
@@ -18,7 +20,7 @@ as `person.erase.idp_disable` (denied) for `python -m app.cli retry-erasure-disa
 
 import asyncio
 import logging
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import case, func, select, update
@@ -33,6 +35,7 @@ from app.core.db import set_db_scope
 from app.core.errors import BadRequest, Conflict, NotFound
 from app.people import repository as repo
 from app.tenancies.models import TenancyTenant
+from app.viewings.models import Viewing
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +46,7 @@ RETRY_DELAYS_SECONDS: tuple[float, ...] = (0.5, 1.0, 2.0)
 BLOCKER_TEXT = {
     "active_tenancy": "they have an active tenancy",
     "open_application": "they have an open application",
+    "open_viewing": "they have an open viewing",
     "other_agency": "they have access to another agency",
     "staff_member": "they are a member of agency staff",
     "already_erased": "their personal data has already been erased",
@@ -91,6 +95,18 @@ async def blank_application_personal_data(db: AsyncSession, *, application_ids: 
     )
 
 
+async def blank_viewing_personal_data(db: AsyncSession, *where: Any) -> list[UUID]:
+    """Blank the requester's message and the internal note of the matching viewings, keeping
+    the date of an earlier blanking. Needs the agency scope. Returns the ids blanked now."""
+    rows = await db.execute(
+        update(Viewing)
+        .where(*where, Viewing.erased_at.is_(None))
+        .values(message=None, staff_note=None, erased_at=func.now(), updated_at=func.now())
+        .returning(Viewing.id)
+    )
+    return [r[0] for r in rows]
+
+
 ConfirmWith = Literal["full_name", "email"]
 
 
@@ -119,6 +135,8 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
         blockers.append("active_tenancy")
     if await repo.has_open_application(ctx.db, user.id, user.email):
         blockers.append("open_application")
+    if await repo.has_open_viewing(ctx.db, user.id):
+        blockers.append("open_viewing")
     if await repo.has_other_agency_membership(ctx.db, user.id):
         blockers.append("other_agency")
     if await repo.is_staff_member(ctx.db, ctx.agency_id, user.id):
@@ -188,6 +206,7 @@ async def erase_person(
         .where(ApplicationCheck.application_person_id.in_([r[0] for r in own_rows]))
         .values(note=None)
     )
+    viewings = await blank_viewing_personal_data(ctx.db, Viewing.requester_user_id == user_id)
     invites = (
         await ctx.db.execute(
             update(TenancyTenant)
@@ -229,6 +248,7 @@ async def erase_person(
         target_id=str(user_id),
         metadata={
             "applications_erased": len(led),
+            "viewings_erased": len(viewings),
             "invites_erased": len(invites),
             "memberships_removed": len(removed),
         },

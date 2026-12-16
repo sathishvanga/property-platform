@@ -222,4 +222,4 @@ async def test_the_daily_purge_command_also_purges_reports(
 ) -> None:
     await cli._run(argparse.Namespace(command="purge-applications"), settings)
     out = json.loads(capsys.readouterr().out)
-    assert set(out) == {"purged", "report_ip_hashes_cleared", "reports_deleted"}
+    assert set(out) == {"purged", "viewings_purged", "report_ip_hashes_cleared", "reports_deleted"}

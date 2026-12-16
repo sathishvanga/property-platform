@@ -176,6 +176,16 @@
               }
             ],
             "title": "Tenancy Id"
+          },
+          "viewing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApplicationViewingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -193,6 +203,7 @@
           "created_at",
           "people",
           "decision",
+          "viewing",
           "can_review",
           "can_decide",
           "can_withdraw",
@@ -280,6 +291,51 @@
           "checks"
         ],
         "title": "ApplicationPersonOut",
+        "type": "object"
+      },
+      "ApplicationViewingOut": {
+        "description": "The lead applicant's latest viewing of the listing that was not cancelled.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "scheduled",
+              "attended",
+              "no_show"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at",
+          "status",
+          "note"
+        ],
+        "title": "ApplicationViewingOut",
         "type": "object"
       },
       "ApplyIn": {
@@ -461,6 +517,39 @@
           "created_at"
         ],
         "title": "AuditOut",
+        "type": "object"
+      },
+      "CancelIn": {
+        "description": "`note` is internal and kept only when staff cancel; the requester's is ignored.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "enum": [
+              "applicant_cancelled",
+              "no_longer_available",
+              "no_suitable_time",
+              "listing_closed",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CancelIn",
         "type": "object"
       },
       "CheckIn": {
@@ -2018,6 +2107,35 @@
         "title": "OperatorListingOut",
         "type": "object"
       },
+      "OutcomeIn": {
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "outcome": {
+            "enum": [
+              "attended",
+              "no_show"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome"
+        ],
+        "title": "OutcomeIn",
+        "type": "object"
+      },
       "Page_ApplicationListItem_": {
         "properties": {
           "items": {
@@ -2186,6 +2304,34 @@
         "title": "Page[TenancyListItem]",
         "type": "object"
       },
+      "Page_ViewingListItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ViewingListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[ViewingListItem]",
+        "type": "object"
+      },
       "PersonApplicationOut": {
         "properties": {
           "id": {
@@ -2270,6 +2416,7 @@
               "enum": [
                 "active_tenancy",
                 "open_application",
+                "open_viewing",
                 "other_agency",
                 "staff_member",
                 "already_erased",
@@ -2483,6 +2630,31 @@
           "upload"
         ],
         "title": "PhotoUploadOut",
+        "type": "object"
+      },
+      "PreferredTime": {
+        "description": "A date and a part of the day. Count, range and duplicates are checked by the service\n(app/viewings/rules.py) so the messages match the spec word for word.",
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "part": {
+            "enum": [
+              "morning",
+              "afternoon",
+              "evening"
+            ],
+            "title": "Part",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "part"
+        ],
+        "title": "PreferredTime",
         "type": "object"
       },
       "PresignedPostOut": {
@@ -3501,6 +3673,44 @@
         "title": "RestoreIn",
         "type": "object"
       },
+      "ScheduleIn": {
+        "description": "Book (or move) a time. The start carries its offset; the UI sends Europe/London.",
+        "properties": {
+          "arrival_instructions": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Instructions"
+          },
+          "duration_minutes": {
+            "default": 30,
+            "enum": [
+              15,
+              30,
+              45,
+              60
+            ],
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at"
+        ],
+        "title": "ScheduleIn",
+        "type": "object"
+      },
       "SearchOut": {
         "properties": {
           "items": {
@@ -4310,6 +4520,448 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ViewingListItem": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "applicant_confirmed": {
+            "title": "Applicant Confirmed",
+            "type": "boolean"
+          },
+          "arrival_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Instructions"
+          },
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_confirm": {
+            "title": "Can Confirm",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "applicant_cancelled",
+                  "no_longer_available",
+                  "no_suitable_time",
+                  "listing_closed",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "listing_id": {
+            "format": "uuid",
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "outcome_needed": {
+            "title": "Outcome Needed",
+            "type": "boolean"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "requester_name": {
+            "title": "Requester Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "scheduled",
+              "attended",
+              "no_show",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "listing_id",
+          "property_id",
+          "headline",
+          "address",
+          "requester_name",
+          "status",
+          "starts_at",
+          "duration_minutes",
+          "arrival_instructions",
+          "applicant_confirmed",
+          "outcome_needed",
+          "cancel_reason",
+          "created_at",
+          "can_confirm",
+          "can_cancel"
+        ],
+        "title": "ViewingListItem",
+        "type": "object"
+      },
+      "ViewingOut": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "applicant_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Confirmed At"
+          },
+          "arrival_instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Instructions"
+          },
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_confirm": {
+            "title": "Can Confirm",
+            "type": "boolean"
+          },
+          "can_record_outcome": {
+            "title": "Can Record Outcome",
+            "type": "boolean"
+          },
+          "can_schedule": {
+            "title": "Can Schedule",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "applicant_cancelled",
+                  "no_longer_available",
+                  "no_suitable_time",
+                  "listing_closed",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "listing_id": {
+            "format": "uuid",
+            "title": "Listing Id",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "outcome_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome At"
+          },
+          "preferred_times": {
+            "items": {
+              "$ref": "#/components/schemas/PreferredTime"
+            },
+            "title": "Preferred Times",
+            "type": "array"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "requester": {
+            "$ref": "#/components/schemas/ViewingRequesterOut"
+          },
+          "staff_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Staff Note"
+          },
+          "starts_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts At"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "scheduled",
+              "attended",
+              "no_show",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "listing_id",
+          "property_id",
+          "headline",
+          "address",
+          "status",
+          "requester",
+          "preferred_times",
+          "message",
+          "starts_at",
+          "duration_minutes",
+          "arrival_instructions",
+          "applicant_confirmed_at",
+          "outcome_at",
+          "staff_note",
+          "cancel_reason",
+          "cancelled_at",
+          "created_at",
+          "can_schedule",
+          "can_confirm",
+          "can_cancel",
+          "can_record_outcome"
+        ],
+        "title": "ViewingOut",
+        "type": "object"
+      },
+      "ViewingRequestIn": {
+        "properties": {
+          "full_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "preferred_times": {
+            "items": {
+              "$ref": "#/components/schemas/PreferredTime"
+            },
+            "title": "Preferred Times",
+            "type": "array"
+          }
+        },
+        "required": [
+          "full_name",
+          "preferred_times"
+        ],
+        "title": "ViewingRequestIn",
+        "type": "object"
+      },
+      "ViewingRequesterOut": {
+        "description": "Email and phone: agency and owner, and the requester themselves; null for others.",
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "name",
+          "email",
+          "phone"
+        ],
+        "title": "ViewingRequesterOut",
+        "type": "object"
+      },
+      "ViewingSummaryOut": {
+        "properties": {
+          "awaiting_time": {
+            "title": "Awaiting Time",
+            "type": "integer"
+          },
+          "outcome_needed": {
+            "title": "Outcome Needed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "awaiting_time",
+          "outcome_needed"
+        ],
+        "title": "ViewingSummaryOut",
         "type": "object"
       },
       "WorkspaceCreatedOut": {
@@ -7701,6 +8353,451 @@
         "summary": "Set Tenants",
         "tags": [
           "tenancies"
+        ]
+      }
+    },
+    "/api/v1/viewings": {
+      "get": {
+        "operationId": "list_viewings_api_v1_viewings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "listing_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Listing Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "property_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Property Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "requested",
+                    "scheduled",
+                    "attended",
+                    "no_show",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "outcome_needed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Outcome Needed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ViewingListItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Viewings",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/request/{slug}": {
+      "post": {
+        "description": "Works for a user-only session (no membership yet): the applicant membership is created\nhere, in the listing's agency, as applying does.",
+        "operationId": "request_viewing_api_v1_viewings_request__slug__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewingRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Viewing",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/summary": {
+      "get": {
+        "operationId": "viewings_summary_api_v1_viewings_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Viewings Summary",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/{viewing_id}": {
+      "get": {
+        "operationId": "get_viewing_api_v1_viewings__viewing_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Viewing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Viewing",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/{viewing_id}/cancel": {
+      "post": {
+        "operationId": "cancel_viewing_api_v1_viewings__viewing_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Viewing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Viewing",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/{viewing_id}/confirm": {
+      "post": {
+        "operationId": "confirm_viewing_api_v1_viewings__viewing_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Viewing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Viewing",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/{viewing_id}/outcome": {
+      "post": {
+        "operationId": "record_viewing_outcome_api_v1_viewings__viewing_id__outcome_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Viewing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Viewing Outcome",
+        "tags": [
+          "viewings"
+        ]
+      }
+    },
+    "/api/v1/viewings/{viewing_id}/schedule": {
+      "post": {
+        "operationId": "schedule_viewing_api_v1_viewings__viewing_id__schedule_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "viewing_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Viewing Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ViewingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schedule Viewing",
+        "tags": [
+          "viewings"
         ]
       }
     },

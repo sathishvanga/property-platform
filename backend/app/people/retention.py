@@ -4,6 +4,11 @@ Applications that ended `rejected` or `withdrawn` more than `application_retenti
 (from `decided_at` or `withdrawn_at`) get the same blanking as erasure, application rows only.
 A lead with no remaining (unerased) application in the agency loses their `applicant`
 membership there; users are never deleted. Idempotent: erased applications are skipped.
+
+Viewings (viewings spec 10.3): the same job blanks the message and internal note of viewings
+that ended (`attended`, `no_show`, `cancelled`) more than the same number of days ago (from
+`outcome_at` or `cancelled_at`). An unerased viewing, open or ended, also keeps the requester's
+applicant membership, so a person who only asked for a viewing loses it once that is purged.
 """
 
 import logging
@@ -16,7 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.access.service import audit
 from app.applications.models import Application
 from app.core.db import set_db_scope
-from app.people.erasure import blank_application_personal_data
+from app.people.erasure import blank_application_personal_data, blank_viewing_personal_data
+from app.viewings.models import ENDED_VIEWING_STATUSES, Viewing
 
 log = logging.getLogger(__name__)
 
@@ -36,9 +42,11 @@ async def _expired(db: AsyncSession, agency_id: UUID, cutoff: datetime) -> list[
 
 
 async def _remove_applicant_unless_live(db: AsyncSession, agency_id: UUID, user_id: UUID) -> None:
-    """Remove the lead's applicant membership unless they still have an unerased application.
+    """Remove the person's applicant membership unless they still have an unerased application
+    or an unerased viewing (open, or ended and not yet purged).
 
-    Apply upserts this membership row before inserting its application, in one transaction.
+    Apply and a viewing request upsert this membership row before inserting their application
+    or viewing, in one transaction.
     Lock the row first: if an apply holds it we wait for its commit, and the UPDATE (a new
     statement, so a new READ COMMITTED snapshot) then sees its application. The removal and
     the NOT EXISTS check are one statement, so nothing slips in between them. (A lone UPDATE
@@ -60,7 +68,9 @@ async def _remove_applicant_unless_live(db: AsyncSession, agency_id: UUID, user_
             "AND role_id = (SELECT id FROM roles WHERE key = 'applicant') "
             "AND status <> 'removed' "
             "AND NOT EXISTS (SELECT 1 FROM applications WHERE agency_id = :a "
-            "AND lead_user_id = :u AND erased_at IS NULL)"
+            "AND lead_user_id = :u AND erased_at IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM viewings WHERE agency_id = :a "
+            "AND requester_user_id = :u AND erased_at IS NULL)"
         ),
         params,
     )
@@ -90,16 +100,73 @@ async def purge_agency(
     return len(expired)
 
 
+async def _expired_viewings(
+    db: AsyncSession, agency_id: UUID, cutoff: datetime
+) -> list[tuple[UUID, UUID]]:
+    ended_at = case((Viewing.status == "cancelled", Viewing.cancelled_at), else_=Viewing.outcome_at)
+    stmt = select(Viewing.id, Viewing.requester_user_id).where(
+        Viewing.agency_id == agency_id,
+        Viewing.status.in_(ENDED_VIEWING_STATUSES),
+        Viewing.erased_at.is_(None),
+        ended_at < cutoff,
+    )
+    return [(r[0], r[1]) for r in await db.execute(stmt)]
+
+
+async def purge_agency_viewings(
+    db: AsyncSession, agency_id: UUID, *, retention_days: int, now: datetime
+) -> int:
+    await set_db_scope(db, agency_id=agency_id)
+    expired = await _expired_viewings(db, agency_id, now - timedelta(days=retention_days))
+    if not expired:
+        return 0
+    await blank_viewing_personal_data(db, Viewing.id.in_([v for v, _ in expired]))
+    for viewing_id, _ in expired:
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=None,
+            action="viewing.purge",
+            outcome="allowed",
+            target_type="viewing",
+            target_id=str(viewing_id),
+        )
+    for requester in sorted({r for _, r in expired}):
+        await _remove_applicant_unless_live(db, agency_id, requester)
+    return len(expired)
+
+
+async def _agencies(engine: AsyncEngine) -> list[UUID]:
+    async with AsyncSession(engine) as db:
+        async with db.begin():
+            return list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
+
+
+async def purge_viewings(
+    engine: AsyncEngine, *, retention_days: int, now: datetime | None = None
+) -> int:
+    """One transaction per agency; returns the number of viewings purged."""
+    moment = now or datetime.now(UTC)
+    total = 0
+    for agency_id in await _agencies(engine):
+        async with AsyncSession(engine) as db:
+            async with db.begin():
+                purged = await purge_agency_viewings(
+                    db, agency_id, retention_days=retention_days, now=moment
+                )
+        total += purged
+        if purged:
+            log.info("retention purged %d viewings for agency %s", purged, agency_id)
+    return total
+
+
 async def purge_applications(
     engine: AsyncEngine, *, retention_days: int, now: datetime | None = None
 ) -> int:
     """One transaction per agency; returns the number of applications purged."""
     moment = now or datetime.now(UTC)
-    async with AsyncSession(engine) as db:
-        async with db.begin():
-            agencies = list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
     total = 0
-    for agency_id in agencies:
+    for agency_id in await _agencies(engine):
         async with AsyncSession(engine) as db:
             async with db.begin():
                 purged = await purge_agency(
