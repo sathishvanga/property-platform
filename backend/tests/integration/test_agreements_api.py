@@ -1,3 +1,4 @@
+import hashlib
 import io
 import uuid
 import zipfile
@@ -429,6 +430,46 @@ async def test_confirm_needs_a_bound_existing_upload_and_the_responsibility_tick
     assert ok.status_code == 201
     again = await client.post(f"{url}/files", headers=w["staff"], json=base)
     assert again.status_code == 422  # an upload is confirmed once
+
+
+async def test_the_stored_file_is_the_one_that_was_checked(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second POST to the incoming key while the confirm runs must not change what is
+    stored: the bytes read, sniffed and hashed are the bytes written."""
+    w = await _world(issuer, idp, migrator_engine)
+    read = documents.get
+
+    async def get_then_replace(key: str, *, max_bytes: int) -> bytes:
+        data = await read(key, max_bytes=max_bytes)
+        if key.startswith("incoming/"):
+            documents.objects[key] = b"MZ\x90\x00 a different file"
+        return data
+
+    monkeypatch.setattr(documents, "get", get_then_replace)
+    r = await _upload(client, documents, w, w["staff"], "unsigned")
+    assert r.status_code == 201, r.text
+    file_id = UUID(r.json()["files"][0]["id"])
+    assert documents.objects[stored_key(w["agency"], w["agreement"], file_id)] == PDF
+    assert documents.put_types[stored_key(w["agency"], w["agreement"], file_id)] == (
+        "application/pdf"
+    )
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(w["agency"])}
+        )
+        sha, size = (
+            await conn.execute(
+                text("SELECT sha256, size_bytes FROM agreement_files WHERE id = :f"),
+                {"f": file_id},
+            )
+        ).one()
+    assert (sha, size) == (hashlib.sha256(PDF).hexdigest(), len(PDF))
 
 
 async def test_an_infected_file_is_never_served_or_released(

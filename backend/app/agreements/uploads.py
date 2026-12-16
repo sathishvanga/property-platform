@@ -208,7 +208,9 @@ async def confirm(
     current = current_unsigned(files)
     file_id = uuid.uuid4()
     key = stored_key(ctx.agency_id, agreement_id, file_id)
-    await store.copy(source, key)
+    # Write the bytes that were read, sniffed and hashed: the incoming object may have been
+    # replaced since (the presigned POST can be reused until it expires).
+    await store.put(key, data, content_type=content_type)
     await repo.insert_file(
         ctx.db,
         {

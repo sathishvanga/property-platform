@@ -213,8 +213,8 @@ class AppStack(cdk.Stack):
                 resources=[data.media_bucket.arn_for_objects(f"{prefix}*") for prefix in MEDIA_PREFIXES],
             )
         )
-        # Agreement documents: upload (presigned POST, signed by this role) and read incoming/, write
-        # (copy) and read agreements/ and read GuardDuty's tag. Never delete: only the jobs role can.
+        # Agreement documents: upload (presigned POST, signed by this role) and read incoming/, put
+        # the checked bytes to and read agreements/, read GuardDuty's tag. Never delete (jobs role only).
         api_task.task_role.add_to_principal_policy(
             iam.PolicyStatement(
                 sid="DocumentObjects",

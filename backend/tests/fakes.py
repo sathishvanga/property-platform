@@ -89,6 +89,7 @@ class FakeDocumentStore:
         self.posts: list[tuple[str, int, int]] = []
         self.gets: list[tuple[str, str, str, int]] = []
         self.deleted: list[str] = []
+        self.put_types: dict[str, str] = {}
         self.delete_failures = 0  # the next N deletes raise
 
     def presign_post(self, key: str, *, max_bytes: int, expires: int = 300) -> PresignedPost:
@@ -106,10 +107,9 @@ class FakeDocumentStore:
             raise MediaTooLarge(key)
         return self.objects[key]
 
-    async def copy(self, src: str, dst: str) -> None:
-        if src not in self.objects:
-            raise MediaNotFound(src)
-        self.objects[dst] = self.objects[src]
+    async def put(self, key: str, data: bytes, *, content_type: str) -> None:
+        self.objects[key] = data
+        self.put_types[key] = content_type
 
     async def tags(self, key: str) -> dict[str, str]:
         return dict(self.object_tags.get(key, {}))

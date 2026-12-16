@@ -29,12 +29,15 @@ def _client(store: S3DocumentStore) -> Any:
     return store._client  # noqa: SLF001 - test access to the moto client
 
 
-async def test_get_copy_tags_and_delete(store: S3DocumentStore) -> None:
+async def test_get_put_tags_and_delete(store: S3DocumentStore) -> None:
     _client(store).put_object(Bucket=BUCKET, Key="incoming/a/b/c", Body=b"%PDF-1.7")
     assert await store.get("incoming/a/b/c", max_bytes=100) == b"%PDF-1.7"
     with pytest.raises(MediaTooLarge):
         await store.get("incoming/a/b/c", max_bytes=3)
-    await store.copy("incoming/a/b/c", "agreements/a/b/f")
+    await store.put("agreements/a/b/f", b"%PDF-1.7", content_type="application/pdf")
+    head = _client(store).head_object(Bucket=BUCKET, Key="agreements/a/b/f")
+    assert head["ContentType"] == "application/pdf" and head["ContentLength"] == 8
+    assert await store.get("agreements/a/b/f", max_bytes=100) == b"%PDF-1.7"
     assert await store.tags("agreements/a/b/f") == {}
     _client(store).put_object_tagging(
         Bucket=BUCKET,
@@ -47,8 +50,6 @@ async def test_get_copy_tags_and_delete(store: S3DocumentStore) -> None:
     await store.delete("agreements/a/b/f")
     with pytest.raises(MediaNotFound):
         await store.get("agreements/a/b/f", max_bytes=100)
-    with pytest.raises(MediaNotFound):
-        await store.copy("incoming/missing", "agreements/x")
 
 
 def test_presigned_post_limits_size_and_key_only(store: S3DocumentStore) -> None:

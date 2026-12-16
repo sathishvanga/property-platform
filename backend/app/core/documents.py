@@ -27,7 +27,7 @@ class DocumentStore(Protocol):
         self, key: str, *, filename: str, content_type: str, expires: int = 300
     ) -> str: ...
     async def get(self, key: str, *, max_bytes: int) -> bytes: ...
-    async def copy(self, src: str, dst: str) -> None: ...
+    async def put(self, key: str, data: bytes, *, content_type: str) -> None: ...
     async def tags(self, key: str) -> dict[str, str]: ...
     async def delete(self, key: str) -> None: ...
 
@@ -90,18 +90,16 @@ class S3DocumentStore:
 
         return await asyncio.to_thread(_read)
 
-    async def copy(self, src: str, dst: str) -> None:
-        def _copy() -> None:
-            try:
-                self._client.copy_object(
-                    Bucket=self._bucket, Key=dst, CopySource={"Bucket": self._bucket, "Key": src}
-                )
-            except ClientError as exc:
-                if exc.response.get("Error", {}).get("Code") in _MISSING_CODES:
-                    raise MediaNotFound(src) from exc
-                raise
-
-        await asyncio.to_thread(_copy)
+    async def put(self, key: str, data: bytes, *, content_type: str) -> None:
+        """Write bytes the caller has already checked (never a server-side copy of an object
+        that could have changed since it was read)."""
+        await asyncio.to_thread(
+            self._client.put_object,
+            Bucket=self._bucket,
+            Key=key,
+            Body=data,
+            ContentType=content_type,
+        )
 
     async def tags(self, key: str) -> dict[str, str]:
         def _tags() -> dict[str, str]:
