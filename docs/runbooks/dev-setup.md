@@ -721,8 +721,10 @@ the SES identity, new API settings and the jobs task definition, `PpWeb-dev` the
    `iam:PassRole` or `ses:CreateEmailIdentity`, re-bootstrap or extend the bootstrap execution policy (section 2) and
    deploy again.
 4. **Diff.** From `infra/` with the section 1 variables exported, run `npx cdk diff PpData-dev PpAuth-dev PpApp-dev`.
-   A replaced resource shows as `[-/+]` (or "requires replacement"), not `[~]`. The existing API service and its task
-   definition must not show replacement; the jobs task definition appears as a new resource next to it.
+   A replaced resource shows as `[-/+]` (or "requires replacement"), not `[~]`. The API task definition showing as
+   `[-/+]` is expected: its container settings change, so ECS registers a new revision and the service rolls onto it.
+   Only the ECS service (`Service`) and the load balancer target group must not show replacement; if either would be
+   replaced, stop and deploy in a quiet period. The jobs task definition appears as a new resource next to it.
 5. Deploy in the order of 10.0: `PpData-dev`, `PpAuth-dev`, `PpApp-dev`, then `PpWeb-dev` and `PpMonitoring-dev`.
 
 ### 14.2 Checks after that deploy
