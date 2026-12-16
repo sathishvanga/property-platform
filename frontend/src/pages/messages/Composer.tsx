@@ -9,6 +9,19 @@ import type { Attachment } from "./queries";
 
 type Pending = { key: string; name: string; size: number; progress: number; attachment?: Attachment; error?: string };
 
+const NOT_ACCEPTED = "This file could not be accepted";
+/** Infected or failed scans are never served (spec 7a, section 8), so they cannot be sent either. */
+const rejected = (f: Pending) => f.attachment !== undefined && f.attachment.scan_status !== "pending" && f.attachment.scan_status !== "clean";
+
+/** The status line for a file; `detail` adds the upload percentage and size shown on screen. */
+function statusText(f: Pending, detail: boolean): string {
+  if (f.error) return f.error;
+  if (!f.attachment) return detail ? `Uploading ${f.progress}%` : "Uploading";
+  if (f.attachment.scan_status === "pending") return "Checking file";
+  if (f.attachment.scan_status === "clean") return detail ? `Ready · ${sizeText(f.size)}` : "Ready";
+  return NOT_ACCEPTED;
+}
+
 /** Message box with "Attach files" (spec 7a, section 8): up to 5 PDF, JPEG or PNG files of at most 10 MB,
  * each uploaded and checked before the message is sent. */
 export function Composer({ conversationId, onSent }: { conversationId: string; onSent: () => Promise<void> }) {
@@ -16,6 +29,7 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
   const [files, setFiles] = useState<Pending[]>([]);
   const [problems, setProblems] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const update = (key: string, change: Partial<Pending>) =>
     setFiles((current) => current.map((f) => (f.key === key ? { ...f, ...change } : f)));
 
@@ -69,10 +83,12 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
       setBody("");
       setFiles([]);
       setProblems([]);
+      box.current?.focus();
       await onSent();
     },
   });
   const uploading = files.some((f) => !f.attachment && !f.error);
+  const blocked = files.some(rejected);
   const errors = fieldErrors(send.error);
 
   return (
@@ -83,16 +99,14 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
         send.mutate();
       }}
     >
-      <TextArea label="Your message" name="body" value={body} onChange={setBody} maxLength={MAX_BODY} rows={3} error={errors.body} />
+      <TextArea label="Your message" name="body" value={body} onChange={setBody} maxLength={MAX_BODY} rows={3} error={errors.body} inputRef={box} />
       {files.length > 0 && (
         <ul aria-label="Attached files" className="space-y-1 text-sm">
           {files.map((f) => (
             <li key={f.key} className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2">
               <span className="min-w-0">
                 <span className="block truncate font-semibold text-navy">{f.name}</span>
-                <span className="block text-xs text-body">
-                  {f.error ?? (f.attachment ? (f.attachment.scan_status === "pending" ? "Checking file" : f.attachment.scan_status === "clean" ? `Ready · ${sizeText(f.size)}` : "This file could not be accepted") : `Uploading ${f.progress}%`)}
-                </span>
+                <span className="block text-xs text-body">{statusText(f, true)}</span>
               </span>
               <button type="button" className="text-xs font-semibold text-primary" onClick={() => setFiles((c) => c.filter((x) => x.key !== f.key))} aria-label={`Remove ${f.name}`}>
                 Remove
@@ -101,6 +115,13 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
           ))}
         </ul>
       )}
+      {/* One polite announcement per file as it moves from uploading to checking to ready or an error,
+          without the percentages (WCAG 4.1.3). */}
+      <div role="status" className="sr-only">
+        {files.map((f) => (
+          <span key={f.key}>{`${f.name}: ${statusText(f, false)}`}</span>
+        ))}
+      </div>
       {problems.length > 0 && (
         <ul role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
           {problems.map((p) => (
@@ -123,7 +144,7 @@ export function Composer({ conversationId, onSent }: { conversationId: string; o
             onChange={(e) => choose(e.target.files)}
           />
         </label>
-        <Button type="submit" loading={send.isPending} disabled={uploading || body.trim() === ""}>
+        <Button type="submit" loading={send.isPending} disabled={uploading || blocked || body.trim() === ""}>
           Send
         </Button>
       </div>

@@ -51,8 +51,8 @@ export function TextField({
 }
 
 export function TextArea({
-  label, name, value, onChange, error, hint, required, maxLength, rows = 4,
-}: Common & { value: string; onChange: (v: string) => void; maxLength?: number; rows?: number }) {
+  label, name, value, onChange, error, hint, required, maxLength, rows = 4, inputRef,
+}: Common & { value: string; onChange: (v: string) => void; maxLength?: number; rows?: number; inputRef?: RefObject<HTMLTextAreaElement> }) {
   const id = useId();
   const shownHint = hint ?? (maxLength ? `${value.length} of ${maxLength} characters` : undefined);
   const { hintId, errorId, describedBy } = describe(id, shownHint, error);
@@ -60,6 +60,7 @@ export function TextArea({
     <div>
       <label htmlFor={id} className={LABEL}>{label}</label>
       <textarea
+        ref={inputRef}
         id={id}
         name={name}
         value={value}

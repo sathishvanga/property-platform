@@ -212,6 +212,80 @@ test("the composer uploads attachments and sends them with the message", async (
   await vi.waitFor(() => expect(screen.queryByRole("list", { name: "Attached files" })).toBeNull());
 });
 
+function composerServer(scan: string, sent: unknown[]) {
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_upload, _file, onProgress) => {
+    onProgress(100);
+  });
+  server.use(
+    http.post("*/api/v1/conversations/:id/attachments/presign", () =>
+      HttpResponse.json({ attachment_id: "a-new", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+    http.post("*/api/v1/conversations/:id/attachments/:aid/confirm", () =>
+      HttpResponse.json({ id: "a-new", display_filename: "leak.png", content_type: "image/png", size_bytes: 3, scan_status: scan }),
+    ),
+    http.post("*/api/v1/conversations/:id/messages", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(messageFixture({ id: "m-2" }), { status: 201 });
+    }),
+  );
+}
+
+test("the composer announces file status politely", async () => {
+  signIn("tenant");
+  thread(conversationFixture(), { "": [messageFixture()] });
+  composerServer("clean", []);
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/messages/c-boiler" });
+  await user.upload(await screen.findByLabelText("Attach files"), new File(["png"], "leak.png", { type: "image/png" }));
+  const announced = await screen.findByText("leak.png: Ready");
+  expect(announced.closest('[role="status"]')).not.toBeNull();
+});
+
+test("after sending, focus returns to the message box", async () => {
+  signIn("tenant");
+  thread(conversationFixture(), { "": [messageFixture()] });
+  const sent: unknown[] = [];
+  composerServer("clean", sent);
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/messages/c-boiler" });
+  await user.type(await screen.findByLabelText("Your message"), "Thanks");
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await vi.waitFor(() => expect(screen.getByLabelText("Your message")).toHaveFocus());
+});
+
+test("the composer announces an upload error in the status region", async () => {
+  signIn("tenant");
+  thread(conversationFixture(), { "": [messageFixture()] });
+  server.use(
+    http.post("*/api/v1/conversations/:id/attachments/presign", () =>
+      HttpResponse.json({ type: "rate-limited", title: "Too many uploads. Try again later.", status: 429 }, { status: 429 }),
+    ),
+  );
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/messages/c-boiler" });
+  await user.upload(await screen.findByLabelText("Attach files"), new File(["png"], "leak.png", { type: "image/png" }));
+  const announced = await screen.findByText(/^leak\.png: /, { selector: '[role="status"] *' });
+  expect(announced).toHaveTextContent("leak.png: Too many uploads. Try again later.");
+});
+
+test("a file that could not be accepted blocks sending until it is removed", async () => {
+  signIn("tenant");
+  thread(conversationFixture(), { "": [messageFixture()] });
+  const sent: unknown[] = [];
+  composerServer("infected", sent);
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/messages/c-boiler" });
+  await user.upload(await screen.findByLabelText("Attach files"), new File(["png"], "leak.png", { type: "image/png" }));
+  const attached = await screen.findByRole("list", { name: "Attached files" });
+  expect(await within(attached).findByText("This file could not be accepted")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Your message"), "Photo attached");
+  expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Remove leak.png" }));
+  await user.click(screen.getByRole("button", { name: "Send" }));
+  await vi.waitFor(() => expect(sent).toEqual([{ body: "Photo attached", attachment_ids: [] }]));
+});
+
 test("a closed conversation has no composer", async () => {
   signIn("tenant");
   thread(conversationFixture({ can_send: false, writable: false, closed_reason: "This conversation is closed because the tenancy has ended" }), { "": [messageFixture()] });
