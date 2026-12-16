@@ -305,9 +305,10 @@ async def require_user(
     """Any valid session or bearer token, with or without a membership.
 
     A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
-    `/auth/me/notices/dismiss`, `POST /workspaces` (creates the caller's own workspace), and
-    `/apply/{slug}` and `GET /check-types` (global data, no personal data); every agency route
-    uses `require(...)`. The DB scope carries the user only, so row-level security hides all
+    `/auth/me/notices/dismiss`, `POST /workspaces` (creates the caller's own workspace),
+    `/apply/{slug}` and `/viewings/request/{slug}` (both make the caller an applicant of the
+    listing's agency), and `GET /check-types` (global data, no personal data); every agency
+    route uses `require(...)`. The DB scope carries the user only, so row-level security hides all
     agency-owned rows until the route sets an agency.
     """
     await set_db_scope(db, user_id=auth.user_id)

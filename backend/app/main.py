@@ -34,6 +34,8 @@ from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
 from app.tenancies.resolver import TenancyResolver
 from app.tenancies.router import router as tenancies_router
+from app.viewings.resolver import ViewingResolver
+from app.viewings.router import router as viewings_router
 from app.workspaces.router import router as workspaces_router
 
 AUTH_PATH_PREFIX = "/api/v1/auth"
@@ -115,6 +117,8 @@ def create_app(
     register_resolver("listing", ListingResolver())
     app.include_router(applications_router)
     register_resolver("application", ApplicationResolver())
+    app.include_router(viewings_router)
+    register_resolver("viewing", ViewingResolver())
     app.include_router(people_router)
     # Public marketplace and platform operators: no agency scope, no resolver.
     app.include_router(marketplace_router)

@@ -1,5 +1,5 @@
 import re
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -24,6 +24,7 @@ from tests.factories import (
     create_self_managed_workspace,
     create_tenancy,
     create_user,
+    create_viewing,
     make_operator,
     sync_listing,
     workspace_owner,
@@ -312,6 +313,7 @@ LETTINGS_ROLES = [
 AGENCY_WIDE_ROLES = ("agency_admin", "agency_staff", "owner_landlord")
 AUTH_MODES = ["cookie", "bearer"]
 FUTURE = (date.today() + timedelta(days=60)).isoformat()
+BOOK_AT = (datetime.now(UTC) + timedelta(days=7)).isoformat()
 
 
 async def _workspace_owner_of(engine: AsyncEngine, agency: UUID) -> UUID | None:
@@ -338,7 +340,8 @@ async def _lettings_world(
     engine: AsyncEngine, agency: UUID | None = None, approval_authority: str | None = None
 ) -> dict[str, UUID]:
     """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
-    published listing with a photo, and an application whose lead is an applicant member.
+    published listing with a photo, an application whose lead is an applicant member, and that
+    applicant's viewing request for the listing.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -369,6 +372,7 @@ async def _lettings_world(
             )
         ).scalar_one()
     await create_application_check(engine, agency, person, "affordability")  # apply makes these
+    viewing = await create_viewing(engine, agency, listing, applicant)
     return {
         "agency": agency,
         "property": prop,
@@ -380,6 +384,7 @@ async def _lettings_world(
         "applicant": applicant,
         "application": application,
         "person": person,
+        "viewing": viewing,
     }
 
 
@@ -483,6 +488,11 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"confirm_name": "Amelia Grant"},
         "personal_data.erase",
     ),
+    ("GET", "/api/v1/viewings/{viewing}", None, "viewings.view"),
+    ("POST", "/api/v1/viewings/{viewing}/schedule", {"starts_at": BOOK_AT}, "viewings.manage"),
+    ("POST", "/api/v1/viewings/{viewing}/confirm", None, "viewings.request"),
+    ("POST", "/api/v1/viewings/{viewing}/cancel", {"reason": "other"}, "viewings.manage"),
+    ("POST", "/api/v1/viewings/{viewing}/outcome", {"outcome": "attended"}, "viewings.manage"),
 ]
 
 # Record routes answered only for a landlord of the property (agency roles get 404 too).
@@ -502,11 +512,20 @@ OWN_ROUTES = {
 }
 
 
+# Routes that accept a second permission besides their own: the requester cancels their own
+# viewing with viewings.request (spec 2026-12-16 viewings, 6.2).
+ALSO_ACCEPTS = {("POST", "/api/v1/viewings/{viewing}/cancel"): "viewings.request"}
+
+
 def _accepted(method: str, path: str, permission: str) -> set[str]:
-    """The permissions a route accepts: its own, plus the `_own` variant on OWN_ROUTES."""
+    """The permissions a route accepts: its own, plus the `_own` variant on OWN_ROUTES and the
+    second permission on ALSO_ACCEPTS."""
+    accepted = {permission}
     if (method, path) in OWN_ROUTES:
-        return {permission, OWN_VARIANT[permission]}
-    return {permission}
+        accepted.add(OWN_VARIANT[permission])
+    if (method, path) in ALSO_ACCEPTS:
+        accepted.add(ALSO_ACCEPTS[(method, path)])
+    return accepted
 
 
 # Collection routes: lists are checked by the list tests, creation by the creation test.
@@ -515,6 +534,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/tenancies", "tenancies.view", "property_id"),
     ("/api/v1/listings", "listings.manage", "property_id"),
     ("/api/v1/applications", "applications.view", "property_id"),
+    ("/api/v1/viewings", "viewings.view", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -564,6 +584,9 @@ AGENCY_SCOPED_EXEMPT = {
     # test_workspaces_api.py and by test_workspace_routes_reach_only_the_active_workspace.
     ("GET", "/api/v1/workspaces/current"),
     ("PATCH", "/api/v1/workspaces/current"),
+    # Counts for the active agency only (viewings.manage, which sees the whole agency anyway).
+    # Tested in test_viewings_api.py.
+    ("GET", "/api/v1/viewings/summary"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
@@ -579,6 +602,7 @@ OPEN_EXEMPT = {
     ("GET", "/api/v1/check-types"),
     ("GET", "/api/v1/public/listings/{}"),
     ("POST", "/api/v1/apply/{}"),
+    ("POST", "/api/v1/viewings/request/{}"),
     ("POST", "/api/v1/workspaces"),
 }
 # Public marketplace (sub-project 5a): no session and no agency scope; it reads only the
@@ -614,6 +638,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.decide",
         "people.view",
         "personal_data.erase",
+        "viewings.view",
+        "viewings.manage",
     },
     "agency_staff": {
         "properties.view",
@@ -625,6 +651,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.review",
         "applications.decide",
         "people.view",
+        "viewings.view",
+        "viewings.manage",
     },
     # The two `_own` permissions: migration 0012. Owners never hold them.
     "landlord": {
@@ -635,9 +663,10 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "listings.manage_own",
         "applications.view",
         "applications.decide",
+        "viewings.view",  # read only (viewings spec D7)
     },
     "tenant": {"tenancies.view"},
-    "applicant": {"applications.view", "applications.apply"},
+    "applicant": {"applications.view", "applications.apply", "viewings.view", "viewings.request"},
     # agency_admin's lettings permissions; never properties.set_approval (migration 0011).
     "owner_landlord": {
         "properties.view",
@@ -650,6 +679,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.decide",
         "people.view",
         "personal_data.erase",
+        "viewings.view",
+        "viewings.manage",
     },
 }
 LETTINGS_PERMISSIONS = {p for perms in EXPECTED_LETTINGS_PERMISSIONS.values() for p in perms}
@@ -725,6 +756,11 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
     ("SELECT full_name, erased_at FROM users WHERE id = :id", "applicant"),
     ("SELECT count(*) FROM tenancies WHERE property_id = :id", "property"),
     ("SELECT count(*) FROM listings WHERE property_id = :id", "property"),
+    (
+        "SELECT status, starts_at, applicant_confirmed_at, staff_note, cancel_reason "
+        "FROM viewings WHERE id = :id",
+        "viewing",
+    ),
 ]
 
 
@@ -933,9 +969,11 @@ async def test_matrix_requests_work_in_the_callers_own_agency(
             role = (
                 "landlord"
                 if path in LANDLORD_ONLY_ROUTES
-                else {"properties.set_approval": "landlord", "applications.apply": "applicant"}[
-                    permission
-                ]
+                else {
+                    "properties.set_approval": "landlord",
+                    "applications.apply": "applicant",
+                    "viewings.request": "applicant",
+                }[permission]
             )
             h = await _as_user(
                 mode, client, cognito, idp, issuer, migrator_engine, role, agency, world[role]
@@ -1101,6 +1139,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/tenancies": "tenancy",
         "/api/v1/listings": "listing",
         "/api/v1/applications": "application",
+        "/api/v1/viewings": "viewing",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
@@ -1136,14 +1175,23 @@ async def test_resolvers_keep_people_to_their_own_records(
             f"/api/v1/properties/{world_a['property']}",
             f"/api/v1/tenancies/{world_a['tenancy']}",
             f"/api/v1/applications/{world_a['application']}",
+            f"/api/v1/viewings/{world_a['viewing']}",
         ],
         "tenant": [f"/api/v1/tenancies/{world_a['tenancy']}"],
-        "applicant": [f"/api/v1/applications/{world_a['application']}"],
+        "applicant": [
+            f"/api/v1/applications/{world_a['application']}",
+            f"/api/v1/viewings/{world_a['viewing']}",
+        ],
     }
     lists = {
-        "landlord": ["/api/v1/properties", "/api/v1/tenancies", "/api/v1/applications"],
+        "landlord": [
+            "/api/v1/properties",
+            "/api/v1/tenancies",
+            "/api/v1/applications",
+            "/api/v1/viewings",
+        ],
         "tenant": ["/api/v1/tenancies"],
-        "applicant": ["/api/v1/applications"],
+        "applicant": ["/api/v1/applications", "/api/v1/viewings"],
     }
     for role, paths in own.items():
         h = await _as_user(
@@ -1218,12 +1266,29 @@ async def test_resolvers_refuse_writes_on_other_peoples_records(
     )
     assert own.status_code == 200, own.text
 
-    # Applicant C on applicant B's application.
+    # Applicant C on applicant B's application and viewing.
     h = await login("applicant", world_c)
     r = await client.post(f"/api/v1/applications/{b_app}/withdraw", headers=h)
     assert _problem(r) == NOT_FOUND, r.text
     own = await client.post(f"/api/v1/applications/{world_c['application']}/withdraw", headers=h)
     assert own.status_code == 200, own.text
+    b_viewing = world_b["viewing"]
+    for suffix, body in [("/confirm", None), ("/cancel", {"reason": "applicant_cancelled"})]:
+        r = await client.post(f"/api/v1/viewings/{b_viewing}{suffix}", headers=h, json=body)
+        assert _problem(r) == NOT_FOUND, (suffix, r.text)
+    own = await client.post(
+        f"/api/v1/viewings/{world_c['viewing']}/cancel",
+        headers=h,
+        json={"reason": "applicant_cancelled"},
+    )
+    assert own.status_code == 200, own.text
+
+    # Landlord A reads viewings of their own property but cannot act on them.
+    h = await login("landlord", world_a)
+    r = await client.post(
+        f"/api/v1/viewings/{world_a['viewing']}/cancel", headers=h, json={"reason": "other"}
+    )
+    assert _problem(r) == FORBIDDEN, r.text
 
     # Tenant A holds no tenancy write permission, on B's tenancy or its own.
     h = await login("tenant", world_a)
@@ -1251,6 +1316,7 @@ def _kind(path: str) -> str:
         "properties": "property",
         "tenancies": "tenancy",
         "applications": "application",
+        "viewings": "viewing",
     }[path.split("/")[3]]
 
 

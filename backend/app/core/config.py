@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     application_retention_days: int = Field(180, ge=1, le=3650)
     purge_timeout_seconds: float = Field(900, gt=0)
     apply_rate_per_hour: int = Field(5, ge=1)
+    # Successful viewing requests per user per hour (spec 5.3), counted like apply_rate_per_hour.
+    viewing_request_rate_per_hour: int = Field(5, ge=1)
 
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
