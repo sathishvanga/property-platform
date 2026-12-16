@@ -163,6 +163,7 @@ async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> s
             tenancy_status=k.tenancy_status,
             ended_on=k.ended_on,
             cancelled_at=k.cancelled_at,
+            tenancy_cancelled_at=k.tenancy_cancelled_at,
             years=settings.agreement_retention_years,
             cancelled_days=settings.cancelled_agreement_retention_days,
         )

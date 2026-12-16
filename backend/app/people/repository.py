@@ -153,12 +153,19 @@ class KeptAgreement:
     tenancy_status: str
     ended_on: date | None
     cancelled_at: datetime | None
+    tenancy_cancelled_at: datetime | None
 
 
 async def kept_agreements(db: AsyncSession, user_id: UUID) -> list[KeptAgreement]:
     """Closed agreements the person signed (any signer record) whose files are still kept."""
     stmt = (
-        select(Agreement.status, Tenancy.status, Tenancy.ended_on, Agreement.cancelled_at)
+        select(
+            Agreement.status,
+            Tenancy.status,
+            Tenancy.ended_on,
+            Agreement.cancelled_at,
+            Tenancy.cancelled_at,
+        )
         .join(Tenancy, Tenancy.id == Agreement.tenancy_id)
         .where(
             Agreement.files_purged_at.is_(None),

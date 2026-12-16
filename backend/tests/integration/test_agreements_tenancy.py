@@ -215,3 +215,30 @@ async def test_the_tenants_are_locked_once_the_agreement_is_out_for_signing(
     await set_agreement_state(migrator_engine, agency, tenancy, "awaiting_tenant_signature")
     r = await client.put(f"/api/v1/tenancies/{tenancy}/tenants", headers=h, json=body)
     assert r.status_code == 409 and "sent for signing" in r.json()["detail"]
+
+
+async def test_a_draft_whose_agreement_is_completed_is_cancelled_and_the_agreement_kept(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    agency = await create_agency(migrator_engine)
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    tenant = await create_user(migrator_engine)
+    await create_membership(migrator_engine, agency, tenant, "applicant")
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
+    await set_agreement_state(migrator_engine, agency, tenancy, "completed")
+    h = await _staff(issuer, idp, migrator_engine, agency)
+    body = {"tenants": [{"user_id": str(tenant), "is_lead": True}]}
+    locked = await client.put(f"/api/v1/tenancies/{tenancy}/tenants", headers=h, json=body)
+    assert locked.status_code == 409
+    assert "cancel a completed one" not in locked.json()["detail"]
+    assert "cancel this draft tenancy" in locked.json()["detail"]
+    r = await client.delete(f"/api/v1/tenancies/{tenancy}", headers=h)
+    assert r.status_code == 204, r.text
+    out = (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()
+    assert out["status"] == "cancelled" and out["cancelled_at"] is not None
+    assert out["agreement_status"] == "completed"
+    assert await _agreements(migrator_engine, tenancy) == [("completed", False, "england", None)]
+    actions = [a["action"] for a in await audit_rows(migrator_engine, agency)]
+    assert "tenancy.cancel" in actions and "agreement.cancel" not in actions

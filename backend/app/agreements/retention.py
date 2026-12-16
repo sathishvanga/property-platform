@@ -1,6 +1,7 @@
 """Agreement retention (spec section 8), run by the daily `purge-applications` job.
 
-Completed agreements are kept until `agreement_retention_years` after the tenancy ended;
+Completed agreements are kept until `agreement_retention_years` after the tenancy ended (or,
+when the draft tenancy was cancelled after the agreement completed, after the cancellation);
 cancelled ones until `cancelled_agreement_retention_days` after cancellation. Then every file
 is deleted from storage (only the job's role may delete) and the rows keep only ids, kinds,
 dates and hashes: display names, on-behalf and correction reasons, other parties' names and
@@ -9,7 +10,7 @@ that agreement until the next run.
 """
 
 import logging
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
 from sqlalchemy import and_, case, func, or_, select, text, update
@@ -24,6 +25,13 @@ from app.tenancies.models import Tenancy
 log = logging.getLogger(__name__)
 
 
+def _years_after(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:  # 29 February
+        return day.replace(year=day.year + years, day=28)
+
+
 def kept_until(
     *,
     status: str,
@@ -32,26 +40,27 @@ def kept_until(
     cancelled_at: datetime | None,
     years: int,
     cancelled_days: int,
+    tenancy_cancelled_at: datetime | None = None,
 ) -> date | None:
     """The last day an agreement's files are kept, or None while the tenancy runs."""
     if status == "cancelled" and cancelled_at is not None:
         return (cancelled_at + timedelta(days=cancelled_days)).date()
     if tenancy_status == "ended" and ended_on is not None:
-        try:
-            return ended_on.replace(year=ended_on.year + years)
-        except ValueError:  # 29 February
-            return ended_on.replace(year=ended_on.year + years, day=28)
+        return _years_after(ended_on, years)
+    if tenancy_status == "cancelled" and tenancy_cancelled_at is not None:
+        return _years_after(tenancy_cancelled_at.astimezone(UTC).date(), years)
     return None
 
 
 async def _expired(
     db: AsyncSession, agency_id: UUID, *, now: datetime, years: int, cancelled_days: int
 ) -> list[UUID]:
-    today = now.date()
+    today = now.astimezone(UTC).date()
     try:
         ended_before = today.replace(year=today.year - years)
     except ValueError:  # 29 February
         ended_before = today.replace(year=today.year - years, day=28)
+    cancelled_before = datetime.combine(ended_before, time.min, tzinfo=UTC)
     stmt = (
         select(Agreement.id)
         .join(Tenancy, Tenancy.id == Agreement.tenancy_id)
@@ -67,6 +76,11 @@ async def _expired(
                     Agreement.status == "completed",
                     Tenancy.status == "ended",
                     Tenancy.ended_on < ended_before,
+                ),
+                and_(
+                    Agreement.status == "completed",
+                    Tenancy.status == "cancelled",
+                    Tenancy.cancelled_at < cancelled_before,
                 ),
             ),
         )

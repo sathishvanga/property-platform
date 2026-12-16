@@ -113,7 +113,7 @@ Cancellation: the agency can cancel with a reason at any status before `complete
 
 Proposals, to be confirmed with legal advice for the launch jurisdiction:
 
-- Completed agreements and all their files: kept until 6 years after the tenancy ends (the usual UK limitation period for contract claims), then purged by the daily maintenance job.
+- Completed agreements and all their files: kept until 6 years after the tenancy ends (the usual UK limitation period for contract claims), then purged by the daily maintenance job. When a draft tenancy is cancelled after its agreement completed, the agreement stays completed and is kept until 6 years after the cancellation.
 - Cancelled agreements: files purged 180 days after cancellation, matching unsuccessful applications.
 - Erasure: a person who is a signer on an agreement still inside its retention period cannot be fully erased. The erase screen gives the plain-words reason "A signed agreement must be kept until <date>". Their profile data outside the agreement is still erasable, without changing any stored file.
 

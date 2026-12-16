@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership, invite_member, remove_role_membership
 from app.agreements import repository as agreements_repo
-from app.agreements.models import RELEASED_STATUSES
+from app.agreements.models import CLOSED_STATUSES, RELEASED_STATUSES
 from app.agreements.service import create_for_tenancy
 from app.agreements.workflow import close_agreement
 from app.auth.deps import Ctx
@@ -42,7 +42,8 @@ CANCELLED_MESSAGE = "This draft tenancy was cancelled and cannot be changed"
 AGREEMENT_NOT_COMPLETED = "The tenancy agreement must be completed before the tenancy can start"
 TENANTS_LOCKED = (
     "The tenants cannot change once the agreement has been sent for signing. Upload a new "
-    "version of the agreement, or cancel a completed one, first."
+    "version of the agreement first. If the agreement is completed, cancel this draft tenancy "
+    "and create a new one."
 )
 DRAFT_CANCEL_REASON = "The draft tenancy was cancelled"
 
@@ -393,8 +394,8 @@ async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
 async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
     """Remove a draft. If its agreement has any file or history, the draft is cancelled
     instead (kept, with its tenants, for the record) and the agreement is cancelled with the
-    reason (spec section 2). Otherwise the agreement, the tenant rows and the tenancy go in one
-    transaction, as before."""
+    reason (spec section 2), unless it is completed: a completed agreement is kept as it is.
+    Otherwise the agreement, the tenant rows and the tenancy go in one transaction."""
     row = await _locked(ctx, tenancy_id)
     if row.status != "draft":
         raise Conflict("Only a draft tenancy can be deleted")
@@ -406,7 +407,9 @@ async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
     )
     # Every agreement counts, cancelled ones too: a cancelled one keeps its files and history.
     if await agreements_repo.any_has_files_or_events(ctx.db, tenancy_id):
-        if agreement is not None and agreement.status != "cancelled":
+        # A completed agreement stays completed (it is a signed record, kept for 6 years from
+        # the cancellation); any other open agreement is cancelled with the reason.
+        if agreement is not None and agreement.status not in CLOSED_STATUSES:
             await close_agreement(ctx, agreement, DRAFT_CANCEL_REASON)
         await repo.mark_cancelled(ctx.db, tenancy_id, ctx.user_id)
         await _audit(
