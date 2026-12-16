@@ -277,7 +277,11 @@ async def list_events(ctx: Ctx, agreement_id: UUID) -> list[AgreementEventOut]:
             else None,
             file_id=e.file_id,
             signer_id=e.signer_id,
-            reason=e.reason if view.full or e.signer_id in own else None,
+            # A signer sees the reason a correction was asked for; never staff's on-behalf
+            # reason (note 21: managers and landlords only).
+            reason=e.reason
+            if view.full or (e.signer_id in own and e.action == "request_correction")
+            else None,
             created_at=e.created_at,
         )
         for e in events

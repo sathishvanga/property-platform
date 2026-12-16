@@ -619,6 +619,36 @@ async def test_staff_upload_on_behalf_of_a_tenant_without_an_account(
     assert _signer(tenant_view, index=1)["current_file_id"] is None
 
 
+async def test_a_tenant_never_sees_the_staff_on_behalf_reason_in_the_history(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, authority="agency")
+    body = await _released(client, documents, w)
+    signer = _signer(body)["id"]
+    reason = "Tenant posted a paper copy"
+    r = await _upload(
+        client,
+        documents,
+        w,
+        w["staff"],
+        "signed",
+        signer=signer,
+        extra={"on_behalf_reason": reason},
+    )
+    assert r.status_code == 201, r.text
+    url = f"/api/v1/agreements/{w['agreement']}/events"
+    staff_events = (await client.get(url, headers=w["staff"])).json()
+    assert reason in [e["reason"] for e in staff_events]
+    tenant_events = (await client.get(url, headers=w["tenant_h"][0])).json()
+    upload = next(e for e in tenant_events if e["action"] == "upload_signed")
+    assert upload["signer_id"] == signer and upload["reason"] is None
+    assert reason not in [e["reason"] for e in tenant_events]
+
+
 async def test_tenants_see_only_their_own_signed_copies_and_events(
     client: AsyncClient,
     issuer: FakeIssuer,
