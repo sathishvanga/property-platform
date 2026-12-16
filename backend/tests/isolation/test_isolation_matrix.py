@@ -20,6 +20,7 @@ from tests.factories import (
     create_listing,
     create_listing_photo,
     create_membership,
+    create_notification,
     create_property,
     create_self_managed_workspace,
     create_tenancy,
@@ -640,6 +641,16 @@ AGENCY_SCOPED_EXEMPT = {
     # Counts for the active agency only (agreements.manage sees the whole agency anyway).
     # Tested in test_agreements_api.py.
     ("GET", "/api/v1/agreements/summary"),
+    # The notification centre, preferences and own delivery status (spec 7a, 6.2): no
+    # permission, the caller's own rows in the active workspace only. Tested in
+    # test_notifications_api.py and by test_notification_routes_reach_only_own_rows.
+    ("GET", "/api/v1/notifications"),
+    ("GET", "/api/v1/notifications/summary"),
+    ("POST", "/api/v1/notifications/{}/read"),
+    ("POST", "/api/v1/notifications/read-all"),
+    ("GET", "/api/v1/me/notification-preferences"),
+    ("PUT", "/api/v1/me/notification-preferences"),
+    ("GET", "/api/v1/me/notification-deliveries"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
@@ -1508,6 +1519,69 @@ async def test_workspace_routes_reach_only_the_active_workspace(
     assert _problem(r) == FORBIDDEN
     assert await _names(migrator_engine, agency, other) == before
     assert (await _names(migrator_engine, own))[own] == ("Changed", "Changed label")
+
+
+@pytest.mark.parametrize("mode", AUTH_MODES)
+@pytest.mark.parametrize("role", LETTINGS_ROLES)
+async def test_notification_routes_reach_only_own_rows(
+    mode: str,
+    role: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Another agency's notification, and another member's in the caller's own agency, are 404
+    to mark read and never listed, counted or marked by "read all"; delivery rows likewise."""
+    world_b = await _lettings_world(migrator_engine)
+    other_b = await create_notification(
+        migrator_engine,
+        world_b["agency"],
+        world_b["tenant"],
+        world_b["agreement"],
+        type_="agreement.released",
+        category="agreements",
+        target_type="agreement",
+    )
+    agency = await _caller_agency(role, migrator_engine)
+    world_a = await _lettings_world(migrator_engine, agency)
+    other_a = await create_notification(
+        migrator_engine,
+        agency,
+        world_a["landlord"],
+        world_a["agreement"],
+        type_="agreement.approval_needed",
+        category="agreements",
+        target_type="agreement",
+    )
+    for a, u in ((world_b["agency"], world_b["tenant"]), (agency, world_a["landlord"])):
+        async with migrator_engine.begin() as conn:
+            await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(a)})
+            await conn.execute(
+                text(
+                    "INSERT INTO notification_log (agency_id, recipient_user_id, type, status) "
+                    "VALUES (:a, :u, 'agreement.released', 'sent')"
+                ),
+                {"a": a, "u": u},
+            )
+    h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency)
+    for target in (other_b, other_a):
+        r = await client.post(f"/api/v1/notifications/{target}/read", headers=h)
+        assert _problem(r) == NOT_FOUND, (role, r.text)
+    assert (await client.post("/api/v1/notifications/read-all", headers=h)).status_code == 204
+    listed = await _all_items(client, "/api/v1/notifications?limit=100", h)
+    assert {n["id"] for n in listed}.isdisjoint({str(other_a), str(other_b)})
+    assert (await client.get("/api/v1/notifications/summary", headers=h)).json()["unread"] == 0
+    assert await _all_items(client, "/api/v1/me/notification-deliveries?limit=100", h) == []
+    async with migrator_engine.connect() as conn:
+        unread = (
+            await conn.execute(
+                text("SELECT count(*) FROM notifications WHERE id IN (:a, :b) AND read_at IS NULL"),
+                {"a": other_a, "b": other_b},
+            )
+        ).scalar_one()
+    assert unread == 2
 
 
 async def _operator_headers(

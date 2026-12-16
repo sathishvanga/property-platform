@@ -1,0 +1,265 @@
+"""The notification centre, preferences and the caller's own delivery status (spec 7a,
+sections 7 and 8). Every read and write is the caller's own rows in the active workspace,
+except preferences, which are per person (spec D10)."""
+
+from collections import defaultdict
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
+
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from app.access.service import audit
+from app.agreements.models import Agreement
+from app.auth.deps import Ctx
+from app.core.errors import NotFound
+from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.messages.models import Conversation
+from app.notifications.models import (
+    CATEGORIES,
+    Notification,
+    NotificationLog,
+    NotificationPreference,
+)
+from app.notifications.schemas import (
+    DeliveryOut,
+    NotificationOut,
+    NotificationSummaryOut,
+    PreferenceOut,
+    PreferencesIn,
+    PreferencesOut,
+)
+from app.properties.address import property_address_expr
+from app.properties.models import Property
+from app.tenancies.models import Tenancy
+from app.viewings.rules import invalid
+
+DELIVERY_DAYS = 90
+UNKNOWN_CATEGORY = "Unknown notification category"
+GONE_TITLE = "This item is no longer available"
+TITLES = {
+    "agreement.approval_needed": "An agreement for {address} needs your approval",
+    "agreement.released": "Your agreement for {address} is ready to sign",
+    "agreement.signed_received": "Signed copies for {address} are ready to review",
+    "agreement.correction_requested": "Your signed copy for {address} needs a correction",
+    "agreement.completed": "The agreement for {address} is complete",
+    "message.received": "New message about {address}",
+}
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, str | None]]:
+    """For each target: (property address, conversation subject or None)."""
+    ids: dict[str, set[UUID]] = defaultdict(set)
+    for r in rows:
+        ids[r.target_type].add(r.target_id)
+    found: dict[UUID, tuple[str, str | None]] = {}
+    if ids["agreement"]:
+        agreements = await ctx.db.execute(
+            select(Agreement.id, property_address_expr())
+            .join(Tenancy, Tenancy.id == Agreement.tenancy_id)
+            .join(Property, Property.id == Tenancy.property_id)
+            .where(Agreement.id.in_(ids["agreement"]))
+        )
+        found.update({a_id: (address, None) for a_id, address in agreements})
+    if ids["conversation"]:
+        conversations = await ctx.db.execute(
+            select(Conversation.id, property_address_expr(), Conversation.subject)
+            .join(Property, Property.id == Conversation.property_id)
+            .where(Conversation.id.in_(ids["conversation"]))
+        )
+        found.update({c_id: (address, subject) for c_id, address, subject in conversations})
+    return found
+
+
+def _title_and_link(
+    row: Notification, target: tuple[str, str | None] | None
+) -> tuple[str, str | None]:
+    if target is None:
+        return GONE_TITLE, None
+    address, subject = target
+    title = TITLES.get(row.type, "You have a new notification").format(address=address)
+    if row.target_type == "conversation":
+        return (f"{title}: {subject}" if subject else title), f"/messages/{row.target_id}"
+    return title, "/agreements"
+
+
+def _mine(ctx: Ctx) -> list[ColumnElement[bool]]:
+    return [Notification.recipient_user_id == ctx.user_id, Notification.agency_id == ctx.agency_id]
+
+
+async def list_notifications(
+    ctx: Ctx, *, unread: bool, limit: int, cursor: str | None
+) -> Page[NotificationOut]:
+    stmt = select(Notification).where(*_mine(ctx))
+    if unread:
+        stmt = stmt.where(Notification.read_at.is_(None))
+    if cursor:
+        at, id_ = decode_cursor(cursor)
+        stmt = stmt.where(
+            or_(
+                Notification.created_at < at,
+                and_(Notification.created_at == at, Notification.id < UUID(id_)),
+            )
+        )
+    stmt = stmt.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(limit + 1)
+    rows = list((await ctx.db.execute(stmt)).scalars())
+    more = len(rows) > limit
+    rows = rows[:limit]
+    targets = await _targets(ctx, rows)
+    items = []
+    for r in rows:
+        title, link = _title_and_link(r, targets.get(r.target_id))
+        items.append(
+            NotificationOut(
+                id=r.id,
+                type=r.type,
+                category=r.category,
+                target_type=r.target_type,
+                target_id=r.target_id,
+                title=title,
+                link=link,
+                read_at=r.read_at,
+                created_at=r.created_at,
+            )
+        )
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    return Page[NotificationOut](items=items, next_cursor=next_cursor)
+
+
+async def summary(ctx: Ctx) -> NotificationSummaryOut:
+    row = (
+        await ctx.db.execute(
+            select(
+                func.count(),
+                func.count().filter(Notification.category == "messages"),
+            ).where(*_mine(ctx), Notification.read_at.is_(None))
+        )
+    ).one()
+    return NotificationSummaryOut(unread=row[0], unread_messages=row[1])
+
+
+async def mark_read(ctx: Ctx, notification_id: UUID) -> None:
+    """Own entries only: anyone else's id is 404, like an unknown one."""
+    found = (
+        await ctx.db.execute(
+            select(Notification.id).where(
+                Notification.id == notification_id,
+                *_mine(ctx),
+            )
+        )
+    ).scalar_one_or_none()
+    if found is None:
+        raise NotFound("notification not found")
+    await ctx.db.execute(
+        update(Notification)
+        .where(Notification.id == notification_id, Notification.read_at.is_(None))
+        .values(read_at=func.now())
+    )
+
+
+async def mark_all_read(ctx: Ctx) -> None:
+    await ctx.db.execute(
+        update(Notification)
+        .where(*_mine(ctx), Notification.read_at.is_(None))
+        .values(read_at=func.now())
+    )
+
+
+async def mark_target_read(ctx: Ctx, type_: str, target_id: UUID) -> None:
+    """Mark the caller's unread entries of one type for one target as read (opening a
+    conversation clears its message notifications, spec section 7)."""
+    await ctx.db.execute(
+        update(Notification)
+        .where(
+            *_mine(ctx),
+            Notification.type == type_,
+            Notification.target_id == target_id,
+            Notification.read_at.is_(None),
+        )
+        .values(read_at=func.now())
+    )
+
+
+async def get_preferences(ctx: Ctx) -> PreferencesOut:
+    rows = await ctx.db.execute(
+        select(NotificationPreference.category, NotificationPreference.email_enabled).where(
+            NotificationPreference.user_id == ctx.user_id
+        )
+    )
+    chosen = {category: enabled for category, enabled in rows}
+    return PreferencesOut(
+        categories=[
+            PreferenceOut(category=c, email_enabled=chosen.get(c, True)) for c in CATEGORIES
+        ]
+    )
+
+
+async def set_preferences(ctx: Ctx, body: PreferencesIn) -> PreferencesOut:
+    """Save each category's choice; each change is audited with ids and codes only."""
+    for i, item in enumerate(body.categories):
+        if item.category not in CATEGORIES:
+            raise invalid(f"categories.{i}.category", UNKNOWN_CATEGORY, item.category)
+    current: dict[str, bool] = {
+        p.category: p.email_enabled for p in (await get_preferences(ctx)).categories
+    }
+    for item in body.categories:
+        await ctx.db.execute(
+            pg_insert(NotificationPreference)
+            .values(user_id=ctx.user_id, category=item.category, email_enabled=item.email_enabled)
+            .on_conflict_do_update(
+                index_elements=["user_id", "category"],
+                set_={"email_enabled": item.email_enabled, "updated_at": func.now()},
+            )
+        )
+        if current.get(item.category) != item.email_enabled:
+            current[item.category] = item.email_enabled
+            await audit(
+                ctx.db,
+                agency_id=ctx.agency_id,
+                actor_user_id=ctx.user_id,
+                action="notification_preferences.update",
+                outcome="allowed",
+                target_type="user",
+                target_id=str(ctx.user_id),
+                metadata={"category": item.category, "email_enabled": item.email_enabled},
+            )
+    return await get_preferences(ctx)
+
+
+async def list_deliveries(ctx: Ctx, *, limit: int, cursor: str | None) -> Page[DeliveryOut]:
+    """The caller's own email attempts in the active workspace, last 90 days, newest first."""
+    stmt = select(NotificationLog).where(
+        NotificationLog.recipient_user_id == ctx.user_id,
+        NotificationLog.agency_id == ctx.agency_id,
+        NotificationLog.created_at >= _now() - timedelta(days=DELIVERY_DAYS),
+    )
+    if cursor:
+        at, id_ = decode_cursor(cursor)
+        stmt = stmt.where(
+            or_(
+                NotificationLog.created_at < at,
+                and_(NotificationLog.created_at == at, NotificationLog.id < UUID(id_)),
+            )
+        )
+    stmt = stmt.order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc()).limit(
+        limit + 1
+    )
+    rows = list((await ctx.db.execute(stmt)).scalars())
+    more = len(rows) > limit
+    rows = rows[:limit]
+    items = [
+        DeliveryOut(
+            id=r.id,
+            type=r.type,
+            channel=r.channel,
+            status=r.status,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+    next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    return Page[DeliveryOut](items=items, next_cursor=next_cursor)

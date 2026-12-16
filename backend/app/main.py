@@ -34,6 +34,7 @@ from app.listings.resolver import ListingResolver
 from app.listings.router import router as listings_router
 from app.marketplace.operator_router import router as operator_router
 from app.marketplace.public_router import router as marketplace_router
+from app.notifications.router import router as notifications_router
 from app.people.router import router as people_router
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
@@ -138,6 +139,8 @@ def create_app(
     app.include_router(agreements_router)
     register_resolver("agreement", AgreementResolver())
     app.include_router(people_router)
+    # The notification centre and preferences: own rows only, no resolver.
+    app.include_router(notifications_router)
     # Public marketplace and platform operators: no agency scope, no resolver.
     app.include_router(marketplace_router)
     app.include_router(operator_router)

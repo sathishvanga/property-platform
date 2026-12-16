@@ -3,7 +3,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from app.agreements import service, uploads, workflow
-from app.agreements.notifications import Notice, deliver
+from app.agreements.notifications import Notice, notify_notices
 from app.agreements.schemas import (
     AgreementEventOut,
     AgreementListItem,
@@ -22,6 +22,7 @@ from app.agreements.schemas import (
 from app.auth.deps import Ctx, require
 from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
+from app.notifications.service import deliver
 
 router = APIRouter(prefix="/api/v1", tags=["agreements"])
 
@@ -29,11 +30,13 @@ router = APIRouter(prefix="/api/v1", tags=["agreements"])
 async def _finish(
     request: Request, ctx: Ctx, agreement_id: UUID, notices: list[Notice]
 ) -> AgreementOut:
-    """Read the result, commit, then send the emails (never before the commit)."""
+    """Read the result, write the in-app entries, commit, then send the emails (never before
+    the commit)."""
     out = await service.get_detail(ctx, agreement_id)
+    pending = await notify_notices(ctx, notices)
     await ctx.db.commit()
     settings = request.app.state.settings
-    await deliver(ctx, request.app.state.email, settings.app_base_url, notices)
+    await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
     return out
 
 

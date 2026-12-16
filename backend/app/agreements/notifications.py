@@ -1,25 +1,28 @@
-"""Agreement emails (spec section 6) and the notification log (section 4).
+"""Agreement notices (spec section 6) on the shared notification service (spec 7a, D15).
 
-Actions collect `Notice`s inside their transaction; the route delivers them after its commit,
-so an email never goes out for a change that was rolled back, and a failed send never undoes
-one. Each attempt is logged with its type and status only: no address, subject or body."""
+Actions collect `Notice`s inside their transaction; the route turns them into in-app entries
+before its commit (`notify_notices`) and the shared service sends the emails after it, so an
+email never goes out for a change that was rolled back, and a failed send never undoes one. The
+email wording is unchanged; delivery now respects the `agreements` preference."""
 
-import logging
 from dataclasses import dataclass
 from uuid import UUID
 
-from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.access.models import User
 from app.agreements import repository as repo
 from app.agreements.service import current_unsigned
 from app.auth.deps import Ctx
-from app.core.db import set_db_scope
-from app.core.email import Email, EmailSender
-from app.notifications.models import NotificationLog
+from app.notifications.service import PendingEmail, notify, register_composer
 from app.properties import repository as property_repo
 
-log = logging.getLogger(__name__)
+EMAIL_TYPES = (
+    "agreement.approval_needed",
+    "agreement.released",
+    "agreement.signed_received",
+    "agreement.correction_requested",
+    "agreement.completed",
+)
 
 
 @dataclass(frozen=True)
@@ -43,17 +46,6 @@ def signer_notices(
         for s in signers
         if s.user_id is not None and (s.party == "tenant" or not tenants_only)
     ]
-
-
-def _dedupe(notices: list[Notice]) -> list[Notice]:
-    seen: set[tuple[UUID, str, UUID]] = set()
-    out = []
-    for n in notices:
-        key = (n.user_id, n.type, n.agreement_id)
-        if key not in seen:
-            seen.add(key)
-            out.append(n)
-    return out
 
 
 def compose(
@@ -100,51 +92,32 @@ def compose(
     )
 
 
-async def deliver(ctx: Ctx, sender: EmailSender, app_url: str, notices: list[Notice]) -> None:
-    """After the action's commit: send each email and log it straight away, each in a short
-    transaction of its own, so one failure never loses the records of emails already sent.
-    Never raises: the action has already happened."""
-    for notice in _dedupe(notices):
-        try:
-            # The scope is transaction-local: set it again for every row's transaction.
-            await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
-            row = await _send_one(ctx, sender, app_url, notice)
-            await ctx.db.execute(insert(NotificationLog).values(row))
-            await ctx.db.commit()
-        except Exception as exc:  # noqa: BLE001 - delivery is best effort after the commit
-            log.error(
-                "agreement notification delivery failed",
-                extra={"fields": {"type": notice.type, "error_type": type(exc).__name__}},
-            )
-            await ctx.db.rollback()
+async def notify_notices(ctx: Ctx, notices: list[Notice]) -> list[PendingEmail]:
+    """Inside the action's transaction: one in-app entry per notice (never for the actor, spec
+    7a D15) and the email jobs for the shared service to send after the commit."""
+    groups: dict[tuple[str, UUID, str | None], list[UUID]] = {}
+    for n in notices:
+        groups.setdefault((n.type, n.agreement_id, n.reason), []).append(n.user_id)
+    pending: list[PendingEmail] = []
+    for (type_, agreement_id, reason), users in groups.items():
+        pending += await notify(
+            ctx, users, type_, "agreements", "agreement", agreement_id, reason=reason
+        )
+    return pending
 
 
-async def _send_one(
-    ctx: Ctx, sender: EmailSender, app_url: str, notice: Notice
-) -> dict[str, object]:
-    base: dict[str, object] = {
-        "agency_id": ctx.agency_id,
-        "recipient_user_id": notice.user_id,
-        "type": notice.type,
-    }
-    user = (
-        await ctx.db.execute(
-            select(User.email, User.erased_at.is_not(None)).where(User.id == notice.user_id)
-        )
-    ).one_or_none()
-    row = await repo.get_agreement(ctx.db, notice.agreement_id)
-    if user is None or user[1] or row is None:
-        return {**base, "status": "skipped", "provider_message_id": None}
-    current = current_unsigned(await repo.list_files(ctx.db, row.id))
-    subject, text = compose(notice, row, current.version_no if current else None, app_url)
-    try:
-        message_id = await sender.send(
-            Email(to=str(user[0]), subject=subject, text=text, type=notice.type)
-        )
-    except Exception as exc:  # noqa: BLE001 - one failed send must not stop the others
-        log.warning(
-            "agreement email failed",
-            extra={"fields": {"type": notice.type, "error_type": type(exc).__name__}},
-        )
-        return {**base, "status": "failed", "provider_message_id": None}
-    return {**base, "status": "sent", "provider_message_id": message_id}
+async def compose_email(
+    db: AsyncSession, job: PendingEmail, app_url: str
+) -> tuple[str, str] | None:
+    """The agreement email for one job (wording unchanged from sub-project 4), or None when the
+    agreement no longer exists."""
+    row = await repo.get_agreement(db, job.target_id)
+    if row is None:
+        return None
+    current = current_unsigned(await repo.list_files(db, row.id))
+    notice = Notice(job.user_id, job.type, row.id, job.extra.get("reason"))
+    return compose(notice, row, current.version_no if current else None, app_url)
+
+
+for _type in EMAIL_TYPES:
+    register_composer(_type, compose_email)
