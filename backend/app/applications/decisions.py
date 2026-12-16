@@ -67,7 +67,8 @@ async def _set_decision(ctx: Ctx, application_id: UUID, status: str, reason: str
 
 async def approve(ctx: Ctx, application_id: UUID) -> UUID:
     """Approve: required checks done, draft tenancy for the lead and every joint applicant,
-    listing stops accepting applications and other people's open viewings of it are cancelled.
+    listing stops accepting applications and the open viewings of it are cancelled, except the
+    lead's and joint applicants' own.
     Returns the new tenancy id."""
     row = await _decide_guard(ctx, application_id, "application.approve")
     checks = await repo.list_checks(ctx.db, application_id)
@@ -112,7 +113,14 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
         listing_id=row.listing_id,
         actor_user_id=ctx.user_id,
         reason="no_longer_available",
-        keep_requester=row.lead_user_id,
+        keep_requesters={
+            row.lead_user_id,
+            *(
+                p.user_id
+                for p in people
+                if p.kind in ("lead", "joint_applicant") and p.user_id is not None
+            ),
+        },
     )
     await audit(
         ctx.db,

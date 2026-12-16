@@ -3,10 +3,11 @@
 Called inside the caller's transaction and agency scope by every path that closes a listing
 (the listing close route and tenancy activation, reason `listing_closed`) and by application
 approval, which stops the listing accepting applications (reason `no_longer_available`; the
-approved lead keeps their own viewing). An operator take-down never calls it: that is the
-platform's action and does not touch agency records.
+lead and joint applicants of the approved application keep their own viewings). An operator
+take-down never calls it: that is the platform's action and does not touch agency records.
 """
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlalchemy import func, update
@@ -23,10 +24,10 @@ async def cancel_open_viewings(
     listing_id: UUID,
     actor_user_id: UUID,
     reason: str = "listing_closed",
-    keep_requester: UUID | None = None,
+    keep_requesters: Collection[UUID] = (),
 ) -> list[UUID]:
-    """Cancel every requested or booked viewing of the listing, each audited once with the
-    caller as actor. Returns the ids cancelled."""
+    """Cancel every requested or booked viewing of the listing except those requested by
+    `keep_requesters`, each audited once with the caller as actor. Returns the ids cancelled."""
     stmt = (
         update(Viewing)
         .where(Viewing.listing_id == listing_id, Viewing.status.in_(OPEN_VIEWING_STATUSES))
@@ -39,8 +40,8 @@ async def cancel_open_viewings(
         )
         .returning(Viewing.id)
     )
-    if keep_requester is not None:
-        stmt = stmt.where(Viewing.requester_user_id != keep_requester)
+    if keep_requesters:
+        stmt = stmt.where(Viewing.requester_user_id.not_in(list(keep_requesters)))
     cancelled = sorted(r[0] for r in await db.execute(stmt))
     for viewing_id in cancelled:
         await audit(

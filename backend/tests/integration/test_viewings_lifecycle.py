@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.auth_helpers import bearer_for_role
 from tests.factories import (
+    add_application_person,
     add_tenancy_tenant,
     audit_rows,
     create_agency,
@@ -100,7 +101,7 @@ async def test_activating_a_tenancy_cancels_the_viewings_of_the_listing_it_close
     assert set(rows.values()) == {("cancelled", "listing_closed", staff["user"])}
 
 
-async def test_approving_an_application_cancels_other_open_viewings_but_keeps_the_leads(
+async def test_approving_an_application_cancels_other_open_viewings_but_keeps_its_applicants(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
     # Outside England no check is required, so the landlord can approve at once.
@@ -115,22 +116,31 @@ async def test_approving_an_application_cancels_other_open_viewings_but_keeps_th
         migrator_engine, agency, world["listing"], lead, status="scheduled"
     )
     application = await create_application(migrator_engine, agency, world["listing"], lead)
+    joint = await create_user(migrator_engine, full_name="Sam Grant")
+    await create_membership(migrator_engine, agency, joint, "applicant")
+    await add_application_person(
+        migrator_engine, agency, application, kind="joint_applicant", user_id=joint
+    )
+    joints_viewing = await create_viewing(migrator_engine, agency, world["listing"], joint)
+    occupier = await create_user(migrator_engine)
+    await add_application_person(
+        migrator_engine, agency, application, kind="occupier", user_id=occupier
+    )
+    occupiers_viewing = await create_viewing(migrator_engine, agency, world["listing"], occupier)
     h = (await bearer_for_role(issuer, idp, migrator_engine, "landlord", agency, landlord))[
         "headers"
     ]
     r = await client.post(f"/api/v1/applications/{application}/approve", headers=h)
     assert r.status_code == 200, r.text
-    rows = await _statuses(migrator_engine, agency, [leads_viewing, v["requested"], v["scheduled"]])
-    assert rows[leads_viewing][0] == "scheduled"
-    assert (
-        rows[v["requested"]]
-        == rows[v["scheduled"]]
-        == (
-            "cancelled",
-            "no_longer_available",
-            landlord,
-        )
+    rows = await _statuses(
+        migrator_engine,
+        agency,
+        [leads_viewing, joints_viewing, occupiers_viewing, v["requested"], v["scheduled"]],
     )
+    assert rows[leads_viewing][0] == "scheduled"
+    assert rows[joints_viewing][0] == "requested"  # a joint applicant keeps theirs too
+    gone = ("cancelled", "no_longer_available", landlord)
+    assert rows[v["requested"]] == rows[v["scheduled"]] == rows[occupiers_viewing] == gone
     reasons = {m["reason"] for _, m, _ in await _cancel_audits(migrator_engine, agency)}
     assert reasons == {"no_longer_available"}
 
