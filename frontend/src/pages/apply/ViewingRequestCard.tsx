@@ -71,9 +71,9 @@ function RequestViewing({ slug, startOpen }: { slug: string; startOpen: boolean 
           },
         }),
       ),
-    onSuccess: async () => {
-      await refresh(); // the request made the person an applicant of this agency
-      setSent(true);
+    onSuccess: () => {
+      setSent(true); // the viewing exists whatever happens to the refresh below
+      void refresh(); // the request made the person an applicant of this agency
     },
     onError: () => setAttempt((a) => a + 1),
   });

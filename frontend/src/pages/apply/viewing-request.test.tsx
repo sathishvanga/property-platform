@@ -1,6 +1,6 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { todayIso } from "@/lib/format";
 import { AppRoutes } from "@/routes";
@@ -99,6 +99,30 @@ test("a signed-in person requests a viewing with up to three times, then can sti
   });
   expect(meCalls).toBeGreaterThan(callsBefore); // the new applicant membership is picked up
   expect(screen.getByRole("button", { name: "Send application" })).toBeInTheDocument();
+});
+
+test.each([
+  ["fails", () => HttpResponse.json({ detail: "Service unavailable" }, { status: 503 })],
+  ["is still loading", async () => {
+    await delay("infinite");
+    return HttpResponse.json(NEW_USER);
+  }],
+])("the request shows as sent even when the account refresh after it %s", async (_case, afterRequest) => {
+  let requested = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () => (requested ? afterRequest() : HttpResponse.json(NEW_USER))),
+    http.post("*/api/v1/viewings/request/k3J9xQ2mP0aZ", () => {
+      requested = true;
+      return HttpResponse.json(viewingFixture(), { status: 201 });
+    }),
+  );
+  listing();
+  renderWithProviders(<AppRoutes />, { route: `${ROUTE}#viewing` });
+  const card = await screen.findByRole("region", { name: "Request a viewing" });
+  fireEvent.change(within(card).getByLabelText("Date"), { target: { value: inDays(2) } });
+  await userEvent.click(within(card).getByRole("button", { name: "Request viewing" }));
+  expect(await within(card).findByRole("status")).toHaveTextContent("Viewing requested.");
+  expect(within(card).queryByRole("alert")).toBeNull();
 });
 
 test("the server's refusal is shown on the card", async () => {
