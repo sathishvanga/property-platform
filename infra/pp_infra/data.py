@@ -205,7 +205,11 @@ class DataStack(cdk.Stack):
             self,
             "MalwareScanRole",
             description="GuardDuty Malware Protection - scan and tag agreement documents",
-            assumed_by=iam.ServicePrincipal("malware-protection-plan.guardduty.amazonaws.com"),
+            # Only this account's GuardDuty may assume it (confused deputy protection).
+            assumed_by=iam.ServicePrincipal(
+                "malware-protection-plan.guardduty.amazonaws.com",
+                conditions={"StringEquals": {"aws:SourceAccount": self.account}},
+            ),
         )
         rule_arn = (
             f"arn:{self.partition}:events:{self.region}:{self.account}"

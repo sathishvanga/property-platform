@@ -238,7 +238,10 @@ def test_guardduty_scans_and_tags_the_agreements_prefix(cfg: EnvConfig) -> None:
             "AssumeRolePolicyDocument": {
                 "Statement": [
                     Match.object_like(
-                        {"Principal": {"Service": "malware-protection-plan.guardduty.amazonaws.com"}}
+                        {
+                            "Principal": {"Service": "malware-protection-plan.guardduty.amazonaws.com"},
+                            "Condition": {"StringEquals": {"aws:SourceAccount": cfg.account}},
+                        }
                     )
                 ]
             }
