@@ -16,10 +16,12 @@ from tests.factories import (
     create_agency,
     create_application,
     create_application_check,
+    create_conversation,
     create_landlord_link,
     create_listing,
     create_listing_photo,
     create_membership,
+    create_message,
     create_notification,
     create_property,
     create_self_managed_workspace,
@@ -343,8 +345,9 @@ async def _lettings_world(
 ) -> dict[str, UUID]:
     """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
     published listing with a photo, an application whose lead is an applicant member, that
-    applicant's viewing request for the listing, and the draft's agreement under review (its
-    unsigned file and the tenant's received signed copy).
+    applicant's viewing request for the listing, the draft's agreement under review (its
+    unsigned file and the tenant's received signed copy), and the tenant's tenancy conversation
+    with one message.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -377,6 +380,8 @@ async def _lettings_world(
     await create_application_check(engine, agency, person, "affordability")  # apply makes these
     viewing = await create_viewing(engine, agency, listing, applicant)
     agreement = await set_agreement_state(engine, agency, tenancy, "under_agency_review")
+    conversation = await create_conversation(engine, agency, prop, tenant, tenancy_id=tenancy)
+    message = await create_message(engine, agency, conversation, tenant)
     return {
         "agency": agency,
         "property": prop,
@@ -392,6 +397,8 @@ async def _lettings_world(
         "agreement": agreement["agreement"],
         "agreement_file": agreement["unsigned"],
         "signer": agreement["signers"][0],
+        "conversation": conversation,
+        "message": message,
     }
 
 
@@ -538,6 +545,16 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         "agreements.manage",
     ),
     ("POST", "/api/v1/agreements/{agreement}/cancel", {"reason": "Wrong"}, "agreements.manage"),
+    (
+        "POST",
+        "/api/v1/conversations",
+        {"kind": "tenancy", "tenancy_id": "{tenancy}", "subject": "Hi", "body": "Hello"},
+        "messages.use",
+    ),
+    ("GET", "/api/v1/conversations/{conversation}", None, "messages.use"),
+    ("GET", "/api/v1/conversations/{conversation}/messages", None, "messages.use"),
+    ("POST", "/api/v1/conversations/{conversation}/messages", {"body": "Hi"}, "messages.use"),
+    ("POST", "/api/v1/conversations/{conversation}/read", None, "messages.use"),
 ]
 
 # Record routes answered only for a landlord of the property (agency roles get 404 too).
@@ -586,6 +603,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/applications", "applications.view", "property_id"),
     ("/api/v1/viewings", "viewings.view", "property_id"),
     ("/api/v1/agreements", "agreements.view", "property_id"),
+    ("/api/v1/conversations", "messages.use", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -706,6 +724,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "viewings.manage",
         "agreements.view",
         "agreements.manage",
+        "messages.use",
+        "messages.manage",
     },
     "agency_staff": {
         "properties.view",
@@ -721,6 +741,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "viewings.manage",
         "agreements.view",
         "agreements.manage",
+        "messages.use",
+        "messages.manage",
     },
     # The two `_own` permissions: migration 0012. Owners never hold them.
     "landlord": {
@@ -735,8 +757,9 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "agreements.view",
         "agreements.approve",
         "agreements.sign",
+        "messages.use",
     },
-    "tenant": {"tenancies.view", "agreements.view", "agreements.sign"},
+    "tenant": {"tenancies.view", "agreements.view", "agreements.sign", "messages.use"},
     "applicant": {
         "applications.view",
         "applications.apply",
@@ -744,6 +767,7 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "viewings.request",
         "agreements.view",
         "agreements.sign",
+        "messages.use",
     },
     # agency_admin's lettings permissions; never properties.set_approval (migration 0011).
     "owner_landlord": {
@@ -762,6 +786,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "agreements.view",
         "agreements.manage",
         "agreements.sign",
+        "messages.use",
+        "messages.manage",
     },
 }
 LETTINGS_PERMISSIONS = {p for perms in EXPECTED_LETTINGS_PERMISSIONS.values() for p in perms}
@@ -850,6 +876,13 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
     ("SELECT count(*) FROM agreement_events WHERE agreement_id = :id", "agreement"),
     ("SELECT status, correction_reason FROM agreement_signers WHERE id = :id", "signer"),
     ("SELECT count(*) FROM agreements WHERE tenancy_id = :id", "tenancy"),
+    (
+        "SELECT subject, last_message_at, purged_at FROM conversations WHERE id = :id",
+        "conversation",
+    ),
+    ("SELECT count(*) FROM messages WHERE conversation_id = :id", "conversation"),
+    ("SELECT count(*) FROM conversation_reads WHERE conversation_id = :id", "conversation"),
+    ("SELECT count(*) FROM conversations WHERE property_id = :id", "property"),
 ]
 
 
@@ -1231,6 +1264,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/applications": "application",
         "/api/v1/viewings": "viewing",
         "/api/v1/agreements": "agreement",
+        "/api/v1/conversations": "conversation",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
@@ -1419,6 +1453,61 @@ async def test_resolvers_refuse_writes_on_other_peoples_records(
     assert await _denied_count(migrator_engine, agency) - denied_before >= refusals
 
 
+@pytest.mark.parametrize("mode", AUTH_MODES)
+async def test_conversations_keep_tenants_and_landlords_to_their_own(
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Same agency (spec 6.1 and D1): a tenant reads and writes only their tenancy's
+    conversations, a landlord only their property's; landlords never see tenancy conversations
+    on their own property, tenants never see property conversations, and nothing in B's
+    conversations changes."""
+    world_a = await _lettings_world(migrator_engine)
+    agency = world_a["agency"]
+    world_b = await _lettings_world(migrator_engine, agency)
+    a_property_c = await create_conversation(
+        migrator_engine, agency, world_a["property"], world_a["landlord"]
+    )
+    b_property_c = await create_conversation(
+        migrator_engine, agency, world_b["property"], world_b["landlord"]
+    )
+    before = await _snapshot(migrator_engine, world_b)
+    for role, own, refused in [
+        (
+            "tenant",
+            world_a["conversation"],
+            [world_b["conversation"], a_property_c, b_property_c],
+        ),
+        (
+            "landlord",
+            a_property_c,
+            [world_a["conversation"], world_b["conversation"], b_property_c],
+        ),
+    ]:
+        h = await _as_user(
+            mode, client, cognito, idp, issuer, migrator_engine, role, agency, world_a[role]
+        )
+        assert (await client.get(f"/api/v1/conversations/{own}", headers=h)).status_code == 200
+        for other in refused:
+            for method, suffix, body in [
+                ("GET", "", None),
+                ("GET", "/messages", None),
+                ("POST", "/messages", {"body": "Hi"}),
+                ("POST", "/read", None),
+            ]:
+                r = await client.request(
+                    method, f"/api/v1/conversations/{other}{suffix}", headers=h, json=body
+                )
+                assert _problem(r) == NOT_FOUND, (role, method, suffix, r.text)
+        listed = {c["id"] for c in await _all_items(client, "/api/v1/conversations", h)}
+        assert listed == {str(own)}, role
+    assert await _snapshot(migrator_engine, world_b) == before
+
+
 def _kind(path: str) -> str:
     return {
         "properties": "property",
@@ -1426,6 +1515,7 @@ def _kind(path: str) -> str:
         "applications": "application",
         "viewings": "viewing",
         "agreements": "agreement",
+        "conversations": "conversation",
     }[path.split("/")[3]]
 
 
