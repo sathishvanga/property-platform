@@ -46,6 +46,9 @@ async def test_invited_landlord_logs_in_and_membership_activates(
     assert body["user"]["full_name"] == "James Anderson"
     assert [m["role"] for m in body["memberships"]] == ["landlord"]
     assert body["permissions"] == [
+        "agreements.approve",
+        "agreements.sign",
+        "agreements.view",
         "applications.decide",
         "applications.view",
         "listings.manage_own",

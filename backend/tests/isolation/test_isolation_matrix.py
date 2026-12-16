@@ -640,6 +640,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "personal_data.erase",
         "viewings.view",
         "viewings.manage",
+        "agreements.view",
+        "agreements.manage",
     },
     "agency_staff": {
         "properties.view",
@@ -653,6 +655,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "people.view",
         "viewings.view",
         "viewings.manage",
+        "agreements.view",
+        "agreements.manage",
     },
     # The two `_own` permissions: migration 0012. Owners never hold them.
     "landlord": {
@@ -664,9 +668,19 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.view",
         "applications.decide",
         "viewings.view",  # read only (viewings spec D7)
+        "agreements.view",
+        "agreements.approve",
+        "agreements.sign",
     },
-    "tenant": {"tenancies.view"},
-    "applicant": {"applications.view", "applications.apply", "viewings.view", "viewings.request"},
+    "tenant": {"tenancies.view", "agreements.view", "agreements.sign"},
+    "applicant": {
+        "applications.view",
+        "applications.apply",
+        "viewings.view",
+        "viewings.request",
+        "agreements.view",
+        "agreements.sign",
+    },
     # agency_admin's lettings permissions; never properties.set_approval (migration 0011).
     "owner_landlord": {
         "properties.view",
@@ -681,6 +695,9 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "personal_data.erase",
         "viewings.view",
         "viewings.manage",
+        "agreements.view",
+        "agreements.manage",
+        "agreements.sign",
     },
 }
 LETTINGS_PERMISSIONS = {p for perms in EXPECTED_LETTINGS_PERMISSIONS.values() for p in perms}

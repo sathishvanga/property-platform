@@ -5,6 +5,7 @@ Add one import line per module that defines models.
 
 from app.access import models as access_models
 from app.access.models import Base
+from app.agreements import models as agreements_models
 from app.applications import models as applications_models
 from app.listings import models as listings_models
 from app.marketplace import models as marketplace_models
@@ -15,6 +16,7 @@ from app.viewings import models as viewings_models
 __all__ = [
     "Base",
     "access_models",
+    "agreements_models",
     "applications_models",
     "listings_models",
     "marketplace_models",

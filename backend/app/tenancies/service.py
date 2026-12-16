@@ -3,10 +3,12 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from uuid import UUID
 
+from sqlalchemy import delete
 from sqlalchemy.exc import IntegrityError
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership, invite_member, remove_role_membership
+from app.agreements.models import Agreement
 from app.auth.deps import Ctx
 from app.auth.idp import IdentityProvider
 from app.core.display import display_email, display_name
@@ -356,6 +358,8 @@ async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
     row = await _locked(ctx, tenancy_id)
     if row.status != "draft":
         raise Conflict("Only a draft tenancy can be deleted")
+    # Its agreement (migration 0015) has no uploads before the agreements API exists: it goes too.
+    await ctx.db.execute(delete(Agreement).where(Agreement.tenancy_id == tenancy_id))
     await repo.delete_tenants(ctx.db, tenancy_id)
     await repo.delete_tenancy(ctx.db, tenancy_id)
     await _audit(

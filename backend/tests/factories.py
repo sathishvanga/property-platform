@@ -191,11 +191,12 @@ async def create_tenancy(
     rent_frequency: str = "monthly",
     notice_period_days: int = 30,
     application_id: UUID | None = None,
+    approval_required: bool = False,
 ) -> UUID:
     start = start_date or date.today()
     async with engine.begin() as conn:
         await _scoped(conn, agency_id)
-        return (
+        tenancy_id: UUID = (
             await conn.execute(
                 text(
                     "INSERT INTO tenancies (agency_id, property_id, application_id, status, "
@@ -218,6 +219,16 @@ async def create_tenancy(
                 },
             )
         ).scalar_one()
+        if status == "draft":  # as the app does: every draft has its agreement
+            await conn.execute(
+                text(
+                    "INSERT INTO agreements (agency_id, tenancy_id, jurisdiction, "
+                    "landlord_approval_required) SELECT :a, :t, p.jurisdiction, :req "
+                    "FROM properties p WHERE p.id = :p"
+                ),
+                {"a": agency_id, "t": tenancy_id, "p": property_id, "req": approval_required},
+            )
+        return tenancy_id
 
 
 async def add_tenancy_tenant(
@@ -630,3 +641,195 @@ async def create_viewing(
             )
         ).scalar_one()
     return viewing_id
+
+
+AGREEMENT_ORDER = (
+    "awaiting_agency_upload",
+    "agency_draft_uploaded",
+    "awaiting_tenant_signature",
+    "signed_document_received",
+    "under_agency_review",
+    "awaiting_other_signature",
+    "completed",
+)
+PDF_BYTES = b"%PDF-1.7\n% test agreement\n"
+
+
+async def _insert_agreement_file(
+    conn: AsyncConnection,
+    agency_id: UUID,
+    agreement_id: UUID,
+    actor: UUID,
+    kind: str,
+    *,
+    version: int = 1,
+    signer_id: UUID | None = None,
+    against: UUID | None = None,
+    scan_status: str = "clean",
+) -> UUID:
+    file_id = uuid.uuid4()
+    await conn.execute(
+        text(
+            "INSERT INTO agreement_files (id, agency_id, agreement_id, kind, version_no, "
+            "signed_against_file_id, signer_id, uploaded_by, object_key, display_filename, "
+            "content_type, size_bytes, sha256, scan_status) VALUES (:id, :a, :ag, :k, :v, "
+            ":against, :signer, :by, :key, :name, 'application/pdf', :size, :sha, :scan)"
+        ),
+        {
+            "id": file_id,
+            "a": agency_id,
+            "ag": agreement_id,
+            "k": kind,
+            "v": version,
+            "against": against,
+            "signer": signer_id,
+            "by": actor,
+            "key": f"agreements/{agency_id}/{agreement_id}/{file_id}",
+            "name": f"{kind}.pdf",
+            "size": len(PDF_BYTES),
+            "sha": "0" * 64,
+            "scan": scan_status,
+        },
+    )
+    return file_id
+
+
+async def set_agreement_state(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    status: str,
+    *,
+    actor: UUID | None = None,
+    landlord_signers: tuple[UUID, ...] = (),
+) -> dict[str, Any]:
+    """Bring the tenancy's open agreement (from awaiting_agency_upload) to `status` by writing
+    its rows directly (test shortcut): an unsigned file once uploaded; one signer per tenancy
+    tenant (plus `landlord_signers`) once released; signed copies once received (accepted from
+    awaiting_other_signature on, where the landlords' copies stay received); the executed copy
+    when completed. Returns the ids written."""
+    actor = actor or await create_user(engine)
+    step = AGREEMENT_ORDER.index(status)
+    out: dict[str, Any] = {"signers": [], "signed": []}
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        agreement_id = (
+            await conn.execute(
+                text("SELECT id FROM agreements WHERE tenancy_id = :t AND status <> 'cancelled'"),
+                {"t": tenancy_id},
+            )
+        ).scalar_one()
+        out["agreement"] = agreement_id
+        if step >= 1:
+            out["unsigned"] = await _insert_agreement_file(
+                conn, agency_id, agreement_id, actor, "unsigned"
+            )
+            await conn.execute(
+                text(
+                    "UPDATE agreements SET title = 'Assured shorthold tenancy', "
+                    "document_type = 'tenancy_agreement', responsibility_confirmed_at = now(), "
+                    "responsibility_confirmed_by = :u, status = 'agency_draft_uploaded', "
+                    "landlord_approved_at = CASE WHEN landlord_approval_required AND :rel "
+                    "THEN now() END, landlord_approved_by = CASE WHEN "
+                    "landlord_approval_required AND :rel THEN CAST(:u AS uuid) END "
+                    "WHERE id = :ag"
+                ),
+                {"u": actor, "ag": agreement_id, "rel": step >= 2},
+            )
+        if step >= 2:
+            tenants = (
+                await conn.execute(
+                    text(
+                        "SELECT id, user_id FROM tenancy_tenants WHERE tenancy_id = :t "
+                        "ORDER BY created_at, id"
+                    ),
+                    {"t": tenancy_id},
+                )
+            ).all()
+            parties = [("tenant", tid, uid) for tid, uid in tenants]
+            parties += [("landlord", None, uid) for uid in landlord_signers]
+            for party, tenant_id, user_id in parties:
+                signer = (
+                    await conn.execute(
+                        text(
+                            "INSERT INTO agreement_signers (agency_id, agreement_id, party, "
+                            "tenancy_tenant_id, user_id) VALUES (:a, :ag, :p, :tt, :u) "
+                            "RETURNING id"
+                        ),
+                        {
+                            "a": agency_id,
+                            "ag": agreement_id,
+                            "p": party,
+                            "tt": tenant_id,
+                            "u": user_id,
+                        },
+                    )
+                ).scalar_one()
+                out["signers"].append(signer)
+                if step >= 3:
+                    signed = await _insert_agreement_file(
+                        conn,
+                        agency_id,
+                        agreement_id,
+                        actor,
+                        "signed",
+                        version=len(out["signed"]) + 1,
+                        signer_id=signer,
+                        against=out["unsigned"],
+                    )
+                    out["signed"].append(signed)
+                    accepted = step >= 5 and party == "tenant" or step >= 6
+                    await conn.execute(
+                        text(
+                            "UPDATE agreement_signers SET current_file_id = :f, status = :s, "
+                            "accepted_at = CASE WHEN :acc THEN now() END, accepted_by = CASE "
+                            "WHEN :acc THEN CAST(:u AS uuid) END WHERE id = :id"
+                        ),
+                        {
+                            "f": signed,
+                            "s": "accepted" if accepted else "received",
+                            "acc": accepted,
+                            "u": actor,
+                            "id": signer,
+                        },
+                    )
+            await conn.execute(
+                text(
+                    "UPDATE agreements SET status = :s, released_at = now(), released_by = :u "
+                    "WHERE id = :ag"
+                ),
+                {
+                    "s": status if step < 6 else "awaiting_other_signature",
+                    "u": actor,
+                    "ag": agreement_id,
+                },
+            )
+        if step >= 6:
+            out["executed"] = await _insert_agreement_file(
+                conn, agency_id, agreement_id, actor, "executed"
+            )
+            await conn.execute(
+                text(
+                    "UPDATE agreements SET status = 'completed', completed_at = now(), "
+                    "executed_file_id = :f WHERE id = :ag"
+                ),
+                {"f": out["executed"], "ag": agreement_id},
+            )
+    return out
+
+
+async def complete_agreement(engine: AsyncEngine, agency_id: UUID, tenancy_id: UUID) -> None:
+    """Make the draft's agreement completed so the tenancy can be activated (test shortcut).
+    Does nothing for a tenancy without an open agreement (one that is not a draft)."""
+    async with engine.connect() as conn:
+        open_one = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM agreements WHERE tenancy_id = :t "
+                    "AND status = 'awaiting_agency_upload'"
+                ),
+                {"t": tenancy_id},
+            )
+        ).scalar_one()
+    if open_one:
+        await set_agreement_state(engine, agency_id, tenancy_id, "completed")

@@ -715,6 +715,8 @@ async def test_db_trigger_refuses_deleting_non_draft_as_app_user(
     )
     async with app_engine.begin() as conn:
         await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        # The draft's untouched agreement goes first (as delete_draft does).
+        await conn.execute(text("DELETE FROM agreements WHERE tenancy_id = :t"), {"t": draft})
         deleted = await conn.execute(text("DELETE FROM tenancies WHERE id = :t"), {"t": draft})
     assert deleted.rowcount == 1
 
