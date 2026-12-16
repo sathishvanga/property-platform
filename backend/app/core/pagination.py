@@ -2,6 +2,7 @@ import base64
 import json
 from datetime import datetime
 from typing import Generic, TypeVar
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -31,4 +32,13 @@ def decode_cursor(cursor: str) -> tuple[datetime, str]:
         ts, id_ = json.loads(base64.urlsafe_b64decode(cursor.encode()))
         return datetime.fromisoformat(ts), str(id_)
     except (ValueError, TypeError) as exc:
+        raise BadRequest("invalid cursor") from exc
+
+
+def decode_id_cursor(cursor: str) -> tuple[datetime, UUID]:
+    """A (timestamp, id) cursor; a crafted id is a 400, not a 500."""
+    at, id_ = decode_cursor(cursor)
+    try:
+        return at, UUID(id_)
+    except ValueError as exc:
         raise BadRequest("invalid cursor") from exc

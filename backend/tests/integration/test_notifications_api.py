@@ -348,3 +348,15 @@ async def test_own_deliveries_cover_ninety_days_and_never_other_people(
     )
     assert [d["status"] for d in more.json()["items"]] == ["sent"]
     assert more.json()["next_cursor"] is None
+
+
+async def test_crafted_cursors_on_the_notification_routes_are_400(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    from app.core.pagination import encode_cursor
+
+    caller = await bearer_for_role(issuer, idp, migrator_engine, "tenant")
+    cursor = encode_cursor(datetime.now(UTC), "not-an-id")
+    for url in ("/api/v1/notifications", "/api/v1/me/notification-deliveries"):
+        r = await client.get(url, headers=caller["headers"], params={"cursor": cursor})
+        assert (r.status_code, r.json()["detail"]) == (400, "invalid cursor"), url

@@ -13,7 +13,7 @@ from app.access.service import audit
 from app.agreements.models import Agreement
 from app.auth.deps import Ctx
 from app.core.errors import NotFound
-from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.core.pagination import Page, decode_id_cursor, encode_cursor
 from app.messages.models import Conversation
 from app.notifications.models import (
     CATEGORIES,
@@ -98,11 +98,11 @@ async def list_notifications(
     if unread:
         stmt = stmt.where(Notification.read_at.is_(None))
     if cursor:
-        at, id_ = decode_cursor(cursor)
+        at, id_ = decode_id_cursor(cursor)
         stmt = stmt.where(
             or_(
                 Notification.created_at < at,
-                and_(Notification.created_at == at, Notification.id < UUID(id_)),
+                and_(Notification.created_at == at, Notification.id < id_),
             )
         )
     stmt = stmt.order_by(Notification.created_at.desc(), Notification.id.desc()).limit(limit + 1)
@@ -238,11 +238,11 @@ async def list_deliveries(ctx: Ctx, *, limit: int, cursor: str | None) -> Page[D
         NotificationLog.created_at >= _now() - timedelta(days=DELIVERY_DAYS),
     )
     if cursor:
-        at, id_ = decode_cursor(cursor)
+        at, id_ = decode_id_cursor(cursor)
         stmt = stmt.where(
             or_(
                 NotificationLog.created_at < at,
-                and_(NotificationLog.created_at == at, NotificationLog.id < UUID(id_)),
+                and_(NotificationLog.created_at == at, NotificationLog.id < id_),
             )
         )
     stmt = stmt.order_by(NotificationLog.created_at.desc(), NotificationLog.id.desc()).limit(

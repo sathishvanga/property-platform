@@ -7,7 +7,6 @@ archived. Messages are never edited or deleted. Audit rows hold ids and codes on
 """
 
 import time
-from datetime import datetime
 from uuid import UUID
 
 from fastapi import Request
@@ -17,8 +16,8 @@ from app.access.service import audit
 from app.auth.deps import Ctx
 from app.core.display import display_name
 from app.core.documents import DocumentStore
-from app.core.errors import BadRequest, Conflict, Forbidden, NotFound, RateLimited
-from app.core.pagination import Page, decode_cursor, encode_cursor
+from app.core.errors import Conflict, Forbidden, NotFound, RateLimited
+from app.core.pagination import Page, decode_id_cursor, encode_cursor
 from app.core.scanning import Scanner
 from app.messages import attachments
 from app.messages import repository as repo
@@ -161,7 +160,7 @@ async def list_conversations(
     if unread:
         stmt = stmt.where(repo.unread_count_expr(ctx.user_id) > 0)
     if cursor:
-        at, last_id = _decode(cursor)
+        at, last_id = decode_id_cursor(cursor)
         stmt = stmt.where(
             (Conversation.last_message_at < at)
             | ((Conversation.last_message_at == at) & (Conversation.id < last_id))
@@ -178,14 +177,6 @@ async def list_conversations(
     items = [ConversationListItem(**_item_fields(ctx, r, staff)) for r in rows]
     next_cursor = encode_cursor(rows[-1].last_message_at, str(rows[-1].id)) if more else None
     return Page[ConversationListItem](items=items, next_cursor=next_cursor)
-
-
-def _decode(cursor: str) -> tuple[datetime, UUID]:
-    at, id_ = decode_cursor(cursor)
-    try:
-        return at, UUID(id_)
-    except ValueError as exc:
-        raise BadRequest("invalid cursor") from exc
 
 
 def _check_text(subject: str | None, body: str) -> tuple[str | None, str]:
@@ -387,7 +378,7 @@ async def list_messages(
     row = await visible_row(ctx, conversation_id)
     position = None
     if before:
-        position = _decode(before)
+        position = decode_id_cursor(before)
     rows = await repo.list_messages(ctx.db, conversation_id, before=position, limit=limit)
     more = len(rows) > limit
     rows = rows[:limit]
