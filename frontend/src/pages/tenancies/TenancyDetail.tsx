@@ -7,6 +7,7 @@ import { END_REASON_LABELS, JURISDICTION_LABELS, label } from "@/lib/labels";
 import { Badge, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { AgreementCard } from "../agreements/AgreementCard";
 import { Forbidden } from "../Forbidden";
+import { MessagesCard } from "../messages/MessagesCard";
 import { ActiveManagement } from "./ActiveManagement";
 import { DraftManagement } from "./DraftManagement";
 import { termText, useTenancyQuery } from "./queries";
@@ -72,6 +73,13 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
           />
         </Card>
         <TenantsCard tenancy={t} />
+        {/* Landlords never see tenancy conversations (spec 7a, D1): the managing side only. */}
+        {can("messages.manage") && (
+          <MessagesCard
+            scope={{ tenancyId: t.id }}
+            start={t.status === "draft" || t.status === "active" ? { kind: "tenancy", tenancyId: t.id } : undefined}
+          />
+        )}
       </div>
       {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}

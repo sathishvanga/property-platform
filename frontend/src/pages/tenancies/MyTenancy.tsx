@@ -8,6 +8,7 @@ import { JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Badge, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
 import { YourAgreement } from "../agreements/YourAgreement";
 import { Forbidden } from "../Forbidden";
+import { MessagesCard } from "../messages/MessagesCard";
 import { termText, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
@@ -17,6 +18,7 @@ export function MyTenancy() {
 }
 
 function MyTenancyBody() {
+  const { can } = useAuth();
   const [selected, setSelected] = useState("");
   const list = useQuery({
     queryKey: ["tenancies", { status: "active", mine: true }],
@@ -95,6 +97,7 @@ function MyTenancyBody() {
           <Card title="Managed by">
             <KeyValue rows={[{ label: "Name", value: t.agency_name }]} />
           </Card>
+          {can("messages.use") && <MessagesCard scope={{ tenancyId: t.id }} start={{ kind: "tenancy", tenancyId: t.id }} />}
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

@@ -1,7 +1,7 @@
 import type { IconName } from "./Icon";
 
 export type RoleGroup = "agency" | "owner" | "landlord" | "tenant" | "applicant";
-export type NavItem = { label: string; to: string; icon: IconName; permission?: string; badge?: "viewings" };
+export type NavItem = { label: string; to: string; icon: IconName; permission?: string; badge?: "viewings" | "messages" };
 
 export const ROLE_LABELS: Record<string, string> = {
   agency_admin: "Agency admin",
@@ -77,7 +77,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Finance", to: "/finance", icon: "wallet" },
     { label: "Inspections", to: "/inspections", icon: "clip" },
     { label: "Issues and complaints", to: "/issues", icon: "alert" },
-    { label: "Messages", to: "/messages", icon: "msg" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "Documents", to: "/documents", icon: "receipt" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Team", to: "/team", icon: "team", permission: "staff.view" },
@@ -92,6 +92,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" },
     { label: "Tenancies", to: "/tenancies", icon: "file" },
     { label: "Agreements", to: "/agreements", icon: "receipt" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "People", to: "/people", icon: "team" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
@@ -104,7 +105,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Finance", to: "/finance", icon: "wallet" },
     { label: "Inspections", to: "/inspections", icon: "clip" },
     { label: "Issues", to: "/issues", icon: "alert" },
-    { label: "Messages", to: "/messages", icon: "msg" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
@@ -115,7 +116,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Payments", to: "/payments", icon: "wallet" },
     { label: "Inspections", to: "/inspections", icon: "clip" },
     { label: "Support", to: "/support", icon: "alert" },
-    { label: "Messages", to: "/messages", icon: "msg" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   applicant: [

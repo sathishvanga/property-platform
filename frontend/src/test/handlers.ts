@@ -38,6 +38,8 @@ export const handlers = [
     }),
   ),
   http.get("*/api/v1/me/notification-deliveries", () => HttpResponse.json({ items: [], next_cursor: null })),
+  // Messages (7a): tenancy, property and My tenancy pages show a Messages card.
+  http.get("*/api/v1/conversations", () => HttpResponse.json({ items: [], next_cursor: null })),
   // S-F3: landlords' property pages ask who can access the property; 404 means the card stays hidden.
   http.get("*/api/v1/properties/:propertyId/access", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),
