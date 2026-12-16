@@ -14,19 +14,22 @@ from aws_cdk import aws_route53_targets as targets
 from aws_cdk import aws_scheduler as scheduler
 from aws_cdk import aws_secretsmanager as secretsmanager
 from aws_cdk import aws_servicediscovery as servicediscovery
+from aws_cdk import aws_ses as ses
 from aws_cdk import aws_ssm as ssm
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
 from pp_infra.auth import AuthStack
 from pp_infra.config import EnvConfig
-from pp_infra.data import MEDIA_PREFIXES, DataStack
+from pp_infra.data import DOCUMENT_PREFIX, DOCUMENT_UPLOAD_PREFIX, MEDIA_PREFIXES, DataStack
 
 ORIGIN_HEADER = "X-Origin-Verify"
 APPLICATION_RETENTION_DAYS = 180
 PURGE_COMMAND = ["python", "-m", "app.cli", "purge-applications"]
 # ECS task group of the scheduled purge task; PpMonitoring matches stopped tasks on it.
 PURGE_TASK_GROUP = "purge-applications"
+# Transactional email (agreements spec section 6) is sent from this local part of the domain.
+EMAIL_FROM_LOCAL_PART = "no-reply"
 # Paths CloudFront and the load balancer send to the public marketplace site (spec 5a, section 9).
 # Two listener rules: a rule allows at most five condition values in total.
 SITE_PATHS = (("/to-rent*", "/property/*"), ("/sitemap.xml", "/robots.txt"))
@@ -96,6 +99,19 @@ class AppStack(cdk.Stack):
             retention=logs.RetentionDays.ONE_MONTH,
             removal_policy=cdk.RemovalPolicy.DESTROY,
         )
+        # Amazon SES: the domain identity, verified by DKIM records in the hosted zone. A new account
+        # is in the SES sandbox until production access is granted (runbook).
+        email_identity = ses.EmailIdentity(
+            self,
+            "EmailIdentity",
+            identity=ses.Identity.public_hosted_zone(
+                route53.PublicHostedZone.from_public_hosted_zone_attributes(
+                    self, "EmailZone", hosted_zone_id=cfg.hosted_zone_id, zone_name=cfg.domain_name
+                )
+            ),
+        )
+        email_from = f"{EMAIL_FROM_LOCAL_PART}@{cfg.domain_name}"
+
         image_tag = ssm.StringParameter.value_for_string_parameter(self, cfg.image_tag_param)
         image = ecs.ContainerImage.from_ecr_repository(repo, tag=image_tag)
         common_env = {
@@ -131,6 +147,10 @@ class AppStack(cdk.Stack):
                 "PP_MEDIA_BUCKET": data.media_bucket.bucket_name,
                 "PP_MEDIA_PUBLIC_BASE_URL": f"https://{cfg.web_host}/media",
                 "PP_APPLICATION_RETENTION_DAYS": str(APPLICATION_RETENTION_DAYS),
+                "PP_DOCUMENTS_BUCKET": data.documents_bucket.bucket_name,
+                "PP_DOCUMENT_SCANNER": "guardduty",
+                "PP_EMAIL_SENDER": "ses",
+                "PP_EMAIL_FROM": email_from,
             },
             secrets={
                 "PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret),
@@ -191,6 +211,35 @@ class AppStack(cdk.Stack):
                 sid="MediaObjects",
                 actions=["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
                 resources=[data.media_bucket.arn_for_objects(f"{prefix}*") for prefix in MEDIA_PREFIXES],
+            )
+        )
+        # Agreement documents: upload (presigned POST, signed by this role) and read incoming/, write
+        # (copy) and read agreements/ and read GuardDuty's tag. Never delete: only the jobs role can.
+        api_task.task_role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="DocumentObjects",
+                actions=["s3:GetObject", "s3:PutObject"],
+                resources=[
+                    data.documents_bucket.arn_for_objects(f"{DOCUMENT_UPLOAD_PREFIX}*"),
+                    data.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*"),
+                ],
+            )
+        )
+        api_task.task_role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="DocumentScanResult",
+                actions=["s3:GetObjectTagging"],
+                resources=[data.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+            )
+        )
+        api_task.task_role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="SendEmail",
+                actions=["ses:SendEmail"],
+                resources=[
+                    f"arn:{self.partition}:ses:{self.region}:{self.account}:identity/{email_identity.email_identity_name}"
+                ],
+                conditions={"StringEquals": {"ses:FromAddress": email_from}},
             )
         )
         api_task.task_role.add_to_principal_policy(
@@ -444,15 +493,46 @@ class AppStack(cdk.Stack):
         )
 
         # --- Scheduled jobs --------------------------------------------------------------------------
-        # Daily retention purge (spec 5.6): the API task definition with the command overridden. It
-        # runs as a standalone task, so the container health check (which expects the web server)
-        # does not stop it.
+        # Daily retention purge (spec 5.6; agreements spec section 8): a task definition of its own,
+        # because its role is the only one that may delete agreement documents. Same image, settings
+        # and secrets as the API, no web server and no health check.
+        jobs_task = ecs.FargateTaskDefinition(
+            self,
+            "JobsTask",
+            family=f"{cfg.prefix}-jobs",
+            cpu=256,
+            memory_limit_mib=512,
+            runtime_platform=platform,
+        )
+        jobs_task.add_container(
+            "jobs",
+            container_name="jobs",
+            image=image,
+            command=PURGE_COMMAND,
+            environment={
+                **common_env,
+                "PP_APPLICATION_RETENTION_DAYS": str(APPLICATION_RETENTION_DAYS),
+                "PP_DOCUMENTS_BUCKET": data.documents_bucket.bucket_name,
+            },
+            secrets={
+                "PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret),
+                "PP_REPORT_IP_SALT": ecs.Secret.from_secrets_manager(report_salt),
+            },
+            logging=ecs.LogDrivers.aws_logs(stream_prefix="jobs", log_group=log_group),
+        )
+        jobs_task.task_role.add_to_principal_policy(
+            iam.PolicyStatement(
+                sid="PurgeAgreementDocuments",
+                actions=["s3:DeleteObject"],
+                resources=[data.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+            )
+        )
         self.jobs_schedule_group_name = f"{cfg.prefix}-jobs"
         jobs_group = scheduler.CfnScheduleGroup(self, "JobsGroup", name=self.jobs_schedule_group_name)
         schedule_role = iam.Role(
             self,
             "PurgeScheduleRole",
-            description="EventBridge Scheduler - run the purge-applications task",
+            description="EventBridge Scheduler - run the purge-applications jobs task",
             assumed_by=iam.ServicePrincipal(
                 "scheduler.amazonaws.com",
                 conditions={"StringEquals": {"aws:SourceAccount": self.account}},
@@ -462,16 +542,16 @@ class AppStack(cdk.Stack):
             iam.PolicyStatement(
                 actions=["ecs:RunTask"],
                 resources=[
-                    f"arn:{self.partition}:ecs:{self.region}:{self.account}:task-definition/{cfg.prefix}-api:*"
+                    f"arn:{self.partition}:ecs:{self.region}:{self.account}:task-definition/{cfg.prefix}-jobs:*"
                 ],
                 conditions={"ArnEquals": {"ecs:cluster": self.cluster.cluster_arn}},
             )
         )
-        assert api_task.execution_role is not None
+        assert jobs_task.execution_role is not None
         schedule_role.add_to_policy(
             iam.PolicyStatement(
                 actions=["iam:PassRole"],
-                resources=[api_task.task_role.role_arn, api_task.execution_role.role_arn],
+                resources=[jobs_task.task_role.role_arn, jobs_task.execution_role.role_arn],
                 conditions={"StringEquals": {"iam:PassedToService": "ecs-tasks.amazonaws.com"}},
             )
         )
@@ -488,12 +568,12 @@ class AppStack(cdk.Stack):
             target=scheduler.CfnSchedule.TargetProperty(
                 arn=self.cluster.cluster_arn,
                 role_arn=schedule_role.role_arn,
-                input=json.dumps({"containerOverrides": [{"name": "api", "command": PURGE_COMMAND}]}),
+                input=json.dumps({"containerOverrides": [{"name": "jobs", "command": PURGE_COMMAND}]}),
                 retry_policy=scheduler.CfnSchedule.RetryPolicyProperty(
                     maximum_retry_attempts=2, maximum_event_age_in_seconds=3600
                 ),
                 ecs_parameters=scheduler.CfnSchedule.EcsParametersProperty(
-                    task_definition_arn=api_task.task_definition_arn,
+                    task_definition_arn=jobs_task.task_definition_arn,
                     launch_type="FARGATE",
                     platform_version="LATEST",
                     task_count=1,
@@ -519,6 +599,7 @@ class AppStack(cdk.Stack):
         cdk.CfnOutput(self, "MigrateSecurityGroupId", value=migrate_sg.security_group_id)
 
         cdk.CfnOutput(self, "ApiTaskFamily", value=f"{cfg.prefix}-api")
+        cdk.CfnOutput(self, "JobsTaskFamily", value=f"{cfg.prefix}-jobs")
         cdk.CfnOutput(self, "JobsSecurityGroupId", value=jobs_sg.security_group_id)
         cdk.CfnOutput(self, "PurgeScheduleName", value=purge.name or "")
         cdk.CfnOutput(

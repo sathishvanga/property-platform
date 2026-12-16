@@ -139,7 +139,7 @@ class MonitoringStack(cdk.Stack):
                         f"{cfg.prefix} purge-applications task failed: task "
                         f"{events.EventField.from_path('$.detail.taskArn')}, stop code "
                         f"{events.EventField.from_path('$.detail.stopCode')}. Check the /{cfg.prefix}/api "
-                        "log group, stream prefix api/api/."
+                        "log group, stream prefix jobs/jobs/."
                     ),
                 )
             ],

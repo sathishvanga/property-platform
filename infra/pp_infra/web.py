@@ -17,13 +17,15 @@ MEDIA_BEHAVIOUR = "/media/*"
 MEDIA_ORIGIN_PATH = "/public"
 
 
-def content_security_policy(media_origin: str) -> str:
+def content_security_policy(media_origin: str, documents_origin: str) -> str:
     """media_origin is https://<media bucket regional domain>: the browser POSTs photo uploads there
-    (connect-src) and staff previews load presigned private photos from it (img-src)."""
+    (connect-src) and staff previews load presigned private photos from it (img-src).
+    documents_origin is the agreement documents bucket: the browser POSTs uploads there only;
+    downloads are top-level navigations to a presigned URL, which the policy does not govern."""
     return (
         f"default-src 'self'; img-src 'self' data: {media_origin}; style-src 'self' 'unsafe-inline'; "
-        f"font-src 'self'; connect-src 'self' {media_origin}; frame-ancestors 'none'; base-uri 'self'; "
-        "form-action 'self' https://*.amazoncognito.com"
+        f"font-src 'self'; connect-src 'self' {media_origin} {documents_origin}; "
+        "frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://*.amazoncognito.com"
     )
 
 
@@ -56,6 +58,7 @@ class WebStack(cdk.Stack):
         cert: acm.ICertificate,
         origin_secret: secretsmanager.ISecret,
         media_bucket: s3.IBucket,
+        documents_bucket: s3.IBucket,
         **kwargs: Any,
     ) -> None:
         super().__init__(scope, construct_id, **kwargs)
@@ -102,7 +105,8 @@ class WebStack(cdk.Stack):
                 ),
                 content_security_policy=cloudfront.ResponseHeadersContentSecurityPolicy(
                     content_security_policy=content_security_policy(
-                        f"https://{media_bucket.bucket_regional_domain_name}"
+                        f"https://{media_bucket.bucket_regional_domain_name}",
+                        f"https://{documents_bucket.bucket_regional_domain_name}",
                     ),
                     override=True,
                 ),
