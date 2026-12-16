@@ -16,6 +16,7 @@ type PersonOut = components["schemas"]["PersonOut"];
 const BLOCKERS: Record<string, string> = {
   active_tenancy: "They have an active tenancy with your agency.",
   open_application: "They have an open application.",
+  open_viewing: "They have an open viewing. Cancel it first.",
   other_agency: "They have access to another agency.",
   staff_member: "They are a member of agency staff.",
   already_erased: "Their personal data has already been erased.",

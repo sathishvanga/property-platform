@@ -6,7 +6,7 @@ import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { EMPLOYMENT_STATUS_LABELS, PERSON_KIND_LABELS, label } from "@/lib/labels";
 import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
@@ -57,6 +57,20 @@ function ApplicationDetailBody({ applicationId }: { applicationId: string }) {
   );
 }
 
+const VIEWING_STATUS: Record<NonNullable<ApplicationOut["viewing"]>["status"], string> = {
+  requested: "Requested",
+  scheduled: "Booked",
+  attended: "Attended",
+  no_show: "No-show",
+};
+
+/** Spec 2026-12-16 viewings, 4.5: "14 Jan 2027, 10:30 - Attended", "Requested" or "No viewing". */
+export function viewingSummary(viewing: ApplicationOut["viewing"]): string {
+  if (!viewing) return "No viewing";
+  if (!viewing.starts_at) return VIEWING_STATUS[viewing.status];
+  return `${formatDateTime(viewing.starts_at)} - ${VIEWING_STATUS[viewing.status]}`;
+}
+
 function ApplicationSummary({ application: a }: { application: ApplicationOut }) {
   return (
     <Card title="Application">
@@ -66,8 +80,15 @@ function ApplicationSummary({ application: a }: { application: ApplicationOut })
           { label: "Move-in date", value: formatDate(a.move_in_date) },
           { label: "Children", value: String(a.children_count) },
           { label: "Pets", value: a.has_pets ? `Yes${a.pets_detail ? ` - ${a.pets_detail}` : ""}` : "No" },
+          { label: "Viewing", value: viewingSummary(a.viewing) },
         ]}
       />
+      {a.viewing?.note && (
+        <div className="mt-3">
+          <p className="text-sm text-body">Viewing note</p>
+          <p className="whitespace-pre-line text-sm text-navy">{a.viewing.note}</p>
+        </div>
+      )}
       {a.message && (
         <div className="mt-3">
           <p className="text-sm text-body">Message</p>

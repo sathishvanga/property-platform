@@ -12,6 +12,7 @@ import { ListingCard } from "../listings/ListingCard";
 import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
 import { TenanciesCard } from "../tenancies/TenanciesCard";
+import { ViewingsCard } from "../viewings/ViewingsCard";
 import { LandlordsCard } from "./LandlordsCard";
 import { PropertyAccessCard } from "./PropertyAccessCard";
 import { usePropertyQuery } from "./queries";
@@ -100,6 +101,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         {p.can_set_approval && <ApprovalToggle property={p} />}
         {canAny("listings.manage", "listings.manage_own") && !p.archived_at && <ListingCard propertyId={p.id} />}
         {can("applications.view") && <ApplicationsCard propertyId={p.id} />}
+        {can("viewings.view") && <ViewingsCard propertyId={p.id} />}
         {showAccess && <PropertyAccessCard propertyId={p.id} />}
       </div>
     </div>

@@ -3,6 +3,9 @@ const WHOLE = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP
 const WITH_PENCE = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const LONDON = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
 const LONDON_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const LONDON_WALL = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const POUNDS = /^(\d{1,9})(?:\.(\d{1,2}))?$/;
 const GROUPED = /^\d{1,3}(,\d{3})+$/;
@@ -48,6 +51,23 @@ export function formatTime(iso: string): string {
 /** "14 Jan 2027, 10:30" in London time. */
 export function formatDateTime(iso: string): string {
   return `${formatDate(iso)}, ${formatTime(iso)}`;
+}
+
+function londonOffsetMinutes(utcMillis: number): number {
+  const p = Object.fromEntries(LONDON_WALL.formatToParts(new Date(utcMillis)).map((x) => [x.type, x.value]));
+  const wall = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
+  return Math.round((wall - utcMillis) / 60000);
+}
+
+/** A London date and wall-clock time as ISO 8601 with its offset: ("2027-06-14", "10:30") -> "2027-06-14T10:30:00+01:00". */
+export function londonToIso(date: string, time: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const [h, min] = time.split(":").map(Number);
+  const wall = Date.UTC(y, m - 1, d, h, min);
+  const offset = londonOffsetMinutes(wall - londonOffsetMinutes(wall) * 60000);
+  const sign = offset < 0 ? "-" : "+";
+  const abs = Math.abs(offset);
+  return `${date}T${time}:00${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
 }
 
 /** Same ceilings as the API: rent per period £1,000,000, yearly income £100m. */

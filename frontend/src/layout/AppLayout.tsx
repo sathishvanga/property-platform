@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { ViewingsBadge } from "@/pages/viewings/ViewingsBadge";
 import { Icon } from "./Icon";
 import { MOBILE_TABS, ROLE_LABELS, SIDEBAR, initials, roleGroup } from "./nav";
 
@@ -27,6 +28,7 @@ export function AppLayout() {
             >
               <Icon name={item.icon} />
               {item.label}
+              {item.badge === "viewings" && <ViewingsBadge />}
             </NavLink>
           ))}
         </nav>

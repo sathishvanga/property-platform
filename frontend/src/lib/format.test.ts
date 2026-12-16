@@ -1,4 +1,11 @@
-import { formatDate, formatDateTime, formatMoney, formatRent, formatTime, penceToPounds, poundsToPence, todayIso } from "./format";
+import { formatDate, formatDateTime, formatMoney, formatRent, formatTime, londonToIso, penceToPounds, poundsToPence, todayIso } from "./format";
+
+test("londonToIso adds the London offset of that day", () => {
+  expect(londonToIso("2027-01-14", "10:30")).toBe("2027-01-14T10:30:00+00:00");
+  expect(londonToIso("2027-06-14", "10:30")).toBe("2027-06-14T10:30:00+01:00");
+  expect(londonToIso("2027-03-28", "09:00")).toBe("2027-03-28T09:00:00+01:00"); // the day the clocks go forward
+  expect(new Date(londonToIso("2027-06-14", "10:30")).toISOString()).toBe("2027-06-14T09:30:00.000Z");
+});
 
 test("formatTime and formatDateTime show London wall-clock time", () => {
   expect(formatTime("2027-01-14T10:30:00Z")).toBe("10:30"); // GMT in winter
