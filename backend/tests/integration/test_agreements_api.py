@@ -786,3 +786,90 @@ async def test_a_failed_email_is_logged_and_does_not_undo_the_action(
     assert await _log(migrator_engine, w["agency"]) == [
         (w["tenants"][0], "agreement.released", "failed")
     ]
+
+
+async def test_a_landlords_accepted_copy_can_be_the_executed_copy_and_tenants_see_only_it(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, authority="agency", tenants=2)
+    body = await _released(client, documents, w, landlord_user_ids=[str(w["landlord"])])
+    first, second = _signer(body, index=0)["id"], _signer(body, index=1)["id"]
+    landlord_signer = _signer(body, "landlord")["id"]
+    await _upload(client, documents, w, w["tenant_h"][0], "signed", signer=first)
+    await _upload(client, documents, w, w["tenant_h"][1], "signed", signer=second)
+    landlord_up = await _upload(
+        client, documents, w, w["landlord_h"], "signed", signer=landlord_signer
+    )
+    landlord_copy = next(
+        f["id"] for f in landlord_up.json()["files"] if f["signer_id"] == landlord_signer
+    )
+    await _post(client, w, w["staff"], "/review")
+    for s in (first, second, landlord_signer):
+        assert (await _post(client, w, w["staff"], f"/signers/{s}/accept")).status_code == 200
+    done = await _post(client, w, w["staff"], "/complete", {"executed_file_id": landlord_copy})
+    assert done.status_code == 200, done.text
+    seen = await _get(client, w, w["tenant_h"][0])
+    signed = {f["id"]: f for f in seen["files"] if f["kind"] == "signed"}
+    assert landlord_copy in signed and signed[landlord_copy]["can_download"] is True
+    own = next(f["id"] for f in done.json()["files"] if f["signer_id"] == first)
+    other = next(f["id"] for f in done.json()["files"] if f["signer_id"] == second)
+    assert set(signed) == {landlord_copy, own}
+    assert (await _download(client, w, w["tenant_h"][0], landlord_copy)).status_code == 200
+    assert (await _download(client, w, w["tenant_h"][0], other)).status_code == 404
+
+
+async def test_deleting_a_draft_whose_cancelled_agreement_has_history_cancels_it(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await _upload(client, documents, w, w["staff"], "unsigned")
+    assert (await _post(client, w, w["staff"], "/cancel", {"reason": "Wrong"})).status_code == 200
+    r = await client.delete(f"/api/v1/tenancies/{w['tenancy']}", headers=w["staff"])
+    assert r.status_code in (200, 204), r.text
+    async with migrator_engine.connect() as conn:
+        status = (
+            await conn.execute(
+                text("SELECT status FROM tenancies WHERE id = :t"), {"t": w["tenancy"]}
+            )
+        ).scalar_one()
+        statuses = sorted(
+            (
+                await conn.execute(
+                    text("SELECT status FROM agreements WHERE tenancy_id = :t"),
+                    {"t": w["tenancy"]},
+                )
+            ).scalars()
+        )
+    assert status == "cancelled" and statuses == ["cancelled", "cancelled"]
+
+
+async def test_two_simultaneous_confirms_of_one_upload_cannot_both_succeed(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    import asyncio
+
+    w = await _world(issuer, idp, migrator_engine, authority="agency")
+    url = f"/api/v1/agreements/{w['agreement']}"
+    presign = await client.post(
+        f"{url}/files/presign", headers=w["staff"], json={"kind": "unsigned"}
+    )
+    upload_id = presign.json()["upload_id"]
+    documents.objects[incoming_key(w["agency"], w["agreement"], UUID(upload_id))] = PDF
+    body = {"upload_id": upload_id, "kind": "unsigned", "filename": "a.pdf", **UNSIGNED}
+    results = await asyncio.gather(
+        client.post(f"{url}/files", headers=w["staff"], json=body),
+        client.post(f"{url}/files", headers=w["staff"], json=body),
+    )
+    assert sorted(r.status_code for r in results) == [201, 422]

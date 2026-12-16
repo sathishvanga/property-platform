@@ -226,6 +226,18 @@ async def has_files_or_events(db: AsyncSession, agreement_id: UUID) -> bool:
     return bool((await db.execute(stmt)).scalar_one())
 
 
+async def any_has_files_or_events(db: AsyncSession, tenancy_id: UUID) -> bool:
+    """True when any agreement of the tenancy, cancelled ones included, has files or events."""
+    ids = select(Agreement.id).where(Agreement.tenancy_id == tenancy_id)
+    stmt = select(
+        or_(
+            exists().where(AgreementFile.agreement_id.in_(ids)),
+            exists().where(AgreementEvent.agreement_id.in_(ids)),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
 async def delete_agreement(db: AsyncSession, agreement_id: UUID) -> None:
     await db.execute(delete(Agreement).where(Agreement.id == agreement_id))
 

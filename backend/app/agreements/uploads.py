@@ -37,7 +37,7 @@ from app.agreements.service import (
 )
 from app.agreements.workflow import after_signed_upload
 from app.auth.deps import Ctx
-from app.core.documents import DocumentStore
+from app.core.documents import _MISSING_CODES, DocumentStore
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.media import MediaNotFound, MediaTooLarge
 from app.core.scanning import Scanner, ScanResult
@@ -228,7 +228,9 @@ async def confirm(
             "sha256": hashlib.sha256(data).hexdigest(),
         },
     )
-    await request.app.state.redis.delete(_upload_key(body.upload_id))
+    # Consume the binding atomically: of two simultaneous confirms only one gets it.
+    if await request.app.state.redis.getdel(_upload_key(body.upload_id)) is None:
+        raise invalid("upload_id", NOT_FOUND_UPLOAD, None)
     scan = await _scan_result(scanner, store, key)
     if scan != "pending":
         await repo.set_scan_status(ctx.db, file_id, scan)
@@ -324,8 +326,18 @@ async def _scan_result(scanner: Scanner, store: DocumentStore, key: str) -> Scan
     Only the error type is logged: never a key, a name or the storage error text."""
     try:
         return await scanner.result(store, key)
-    except (MediaNotFound, ClientError, BotoCoreError) as exc:
-        log.warning(
+    except MediaNotFound:
+        return "pending"
+    except ClientError as exc:
+        code = exc.response.get("Error", {}).get("Code")
+        if code not in _MISSING_CODES:
+            log.error(
+                "agreement scan result unavailable",
+                extra={"fields": {"error_type": "ClientError", "aws_error_code": str(code)}},
+            )
+        return "pending"
+    except BotoCoreError as exc:
+        log.error(
             "agreement scan result unavailable",
             extra={"fields": {"error_type": type(exc).__name__}},
         )

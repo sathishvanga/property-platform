@@ -368,8 +368,9 @@ async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
         if agreement_id
         else None
     )
-    if agreement is not None and await agreements_repo.has_files_or_events(ctx.db, agreement.id):
-        if agreement.status != "cancelled":
+    # Every agreement counts, cancelled ones too: a cancelled one keeps its files and history.
+    if await agreements_repo.any_has_files_or_events(ctx.db, tenancy_id):
+        if agreement is not None and agreement.status != "cancelled":
             await close_agreement(ctx, agreement, DRAFT_CANCEL_REASON)
         await repo.mark_cancelled(ctx.db, tenancy_id, ctx.user_id)
         await _audit(
@@ -377,7 +378,7 @@ async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
             "tenancy.cancel",
             tenancy_id,
             property_id=str(row.property_id),
-            agreement_id=str(agreement.id),
+            agreement_id=str(agreement.id) if agreement else None,
         )
         return
     if agreement is not None:

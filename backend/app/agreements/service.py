@@ -90,8 +90,10 @@ def file_visible(
         return True
     if f.kind == "unsigned":
         return released(row)
-    if f.kind == "signed":
-        return f.signer_id in own_signers
+    if f.kind == "signed" and f.signer_id in own_signers:
+        return True
+    # The executed copy, once completed: whichever file it is (an executed upload, or an
+    # accepted signed copy of any signer).
     return row.status == "completed" and f.id == row.executed_file_id
 
 
@@ -107,8 +109,8 @@ def can_download(
         return False
     if f.kind == "unsigned":
         return released(row) or (view.approver and row.landlord_approval_required)
-    if f.kind == "signed":
-        return view.landlord or f.signer_id in own_signers
+    if f.kind == "signed" and (view.landlord or f.signer_id in own_signers):
+        return True
     return row.status == "completed" and f.id == row.executed_file_id
 
 
