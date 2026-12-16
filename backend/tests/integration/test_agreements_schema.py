@@ -106,7 +106,6 @@ async def test_insert_with_other_agency_id_rejected(
         "UPDATE agreement_files SET object_key = 'x' WHERE agreement_id = :ag",
         "UPDATE agreement_files SET sha256 = repeat('a', 64) WHERE agreement_id = :ag",
         "UPDATE agreement_events SET action = 'complete' WHERE agreement_id = :ag",
-        "DELETE FROM notification_log WHERE agency_id IS NOT NULL",
     ],
 )
 async def test_files_and_events_are_immutable_for_the_runtime_role(

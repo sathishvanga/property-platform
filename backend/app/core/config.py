@@ -72,6 +72,14 @@ class Settings(BaseSettings):
     # without email), "ses" sends through Amazon SES from `email_from`.
     email_sender: Literal["log", "ses"] = "log"
     email_from: str = ""
+    # Messages and notifications (spec 7a, section 5.9). Successful messages per user per hour,
+    # counted like viewing_request_rate_per_hour; the attachment size limit; how long in-app
+    # notifications and delivery logs are kept; how long conversations are kept after their
+    # tenancy ends (cancelled tenancies use cancelled_agreement_retention_days).
+    message_rate_per_hour: int = Field(60, ge=1)
+    message_attachment_max_bytes: int = Field(10_485_760, ge=1, le=10_485_760)
+    notification_retention_days: int = Field(365, ge=1, le=3650)
+    message_retention_years: int = Field(6, ge=1, le=50)
 
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)

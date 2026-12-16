@@ -833,3 +833,145 @@ async def complete_agreement(engine: AsyncEngine, agency_id: UUID, tenancy_id: U
         ).scalar_one()
     if open_one:
         await set_agreement_state(engine, agency_id, tenancy_id, "completed")
+
+
+async def create_conversation(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    created_by: UUID,
+    *,
+    tenancy_id: UUID | None = None,
+    subject: str = "Boiler access",
+    last_message_at: datetime | None = None,
+) -> UUID:
+    """A conversation without messages: a tenancy conversation when `tenancy_id` is given,
+    otherwise a property conversation."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        conversation_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO conversations (agency_id, kind, property_id, tenancy_id, "
+                    "subject, created_by, last_message_at) VALUES (:a, :k, :p, :t, :s, :by, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "k": "tenancy" if tenancy_id else "property",
+                    "p": property_id,
+                    "t": tenancy_id,
+                    "s": subject,
+                    "by": created_by,
+                    "at": last_message_at,
+                },
+            )
+        ).scalar_one()
+    return conversation_id
+
+
+async def create_message(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    conversation_id: UUID,
+    sender: UUID,
+    *,
+    body: str = "Can you come on Tuesday?",
+    created_at: datetime | None = None,
+) -> UUID:
+    """A message, moving the conversation's last_message_at to its time."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        row = (
+            await conn.execute(
+                text(
+                    "INSERT INTO messages (agency_id, conversation_id, sender_user_id, body, "
+                    "created_at) VALUES (:a, :c, :s, :b, coalesce(CAST(:at AS timestamptz), "
+                    "now())) RETURNING id, created_at"
+                ),
+                {"a": agency_id, "c": conversation_id, "s": sender, "b": body, "at": created_at},
+            )
+        ).one()
+        await conn.execute(
+            text(
+                "UPDATE conversations SET last_message_at = greatest(last_message_at, :at) "
+                "WHERE id = :c"
+            ),
+            {"c": conversation_id, "at": row[1]},
+        )
+    message_id: UUID = row[0]
+    return message_id
+
+
+async def create_attachment(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    conversation_id: UUID,
+    uploaded_by: UUID,
+    *,
+    message_id: UUID | None = None,
+    scan_status: str = "clean",
+    created_at: datetime | None = None,
+    display_filename: str = "photo.pdf",
+) -> UUID:
+    attachment_id = uuid.uuid4()
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text(
+                "INSERT INTO message_attachments (id, agency_id, conversation_id, message_id, "
+                "uploaded_by, object_key, display_filename, content_type, size_bytes, sha256, "
+                "scan_status, created_at) VALUES (:id, :a, :c, :m, :by, :key, :name, "
+                "'application/pdf', 26, :sha, :scan, coalesce(CAST(:at AS timestamptz), now()))"
+            ),
+            {
+                "id": attachment_id,
+                "a": agency_id,
+                "c": conversation_id,
+                "m": message_id,
+                "by": uploaded_by,
+                "key": f"messages/{agency_id}/{conversation_id}/{attachment_id}",
+                "name": display_filename,
+                "sha": "0" * 64,
+                "scan": scan_status,
+                "at": created_at,
+            },
+        )
+    return attachment_id
+
+
+async def create_notification(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    recipient: UUID,
+    target_id: UUID,
+    *,
+    type_: str = "message.received",
+    category: str = "messages",
+    target_type: str = "conversation",
+    created_at: datetime | None = None,
+    read: bool = False,
+) -> UUID:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        notification_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO notifications (agency_id, recipient_user_id, type, category, "
+                    "target_type, target_id, read_at, created_at) VALUES (:a, :u, :t, :c, :tt, "
+                    ":tid, CASE WHEN :read THEN now() END, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "u": recipient,
+                    "t": type_,
+                    "c": category,
+                    "tt": target_type,
+                    "tid": target_id,
+                    "read": read,
+                    "at": created_at,
+                },
+            )
+        ).scalar_one()
+    return notification_id

@@ -9,6 +9,8 @@ from app.agreements import models as agreements_models
 from app.applications import models as applications_models
 from app.listings import models as listings_models
 from app.marketplace import models as marketplace_models
+from app.messages import models as messages_models
+from app.notifications import models as notifications_models
 from app.properties import models as properties_models
 from app.tenancies import models as tenancies_models
 from app.viewings import models as viewings_models
@@ -20,6 +22,8 @@ __all__ = [
     "applications_models",
     "listings_models",
     "marketplace_models",
+    "messages_models",
+    "notifications_models",
     "properties_models",
     "tenancies_models",
     "viewings_models",

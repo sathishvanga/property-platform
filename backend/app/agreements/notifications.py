@@ -12,11 +12,11 @@ from sqlalchemy import insert, select
 
 from app.access.models import User
 from app.agreements import repository as repo
-from app.agreements.models import NotificationLog
 from app.agreements.service import current_unsigned
 from app.auth.deps import Ctx
 from app.core.db import set_db_scope
 from app.core.email import Email, EmailSender
+from app.notifications.models import NotificationLog
 from app.properties import repository as property_repo
 
 log = logging.getLogger(__name__)

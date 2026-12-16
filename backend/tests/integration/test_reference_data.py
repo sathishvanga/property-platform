@@ -31,6 +31,8 @@ EXPECTED = {
         "viewings.manage",
         "agreements.view",
         "agreements.manage",
+        "messages.use",
+        "messages.manage",
     },
     "agency_staff": {
         "staff.view",
@@ -48,6 +50,8 @@ EXPECTED = {
         "viewings.manage",
         "agreements.view",
         "agreements.manage",
+        "messages.use",
+        "messages.manage",
     },
     # properties.manage_own and listings.manage_own: migration 0012.
     "landlord": {
@@ -63,9 +67,16 @@ EXPECTED = {
         "agreements.view",
         "agreements.approve",
         "agreements.sign",
+        "messages.use",
     },
-    # agreements.*: migration 0015.
-    "tenant": {"profile.view", "tenancies.view", "agreements.view", "agreements.sign"},
+    # agreements.*: migration 0015; messages.use: migration 0016.
+    "tenant": {
+        "profile.view",
+        "tenancies.view",
+        "agreements.view",
+        "agreements.sign",
+        "messages.use",
+    },
     # viewings.*: migration 0014.
     "applicant": {
         "profile.view",
@@ -75,6 +86,7 @@ EXPECTED = {
         "viewings.request",
         "agreements.view",
         "agreements.sign",
+        "messages.use",
     },
     # agency_admin's grants without staff management, plus workspace.manage (migration 0011).
     "owner_landlord": {
@@ -96,6 +108,8 @@ EXPECTED = {
         "agreements.view",
         "agreements.manage",
         "agreements.sign",
+        "messages.use",
+        "messages.manage",
     },
     # Migration 0013: the platform operator (never a membership role).
     "platform_operator": {
