@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Literal, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.agreements.schemas import AgreementStatus
 from app.properties.schemas import Jurisdiction, PropertyType, RentFrequency, TenancyStatus
 
 EndReason = Literal[
@@ -123,6 +124,10 @@ class TenancyOut(BaseModel):
     landlord_names: list[str]
     agency_name: str
     can_manage: bool
+    # The open agreement's status, else the latest cancelled one's; None only for tenancies
+    # that were active before agreements existed.
+    agreement_status: AgreementStatus | None
+    cancelled_at: datetime | None
 
 
 class TenancyListItem(BaseModel):
@@ -135,3 +140,4 @@ class TenancyListItem(BaseModel):
     rent_pence: int
     rent_frequency: RentFrequency
     lead_tenant_name: str | None
+    agreement_status: AgreementStatus | None

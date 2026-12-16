@@ -11,6 +11,7 @@ from tests.auth_helpers import bearer_for_role, login_with_role
 from tests.factories import (
     add_tenancy_tenant,
     audit_rows,
+    complete_agreement,
     create_agency,
     create_application,
     create_landlord_link,
@@ -282,6 +283,7 @@ async def test_activate_invites_grants_and_closes_listing(
     for size in ("large", "thumb"):
         await media.put(f"public/{slug}/{photo}/{size}.webp", b"x", "image/webp")
 
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 200, r.text
     body = r.json()
@@ -323,6 +325,7 @@ async def test_activate_removes_the_closed_listing_from_the_marketplace(
     await sync_listing(migrator_engine, agency, listing)
     assert await marketplace_row(migrator_engine, listing) is not None
 
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 200, r.text
     assert await marketplace_row(migrator_engine, listing) is None
@@ -348,6 +351,7 @@ async def test_activate_overlap_is_409_and_sends_no_invites(
         invite_email="cy@example.com",
         is_lead=True,
     )
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409
     assert "overlaps" in r.json()["detail"]
@@ -385,6 +389,7 @@ async def test_activate_refusals(
             user_id=await _member(migrator_engine, agency),
             is_lead=True,
         )
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409
     async with migrator_engine.connect() as conn:
@@ -613,6 +618,7 @@ async def test_invite_blanked_by_erasure_shows_erased_and_blocks_activation(
     )
     body = (await client.get(f"/api/v1/tenancies/{tenancy}")).json()
     assert [(t["full_name"], t["email"]) for t in body["tenants"]] == [("Erased person", None)]
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409
 
@@ -745,6 +751,7 @@ async def test_activate_refuses_member_removed_since_the_draft(
         migrator_engine, agency, tenancy, invite_full_name="Ben", invite_email="ben@example.com"
     )
     await _set_membership_removed(migrator_engine, agency, member)
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409
     assert "no longer have access" in r.json()["detail"]
@@ -861,6 +868,7 @@ async def test_refused_second_invite_commits_no_tenancy_writes(
         )
     idp.users["bo@example.com"] = "sub-existing"
     idp.existing_attrs["bo@example.com"] = ("other@example.com", True)
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409
     async with migrator_engine.connect() as conn:
@@ -894,6 +902,7 @@ async def test_activate_refuses_archived_property(
         user_id=await _member(migrator_engine, agency),
         is_lead=True,
     )
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409 and "archived" in r.json()["detail"]
 
@@ -908,6 +917,7 @@ async def test_activate_refuses_erased_linked_user(
         migrator_engine, agency, await create_property(migrator_engine, agency)
     )
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=member, is_lead=True)
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 409 and "erased" in r.json()["detail"]
 
@@ -945,6 +955,7 @@ async def test_invite_matching_listed_user_keeps_one_row_and_moves_lead(
         invite_email="same@example.com",
         is_lead=True,
     )
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
     assert r.status_code == 200, r.text
     assert [(t["user_id"], t["is_lead"]) for t in r.json()["tenants"]] == [(str(member), True)]

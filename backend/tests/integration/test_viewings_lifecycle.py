@@ -13,6 +13,7 @@ from tests.factories import (
     add_application_person,
     add_tenancy_tenant,
     audit_rows,
+    complete_agreement,
     create_agency,
     create_application,
     create_landlord_link,
@@ -95,6 +96,7 @@ async def test_activating_a_tenancy_cancels_the_viewings_of_the_listing_it_close
     )
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
     staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff", agency)
+    await complete_agreement(migrator_engine, agency, tenancy)
     r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["headers"])
     assert r.status_code == 200, r.text
     rows = await _statuses(migrator_engine, agency, [v["requested"], v["scheduled"]])

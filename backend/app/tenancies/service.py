@@ -8,6 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership, invite_member, remove_role_membership
 from app.agreements import repository as agreements_repo
+from app.agreements.models import RELEASED_STATUSES
+from app.agreements.service import create_for_tenancy
 from app.agreements.workflow import close_agreement
 from app.auth.deps import Ctx
 from app.auth.idp import IdentityProvider
@@ -36,6 +38,12 @@ log = logging.getLogger(__name__)
 KIND = "tenancy"
 FROZEN_WHEN_ACTIVE = ("start_date", "end_date", "rent_pence", "rent_frequency")
 OVERLAP_MESSAGE = "This tenancy overlaps another active tenancy on the property"
+CANCELLED_MESSAGE = "This draft tenancy was cancelled and cannot be changed"
+AGREEMENT_NOT_COMPLETED = "The tenancy agreement must be completed before the tenancy can start"
+TENANTS_LOCKED = (
+    "The tenants cannot change once the agreement has been sent for signing. Upload a new "
+    "version of the agreement, or cancel a completed one, first."
+)
 DRAFT_CANCEL_REASON = "The draft tenancy was cancelled"
 
 
@@ -131,6 +139,12 @@ async def create_draft_tenancy(
         },
     )
     await _insert_tenants(ctx, tenancy_id, tenants)
+    await create_for_tenancy(
+        ctx,
+        tenancy_id=tenancy_id,
+        jurisdiction=prop.jurisdiction,
+        approval_authority=prop.approval_authority,
+    )
     await _audit(
         ctx,
         "tenancy.create",
@@ -163,6 +177,8 @@ async def update_tenancy(ctx: Ctx, tenancy_id: UUID, body: TenancyUpdate) -> Non
         return
     if row.status == "ended":
         raise Conflict("This tenancy has ended and cannot be changed")
+    if row.status == "cancelled":
+        raise Conflict(CANCELLED_MESSAGE)
     frozen = sorted(set(changed) & set(FROZEN_WHEN_ACTIVE))
     if row.status == "active" and frozen:
         raise Conflict(
@@ -186,7 +202,19 @@ async def set_tenants(ctx: Ctx, tenancy_id: UUID, tenants: list[TenantSpec]) -> 
     row = await _locked(ctx, tenancy_id)
     if row.status == "ended":
         raise Conflict("This tenancy has ended and cannot be changed")
+    if row.status == "cancelled":
+        raise Conflict(CANCELLED_MESSAGE)
     if row.status == "draft":
+        agreement_id = await agreements_repo.open_agreement_id(ctx.db, tenancy_id)
+        agreement = (
+            await agreements_repo.get_agreement(ctx.db, agreement_id, for_update=True)
+            if agreement_id
+            else None
+        )
+        if agreement is not None and (
+            agreement.status in RELEASED_STATUSES or agreement.status == "completed"
+        ):
+            raise Conflict(TENANTS_LOCKED)
         await _check_tenants(ctx, tenants)
         await repo.delete_tenants(ctx.db, tenancy_id)
         await _insert_tenants(ctx, tenancy_id, tenants)
@@ -222,6 +250,14 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
     row = await _locked(ctx, tenancy_id)
     if row.status != "draft":
         raise Conflict("Only a draft tenancy can be activated")
+    agreement_id = await agreements_repo.open_agreement_id(ctx.db, tenancy_id)
+    agreement = (
+        await agreements_repo.get_agreement(ctx.db, agreement_id, for_update=True)
+        if agreement_id
+        else None
+    )
+    if agreement is None or agreement.status != "completed":
+        raise Conflict(AGREEMENT_NOT_COMPLETED)
     prop = await property_repo.get_property(ctx.db, row.property_id)
     if prop is None or prop.archived_at is not None:
         raise Conflict("This property is archived")
@@ -419,6 +455,8 @@ async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
     if row is None or prop is None:  # deleted concurrently
         raise NotFound(f"{KIND} not found")
     landlords = await property_repo.list_landlords(ctx.db, row.property_id)
+    agreement_id = await agreements_repo.latest_for_tenancy(ctx.db, tenancy_id)
+    agreement = await agreements_repo.get_agreement(ctx.db, agreement_id) if agreement_id else None
     return TenancyOut(
         id=row.id,
         property_id=row.property_id,
@@ -440,6 +478,8 @@ async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
         landlord_names=[display_name(lo.full_name, erased=lo.erased) for lo in landlords],
         agency_name=ctx.agency_name,
         can_manage=ctx.has("tenancies.manage"),
+        agreement_status=agreement.status if agreement else None,
+        cancelled_at=row.cancelled_at,
     )
 
 
@@ -472,6 +512,7 @@ async def list_tenancies(
     more = len(rows) > limit
     rows = rows[:limit]
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].id)) if more else None
+    agreement_statuses = await agreements_repo.statuses_for_tenancies(ctx.db, [r.id for r in rows])
     items = [
         TenancyListItem(
             id=r.id,
@@ -483,6 +524,7 @@ async def list_tenancies(
             rent_pence=r.rent_pence,
             rent_frequency=r.rent_frequency,
             lead_tenant_name=r.lead_tenant_name,
+            agreement_status=agreement_statuses.get(r.id),
         )
         for r in rows
     ]
