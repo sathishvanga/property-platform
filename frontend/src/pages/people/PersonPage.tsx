@@ -17,6 +17,7 @@ const BLOCKERS: Record<string, string> = {
   active_tenancy: "They have an active tenancy with your agency.",
   open_application: "They have an open application.",
   open_viewing: "They have an open viewing. Cancel it first.",
+  open_agreement: "They are signing a tenancy agreement that is still in progress.",
   other_agency: "They have access to another agency.",
   staff_member: "They are a member of agency staff.",
   already_erased: "Their personal data has already been erased.",
@@ -72,6 +73,11 @@ function PersonalDataCard({ person }: { person: PersonOut }) {
             {person.erase_blockers.map((b) => <li key={b}>{blockers[b] ?? b}</li>)}
           </ul>
         </>
+      )}
+      {person.erase_notice && (
+        <p className="mt-3 rounded-xl bg-surface px-3 py-2 text-sm text-navy">
+          {person.erase_notice}. Their other personal data can still be erased; the signed agreement is not changed.
+        </p>
       )}
     </Card>
   );

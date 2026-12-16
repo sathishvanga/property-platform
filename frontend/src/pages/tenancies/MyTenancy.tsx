@@ -6,6 +6,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatMoney } from "@/lib/format";
 import { JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Badge, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
+import { YourAgreement } from "../agreements/YourAgreement";
 import { Forbidden } from "../Forbidden";
 import { termText, useTenancyQuery } from "./queries";
 
@@ -68,15 +69,13 @@ function MyTenancyBody() {
               ]}
             />
           </Card>
-          <Card title="Agreement documents">
-            <div className="flex items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-navy">Residential tenancy agreement</p>
-                <p className="text-xs text-body">Your signed agreement will appear here.</p>
-              </div>
-              <Badge tone="gray">Coming soon</Badge>
-            </div>
-          </Card>
+          {t.agreement_status ? (
+            <YourAgreement tenancyId={t.id} />
+          ) : (
+            <Card title="Your agreement">
+              <p className="text-sm text-body">This tenancy started before agreements were kept here. Ask your landlord or agency for a copy.</p>
+            </Card>
+          )}
           <Card title="Property information">
             <KeyValue
               rows={[

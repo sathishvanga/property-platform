@@ -62,6 +62,7 @@ export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
   applicant: [
     { label: "My applications", to: "/my-applications", icon: "file" },
     { label: "My viewings", to: "/my-viewings", icon: "clip" },
+    { label: "Agreement", to: "/agreements", icon: "receipt" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
 };
@@ -90,6 +91,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Applications", to: "/applications", icon: "users" },
     { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" },
     { label: "Tenancies", to: "/tenancies", icon: "file" },
+    { label: "Agreements", to: "/agreements", icon: "receipt" },
     { label: "People", to: "/people", icon: "team" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
@@ -119,6 +121,8 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
   applicant: [
     { label: "My applications", to: "/my-applications", icon: "file" },
     { label: "My viewings", to: "/my-viewings", icon: "clip" },
+    // A tenancy's people are still applicants while they sign: the tenant role comes with activation.
+    { label: "Agreement", to: "/agreements", icon: "receipt" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
 };
@@ -130,7 +134,6 @@ export const OPERATOR_SIDEBAR: NavItem[] = [
 ];
 
 export const COMING_SOON_ROUTES = [
-  { path: "/agreements", title: "Agreements" },
   { path: "/finance", title: "Finance" },
   { path: "/inspections", title: "Inspections" },
   { path: "/issues", title: "Issues and complaints" },

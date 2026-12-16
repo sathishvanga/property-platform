@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
-import { meFixture, TENANCY_LIST, tenancyFixture } from "@/test/fixtures";
+import { agreementFileFixture, agreementFixture, meFixture, TENANCY_LIST, tenancyFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -12,7 +12,13 @@ function asTenant() {
 
 test("tenant sees the prototype My tenancy page", async () => {
   asTenant();
+  const executed = agreementFileFixture({ id: "f-exec", kind: "executed", display_filename: "Signed AST.pdf", is_current: false });
   server.use(
+    http.get("*/api/v1/tenancies/t-riverside/agreement", () =>
+      HttpResponse.json(
+        agreementFixture({ status: "completed", tenancy_status: "active", title: "Assured shorthold tenancy", files: [executed], executed_file_id: "f-exec" }),
+      ),
+    ),
     http.get("*/api/v1/tenancies", ({ request }) => {
       expect(new URL(request.url).searchParams.get("status")).toBe("active");
       return HttpResponse.json({ items: TENANCY_LIST, next_cursor: null });
@@ -27,8 +33,9 @@ test("tenant sees the prototype My tenancy page", async () => {
   expect(within(details).getByText("£1,850")).toBeInTheDocument();
   expect(within(details).getByText("England")).toBeInTheDocument();
   expect(within(details).getByText("30 days")).toBeInTheDocument();
-  const docs = screen.getByRole("region", { name: "Agreement documents" });
-  expect(within(docs).getByText("Coming soon")).toBeInTheDocument();
+  const docs = screen.getByRole("region", { name: "Your agreement" });
+  expect(await within(docs).findByText("Your agreement is complete. You can download the final signed copy.")).toBeInTheDocument();
+  expect(within(docs).getByRole("button", { name: "Download the final signed agreement" })).toBeInTheDocument();
   const property = screen.getByRole("region", { name: "Property information" });
   expect(within(property).getByText("24 Riverside Apartments, London E14 2AB")).toBeInTheDocument();
   expect(within(property).getByText("Flat")).toBeInTheDocument();

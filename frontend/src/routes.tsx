@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { ApplicationDetail } from "@/pages/applications/ApplicationDetail";
 import { ApplicationsList } from "@/pages/applications/ApplicationsList";
+import { AgreementsPage } from "@/pages/agreements/AgreementsPage";
 import { ApplyPage } from "@/pages/apply/ApplyPage";
 import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
@@ -116,6 +117,7 @@ function MainRoutes() {
         <Route path="/my-viewings" element={<MyViewings />} />
         <Route path="/viewings" element={<ViewingsList />} />
         <Route path="/viewings/:viewingId" element={<ViewingDetail />} />
+        <Route path="/agreements" element={<AgreementsPage />} />
         <Route path="/start-workspace" element={<StartWorkspace />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />

@@ -5,6 +5,7 @@ import { ApiError, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
+import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { Button, Card, Hero, useToast } from "@/ui";
 
 function greeting(date = new Date()): string {
@@ -43,7 +44,7 @@ function NewAccessNotice() {
 }
 
 export function Home() {
-  const { me, activeMembership } = useAuth();
+  const { me, activeMembership, can } = useAuth();
   const selfManaged = useSelfManaged();
   const firstName = me?.user.full_name.split(" ")[0] || "there";
   return (
@@ -53,6 +54,8 @@ export function Home() {
         <p className="text-sm text-body">{activeMembership?.agency_name}</p>
       </div>
       <NewAccessNotice />
+      <ActionNeededCard />
+      {can("agreements.manage") && <AgreementSummaryCard />}
       <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
       <Card title="What you can do now">
         <p className="text-sm text-body">

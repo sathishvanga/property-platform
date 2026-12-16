@@ -183,3 +183,22 @@ test("cancel closes the dialog and sends nothing", async () => {
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(posted).toBe(false);
 });
+
+test("an agreement in progress blocks erasure and a kept agreement is explained", async () => {
+  setup(
+    "agency_admin",
+    personFixture({
+      can_erase: false,
+      erase_blockers: ["open_agreement"],
+      erase_notice: "A signed agreement must be kept until 1 March 2032",
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const section = await screen.findByRole("region", { name: "Personal data" });
+  expect(within(section).getByText("They are signing a tenancy agreement that is still in progress.")).toBeInTheDocument();
+  expect(
+    within(section).getByText(
+      "A signed agreement must be kept until 1 March 2032. Their other personal data can still be erased; the signed agreement is not changed.",
+    ),
+  ).toBeInTheDocument();
+});
