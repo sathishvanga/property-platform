@@ -18,6 +18,10 @@ MEDIA_PREFIXES = ("uploads/", "private/", "public/")
 # expire after a day; confirmed files live under agreements/, the prefix GuardDuty scans.
 DOCUMENT_UPLOAD_PREFIX = "incoming/"
 DOCUMENT_PREFIX = "agreements/"
+# Message attachments (backend app/messages/attachments.py, messages spec D6) share the bucket and
+# the incoming/ prefix; confirmed files live under messages/, which GuardDuty scans as well.
+MESSAGE_PREFIX = "messages/"
+SCANNED_PREFIXES = (DOCUMENT_PREFIX, MESSAGE_PREFIX)
 
 
 class DataStack(cdk.Stack):
@@ -197,10 +201,10 @@ class DataStack(cdk.Stack):
                 ),
             ],
         )
-        # GuardDuty Malware Protection for S3 scans each new object under agreements/ and writes its
-        # result to the GuardDutyMalwareScanStatus object tag, which the app reads. The role follows
-        # the GuardDuty user guide's policy for a bucket with SSE-S3 (re-check it before the first
-        # deploy: see the runbook).
+        # GuardDuty Malware Protection for S3 scans each new object under agreements/ and messages/
+        # and writes its result to the GuardDutyMalwareScanStatus object tag, which the app reads. The
+        # role follows the GuardDuty user guide's policy for a bucket with SSE-S3 (re-check it before
+        # the first deploy: see the runbook).
         scan_role = iam.Role(
             self,
             "MalwareScanRole",
@@ -241,7 +245,7 @@ class DataStack(cdk.Stack):
                     "s3:PutObjectVersionTagging",
                     "s3:GetObjectVersionTagging",
                 ],
-                resources=[self.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+                resources=[self.documents_bucket.arn_for_objects(f"{p}*") for p in SCANNED_PREFIXES],
             )
         )
         scan_role.add_to_policy(
@@ -271,7 +275,7 @@ class DataStack(cdk.Stack):
             iam.PolicyStatement(
                 sid="AllowMalwareScan",
                 actions=["s3:GetObject", "s3:GetObjectVersion"],
-                resources=[self.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+                resources=[self.documents_bucket.arn_for_objects(f"{p}*") for p in SCANNED_PREFIXES],
             )
         )
         plan = guardduty.CfnMalwareProtectionPlan(
@@ -281,7 +285,7 @@ class DataStack(cdk.Stack):
             protected_resource=guardduty.CfnMalwareProtectionPlan.CFNProtectedResourceProperty(
                 s3_bucket=guardduty.CfnMalwareProtectionPlan.S3BucketProperty(
                     bucket_name=self.documents_bucket.bucket_name,
-                    object_prefixes=[DOCUMENT_PREFIX],
+                    object_prefixes=list(SCANNED_PREFIXES),
                 )
             ),
             actions=guardduty.CfnMalwareProtectionPlan.CFNActionsProperty(
