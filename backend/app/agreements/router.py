@@ -60,6 +60,7 @@ async def list_agreements(
     property_id: UUID | None = None,
     status: AgreementStatus | None = None,
     include_closed: bool = False,
+    action_needed: bool = False,
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
     ctx: Ctx = Depends(require("agreements.view")),
@@ -69,6 +70,7 @@ async def list_agreements(
         property_id=property_id,
         status=status,
         include_closed=include_closed,
+        action_needed=action_needed,
         limit=clamp_limit(limit),
         cursor=cursor,
     )

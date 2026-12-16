@@ -751,6 +751,11 @@ async def test_lists_summary_and_action_needed(
     assert (await client.get("/api/v1/agreements", headers=w["staff"])).json()["items"][0][
         "action_needed"
     ] is False
+    only_needed = "/api/v1/agreements?action_needed=true&limit=1"
+    staff_needed = (await client.get(only_needed, headers=w["staff"])).json()
+    assert staff_needed["items"] == [] and staff_needed["next_cursor"] is None
+    landlord_needed = (await client.get(only_needed, headers=w["landlord_h"])).json()["items"]
+    assert [i["id"] for i in landlord_needed] == [str(w["agreement"])]
     assert (
         await client.get("/api/v1/agreements/summary", headers=w["tenant_h"][0])
     ).status_code == 403
@@ -762,6 +767,9 @@ async def test_lists_summary_and_action_needed(
     assert [(i["status"], i["action_needed"]) for i in tenant_items] == [
         ("awaiting_tenant_signature", True)
     ]
+    tenant_needed = (await client.get(only_needed, headers=w["tenant_h"][0])).json()["items"]
+    assert [i["id"] for i in tenant_needed] == [str(w["agreement"])]
+    assert (await client.get(only_needed, headers=w["staff"])).json()["items"] == []
     filtered = await client.get(
         "/api/v1/agreements?status=completed&include_closed=true", headers=w["staff"]
     )

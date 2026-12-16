@@ -324,25 +324,42 @@ async def list_agreements(
     include_closed: bool,
     limit: int,
     cursor: str | None,
+    action_needed: bool = False,
 ) -> Page[AgreementListItem]:
-    rows = await repo.list_agreements(
-        ctx.db,
-        visible=visible_ids(ctx, KIND),
-        property_id=property_id,
-        statuses=(status,) if status else None,
-        include_closed=include_closed,
-        limit=limit + 1,
-        after=_cursor(cursor),
-    )
-    more = len(rows) > limit
-    rows = rows[:limit]
-    next_cursor = encode_cursor(rows[-1].updated_at, str(rows[-1].id)) if more else None
     mine = await repo.my_open_signers(ctx.db, ctx.user_id)
-    landlord_of = {
-        r.property_id
-        for r in rows
-        if await property_repo.is_landlord_of(ctx.db, r.property_id, ctx.user_id)
-    }
+    after = _cursor(cursor)
+    # With action_needed the rule depends on the caller (their signer records and the landlords of
+    # each property), so it is evaluated here and the pages are walked until enough rows match.
+    batch = limit + 1 if not action_needed else max(limit + 1, 100)
+    kept: list[tuple[repo.AgreementListRow, bool]] = []
+    exhausted = False
+    while len(kept) <= limit and not exhausted:
+        rows = await repo.list_agreements(
+            ctx.db,
+            visible=visible_ids(ctx, KIND),
+            property_id=property_id,
+            statuses=(status,) if status else None,
+            include_closed=include_closed,
+            limit=batch,
+            after=after,
+        )
+        exhausted = len(rows) < batch
+        landlord_of = {
+            r.property_id
+            for r in rows
+            if await property_repo.is_landlord_of(ctx.db, r.property_id, ctx.user_id)
+        }
+        for r in rows:
+            needed = _action_needed(ctx, r, mine, landlord_of)
+            if needed or not action_needed:
+                kept.append((r, needed))
+            if len(kept) > limit:
+                break
+        if rows:
+            after = (rows[-1].updated_at, rows[-1].id)
+    more = len(kept) > limit
+    kept = kept[:limit]
+    next_cursor = encode_cursor(kept[-1][0].updated_at, str(kept[-1][0].id)) if more else None
     items = [
         AgreementListItem(
             id=r.id,
@@ -355,10 +372,10 @@ async def list_agreements(
             waiting_for_landlord=r.status == "agency_draft_uploaded"
             and r.landlord_approval_required
             and r.landlord_approved_at is None,
-            action_needed=_action_needed(ctx, r, mine, landlord_of),
+            action_needed=needed,
             updated_at=r.updated_at,
         )
-        for r in rows
+        for r, needed in kept
     ]
     return Page[AgreementListItem](items=items, next_cursor=next_cursor)
 

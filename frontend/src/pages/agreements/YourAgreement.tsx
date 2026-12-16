@@ -32,7 +32,7 @@ function Body({ agreement }: { agreement: AgreementOut }) {
         {agreement.title && <span className="text-sm font-semibold text-navy">{agreement.title}</span>}
       </div>
       <p className="text-sm text-body">{nextStep(agreement)}</p>
-      {agreement.signing_deadline && agreement.status !== "completed" && <p className="text-xs text-body">Please sign by {formatDate(agreement.signing_deadline)}.</p>}
+      {agreement.signing_deadline && agreement.status !== "completed" && agreement.status !== "cancelled" && <p className="text-xs text-body">Please sign by {formatDate(agreement.signing_deadline)}.</p>}
       <div className="flex flex-wrap gap-2">
         {executed && <DownloadButton agreement={agreement} file={executed} label="the final signed agreement" />}
         {!executed && current && (

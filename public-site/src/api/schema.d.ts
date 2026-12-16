@@ -3695,6 +3695,7 @@ export interface operations {
                 property_id?: string | null;
                 status?: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
                 include_closed?: boolean;
+                action_needed?: boolean;
                 limit?: number;
                 cursor?: string | null;
             };

@@ -153,7 +153,7 @@ export function ActionNeededCard() {
   const list = useQuery({
     queryKey: ["agreements", { actionNeeded: true }],
     enabled: can("agreements.view"),
-    queryFn: async () => unwrap(await api.GET("/api/v1/agreements", { params: { query: { limit: 50 } } })).items.filter((a) => a.action_needed),
+    queryFn: async () => unwrap(await api.GET("/api/v1/agreements", { params: { query: { action_needed: true, limit: 50 } } })).items,
   });
   if (!list.data || list.data.length === 0) return null;
   return (

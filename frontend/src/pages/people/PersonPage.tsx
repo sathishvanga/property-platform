@@ -76,7 +76,7 @@ function PersonalDataCard({ person }: { person: PersonOut }) {
       )}
       {person.erase_notice && (
         <p className="mt-3 rounded-xl bg-surface px-3 py-2 text-sm text-navy">
-          {person.erase_notice}. Their other personal data can still be erased; the signed agreement is not changed.
+          {person.erase_notice}.{person.can_erase ? " Their other personal data can still be erased; the signed agreement is not changed." : ""}
         </p>
       )}
     </Card>

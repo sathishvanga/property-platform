@@ -6307,6 +6307,16 @@
           },
           {
             "in": "query",
+            "name": "action_needed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Action Needed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
