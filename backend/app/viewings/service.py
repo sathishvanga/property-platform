@@ -299,6 +299,9 @@ async def record_outcome(ctx: Ctx, viewing_id: UUID, body: OutcomeIn) -> None:
     await _audit(ctx, ctx.agency_id, "viewing.outcome", viewing_id, outcome=body.outcome)
 
 
+SORT_GROUPS = (0, 1, 2)  # repository.SORT_GROUP: requested, scheduled, ended
+
+
 def _encode_cursor(group: int, at: datetime, id_: UUID) -> str:
     raw = json.dumps([group, at.isoformat(), str(id_)]).encode()
     return base64.urlsafe_b64encode(raw).decode()
@@ -309,8 +312,15 @@ def _decode_cursor(cursor: str | None) -> tuple[int, datetime, UUID] | None:
         return None
     try:
         group, at, id_ = json.loads(base64.urlsafe_b64decode(cursor.encode()))
-        return int(group), datetime.fromisoformat(at), UUID(id_)
-    except (ValueError, TypeError) as exc:
+        if type(group) is not int or group not in SORT_GROUPS:
+            raise ValueError("group")
+        if not isinstance(at, str) or not isinstance(id_, str):
+            raise ValueError("types")
+        when = datetime.fromisoformat(at)
+        if when.tzinfo is None:
+            raise ValueError("naive time")
+        return group, when.astimezone(UTC), UUID(id_)
+    except (ValueError, TypeError, OverflowError) as exc:
         raise BadRequest("invalid cursor") from exc
 
 

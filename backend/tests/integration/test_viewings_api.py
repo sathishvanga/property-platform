@@ -1,3 +1,5 @@
+import base64
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -728,6 +730,21 @@ async def test_list_order_filters_paging_and_summary(
     needed = (await ids("outcome_needed=true")).json()["items"]
     assert [(i["id"], i["outcome_needed"]) for i in needed] == [(overdue, True)]
     assert (await client.get("/api/v1/viewings?cursor=nonsense", headers=staff)).status_code == 400
+    crafted = [
+        [2**40, "2027-01-01T00:00:00+00:00", str(uuid.uuid4())],  # outside int4
+        [-1, "2027-01-01T00:00:00+00:00", str(uuid.uuid4())],  # no such group
+        [0, "2027-01-01T00:00:00", str(uuid.uuid4())],  # no time zone
+        [0, 20270101, str(uuid.uuid4())],
+        [0, "0001-01-01T00:00:00+14:00", str(uuid.uuid4())],  # before year 1 in UTC
+        [0, "9999-12-31T23:59:59-14:00", str(uuid.uuid4())],  # after year 9999 in UTC
+        [0, "2027-01-01T00:00:00+00:00", 123],
+        {"a": 1, "b": 2, "c": 3},
+        7,
+    ]
+    for raw in crafted:
+        token = base64.urlsafe_b64encode(json.dumps(raw).encode()).decode()
+        r = await client.get(f"/api/v1/viewings?cursor={token}", headers=staff)
+        assert (r.status_code, r.json()["detail"]) == (400, "invalid cursor"), raw
 
     summary = await client.get("/api/v1/viewings/summary", headers=staff)
     assert summary.json() == {"awaiting_time": 2, "outcome_needed": 1}
