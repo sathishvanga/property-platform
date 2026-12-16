@@ -9,6 +9,9 @@ from app.listings.schemas import PresignedPostOut
 ConversationKind = Literal["tenancy", "property"]
 RoleLabel = Literal["Agent", "Owner", "Landlord", "Tenant"]
 ScanStatus = Literal["pending", "clean", "infected", "failed"]
+# `in_app_only`: an in-app entry and no email (the conversation was already unread for them,
+# or they are agency staff not involved in it); the other values are email outcomes (D11).
+DeliveryLineStatus = Literal["in_app_only", "sent", "failed", "skipped", "suppressed"]
 
 
 class ConversationIn(BaseModel):
@@ -87,3 +90,13 @@ class ConversationOut(ConversationListItem):
     # Why it is read-only, e.g. "This conversation is closed because the tenancy has ended".
     closed_reason: str | None
     created_at: datetime
+
+
+class DeliveryLineOut(BaseModel):
+    """One recipient of one message, for the managing side (D11): never an address."""
+
+    recipient_role: RoleLabel
+    recipient_name: str
+    channel: Literal["in_app", "email"]
+    status: DeliveryLineStatus
+    at: datetime

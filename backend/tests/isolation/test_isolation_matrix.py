@@ -576,6 +576,12 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         None,
         "messages.use",
     ),
+    (
+        "GET",
+        "/api/v1/conversations/{conversation}/messages/{message}/deliveries",
+        None,
+        "messages.manage",
+    ),
 ]
 
 # Record routes answered only for a landlord of the property (agency roles get 404 too).

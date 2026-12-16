@@ -7,6 +7,7 @@ from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.messages import service
+from app.messages.notify import deliveries, notify_message
 from app.messages.schemas import (
     AttachmentDownloadOut,
     AttachmentOut,
@@ -15,13 +16,24 @@ from app.messages.schemas import (
     ConversationIn,
     ConversationListItem,
     ConversationOut,
+    DeliveryLineOut,
     MessageIn,
     MessageOut,
 )
+from app.notifications.service import PendingEmail, deliver
 
 router = APIRouter(prefix="/api/v1", tags=["messages"])
 # Per-IP limit on top of the per-user message limit (spec D17).
 SEND_LIMIT = [Depends(rate_limit("message-send", "rate_limit_auth_per_minute"))]
+
+
+async def _commit_and_deliver(request: Request, ctx: Ctx, pending: list[PendingEmail]) -> None:
+    """Commit the message, count it against the sender's hourly limit, then send the emails
+    (never before the commit)."""
+    await ctx.db.commit()
+    await service.count_message(request, ctx.user_id)
+    settings = request.app.state.settings
+    await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
 
 
 @router.get("/conversations", response_model=Page[ConversationListItem])
@@ -50,10 +62,11 @@ async def create_conversation(
     body: ConversationIn, request: Request, ctx: Ctx = Depends(require("messages.use"))
 ) -> ConversationOut:
     await service.check_rate(request, ctx.user_id)
-    conversation_id, _ = await service.create_conversation(ctx, body)
-    out = await service.get_conversation(ctx, conversation_id)
-    await ctx.db.commit()
-    await service.count_message(request, ctx.user_id)
+    conversation_id, message_id = await service.create_conversation(ctx, body)
+    row = await service.visible_row(ctx, conversation_id)
+    out = await service.build_out(ctx, row)
+    pending = await notify_message(ctx, row, message_id)
+    await _commit_and_deliver(request, ctx, pending)
     return out
 
 
@@ -100,8 +113,9 @@ async def send_message(
     await service.check_rate(request, ctx.user_id)
     message_id = await service.send_message(ctx, conversation_id, body)
     out = await service.get_message_out(ctx, conversation_id, message_id)
-    await ctx.db.commit()
-    await service.count_message(request, ctx.user_id)
+    row = await service.visible_row(ctx, conversation_id)
+    pending = await notify_message(ctx, row, message_id)
+    await _commit_and_deliver(request, ctx, pending)
     return out
 
 
@@ -161,3 +175,17 @@ async def download_attachment(
     )
     await ctx.db.commit()
     return out
+
+
+@router.get(
+    "/conversations/{conversation_id}/messages/{message_id}/deliveries",
+    response_model=list[DeliveryLineOut],
+)
+async def message_deliveries(
+    conversation_id: UUID,
+    message_id: UUID,
+    ctx: Ctx = Depends(require("messages.manage")),
+) -> list[DeliveryLineOut]:
+    """Who was told about one message, and how (D11); the managing side only."""
+    row = await service.visible_row(ctx, conversation_id)
+    return await deliveries(ctx, row, message_id)
