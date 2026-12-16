@@ -101,23 +101,22 @@ def compose(
 
 
 async def deliver(ctx: Ctx, sender: EmailSender, app_url: str, notices: list[Notice]) -> None:
-    """After the action's commit: send each email and log it, in a transaction of its own.
+    """After the action's commit: send each email and log it straight away, each in a short
+    transaction of its own, so one failure never loses the records of emails already sent.
     Never raises: the action has already happened."""
-    if not notices:
-        return
-    try:
-        await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
-        rows = []
-        for notice in _dedupe(notices):
-            rows.append(await _send_one(ctx, sender, app_url, notice))
-        await ctx.db.execute(insert(NotificationLog).values(rows))
-        await ctx.db.commit()
-    except Exception as exc:  # noqa: BLE001 - delivery is best effort after the commit
-        log.error(
-            "agreement notification delivery failed",
-            extra={"fields": {"error_type": type(exc).__name__}},
-        )
-        await ctx.db.rollback()
+    for notice in _dedupe(notices):
+        try:
+            # The scope is transaction-local: set it again for every row's transaction.
+            await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
+            row = await _send_one(ctx, sender, app_url, notice)
+            await ctx.db.execute(insert(NotificationLog).values(row))
+            await ctx.db.commit()
+        except Exception as exc:  # noqa: BLE001 - delivery is best effort after the commit
+            log.error(
+                "agreement notification delivery failed",
+                extra={"fields": {"type": notice.type, "error_type": type(exc).__name__}},
+            )
+            await ctx.db.rollback()
 
 
 async def _send_one(

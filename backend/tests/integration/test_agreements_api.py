@@ -867,6 +867,33 @@ async def test_a_failed_email_is_logged_and_does_not_undo_the_action(
     ]
 
 
+async def test_one_failed_log_insert_keeps_the_records_of_emails_already_sent(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+    outbox: FakeEmailSender,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, authority="agency", tenants=2)
+    await _upload(client, documents, w, w["staff"], "unsigned")
+    send = outbox.send
+
+    async def second_id_too_long(email: Any) -> str | None:
+        message_id = await send(email)
+        # The second id breaks the log's length check, so that row's insert fails.
+        return "x" * 201 if len(outbox.sent) == 2 else message_id
+
+    monkeypatch.setattr(outbox, "send", second_id_too_long)
+    r = await _post(client, w, w["staff"], "/release", {})
+    assert r.status_code == 200, r.text
+    assert len(outbox.of_type("agreement.released")) == 2
+    log = await _log(migrator_engine, w["agency"])
+    assert len(log) == 1 and log[0][1:] == ("agreement.released", "sent")
+    assert log[0][0] in w["tenants"]
+
+
 async def test_a_landlords_accepted_copy_can_be_the_executed_copy_and_tenants_see_only_it(
     client: AsyncClient,
     issuer: FakeIssuer,
