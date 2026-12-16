@@ -518,10 +518,14 @@ def test_api_role_reads_and_writes_documents_but_never_deletes_them(cfg: EnvConf
     statements = {s.get("Sid"): s for s in _role_statements(t, "ApiTaskTaskRole")}
     docs = statements["DocumentObjects"]
     assert docs["Action"] == ["s3:GetObject", "s3:PutObject"]
-    assert sorted(r["Fn::Join"][1][1] for r in docs["Resource"]) == ["/agreements/*", "/incoming/*"]
+    assert sorted(r["Fn::Join"][1][1] for r in docs["Resource"]) == [
+        "/agreements/*",
+        "/incoming/*",
+        "/messages/*",
+    ]
     tags = statements["DocumentScanResult"]
     assert tags["Action"] == "s3:GetObjectTagging"
-    assert tags["Resource"]["Fn::Join"][1][1] == "/agreements/*"
+    assert sorted(r["Fn::Join"][1][1] for r in tags["Resource"]) == ["/agreements/*", "/messages/*"]
     for s in statements.values():
         if "Documents" in json.dumps(s["Resource"]):
             assert "s3:DeleteObject" not in json.dumps(s["Action"])
@@ -532,13 +536,13 @@ def test_api_role_reads_and_writes_documents_but_never_deletes_them(cfg: EnvConf
     assert "Fn::ImportValue" in json.dumps(env["PP_DOCUMENTS_BUCKET"])
 
 
-def test_only_the_jobs_role_deletes_agreement_documents(cfg: EnvConfig) -> None:
+def test_only_the_jobs_role_deletes_agreement_documents_and_message_attachments(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     (delete,) = [
         s for s in _role_statements(t, "JobsTaskTaskRole") if s.get("Sid") == "PurgeAgreementDocuments"
     ]
     assert delete["Action"] == "s3:DeleteObject"
-    assert delete["Resource"]["Fn::Join"][1][1] == "/agreements/*"
+    assert sorted(r["Fn::Join"][1][1] for r in delete["Resource"]) == ["/agreements/*", "/messages/*"]
     (jobs,) = t.find_resources("AWS::ECS::TaskDefinition", {"Properties": {"Family": "pp-dev-jobs"}}).values()
     (container,) = jobs["Properties"]["ContainerDefinitions"]
     assert container["Name"] == "jobs" and container["Command"] == PURGE_COMMAND

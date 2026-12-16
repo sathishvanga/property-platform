@@ -21,7 +21,7 @@ from constructs import Construct
 
 from pp_infra.auth import AuthStack
 from pp_infra.config import EnvConfig
-from pp_infra.data import DOCUMENT_PREFIX, DOCUMENT_UPLOAD_PREFIX, MEDIA_PREFIXES, DataStack
+from pp_infra.data import DOCUMENT_UPLOAD_PREFIX, MEDIA_PREFIXES, SCANNED_PREFIXES, DataStack
 
 ORIGIN_HEADER = "X-Origin-Verify"
 APPLICATION_RETENTION_DAYS = 180
@@ -213,15 +213,16 @@ class AppStack(cdk.Stack):
                 resources=[data.media_bucket.arn_for_objects(f"{prefix}*") for prefix in MEDIA_PREFIXES],
             )
         )
-        # Agreement documents: upload (presigned POST, signed by this role) and read incoming/, put
-        # the checked bytes to and read agreements/, read GuardDuty's tag. Never delete (jobs role only).
+        # Agreement documents and message attachments: upload (presigned POST, signed by this role)
+        # and read incoming/, put the checked bytes to and read agreements/ and messages/, read
+        # GuardDuty's tag. Never delete (jobs role only).
         api_task.task_role.add_to_principal_policy(
             iam.PolicyStatement(
                 sid="DocumentObjects",
                 actions=["s3:GetObject", "s3:PutObject"],
                 resources=[
-                    data.documents_bucket.arn_for_objects(f"{DOCUMENT_UPLOAD_PREFIX}*"),
-                    data.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*"),
+                    data.documents_bucket.arn_for_objects(f"{p}*")
+                    for p in (DOCUMENT_UPLOAD_PREFIX, *SCANNED_PREFIXES)
                 ],
             )
         )
@@ -229,7 +230,7 @@ class AppStack(cdk.Stack):
             iam.PolicyStatement(
                 sid="DocumentScanResult",
                 actions=["s3:GetObjectTagging"],
-                resources=[data.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+                resources=[data.documents_bucket.arn_for_objects(f"{p}*") for p in SCANNED_PREFIXES],
             )
         )
         api_task.task_role.add_to_principal_policy(
@@ -494,7 +495,8 @@ class AppStack(cdk.Stack):
 
         # --- Scheduled jobs --------------------------------------------------------------------------
         # Daily retention purge (spec 5.6; agreements spec section 8): a task definition of its own,
-        # because its role is the only one that may delete agreement documents. Same image, settings
+        # because its role is the only one that may delete agreement documents and message attachments
+        # (messages spec 10.3). Same image, settings
         # and secrets as the API, no web server and no health check.
         jobs_task = ecs.FargateTaskDefinition(
             self,
@@ -524,7 +526,7 @@ class AppStack(cdk.Stack):
             iam.PolicyStatement(
                 sid="PurgeAgreementDocuments",
                 actions=["s3:DeleteObject"],
-                resources=[data.documents_bucket.arn_for_objects(f"{DOCUMENT_PREFIX}*")],
+                resources=[data.documents_bucket.arn_for_objects(f"{p}*") for p in SCANNED_PREFIXES],
             )
         )
         self.jobs_schedule_group_name = f"{cfg.prefix}-jobs"
