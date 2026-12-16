@@ -15,6 +15,7 @@ import { OperatorLayout } from "@/pages/operator/OperatorLayout";
 import { OperatorListing } from "@/pages/operator/OperatorListing";
 import { ReportsQueue } from "@/pages/operator/ReportsQueue";
 import { NotFound } from "@/pages/NotFound";
+import { NotificationsPage } from "@/pages/notifications/NotificationsPage";
 import { Profile } from "@/pages/Profile";
 import { ListingEditor } from "@/pages/listings/ListingEditor";
 import { ListingsList } from "@/pages/listings/ListingsList";
@@ -98,6 +99,7 @@ function MainRoutes() {
       <Route element={<AppLayout />}>
         <Route path="/home" element={<Home />} />
         <Route path="/profile" element={<Profile />} />
+        <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/team" element={<Team />} />
         <Route path="/properties" element={<PropertiesList />} />
         <Route path="/properties/new" element={<PropertyNew />} />

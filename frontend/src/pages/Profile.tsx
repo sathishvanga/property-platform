@@ -5,6 +5,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { isOwnWorkspace, membershipTitle, ownWorkspaceMembership } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
+import { NotificationSettings } from "@/pages/notifications/NotificationSettings";
 import { Button, Card, KeyValue, ListRow, useToast } from "@/ui";
 
 export function Profile() {
@@ -45,6 +46,7 @@ export function Profile() {
           ]}
         />
       </Card>
+      <NotificationSettings />
       {others.length > 0 && (
         <Card title="Switch role">
           {others.map((m) => (

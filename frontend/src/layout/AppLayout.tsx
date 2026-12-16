@@ -1,5 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { NotificationBell } from "@/pages/notifications/NotificationBell";
 import { ViewingsBadge } from "@/pages/viewings/ViewingsBadge";
 import { Icon } from "./Icon";
 import { MOBILE_TABS, ROLE_LABELS, SIDEBAR, initials, roleGroup } from "./nav";
@@ -37,9 +38,12 @@ export function AppLayout() {
       <div className="flex min-h-screen flex-1 flex-col">
         <header className="flex items-center justify-between px-5 pb-2 pt-6 md:px-8">
           <p className="truncate text-sm font-semibold text-body">{activeMembership?.agency_name}</p>
-          <NavLink to="/profile" aria-label="Profile" className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">
-            {initials(me?.user.full_name ?? "")}
-          </NavLink>
+          <div className="flex items-center gap-2">
+            <NotificationBell />
+            <NavLink to="/profile" aria-label="Profile" className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">
+              {initials(me?.user.full_name ?? "")}
+            </NavLink>
+          </div>
         </header>
         <main className="mx-auto w-full max-w-5xl flex-1 px-5 pb-28 md:px-8 md:pb-10">
           <Outlet />

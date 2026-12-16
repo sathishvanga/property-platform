@@ -8,7 +8,7 @@ const AGENCY_PERMS = [
   "agreements.manage", "agreements.view",
   "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view",
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
-  "viewings.manage", "viewings.view",
+  "viewings.manage", "viewings.view", "messages.manage", "messages.use",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -23,10 +23,10 @@ const PERMS: Record<Role, string[]> = {
   landlord: [
     "agreements.approve", "agreements.sign", "agreements.view",
     "applications.decide", "applications.view", "listings.manage_own", "profile.view", "properties.manage_own",
-    "properties.set_approval", "properties.view", "tenancies.view", "viewings.view",
+    "properties.set_approval", "properties.view", "tenancies.view", "viewings.view", "messages.use",
   ],
-  tenant: ["agreements.sign", "agreements.view", "profile.view", "tenancies.view"],
-  applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view"],
+  tenant: ["agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use"],
+  applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view", "messages.use"],
 };
 
 export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {

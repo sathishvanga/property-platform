@@ -27,6 +27,17 @@ export const handlers = [
   http.get("*/api/v1/tenancies/:tenancyId/agreement", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),
   ),
+  // Notifications (7a): the header bell asks on every signed-in screen, the profile page shows the settings.
+  http.get("*/api/v1/notifications/summary", () => HttpResponse.json({ unread: 0, unread_messages: 0 })),
+  http.get("*/api/v1/me/notification-preferences", () =>
+    HttpResponse.json({
+      categories: [
+        { category: "agreements", email_enabled: true },
+        { category: "messages", email_enabled: true },
+      ],
+    }),
+  ),
+  http.get("*/api/v1/me/notification-deliveries", () => HttpResponse.json({ items: [], next_cursor: null })),
   // S-F3: landlords' property pages ask who can access the property; 404 means the card stays hidden.
   http.get("*/api/v1/properties/:propertyId/access", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),
