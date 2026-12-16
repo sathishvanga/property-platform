@@ -1,6 +1,7 @@
+import json
 import secrets
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -567,3 +568,65 @@ async def take_down_row(
             {"l": listing_id, "o": operator, "r": reason},
         )
     await sync_listing(engine, agency_id, listing_id)
+
+
+async def create_viewing(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    listing_id: UUID,
+    requester_user_id: UUID,
+    *,
+    status: str = "requested",
+    starts_at: datetime | None = None,
+    ended_at: datetime | None = None,
+    message: str | None = "Could I see it on a Saturday?",
+    staff_note: str | None = None,
+    cancel_reason: str = "other",
+    confirmed: bool = False,
+) -> UUID:
+    """A viewing written directly (test shortcut), with the fields its status needs: booked
+    statuses get a time (3 days ahead when scheduled, a day ago once ended) booked by the
+    requester; `ended_at` is the outcome or cancellation time (default now)."""
+    booked = status in ("scheduled", "attended", "no_show")
+    if booked and starts_at is None:
+        starts_at = datetime.now(UTC) + timedelta(days=3 if status == "scheduled" else -1)
+    ended = ended_at or datetime.now(UTC)
+    preferred = [{"date": (date.today() + timedelta(days=2)).isoformat(), "part": "morning"}]
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        viewing_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO viewings (agency_id, listing_id, property_id, requester_user_id, "
+                    "status, preferred_times, message, starts_at, duration_minutes, scheduled_by, "
+                    "scheduled_at, applicant_confirmed_at, outcome_by, outcome_at, staff_note, "
+                    "cancelled_by, cancelled_at, cancel_reason) "
+                    "SELECT :a, l.id, l.property_id, :u, :s, CAST(:pt AS jsonb), :msg, :starts, "
+                    "CASE WHEN :booked THEN 30 END, CASE WHEN :booked THEN CAST(:u AS uuid) END, "
+                    "CASE WHEN :booked THEN now() END, CASE WHEN :confirmed THEN now() END, "
+                    "CASE WHEN :outcome THEN CAST(:u AS uuid) END, "
+                    "CASE WHEN :outcome THEN CAST(:ended AS timestamptz) END, :note, "
+                    "CASE WHEN :cancelled THEN CAST(:u AS uuid) END, "
+                    "CASE WHEN :cancelled THEN CAST(:ended AS timestamptz) END, "
+                    "CASE WHEN :cancelled THEN CAST(:reason AS text) END "
+                    "FROM listings l WHERE l.id = :l RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "l": listing_id,
+                    "u": requester_user_id,
+                    "s": status,
+                    "pt": json.dumps(preferred),
+                    "msg": message,
+                    "starts": starts_at,
+                    "booked": booked,
+                    "confirmed": confirmed,
+                    "outcome": status in ("attended", "no_show"),
+                    "ended": ended,
+                    "note": staff_note,
+                    "cancelled": status == "cancelled",
+                    "reason": cancel_reason,
+                },
+            )
+        ).scalar_one()
+    return viewing_id

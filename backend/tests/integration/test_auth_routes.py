@@ -54,6 +54,7 @@ async def test_invited_landlord_logs_in_and_membership_activates(
         "properties.set_approval",
         "properties.view",
         "tenancies.view",
+        "viewings.view",
     ]
     assert body["csrf_token"] and "mfa_setup_required" not in body
 

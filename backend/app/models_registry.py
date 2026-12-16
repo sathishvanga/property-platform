@@ -10,6 +10,7 @@ from app.listings import models as listings_models
 from app.marketplace import models as marketplace_models
 from app.properties import models as properties_models
 from app.tenancies import models as tenancies_models
+from app.viewings import models as viewings_models
 
 __all__ = [
     "Base",
@@ -19,4 +20,5 @@ __all__ = [
     "marketplace_models",
     "properties_models",
     "tenancies_models",
+    "viewings_models",
 ]
