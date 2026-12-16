@@ -96,8 +96,34 @@ access: it calls the API on the compose network. This is the live check for sub-
    "Removed from the marketplace by the platform: ... Contact support to appeal."
 8. As the operator choose **Restore** with a note: the listing is back in search and its page loads again.
 
+## Trying viewings locally
+
+A signed-in person asks to view a listing; the agency (or the owner of a workspace) books a time, the person confirms,
+and the agency records whether they came. This is the live check for sub-project 5b; agents do not run it.
+
+1. As the agency admin, publish a listing as in the apply flow above (with the marketplace set up as in the section
+   above so it appears on http://localhost:3000/to-rent).
+2. In a private window open http://localhost:3000/to-rent, open the listing and choose **Request a viewing**. You land
+   on the app's apply page at the **Request a viewing** card. Choose **Sign in to request a viewing**, then **Sign up**
+   on the Cognito page with a throwaway address on a real inbox. Back on the apply page, choose **Request a viewing**,
+   pick one to three preferred times, optionally a phone number, and choose **Request viewing**. The card says
+   "Viewing requested."
+3. As the agency admin, the sidebar shows **Viewings** with a count. Open the request: the preferred times, message,
+   email and phone are shown. Choose **Offer a time**, pick today and a start time about five minutes from now, length
+   15 minutes, add arrival instructions and choose **Book viewing**. The toast says "Viewing booked".
+4. As the applicant, open **My viewings** (switch to the agency's membership from the no-access page or Profile if
+   asked). The booking shows the full address, the time and the instructions. Choose **Confirm I can attend**.
+5. Once the start time has passed, as the admin open the viewing: it shows **Outcome needed**. Choose
+   **Record outcome**, pick **Attended** and save.
+6. As the applicant, apply for the same listing from its apply page. As the admin, open the application: the
+   **Viewing** row reads "<date>, <time> - Attended".
+7. Optional: request a viewing of another listing, then close that listing as the admin. The applicant's viewing shows
+   "The listing has closed".
+
 Running the retention purge by hand: `docker compose run --rm api python -m app.cli purge-applications` (it also clears
-reporters' IP hashes after 30 days and deletes resolved reports 12 months after resolution).
+reporters' IP hashes after 30 days, deletes resolved reports 12 months after resolution, and blanks the message and
+internal note of viewings that ended more than `PP_APPLICATION_RETENTION_DAYS` days ago; its output has
+`viewings_purged`).
 
 ## Using the dev S3 bucket from your laptop
 

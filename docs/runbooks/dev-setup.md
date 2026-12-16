@@ -668,6 +668,27 @@ Reports are kept in `listing_reports`. The daily `purge-applications` job also c
 and deletes resolved reports 12 months after resolution; its output now has `report_ip_hashes_cleared` and
 `reports_deleted`. Report notes and emails are never logged.
 
+## 13. Viewings (sub-project 5b)
+
+What changes: migration `0014` adds the `viewings` table (row-level security, no `DELETE` for the runtime role) and the
+permissions `viewings.view`, `viewings.manage` and `viewings.request`; the normal deploy runs it (3d and 3e). No new
+infrastructure, schedule or secret.
+
+- **Setting:** `PP_VIEWING_REQUEST_RATE_PER_HOUR` (default 5) limits successful viewing requests per person per hour.
+  Leave it unset unless the default needs changing. Requests also share the per-IP limit of applying.
+- **Daily purge:** the `purge-applications` job (10.4) also blanks the message and internal note of viewings that ended
+  (attended, no-show or cancelled) more than `PP_APPLICATION_RETENTION_DAYS` days ago, audited as `viewing.purge`. Its
+  output gains `viewings_purged`. A person whose only link to an agency was a viewing loses the `applicant` membership
+  once that viewing is purged.
+- **Erasure:** an open viewing (requested or booked) blocks erasing the person: "They have an open viewing. Cancel it
+  first." Erasure blanks the message and internal note of the person's ended viewings; dates and outcomes stay.
+- **Closing a listing** (by hand or by activating a tenancy) cancels its open viewings with "The listing has closed";
+  approving an application cancels other people's open viewings with "The property is no longer available". An operator
+  take-down leaves viewings alone.
+- **Live check:** after the first deploy that includes this release, follow "Trying viewings locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>` (the public listing page is `/property/<slug>`, the request
+  card is on `/apply/<slug>#viewing`).
+
 ## Cost control (dev)
 
 Roughly USD 90-130 per month, mostly NAT gateway, ALB and RDS. Out of hours:
