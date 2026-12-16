@@ -61,6 +61,7 @@ export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
   ],
   applicant: [
     { label: "My applications", to: "/my-applications", icon: "file" },
+    { label: "My viewings", to: "/my-viewings", icon: "clip" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
 };
@@ -115,6 +116,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
   ],
   applicant: [
     { label: "My applications", to: "/my-applications", icon: "file" },
+    { label: "My viewings", to: "/my-viewings", icon: "clip" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
 };

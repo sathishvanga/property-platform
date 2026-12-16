@@ -22,6 +22,7 @@ import { PropertiesList } from "@/pages/properties/PropertiesList";
 import { PropertyEdit, PropertyNew } from "@/pages/properties/PropertyForm";
 import { PropertyDetail } from "@/pages/properties/PropertyDetail";
 import { MyTenancy } from "@/pages/tenancies/MyTenancy";
+import { MyViewings } from "@/pages/viewings/MyViewings";
 import { TenanciesList } from "@/pages/tenancies/TenanciesList";
 import { TenancyDetail } from "@/pages/tenancies/TenancyDetail";
 import { TenancyNew } from "@/pages/tenancies/TenancyNew";
@@ -110,6 +111,7 @@ function MainRoutes() {
         <Route path="/applications" element={<ApplicationsList />} />
         <Route path="/applications/:applicationId" element={<ApplicationDetail />} />
         <Route path="/my-applications" element={<MyApplications />} />
+        <Route path="/my-viewings" element={<MyViewings />} />
         <Route path="/start-workspace" element={<StartWorkspace />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />

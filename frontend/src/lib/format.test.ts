@@ -1,4 +1,12 @@
-import { formatDate, formatMoney, formatRent, penceToPounds, poundsToPence, todayIso } from "./format";
+import { formatDate, formatDateTime, formatMoney, formatRent, formatTime, penceToPounds, poundsToPence, todayIso } from "./format";
+
+test("formatTime and formatDateTime show London wall-clock time", () => {
+  expect(formatTime("2027-01-14T10:30:00Z")).toBe("10:30"); // GMT in winter
+  expect(formatTime("2027-06-14T09:05:00Z")).toBe("10:05"); // BST in summer
+  expect(formatDateTime("2027-01-14T10:30:00Z")).toBe("14 Jan 2027, 10:30");
+  expect(formatDateTime("2026-09-05T23:30:00Z")).toBe("06 Sep 2026, 00:30");
+  expect(formatTime("nope")).toBe("nope");
+});
 
 test("formatMoney drops pence only when whole pounds", () => {
   expect(formatMoney(185000)).toBe("£1,850");

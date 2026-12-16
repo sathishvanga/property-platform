@@ -7,6 +7,7 @@ export type Role = "agency_admin" | "agency_staff" | "landlord" | "tenant" | "ap
 const AGENCY_PERMS = [
   "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view",
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
+  "viewings.manage", "viewings.view",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -20,10 +21,10 @@ const PERMS: Record<Role, string[]> = {
   // listings.manage_own and properties.manage_own: migration 0012 (agency landlords only).
   landlord: [
     "applications.decide", "applications.view", "listings.manage_own", "profile.view", "properties.manage_own",
-    "properties.set_approval", "properties.view", "tenancies.view",
+    "properties.set_approval", "properties.view", "tenancies.view", "viewings.view",
   ],
   tenant: ["profile.view", "tenancies.view"],
-  applicant: ["applications.apply", "applications.view", "profile.view"],
+  applicant: ["applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view"],
 };
 
 export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
@@ -452,6 +453,60 @@ export function propertyAccessFixture(overrides: Partial<PropertyAccess> = {}): 
       { full_name: "Emma Carter", role: "agency_admin" },
       { full_name: "Liam Patel", role: "agency_staff" },
     ],
+    ...overrides,
+  };
+}
+
+// ---- Viewings (sub-project 5b) ----
+export function viewingListItem(overrides: Partial<Schemas["ViewingListItem"]> = {}): Schemas["ViewingListItem"] {
+  return {
+    id: "v-amelia",
+    listing_id: "l-alder",
+    property_id: "p-alder",
+    headline: "Bright two-bed flat near the river",
+    address: "Canary Wharf",
+    requester_name: "Amelia Grant",
+    status: "requested",
+    starts_at: null,
+    duration_minutes: null,
+    arrival_instructions: null,
+    applicant_confirmed: false,
+    outcome_needed: false,
+    cancel_reason: null,
+    created_at: "2026-12-10T09:00:00Z",
+    can_confirm: false,
+    can_cancel: true,
+    ...overrides,
+  };
+}
+
+export function viewingFixture(overrides: Partial<Schemas["ViewingOut"]> = {}): Schemas["ViewingOut"] {
+  return {
+    id: "v-amelia",
+    listing_id: "l-alder",
+    property_id: "p-alder",
+    headline: "Bright two-bed flat near the river",
+    address: "15 Alder Court, London E14 9XY",
+    status: "requested",
+    requester: { name: "Amelia Grant", email: "amelia@example.test", phone: "+44 7700 900123" },
+    preferred_times: [
+      { date: "2027-01-14", part: "morning" },
+      { date: "2027-01-15", part: "evening" },
+    ],
+    message: "Could I see it before work?",
+    starts_at: null,
+    duration_minutes: null,
+    arrival_instructions: null,
+    applicant_confirmed_at: null,
+    outcome_at: null,
+    staff_note: null,
+    cancel_reason: null,
+    cancelled_at: null,
+    created_at: "2026-12-10T09:00:00Z",
+    can_schedule: true,
+    can_confirm: false,
+    can_cancel: true,
+    can_record_outcome: false,
     ...overrides,
   };
 }

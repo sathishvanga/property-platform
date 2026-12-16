@@ -56,9 +56,9 @@ test("applicants get their own navigation and land on My applications", async ()
   renderWithProviders(<AppRoutes />, { route: "/" });
   expect(await screen.findByRole("heading", { name: "My applications" })).toBeInTheDocument();
   const main = screen.getByRole("navigation", { name: "Main" });
-  expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "Profile"]);
+  expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "My viewings", "Profile"]);
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
-  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "Profile"]);
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "My viewings", "Profile"]);
 });
 
 test("other roles still land on home", async () => {

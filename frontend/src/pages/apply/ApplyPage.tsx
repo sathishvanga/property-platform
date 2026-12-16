@@ -10,6 +10,7 @@ import { Icon } from "@/layout/Icon";
 import { Button, Card, EmptyState, Spinner, useToast } from "@/ui";
 import { ApplyForm } from "./ApplyForm";
 import { ListingSummary } from "./ListingSummary";
+import { ViewingRequestCard } from "./ViewingRequestCard";
 
 type PublicListingOut = components["schemas"]["PublicListingOut"];
 const SLUG = /^[A-Za-z0-9]{12}$/;
@@ -30,7 +31,7 @@ export function ApplyPage() {
           <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary" aria-hidden>
             <Icon name="home" />
           </span>
-          <p className="truncate text-sm font-semibold">{listing.data?.agency.name ?? "Apply for a property"}</p>
+          <p className="truncate text-sm font-semibold">{listing.data?.agency.name ?? "View or apply for a property"}</p>
         </div>
       </header>
       <main className="mx-auto max-w-3xl space-y-4 px-5 py-6 pb-16">
@@ -54,6 +55,7 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
   return (
     <>
       <ListingSummary listing={listing} />
+      {listing.accepting_applications && <ViewingRequestCard slug={slug} />}
       {submitted ? (
         <Submitted listing={listing} />
       ) : !listing.accepting_applications ? (
