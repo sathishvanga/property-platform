@@ -610,3 +610,43 @@ export function agreementListItem(overrides: Partial<Schemas["AgreementListItem"
     ...overrides,
   };
 }
+
+// ---- Messages (7a) ----
+export function conversationItemFixture(overrides: Partial<Schemas["ConversationListItem"]> = {}): Schemas["ConversationListItem"] {
+  return {
+    id: "c-boiler",
+    kind: "tenancy",
+    subject: "Boiler access",
+    property_id: "p-riverside",
+    tenancy_id: "t-riverside",
+    address: "24 Riverside Apartments, London E14 2AB",
+    last_message_at: "2027-01-14T10:30:00Z",
+    last_sender_role: "Tenant",
+    unread_count: 2,
+    writable: true,
+    ...overrides,
+  };
+}
+
+export function conversationFixture(overrides: Partial<Schemas["ConversationOut"]> = {}): Schemas["ConversationOut"] {
+  return {
+    ...conversationItemFixture(),
+    participants_summary: "Tenants of this tenancy and the agency",
+    can_send: true,
+    closed_reason: null,
+    created_at: "2027-01-10T09:00:00Z",
+    ...overrides,
+  };
+}
+
+export function messageFixture(overrides: Partial<Schemas["MessageOut"]> = {}): Schemas["MessageOut"] {
+  return {
+    id: "m-1",
+    sender: { name: "Sarah Williams", role_label: "Tenant", is_me: false },
+    body: "Can someone look at the boiler?",
+    blanked: false,
+    attachments: [],
+    created_at: "2027-01-14T10:30:00Z",
+    ...overrides,
+  };
+}

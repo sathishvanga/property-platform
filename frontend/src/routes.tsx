@@ -9,6 +9,8 @@ import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
+import { ConversationPage } from "@/pages/messages/ConversationPage";
+import { MessagesList } from "@/pages/messages/MessagesList";
 import { MyApplications } from "@/pages/MyApplications";
 import { ListingLookup } from "@/pages/operator/ListingLookup";
 import { OperatorLayout } from "@/pages/operator/OperatorLayout";
@@ -100,6 +102,8 @@ function MainRoutes() {
         <Route path="/home" element={<Home />} />
         <Route path="/profile" element={<Profile />} />
         <Route path="/notifications" element={<NotificationsPage />} />
+        <Route path="/messages" element={<MessagesList />} />
+        <Route path="/messages/:conversationId" element={<ConversationPage />} />
         <Route path="/team" element={<Team />} />
         <Route path="/properties" element={<PropertiesList />} />
         <Route path="/properties/new" element={<PropertyNew />} />
