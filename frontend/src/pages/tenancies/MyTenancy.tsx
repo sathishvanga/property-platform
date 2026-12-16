@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "@/api/client";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, formatMoney } from "@/lib/format";
 import { JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Badge, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
@@ -19,6 +20,7 @@ export function MyTenancy() {
 
 function MyTenancyBody() {
   const { can } = useAuth();
+  const selfManaged = useSelfManaged();
   const [selected, setSelected] = useState("");
   const list = useQuery({
     queryKey: ["tenancies", { status: "active", mine: true }],
@@ -97,7 +99,7 @@ function MyTenancyBody() {
           <Card title="Managed by">
             <KeyValue rows={[{ label: "Name", value: t.agency_name }]} />
           </Card>
-          {can("messages.use") && <MessagesCard scope={{ tenancyId: t.id }} start={{ kind: "tenancy", tenancyId: t.id }} />}
+          {can("messages.use") && <MessagesCard scope={{ tenancyId: t.id }} start={{ kind: "tenancy", tenancyId: t.id }} startLabel={selfManaged ? "Message the owner" : "Message the agent"} />}
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

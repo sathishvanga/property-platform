@@ -4,6 +4,8 @@ import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
 import {
   TENANCY_LIST,
+  agreementFixture,
+  agreementListItem,
   conversationFixture,
   conversationItemFixture,
   meFixture,
@@ -93,8 +95,44 @@ test("My tenancy has a Messages card for the tenant", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/tenancy" });
   const card = await screen.findByRole("region", { name: "Messages" });
-  expect(within(card).getByRole("button", { name: "Start a conversation" })).toBeInTheDocument();
+  expect(within(card).getByRole("button", { name: "Message the agent" })).toBeInTheDocument();
   expect(within(card).getByRole("link", { name: "View all messages" })).toHaveAttribute("href", "/messages");
+});
+
+test("in a self-managed workspace the My tenancy button messages the owner", async () => {
+  const me = meFixture("tenant");
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json({ ...me, memberships: me.memberships.map((m) => ({ ...m, agency_name: "Lorna's lets", agency_kind: "self_managed" as const })) }),
+    ),
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  const card = await screen.findByRole("region", { name: "Messages" });
+  expect(within(card).getByRole("button", { name: "Message the owner" })).toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: "Message the agent" })).toBeNull();
+});
+
+test("an applicant on a draft tenancy reads its conversations from Your agreement but starts none", async () => {
+  signIn("applicant");
+  const asked: string[] = [];
+  server.use(
+    http.get("*/api/v1/agreements", () => HttpResponse.json({ items: [agreementListItem()], next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside/agreement", () => HttpResponse.json(agreementFixture())),
+    http.get("*/api/v1/conversations", ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get("tenancy_id") ?? "");
+      return HttpResponse.json({ items: [conversationItemFixture()], next_cursor: null });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/agreements" });
+  const card = await screen.findByRole("region", { name: "Messages" });
+  expect(await within(card).findByRole("link", { name: /Boiler access/ })).toHaveAttribute("href", "/messages/c-boiler");
+  expect(asked).toContain("t-riverside");
+  expect(within(card).queryByRole("button")).toBeNull();
+  // Owner decision 2 and plan note 9: no Messages menu entry for applicants.
+  const main = screen.getByRole("navigation", { name: "Main" });
+  expect(within(main).queryByRole("link", { name: /Messages/ })).toBeNull();
 });
 
 test("the Messages menu entry shows unread message notifications", async () => {

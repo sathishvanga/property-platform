@@ -9,6 +9,7 @@ import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
 import { Badge, Button, Card, EmptyState, LinkRow, PageHeader, SelectField, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
+import { MessagesCard } from "../messages/MessagesCard";
 import { agreementStatus } from "./labels";
 import { YourAgreement } from "./YourAgreement";
 
@@ -118,8 +119,11 @@ const SUMMARY_STATUSES: [string, string][] = [
   ["cancelled", "Cancelled"],
 ];
 
-/** Tenants and applicants: one "Your agreement" section per agreement they sign. */
-function TenantAgreements() {
+/** Tenants and applicants: one "Your agreement" section per agreement they sign. Applicants on a draft
+ * tenancy have no My tenancy page, so its conversations are listed here, with no start button
+ * (spec 7a section 8, owner decision 2). */
+function TenantAgreements({ applicant }: { applicant: boolean }) {
+  const { can } = useAuth();
   const list = useQuery({
     queryKey: ["agreements", { mine: true }],
     queryFn: async () => unwrap(await api.GET("/api/v1/agreements", { params: { query: { include_closed: true, limit: 25 } } })).items,
@@ -134,7 +138,12 @@ function TenantAgreements() {
       ) : list.data.length === 0 ? (
         <EmptyState title="No agreement yet" text="When the agent or landlord sends you a tenancy agreement to sign, it appears here." />
       ) : (
-        list.data.map((a) => <YourAgreement key={a.id} tenancyId={a.tenancy_id} title={a.property_address} />)
+        list.data.map((a) => (
+          <div key={a.id} className="space-y-4">
+            <YourAgreement tenancyId={a.tenancy_id} title={a.property_address} />
+            {applicant && can("messages.use") && <MessagesCard scope={{ tenancyId: a.tenancy_id }} />}
+          </div>
+        ))
       )}
     </div>
   );
@@ -144,7 +153,7 @@ export function AgreementsPage() {
   const { can, role } = useAuth();
   if (!can("agreements.view")) return <Forbidden />;
   const group = roleGroup(role);
-  return group === "tenant" || group === "applicant" ? <TenantAgreements /> : <StaffList />;
+  return group === "tenant" || group === "applicant" ? <TenantAgreements applicant={group === "applicant"} /> : <StaffList />;
 }
 
 /** Home: the agreements waiting for the caller ("Action needed" cards, spec section 6). */

@@ -11,8 +11,9 @@ import { CONVERSATIONS_KEY } from "./queries";
 type Scope = { tenancyId: string } | { propertyId: string };
 
 /** Recent conversations of a tenancy or a property, on its page (spec 7a, section 8). `start` opens the
- * new conversation dialog for this record, when the person may start one and it is still open. */
-export function MessagesCard({ scope, start }: { scope: Scope; start?: Preset }) {
+ * new conversation dialog for this record, when the person may start one and it is still open;
+ * `startLabel` is its button text. */
+export function MessagesCard({ scope, start, startLabel = "Start a conversation" }: { scope: Scope; start?: Preset; startLabel?: string }) {
   const [starting, setStarting] = useState(false);
   const filter = "tenancyId" in scope ? { tenancy_id: scope.tenancyId } : { property_id: scope.propertyId };
   const query = useQuery({
@@ -39,7 +40,7 @@ export function MessagesCard({ scope, start }: { scope: Scope; start?: Preset })
       <div className="mt-3 flex flex-wrap items-center gap-3">
         {start && (
           <Button variant="secondary" onClick={() => setStarting(true)}>
-            Start a conversation
+            {startLabel}
           </Button>
         )}
         <Link to="/messages" className="inline-flex h-11 items-center text-sm font-semibold text-primary">View all messages</Link>
