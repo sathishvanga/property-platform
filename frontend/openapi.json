@@ -1,6 +1,728 @@
 {
   "components": {
     "schemas": {
+      "AgreementEventOut": {
+        "properties": {
+          "action": {
+            "enum": [
+              "upload_unsigned",
+              "landlord_approve",
+              "release",
+              "download",
+              "upload_signed",
+              "start_review",
+              "accept",
+              "request_correction",
+              "upload_other_signature",
+              "complete",
+              "cancel",
+              "upload_executed"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "signer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Id"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "actor_name",
+          "file_id",
+          "signer_id",
+          "reason",
+          "created_at"
+        ],
+        "title": "AgreementEventOut",
+        "type": "object"
+      },
+      "AgreementFileOut": {
+        "properties": {
+          "can_download": {
+            "title": "Can Download",
+            "type": "boolean"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_filename": {
+            "title": "Display Filename",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_current": {
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "unsigned",
+              "signed",
+              "executed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "on_behalf": {
+            "title": "On Behalf",
+            "type": "boolean"
+          },
+          "on_behalf_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Behalf Reason"
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "scan_status": {
+            "enum": [
+              "pending",
+              "clean",
+              "infected",
+              "failed"
+            ],
+            "title": "Scan Status",
+            "type": "string"
+          },
+          "signed_against_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed Against File Id"
+          },
+          "signer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Id"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "uploaded_by_name": {
+            "title": "Uploaded By Name",
+            "type": "string"
+          },
+          "version_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Label"
+          },
+          "version_no": {
+            "title": "Version No",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "version_no",
+          "version_label",
+          "display_filename",
+          "content_type",
+          "size_bytes",
+          "scan_status",
+          "created_at",
+          "uploaded_by_name",
+          "signer_id",
+          "on_behalf",
+          "on_behalf_reason",
+          "signed_against_file_id",
+          "is_current",
+          "purged",
+          "can_download"
+        ],
+        "title": "AgreementFileOut",
+        "type": "object"
+      },
+      "AgreementListItem": {
+        "properties": {
+          "action_needed": {
+            "title": "Action Needed",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "property_address": {
+            "title": "Property Address",
+            "type": "string"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "signing_deadline": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Deadline"
+          },
+          "status": {
+            "enum": [
+              "awaiting_agency_upload",
+              "agency_draft_uploaded",
+              "awaiting_tenant_signature",
+              "signed_document_received",
+              "under_agency_review",
+              "correction_requested",
+              "awaiting_other_signature",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "waiting_for_landlord": {
+            "title": "Waiting For Landlord",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "tenancy_id",
+          "property_id",
+          "property_address",
+          "status",
+          "title",
+          "signing_deadline",
+          "waiting_for_landlord",
+          "action_needed",
+          "updated_at"
+        ],
+        "title": "AgreementListItem",
+        "type": "object"
+      },
+      "AgreementOut": {
+        "properties": {
+          "can_approve": {
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_complete": {
+            "title": "Can Complete",
+            "type": "boolean"
+          },
+          "can_release": {
+            "title": "Can Release",
+            "type": "boolean"
+          },
+          "can_start_review": {
+            "title": "Can Start Review",
+            "type": "boolean"
+          },
+          "can_upload_unsigned": {
+            "title": "Can Upload Unsigned",
+            "type": "boolean"
+          },
+          "cancel_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancel Reason"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "document_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tenancy_agreement",
+                  "addendum",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Type"
+          },
+          "executed_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executed File Id"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/AgreementFileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "files_purged": {
+            "title": "Files Purged",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "jurisdiction": {
+            "enum": [
+              "england",
+              "wales",
+              "scotland",
+              "northern_ireland"
+            ],
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "landlord_approval_required": {
+            "title": "Landlord Approval Required",
+            "type": "boolean"
+          },
+          "landlord_approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landlord Approved At"
+          },
+          "landlord_choices": {
+            "items": {
+              "$ref": "#/components/schemas/LandlordChoiceOut"
+            },
+            "title": "Landlord Choices",
+            "type": "array"
+          },
+          "property_address": {
+            "title": "Property Address",
+            "type": "string"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "released_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Released At"
+          },
+          "signers": {
+            "items": {
+              "$ref": "#/components/schemas/AgreementSignerOut"
+            },
+            "title": "Signers",
+            "type": "array"
+          },
+          "signing_deadline": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Deadline"
+          },
+          "status": {
+            "enum": [
+              "awaiting_agency_upload",
+              "agency_draft_uploaded",
+              "awaiting_tenant_signature",
+              "signed_document_received",
+              "under_agency_review",
+              "correction_requested",
+              "awaiting_other_signature",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          },
+          "tenancy_status": {
+            "enum": [
+              "draft",
+              "active",
+              "ended",
+              "cancelled"
+            ],
+            "title": "Tenancy Status",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "waiting_for_landlord": {
+            "title": "Waiting For Landlord",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "tenancy_id",
+          "property_id",
+          "property_address",
+          "tenancy_status",
+          "status",
+          "title",
+          "document_type",
+          "jurisdiction",
+          "signing_deadline",
+          "landlord_approval_required",
+          "landlord_approved_at",
+          "waiting_for_landlord",
+          "released_at",
+          "completed_at",
+          "executed_file_id",
+          "cancelled_at",
+          "cancel_reason",
+          "files_purged",
+          "created_at",
+          "signers",
+          "files",
+          "can_upload_unsigned",
+          "can_approve",
+          "can_release",
+          "can_start_review",
+          "can_complete",
+          "can_cancel",
+          "landlord_choices"
+        ],
+        "title": "AgreementOut",
+        "type": "object"
+      },
+      "AgreementSignerOut": {
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "can_accept": {
+            "title": "Can Accept",
+            "type": "boolean"
+          },
+          "can_request_correction": {
+            "title": "Can Request Correction",
+            "type": "boolean"
+          },
+          "can_upload": {
+            "title": "Can Upload",
+            "type": "boolean"
+          },
+          "correction_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Reason"
+          },
+          "current_file_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current File Id"
+          },
+          "has_account": {
+            "title": "Has Account",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_me": {
+            "title": "Is Me",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "party": {
+            "enum": [
+              "tenant",
+              "landlord",
+              "other"
+            ],
+            "title": "Party",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "awaiting",
+              "received",
+              "accepted",
+              "correction_requested"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "party",
+          "name",
+          "has_account",
+          "is_me",
+          "status",
+          "correction_reason",
+          "current_file_id",
+          "accepted_at",
+          "can_upload",
+          "can_accept",
+          "can_request_correction"
+        ],
+        "title": "AgreementSignerOut",
+        "type": "object"
+      },
+      "AgreementSummaryOut": {
+        "properties": {
+          "awaiting_approval": {
+            "title": "Awaiting Approval",
+            "type": "integer"
+          },
+          "awaiting_other_signature": {
+            "title": "Awaiting Other Signature",
+            "type": "integer"
+          },
+          "awaiting_signature": {
+            "title": "Awaiting Signature",
+            "type": "integer"
+          },
+          "awaiting_upload": {
+            "title": "Awaiting Upload",
+            "type": "integer"
+          },
+          "ready_for_review": {
+            "title": "Ready For Review",
+            "type": "integer"
+          },
+          "ready_to_release": {
+            "title": "Ready To Release",
+            "type": "integer"
+          },
+          "under_review": {
+            "title": "Under Review",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "awaiting_upload",
+          "awaiting_approval",
+          "ready_to_release",
+          "awaiting_signature",
+          "ready_for_review",
+          "under_review",
+          "awaiting_other_signature"
+        ],
+        "title": "AgreementSummaryOut",
+        "type": "object"
+      },
       "ApplicationListItem": {
         "properties": {
           "created_at": {
@@ -519,39 +1241,6 @@
         "title": "AuditOut",
         "type": "object"
       },
-      "CancelIn": {
-        "description": "`note` is internal and kept only when staff cancel; the requester's is ignored.",
-        "properties": {
-          "note": {
-            "anyOf": [
-              {
-                "maxLength": 1000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Note"
-          },
-          "reason": {
-            "enum": [
-              "applicant_cancelled",
-              "no_longer_available",
-              "no_suitable_time",
-              "listing_closed",
-              "other"
-            ],
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "reason"
-        ],
-        "title": "CancelIn",
-        "type": "object"
-      },
       "CheckIn": {
         "properties": {
           "follow_up_on": {
@@ -713,6 +1402,168 @@
         "title": "CheckTypeOut",
         "type": "object"
       },
+      "CompleteIn": {
+        "properties": {
+          "executed_file_id": {
+            "format": "uuid",
+            "title": "Executed File Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "executed_file_id"
+        ],
+        "title": "CompleteIn",
+        "type": "object"
+      },
+      "ConfirmIn": {
+        "description": "Confirm an upload. Unsigned versions carry the agreement details and the responsibility\nconfirmation; signed copies name their signer (and a reason when sent on someone's behalf).",
+        "properties": {
+          "document_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tenancy_agreement",
+                  "addendum",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Type"
+          },
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "jurisdiction": {
+            "anyOf": [
+              {
+                "enum": [
+                  "england",
+                  "wales",
+                  "scotland",
+                  "northern_ireland"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jurisdiction"
+          },
+          "kind": {
+            "enum": [
+              "unsigned",
+              "signed",
+              "executed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "on_behalf_reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Behalf Reason"
+          },
+          "responsibility_confirmed": {
+            "default": false,
+            "title": "Responsibility Confirmed",
+            "type": "boolean"
+          },
+          "signer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Id"
+          },
+          "signing_deadline": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Deadline"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          },
+          "version_label": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Label"
+          }
+        },
+        "required": [
+          "upload_id",
+          "kind",
+          "filename"
+        ],
+        "title": "ConfirmIn",
+        "type": "object"
+      },
+      "CorrectionIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CorrectionIn",
+        "type": "object"
+      },
       "DecisionOut": {
         "properties": {
           "decided_at": {
@@ -772,6 +1623,24 @@
           "count"
         ],
         "title": "DistrictCountOut",
+        "type": "object"
+      },
+      "DownloadOut": {
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "expires_in"
+        ],
+        "title": "DownloadOut",
         "type": "object"
       },
       "EraseIn": {
@@ -908,6 +1777,25 @@
           }
         },
         "title": "LandlordAddIn",
+        "type": "object"
+      },
+      "LandlordChoiceOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "title": "LandlordChoiceOut",
         "type": "object"
       },
       "LandlordInviteIn": {
@@ -2136,6 +3024,34 @@
         "title": "OutcomeIn",
         "type": "object"
       },
+      "Page_AgreementListItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgreementListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[AgreementListItem]",
+        "type": "object"
+      },
       "Page_ApplicationListItem_": {
         "properties": {
           "items": {
@@ -2417,6 +3333,7 @@
                 "active_tenancy",
                 "open_application",
                 "open_viewing",
+                "open_agreement",
                 "other_agency",
                 "staff_member",
                 "already_erased",
@@ -2434,6 +3351,17 @@
             ],
             "title": "Erase Confirm With",
             "type": "string"
+          },
+          "erase_notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Erase Notice"
           },
           "erased": {
             "title": "Erased",
@@ -2485,7 +3413,8 @@
           "applications",
           "can_erase",
           "erase_blockers",
-          "erase_confirm_with"
+          "erase_confirm_with",
+          "erase_notice"
         ],
         "title": "PersonOut",
         "type": "object"
@@ -2505,7 +3434,8 @@
             "enum": [
               "draft",
               "active",
-              "ended"
+              "ended",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -2655,6 +3585,59 @@
           "part"
         ],
         "title": "PreferredTime",
+        "type": "object"
+      },
+      "PresignIn": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "unsigned",
+              "signed",
+              "executed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "signer_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signer Id"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "PresignIn",
+        "type": "object"
+      },
+      "PresignOut": {
+        "properties": {
+          "max_bytes": {
+            "title": "Max Bytes",
+            "type": "integer"
+          },
+          "upload": {
+            "$ref": "#/components/schemas/PresignedPostOut"
+          },
+          "upload_id": {
+            "format": "uuid",
+            "title": "Upload Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "upload_id",
+          "upload",
+          "max_bytes"
+        ],
+        "title": "PresignOut",
         "type": "object"
       },
       "PresignedPostOut": {
@@ -3427,6 +4410,30 @@
         "title": "RejectIn",
         "type": "object"
       },
+      "ReleaseIn": {
+        "description": "Who signs besides the tenants: landlords of the property and named other parties.",
+        "properties": {
+          "landlord_user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Landlord User Ids",
+            "type": "array"
+          },
+          "other_parties": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5,
+            "title": "Other Parties",
+            "type": "array"
+          }
+        },
+        "title": "ReleaseIn",
+        "type": "object"
+      },
       "ReportGroupOut": {
         "properties": {
           "headline": {
@@ -3918,6 +4925,28 @@
       },
       "TenancyListItem": {
         "properties": {
+          "agreement_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awaiting_agency_upload",
+                  "agency_draft_uploaded",
+                  "awaiting_tenant_signature",
+                  "signed_document_received",
+                  "under_agency_review",
+                  "correction_requested",
+                  "awaiting_other_signature",
+                  "completed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreement Status"
+          },
           "end_date": {
             "anyOf": [
               {
@@ -3976,7 +5005,8 @@
             "enum": [
               "draft",
               "active",
-              "ended"
+              "ended",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -3991,7 +5021,8 @@
           "end_date",
           "rent_pence",
           "rent_frequency",
-          "lead_tenant_name"
+          "lead_tenant_name",
+          "agreement_status"
         ],
         "title": "TenancyListItem",
         "type": "object"
@@ -4001,6 +5032,28 @@
           "agency_name": {
             "title": "Agency Name",
             "type": "string"
+          },
+          "agreement_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "awaiting_agency_upload",
+                  "agency_draft_uploaded",
+                  "awaiting_tenant_signature",
+                  "signed_document_received",
+                  "under_agency_review",
+                  "correction_requested",
+                  "awaiting_other_signature",
+                  "completed",
+                  "cancelled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agreement Status"
           },
           "application_id": {
             "anyOf": [
@@ -4017,6 +5070,18 @@
           "can_manage": {
             "title": "Can Manage",
             "type": "boolean"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
           },
           "end_date": {
             "anyOf": [
@@ -4130,7 +5195,8 @@
             "enum": [
               "draft",
               "active",
-              "ended"
+              "ended",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -4161,7 +5227,9 @@
           "tenants",
           "landlord_names",
           "agency_name",
-          "can_manage"
+          "can_manage",
+          "agreement_status",
+          "cancelled_at"
         ],
         "title": "TenancyOut",
         "type": "object"
@@ -4217,7 +5285,8 @@
             "enum": [
               "draft",
               "active",
-              "ended"
+              "ended",
+              "cancelled"
             ],
             "title": "Status",
             "type": "string"
@@ -5071,6 +6140,54 @@
         },
         "title": "WorkspaceUpdate",
         "type": "object"
+      },
+      "app__agreements__schemas__CancelIn": {
+        "properties": {
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CancelIn",
+        "type": "object"
+      },
+      "app__viewings__schemas__CancelIn": {
+        "description": "`note` is internal and kept only when staff cancel; the requester's is ignored.",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "enum": [
+              "applicant_cancelled",
+              "no_longer_available",
+              "no_suitable_time",
+              "listing_closed",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "CancelIn",
+        "type": "object"
       }
     }
   },
@@ -5127,6 +6244,750 @@
         "summary": "Ready",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/api/v1/agreements": {
+      "get": {
+        "operationId": "list_agreements_api_v1_agreements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "property_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Property Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "awaiting_agency_upload",
+                    "agency_draft_uploaded",
+                    "awaiting_tenant_signature",
+                    "signed_document_received",
+                    "under_agency_review",
+                    "correction_requested",
+                    "awaiting_other_signature",
+                    "completed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_closed",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Closed",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AgreementListItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agreements",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/summary": {
+      "get": {
+        "operationId": "agreements_summary_api_v1_agreements_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agreements Summary",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}": {
+      "get": {
+        "operationId": "get_agreement_api_v1_agreements__agreement_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Agreement",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/approve": {
+      "post": {
+        "operationId": "approve_agreement_api_v1_agreements__agreement_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Approve Agreement",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/cancel": {
+      "post": {
+        "operationId": "cancel_agreement_api_v1_agreements__agreement_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__agreements__schemas__CancelIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Agreement",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/complete": {
+      "post": {
+        "operationId": "complete_agreement_api_v1_agreements__agreement_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Agreement",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/events": {
+      "get": {
+        "operationId": "agreement_events_api_v1_agreements__agreement_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgreementEventOut"
+                  },
+                  "title": "Response Agreement Events Api V1 Agreements  Agreement Id  Events Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agreement Events",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/files": {
+      "post": {
+        "operationId": "confirm_agreement_file_api_v1_agreements__agreement_id__files_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Agreement File",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/files/presign": {
+      "post": {
+        "operationId": "presign_agreement_file_api_v1_agreements__agreement_id__files_presign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presign Agreement File",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/files/{file_id}/download": {
+      "get": {
+        "operationId": "download_agreement_file_api_v1_agreements__agreement_id__files__file_id__download_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "File Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DownloadOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Agreement File",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/release": {
+      "post": {
+        "operationId": "release_agreement_api_v1_agreements__agreement_id__release_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Agreement",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/review": {
+      "post": {
+        "operationId": "start_agreement_review_api_v1_agreements__agreement_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Agreement Review",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/signers/{signer_id}/accept": {
+      "post": {
+        "operationId": "accept_signed_copy_api_v1_agreements__agreement_id__signers__signer_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "signer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Signer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Signed Copy",
+        "tags": [
+          "agreements"
+        ]
+      }
+    },
+    "/api/v1/agreements/{agreement_id}/signers/{signer_id}/correction": {
+      "post": {
+        "operationId": "request_signed_copy_correction_api_v1_agreements__agreement_id__signers__signer_id__correction_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "agreement_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Agreement Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "signer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Signer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CorrectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Signed Copy Correction",
+        "tags": [
+          "agreements"
         ]
       }
     },
@@ -7974,7 +9835,8 @@
                   "enum": [
                     "draft",
                     "active",
-                    "ended"
+                    "ended",
+                    "cancelled"
                   ],
                   "type": "string"
                 },
@@ -8247,6 +10109,49 @@
         "summary": "Activate Tenancy",
         "tags": [
           "tenancies"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/agreement": {
+      "get": {
+        "operationId": "get_tenancy_agreement_api_v1_tenancies__tenancy_id__agreement_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgreementOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tenancy Agreement",
+        "tags": [
+          "agreements"
         ]
       }
     },
@@ -8618,7 +10523,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CancelIn"
+                "$ref": "#/components/schemas/app__viewings__schemas__CancelIn"
               }
             }
           },

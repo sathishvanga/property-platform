@@ -3,13 +3,14 @@ only this agency's rows are seen; other agencies are reached only through the bo
 `person_other_agency_membership` function."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy import exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Agency, Membership, Permission, Role, User, role_permissions
+from app.agreements.models import CLOSED_STATUSES, Agreement, AgreementSigner
 from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
@@ -131,6 +132,43 @@ async def has_open_viewing(db: AsyncSession, user_id: UUID) -> bool:
         )
     )
     return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_open_agreement(db: AsyncSession, user_id: UUID) -> bool:
+    """A current signer record on an agreement still in progress (scoped agency)."""
+    stmt = select(
+        exists().where(
+            AgreementSigner.user_id == user_id,
+            AgreementSigner.removed_at.is_(None),
+            AgreementSigner.agreement_id == Agreement.id,
+            Agreement.status.not_in(CLOSED_STATUSES),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+@dataclass(frozen=True)
+class KeptAgreement:
+    status: str
+    tenancy_status: str
+    ended_on: date | None
+    cancelled_at: datetime | None
+
+
+async def kept_agreements(db: AsyncSession, user_id: UUID) -> list[KeptAgreement]:
+    """Closed agreements the person signed (any signer record) whose files are still kept."""
+    stmt = (
+        select(Agreement.status, Tenancy.status, Tenancy.ended_on, Agreement.cancelled_at)
+        .join(Tenancy, Tenancy.id == Agreement.tenancy_id)
+        .where(
+            Agreement.files_purged_at.is_(None),
+            Agreement.status.in_(CLOSED_STATUSES),
+            Agreement.id.in_(
+                select(AgreementSigner.agreement_id).where(AgreementSigner.user_id == user_id)
+            ),
+        )
+    )
+    return [KeptAgreement(*r) for r in await db.execute(stmt)]
 
 
 async def has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool:

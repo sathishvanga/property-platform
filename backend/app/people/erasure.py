@@ -14,6 +14,9 @@ Confirmation: the exact current name, or the email (case-insensitive) when the n
   invite_email -> ''. The draft then shows "Erased person" and cannot be activated until the
   row is replaced.
 - memberships in this agency: removed.
+Agreements are not touched (agreements spec section 8): signer records and every stored file
+stay until the agreement's retention ends, and the person page says until when. A person who is
+signing an agreement still in progress cannot be erased.
 After the commit the identity-provider user is disabled (retried); a final failure is audited
 as `person.erase.idp_disable` (denied) for `python -m app.cli retry-erasure-disable <user_id>`.
 """
@@ -28,9 +31,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Membership, User
 from app.access.service import audit
+from app.agreements.retention import kept_until
 from app.applications.models import Application, ApplicationCheck, ApplicationPerson
 from app.auth.deps import Ctx
 from app.auth.idp import IdentityProvider
+from app.core.config import Settings
 from app.core.db import set_db_scope
 from app.core.errors import BadRequest, Conflict, NotFound
 from app.people import repository as repo
@@ -47,6 +52,7 @@ BLOCKER_TEXT = {
     "active_tenancy": "they have an active tenancy",
     "open_application": "they have an open application",
     "open_viewing": "they have an open viewing",
+    "open_agreement": "they are signing a tenancy agreement that is still in progress",
     "other_agency": "they have access to another agency",
     "staff_member": "they are a member of agency staff",
     "already_erased": "their personal data has already been erased",
@@ -137,6 +143,8 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
         blockers.append("open_application")
     if await repo.has_open_viewing(ctx.db, user.id):
         blockers.append("open_viewing")
+    if await repo.has_open_agreement(ctx.db, user.id):
+        blockers.append("open_agreement")
     if await repo.has_other_agency_membership(ctx.db, user.id):
         blockers.append("other_agency")
     if await repo.is_staff_member(ctx.db, ctx.agency_id, user.id):
@@ -144,6 +152,30 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
     if await repo.owns_workspace_with_properties(ctx.db, ctx.agency_id, user_id=user.id):
         blockers.append("owns_workspace_properties")
     return blockers
+
+
+async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
+    """Why some of the person's data stays after erasure, in plain words (spec section 8)."""
+    dates = []
+    for k in await repo.kept_agreements(db, user_id):
+        until = kept_until(
+            status=k.status,
+            tenancy_status=k.tenancy_status,
+            ended_on=k.ended_on,
+            cancelled_at=k.cancelled_at,
+            years=settings.agreement_retention_years,
+            cancelled_days=settings.cancelled_agreement_retention_days,
+        )
+        if until is None:
+            return (
+                "A signed agreement must be kept until "
+                f"{settings.agreement_retention_years} years after the tenancy ends"
+            )
+        dates.append(until)
+    if not dates:
+        return None
+    last = max(dates)
+    return f"A signed agreement must be kept until {last.day} {last:%B %Y}"
 
 
 async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
@@ -251,6 +283,7 @@ async def erase_person(
             "viewings_erased": len(viewings),
             "invites_erased": len(invites),
             "memberships_removed": len(removed),
+            "agreements_kept": len(await repo.kept_agreements(ctx.db, user_id)),
         },
     )
     await ctx.db.commit()

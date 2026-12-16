@@ -14,9 +14,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engin
 from app.access import repository as repo
 from app.access.service import identity_matches_email
 from app.access.slugs import unique_agency_slug
+from app.agreements.retention import purge_agreements
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
+from app.core.documents import DocumentStore, S3DocumentStore
 from app.marketplace.operators import (
     OperatorRefused,
     grant_operator,
@@ -119,7 +121,10 @@ APP_USER_COMMANDS = frozenset(
 
 
 async def _run(
-    args: argparse.Namespace, settings: Settings, idp: IdentityProvider | None = None
+    args: argparse.Namespace,
+    settings: Settings,
+    idp: IdentityProvider | None = None,
+    documents: DocumentStore | None = None,
 ) -> None:
     url = (
         settings.database_url
@@ -159,11 +164,20 @@ async def _run(
                     engine, retention_days=settings.application_retention_days
                 )
                 reports = await purge_reports(engine)
+                agreements = 0
+                if settings.documents_bucket:
+                    agreements = await purge_agreements(
+                        engine,
+                        documents or S3DocumentStore(settings),
+                        years=settings.agreement_retention_years,
+                        cancelled_days=settings.cancelled_agreement_retention_days,
+                    )
             print(
                 json.dumps(
                     {
                         "purged": purged,
                         "viewings_purged": viewings,
+                        "agreements_purged": agreements,
                         "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                         "reports_deleted": reports.reports_deleted,
                     }

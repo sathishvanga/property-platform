@@ -38,6 +38,244 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agreements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Agreements */
+        get: operations["list_agreements_api_v1_agreements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agreements Summary */
+        get: operations["agreements_summary_api_v1_agreements_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Agreement */
+        get: operations["get_agreement_api_v1_agreements__agreement_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve Agreement */
+        post: operations["approve_agreement_api_v1_agreements__agreement_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Agreement */
+        post: operations["cancel_agreement_api_v1_agreements__agreement_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Complete Agreement */
+        post: operations["complete_agreement_api_v1_agreements__agreement_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agreement Events */
+        get: operations["agreement_events_api_v1_agreements__agreement_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Agreement File */
+        post: operations["confirm_agreement_file_api_v1_agreements__agreement_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/files/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Presign Agreement File */
+        post: operations["presign_agreement_file_api_v1_agreements__agreement_id__files_presign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/files/{file_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download Agreement File */
+        get: operations["download_agreement_file_api_v1_agreements__agreement_id__files__file_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release Agreement */
+        post: operations["release_agreement_api_v1_agreements__agreement_id__release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Agreement Review */
+        post: operations["start_agreement_review_api_v1_agreements__agreement_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/signers/{signer_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Signed Copy */
+        post: operations["accept_signed_copy_api_v1_agreements__agreement_id__signers__signer_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agreements/{agreement_id}/signers/{signer_id}/correction": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Signed Copy Correction */
+        post: operations["request_signed_copy_correction_api_v1_agreements__agreement_id__signers__signer_id__correction_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/applications": {
         parameters: {
             query?: never;
@@ -969,6 +1207,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenancies/{tenancy_id}/agreement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tenancy Agreement */
+        get: operations["get_tenancy_agreement_api_v1_tenancies__tenancy_id__agreement_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenancies/{tenancy_id}/end": {
         parameters: {
             query?: never;
@@ -1182,6 +1437,254 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgreementEventOut */
+        AgreementEventOut: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "upload_unsigned" | "landlord_approve" | "release" | "download" | "upload_signed" | "start_review" | "accept" | "request_correction" | "upload_other_signature" | "complete" | "cancel" | "upload_executed";
+            /** Actor Name */
+            actor_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** File Id */
+            file_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reason */
+            reason: string | null;
+            /** Signer Id */
+            signer_id: string | null;
+        };
+        /** AgreementFileOut */
+        AgreementFileOut: {
+            /** Can Download */
+            can_download: boolean;
+            /** Content Type */
+            content_type: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Display Filename */
+            display_filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Current */
+            is_current: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unsigned" | "signed" | "executed";
+            /** On Behalf */
+            on_behalf: boolean;
+            /** On Behalf Reason */
+            on_behalf_reason: string | null;
+            /** Purged */
+            purged: boolean;
+            /**
+             * Scan Status
+             * @enum {string}
+             */
+            scan_status: "pending" | "clean" | "infected" | "failed";
+            /** Signed Against File Id */
+            signed_against_file_id: string | null;
+            /** Signer Id */
+            signer_id: string | null;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Uploaded By Name */
+            uploaded_by_name: string;
+            /** Version Label */
+            version_label: string | null;
+            /** Version No */
+            version_no: number;
+        };
+        /** AgreementListItem */
+        AgreementListItem: {
+            /** Action Needed */
+            action_needed: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Signing Deadline */
+            signing_deadline: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled";
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+            /** Title */
+            title: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Waiting For Landlord */
+            waiting_for_landlord: boolean;
+        };
+        /** AgreementOut */
+        AgreementOut: {
+            /** Can Approve */
+            can_approve: boolean;
+            /** Can Cancel */
+            can_cancel: boolean;
+            /** Can Complete */
+            can_complete: boolean;
+            /** Can Release */
+            can_release: boolean;
+            /** Can Start Review */
+            can_start_review: boolean;
+            /** Can Upload Unsigned */
+            can_upload_unsigned: boolean;
+            /** Cancel Reason */
+            cancel_reason: string | null;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Document Type */
+            document_type: ("tenancy_agreement" | "addendum" | "other") | null;
+            /** Executed File Id */
+            executed_file_id: string | null;
+            /** Files */
+            files: components["schemas"]["AgreementFileOut"][];
+            /** Files Purged */
+            files_purged: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Jurisdiction
+             * @enum {string}
+             */
+            jurisdiction: "england" | "wales" | "scotland" | "northern_ireland";
+            /** Landlord Approval Required */
+            landlord_approval_required: boolean;
+            /** Landlord Approved At */
+            landlord_approved_at: string | null;
+            /** Landlord Choices */
+            landlord_choices: components["schemas"]["LandlordChoiceOut"][];
+            /** Property Address */
+            property_address: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Released At */
+            released_at: string | null;
+            /** Signers */
+            signers: components["schemas"]["AgreementSignerOut"][];
+            /** Signing Deadline */
+            signing_deadline: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled";
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+            /**
+             * Tenancy Status
+             * @enum {string}
+             */
+            tenancy_status: "draft" | "active" | "ended" | "cancelled";
+            /** Title */
+            title: string | null;
+            /** Waiting For Landlord */
+            waiting_for_landlord: boolean;
+        };
+        /** AgreementSignerOut */
+        AgreementSignerOut: {
+            /** Accepted At */
+            accepted_at: string | null;
+            /** Can Accept */
+            can_accept: boolean;
+            /** Can Request Correction */
+            can_request_correction: boolean;
+            /** Can Upload */
+            can_upload: boolean;
+            /** Correction Reason */
+            correction_reason: string | null;
+            /** Current File Id */
+            current_file_id: string | null;
+            /** Has Account */
+            has_account: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Me */
+            is_me: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Party
+             * @enum {string}
+             */
+            party: "tenant" | "landlord" | "other";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "awaiting" | "received" | "accepted" | "correction_requested";
+        };
+        /** AgreementSummaryOut */
+        AgreementSummaryOut: {
+            /** Awaiting Approval */
+            awaiting_approval: number;
+            /** Awaiting Other Signature */
+            awaiting_other_signature: number;
+            /** Awaiting Signature */
+            awaiting_signature: number;
+            /** Awaiting Upload */
+            awaiting_upload: number;
+            /** Ready For Review */
+            ready_for_review: number;
+            /** Ready To Release */
+            ready_to_release: number;
+            /** Under Review */
+            under_review: number;
+        };
         /** ApplicationListItem */
         ApplicationListItem: {
             /**
@@ -1379,19 +1882,6 @@ export interface components {
             /** Target Type */
             target_type: string | null;
         };
-        /**
-         * CancelIn
-         * @description `note` is internal and kept only when staff cancel; the requester's is ignored.
-         */
-        CancelIn: {
-            /** Note */
-            note?: string | null;
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "applicant_cancelled" | "no_longer_available" | "no_suitable_time" | "listing_closed" | "other";
-        };
         /** CheckIn */
         CheckIn: {
             /** Follow Up On */
@@ -1440,6 +1930,57 @@ export interface components {
             /** Required In */
             required_in: string[];
         };
+        /** CompleteIn */
+        CompleteIn: {
+            /**
+             * Executed File Id
+             * Format: uuid
+             */
+            executed_file_id: string;
+        };
+        /**
+         * ConfirmIn
+         * @description Confirm an upload. Unsigned versions carry the agreement details and the responsibility
+         *     confirmation; signed copies name their signer (and a reason when sent on someone's behalf).
+         */
+        ConfirmIn: {
+            /** Document Type */
+            document_type?: ("tenancy_agreement" | "addendum" | "other") | null;
+            /** Filename */
+            filename: string;
+            /** Jurisdiction */
+            jurisdiction?: ("england" | "wales" | "scotland" | "northern_ireland") | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unsigned" | "signed" | "executed";
+            /** On Behalf Reason */
+            on_behalf_reason?: string | null;
+            /**
+             * Responsibility Confirmed
+             * @default false
+             */
+            responsibility_confirmed: boolean;
+            /** Signer Id */
+            signer_id?: string | null;
+            /** Signing Deadline */
+            signing_deadline?: string | null;
+            /** Title */
+            title?: string | null;
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
+            /** Version Label */
+            version_label?: string | null;
+        };
+        /** CorrectionIn */
+        CorrectionIn: {
+            /** Reason */
+            reason: string;
+        };
         /** DecisionOut */
         DecisionOut: {
             /**
@@ -1460,6 +2001,13 @@ export interface components {
             district: string;
             /** Slug */
             slug: string;
+        };
+        /** DownloadOut */
+        DownloadOut: {
+            /** Expires In */
+            expires_in: number;
+            /** Url */
+            url: string;
         };
         /** EraseIn */
         EraseIn: {
@@ -1511,6 +2059,16 @@ export interface components {
             invite?: components["schemas"]["LandlordInviteIn"] | null;
             /** User Id */
             user_id?: string | null;
+        };
+        /** LandlordChoiceOut */
+        LandlordChoiceOut: {
+            /** Name */
+            name: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
         };
         /** LandlordInviteIn */
         LandlordInviteIn: {
@@ -1975,6 +2533,13 @@ export interface components {
              */
             outcome: "attended" | "no_show";
         };
+        /** Page[AgreementListItem] */
+        Page_AgreementListItem_: {
+            /** Items */
+            items: components["schemas"]["AgreementListItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[ApplicationListItem] */
         Page_ApplicationListItem_: {
             /** Items */
@@ -2061,12 +2626,14 @@ export interface components {
             /** Email */
             email: string | null;
             /** Erase Blockers */
-            erase_blockers: ("active_tenancy" | "open_application" | "open_viewing" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties")[];
+            erase_blockers: ("active_tenancy" | "open_application" | "open_viewing" | "open_agreement" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties")[];
             /**
              * Erase Confirm With
              * @enum {string}
              */
             erase_confirm_with: "full_name" | "email";
+            /** Erase Notice */
+            erase_notice: string | null;
             /** Erased */
             erased: boolean;
             /** Full Name */
@@ -2096,7 +2663,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "active" | "ended";
+            status: "draft" | "active" | "ended" | "cancelled";
         };
         /** PhotoOrderIn */
         PhotoOrderIn: {
@@ -2151,6 +2718,27 @@ export interface components {
              * @enum {string}
              */
             part: "morning" | "afternoon" | "evening";
+        };
+        /** PresignIn */
+        PresignIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "unsigned" | "signed" | "executed";
+            /** Signer Id */
+            signer_id?: string | null;
+        };
+        /** PresignOut */
+        PresignOut: {
+            /** Max Bytes */
+            max_bytes: number;
+            upload: components["schemas"]["PresignedPostOut"];
+            /**
+             * Upload Id
+             * Format: uuid
+             */
+            upload_id: string;
         };
         /** PresignedPostOut */
         PresignedPostOut: {
@@ -2410,6 +2998,16 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * ReleaseIn
+         * @description Who signs besides the tenants: landlords of the property and named other parties.
+         */
+        ReleaseIn: {
+            /** Landlord User Ids */
+            landlord_user_ids?: string[];
+            /** Other Parties */
+            other_parties?: string[];
+        };
         /** ReportGroupOut */
         ReportGroupOut: {
             /** Headline */
@@ -2611,6 +3209,8 @@ export interface components {
         };
         /** TenancyListItem */
         TenancyListItem: {
+            /** Agreement Status */
+            agreement_status: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
             /** End Date */
             end_date: string | null;
             /**
@@ -2643,16 +3243,20 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "active" | "ended";
+            status: "draft" | "active" | "ended" | "cancelled";
         };
         /** TenancyOut */
         TenancyOut: {
             /** Agency Name */
             agency_name: string;
+            /** Agreement Status */
+            agreement_status: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
             /** Application Id */
             application_id: string | null;
             /** Can Manage */
             can_manage: boolean;
+            /** Cancelled At */
+            cancelled_at: string | null;
             /** End Date */
             end_date: string | null;
             /** End Reason */
@@ -2701,7 +3305,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "active" | "ended";
+            status: "draft" | "active" | "ended" | "cancelled";
             /** Tenants */
             tenants: components["schemas"]["TenancyTenantOut"][];
         };
@@ -2732,7 +3336,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "active" | "ended";
+            status: "draft" | "active" | "ended" | "cancelled";
         };
         /** TenancyTenantOut */
         TenancyTenantOut: {
@@ -3014,6 +3618,24 @@ export interface components {
             /** Public Label */
             public_label?: string | null;
         };
+        /** CancelIn */
+        app__agreements__schemas__CancelIn: {
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * CancelIn
+         * @description `note` is internal and kept only when staff cancel; the requester's is ignored.
+         */
+        app__viewings__schemas__CancelIn: {
+            /** Note */
+            note?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "applicant_cancelled" | "no_longer_available" | "no_suitable_time" | "listing_closed" | "other";
+        };
     };
     responses: never;
     parameters: never;
@@ -3063,6 +3685,460 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    list_agreements_api_v1_agreements_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                status?: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
+                include_closed?: boolean;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AgreementListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agreements_summary_api_v1_agreements_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementSummaryOut"];
+                };
+            };
+        };
+    };
+    get_agreement_api_v1_agreements__agreement_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_agreement_api_v1_agreements__agreement_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_agreement_api_v1_agreements__agreement_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__agreements__schemas__CancelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    complete_agreement_api_v1_agreements__agreement_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agreement_events_api_v1_agreements__agreement_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementEventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_agreement_file_api_v1_agreements__agreement_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    presign_agreement_file_api_v1_agreements__agreement_id__files_presign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PresignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresignOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_agreement_file_api_v1_agreements__agreement_id__files__file_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_agreement_api_v1_agreements__agreement_id__release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_agreement_review_api_v1_agreements__agreement_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_signed_copy_api_v1_agreements__agreement_id__signers__signer_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+                signer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_signed_copy_correction_api_v1_agreements__agreement_id__signers__signer_id__correction_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agreement_id: string;
+                signer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CorrectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4760,7 +5836,7 @@ export interface operations {
         parameters: {
             query?: {
                 property_id?: string | null;
-                status?: ("draft" | "active" | "ended") | null;
+                status?: ("draft" | "active" | "ended" | "cancelled") | null;
                 limit?: number;
                 cursor?: string | null;
             };
@@ -4936,6 +6012,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tenancy_agreement_api_v1_tenancies__tenancy_id__agreement_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgreementOut"];
                 };
             };
             /** @description Validation Error */
@@ -5152,7 +6259,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CancelIn"];
+                "application/json": components["schemas"]["app__viewings__schemas__CancelIn"];
             };
         };
         responses: {

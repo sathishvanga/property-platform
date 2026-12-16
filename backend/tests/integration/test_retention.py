@@ -232,6 +232,7 @@ async def test_cli_purge_applications_runs_as_app_user(
     assert json.loads(capsys.readouterr().out) == {
         "purged": 0,
         "viewings_purged": 0,
+        "agreements_purged": 0,
         "report_ip_hashes_cleared": 0,
         "reports_deleted": 0,
     }

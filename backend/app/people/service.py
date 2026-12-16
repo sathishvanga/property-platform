@@ -1,10 +1,11 @@
 from uuid import UUID
 
 from app.auth.deps import Ctx
+from app.core.config import Settings
 from app.core.display import display_email, display_name
 from app.core.errors import NotFound
 from app.people import repository as repo
-from app.people.erasure import erase_blockers, erase_confirm_with
+from app.people.erasure import erase_blockers, erase_confirm_with, erase_notice
 from app.people.schemas import (
     PersonApplicationOut,
     PersonMembershipOut,
@@ -13,7 +14,7 @@ from app.people.schemas import (
 )
 
 
-async def get_person_detail(ctx: Ctx, user_id: UUID) -> PersonOut:
+async def get_person_detail(ctx: Ctx, user_id: UUID, settings: Settings) -> PersonOut:
     if not await repo.is_known_to_agency(ctx.db, ctx.agency_id, user_id):
         raise NotFound("person not found")
     user = await repo.get_user_record(ctx.db, user_id)
@@ -42,4 +43,5 @@ async def get_person_detail(ctx: Ctx, user_id: UUID) -> PersonOut:
         can_erase=ctx.has("personal_data.erase") and not blockers,
         erase_blockers=blockers,
         erase_confirm_with=erase_confirm_with(user),
+        erase_notice=await erase_notice(ctx.db, user_id, settings),
     )

@@ -10,6 +10,7 @@ EraseBlocker = Literal[
     "active_tenancy",
     "open_application",
     "open_viewing",
+    "open_agreement",
     "other_agency",
     "staff_member",
     "already_erased",
@@ -49,6 +50,9 @@ class PersonOut(BaseModel):
     erase_blockers: list[EraseBlocker]
     # What the erase dialog asks the admin to type: the name, or the email when it is blank.
     erase_confirm_with: Literal["full_name", "email"]
+    # Data that erasure keeps, in plain words, e.g. "A signed agreement must be kept until
+    # 1 March 2033" (agreements spec section 8). None when nothing is kept.
+    erase_notice: str | None
 
 
 class EraseIn(BaseModel):

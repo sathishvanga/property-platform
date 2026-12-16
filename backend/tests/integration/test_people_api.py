@@ -308,6 +308,7 @@ async def test_erase_blanks_every_listed_field(
     assert erase["metadata"] == {
         "applications_erased": 2,
         "viewings_erased": 0,
+        "agreements_kept": 0,
         "invites_erased": 1,
         "memberships_removed": 1,
     }
