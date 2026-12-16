@@ -14,6 +14,7 @@ from app.applications.schemas import (
     ApplicationListItem,
     ApplicationOut,
     ApplicationPersonOut,
+    ApplicationViewingOut,
     ApplyIn,
     CheckIn,
     CheckOut,
@@ -34,6 +35,7 @@ from app.core.errors import (
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings import repository as listings_repo
 from app.properties import repository as property_repo
+from app.viewings import repository as viewings_repo
 
 KIND = "application"
 APPLY_WINDOW_SECONDS = 3600
@@ -266,6 +268,16 @@ async def build_out(db: AsyncSession, row: repo.ApplicationRow, viewer: Viewer) 
             decided_by_name=None if viewer.applicant_view else row.decided_by_name,
             reason=None if viewer.applicant_view else row.decision_reason,
         )
+    latest = await viewings_repo.latest_for_application(
+        db, listing_id=row.listing_id, user_id=row.lead_user_id
+    )
+    viewing = None
+    if latest is not None:
+        viewing = ApplicationViewingOut(
+            starts_at=latest.starts_at,
+            status=latest.status,
+            note=None if viewer.applicant_view else latest.staff_note,
+        )
     return ApplicationOut(
         id=row.id,
         listing_id=row.listing_id,
@@ -281,6 +293,7 @@ async def build_out(db: AsyncSession, row: repo.ApplicationRow, viewer: Viewer) 
         created_at=row.created_at,
         people=people,
         decision=decision,
+        viewing=viewing,
         can_review=viewer.can_review,
         can_decide=viewer.can_decide,
         can_withdraw=viewer.can_withdraw,

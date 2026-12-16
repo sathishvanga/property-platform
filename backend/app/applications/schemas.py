@@ -11,6 +11,8 @@ PersonKind = Literal["lead", "joint_applicant", "occupier"]
 EmploymentStatus = Literal["employed", "self_employed", "student", "retired", "unemployed", "other"]
 CheckStatus = Literal["pending", "passed", "failed", "not_required"]
 RecordedCheckStatus = Literal["passed", "failed", "not_required"]
+# A cancelled viewing is never shown on an application (viewings spec D6).
+ApplicationViewingStatus = Literal["requested", "scheduled", "attended", "no_show"]
 AppliesTo = Literal["every_adult", "applicants"]
 MAX_INCOME_PENCE = 100_000_000_00  # £100m a year: a typing-error guard
 
@@ -126,6 +128,14 @@ class DecisionOut(BaseModel):
     reason: str | None  # internal: null for applicants
 
 
+class ApplicationViewingOut(BaseModel):
+    """The lead applicant's latest viewing of the listing that was not cancelled."""
+
+    starts_at: datetime | None
+    status: ApplicationViewingStatus
+    note: str | None  # the internal staff note: null for applicants
+
+
 class ApplicationOut(BaseModel):
     id: UUID
     listing_id: UUID
@@ -141,6 +151,7 @@ class ApplicationOut(BaseModel):
     created_at: datetime
     people: list[ApplicationPersonOut]
     decision: DecisionOut | None
+    viewing: ApplicationViewingOut | None
     can_review: bool
     can_decide: bool
     can_withdraw: bool

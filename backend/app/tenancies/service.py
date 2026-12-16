@@ -27,6 +27,7 @@ from app.tenancies.schemas import (
     TenancyUpdate,
     TenantIn,
 )
+from app.viewings.cascade import cancel_open_viewings
 
 log = logging.getLogger(__name__)
 
@@ -283,8 +284,12 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
         raise
     closed = await repo.close_open_listings(ctx.db, row.property_id)
     for c in closed:
-        # Same transaction and agency scope: a let property leaves the marketplace at once.
+        # Same transaction and agency scope: a let property leaves the marketplace at once,
+        # and its open viewings are cancelled.
         await sync_marketplace_listing(ctx.db, c.id)
+        await cancel_open_viewings(
+            ctx.db, agency_id=ctx.agency_id, listing_id=c.id, actor_user_id=ctx.user_id
+        )
         await audit(
             ctx.db,
             agency_id=ctx.agency_id,

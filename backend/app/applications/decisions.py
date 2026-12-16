@@ -16,6 +16,7 @@ from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
 from app.tenancies.service import TenantSpec, create_draft_tenancy
+from app.viewings.cascade import cancel_open_viewings
 
 DEFAULT_NOTICE_PERIOD_DAYS = 30
 
@@ -66,7 +67,8 @@ async def _set_decision(ctx: Ctx, application_id: UUID, status: str, reason: str
 
 async def approve(ctx: Ctx, application_id: UUID) -> UUID:
     """Approve: required checks done, draft tenancy for the lead and every joint applicant,
-    listing stops accepting applications. Returns the new tenancy id."""
+    listing stops accepting applications and other people's open viewings of it are cancelled.
+    Returns the new tenancy id."""
     row = await _decide_guard(ctx, application_id, "application.approve")
     checks = await repo.list_checks(ctx.db, application_id)
     outstanding = [
@@ -104,6 +106,14 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
         .values(accepting_applications=False, updated_at=func.now())
     )
     await sync_marketplace_listing(ctx.db, row.listing_id)
+    await cancel_open_viewings(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        listing_id=row.listing_id,
+        actor_user_id=ctx.user_id,
+        reason="no_longer_available",
+        keep_requester=row.lead_user_id,
+    )
     await audit(
         ctx.db,
         agency_id=ctx.agency_id,

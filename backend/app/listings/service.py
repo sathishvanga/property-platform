@@ -36,6 +36,7 @@ from app.marketplace.rules import deposit_cap_message, england_deposit_cap
 from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
+from app.viewings.cascade import cancel_open_viewings
 
 log = logging.getLogger(__name__)
 
@@ -223,6 +224,9 @@ async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
         {"status": "closed", "closed_at": func.now(), "accepting_applications": False},
     )
     await sync_marketplace_listing(ctx.db, listing_id)
+    await cancel_open_viewings(
+        ctx.db, agency_id=ctx.agency_id, listing_id=listing_id, actor_user_id=ctx.user_id
+    )
     await _audit(ctx, "listing.close", listing_id, previous_status=row.status)
     if row.status != "published":
         return []

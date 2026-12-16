@@ -235,6 +235,32 @@ async def summary(db: AsyncSession) -> tuple[int, int]:
     return int(awaiting), int(outcome_needed)
 
 
+@dataclass(frozen=True)
+class LatestViewing:
+    starts_at: datetime | None
+    status: str
+    staff_note: str | None
+
+
+async def latest_for_application(
+    db: AsyncSession, *, listing_id: UUID, user_id: UUID
+) -> LatestViewing | None:
+    """The person's latest viewing of the listing that was not cancelled (viewings spec D6:
+    derived at read time, so it works whether they applied before or after viewing)."""
+    stmt = (
+        select(Viewing.starts_at, Viewing.status, Viewing.staff_note)
+        .where(
+            Viewing.listing_id == listing_id,
+            Viewing.requester_user_id == user_id,
+            Viewing.status != "cancelled",
+        )
+        .order_by(Viewing.created_at.desc(), Viewing.id.desc())
+        .limit(1)
+    )
+    row = (await db.execute(stmt)).one_or_none()
+    return LatestViewing(*row) if row else None
+
+
 def _unchanged(seen: ViewingRow) -> Any:
     """The row is still as the caller read it: same status and no write since. Every write sets
     updated_at, so of two concurrent actions on one viewing exactly one matches."""
