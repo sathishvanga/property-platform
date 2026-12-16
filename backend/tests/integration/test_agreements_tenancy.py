@@ -156,6 +156,9 @@ async def test_an_untouched_draft_is_deleted_with_its_agreement(
         migrator_engine, agency, await create_property(migrator_engine, agency)
     )
     h = await _staff(issuer, idp, migrator_engine, agency)
+    assert (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()[
+        "delete_cancels"
+    ] is False
     r = await client.delete(f"/api/v1/tenancies/{tenancy}", headers=h)
     assert r.status_code == 204
     assert await _agreements(migrator_engine, tenancy) == []
@@ -172,9 +175,13 @@ async def test_a_draft_whose_agreement_has_files_is_cancelled_instead(
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
     await set_agreement_state(migrator_engine, agency, tenancy, "awaiting_tenant_signature")
     h = await _staff(issuer, idp, migrator_engine, agency)
+    assert (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()[
+        "delete_cancels"
+    ] is True
     r = await client.delete(f"/api/v1/tenancies/{tenancy}", headers=h)
     assert r.status_code == 204
     body = (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()
+    assert body["delete_cancels"] is False  # no longer a draft
     assert body["status"] == "cancelled" and body["cancelled_at"] is not None
     assert body["agreement_status"] == "cancelled" and len(body["tenants"]) == 1
     assert await _agreements(migrator_engine, tenancy) == [
@@ -229,6 +236,9 @@ async def test_a_draft_whose_agreement_is_completed_is_cancelled_and_the_agreeme
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
     await set_agreement_state(migrator_engine, agency, tenancy, "completed")
     h = await _staff(issuer, idp, migrator_engine, agency)
+    assert (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()[
+        "delete_cancels"
+    ] is True
     body = {"tenants": [{"user_id": str(tenant), "is_lead": True}]}
     locked = await client.put(f"/api/v1/tenancies/{tenancy}/tenants", headers=h, json=body)
     assert locked.status_code == 409
@@ -242,3 +252,26 @@ async def test_a_draft_whose_agreement_is_completed_is_cancelled_and_the_agreeme
     assert await _agreements(migrator_engine, tenancy) == [("completed", False, "england", None)]
     actions = [a["action"] for a in await audit_rows(migrator_engine, agency)]
     assert "tenancy.cancel" in actions and "agreement.cancel" not in actions
+
+
+async def test_a_draft_with_only_an_earlier_cancelled_agreement_says_delete_cancels(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    agency = await create_agency(migrator_engine)
+    tenancy = await create_tenancy(
+        migrator_engine, agency, await create_property(migrator_engine, agency)
+    )
+    tenant = await create_user(migrator_engine)
+    await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
+    ids = await set_agreement_state(migrator_engine, agency, tenancy, "agency_draft_uploaded")
+    h = await _staff(issuer, idp, migrator_engine, agency)
+    r = await client.post(
+        f"/api/v1/agreements/{ids['agreement']}/cancel", headers=h, json={"reason": "Wrong form"}
+    )
+    assert r.status_code == 200, r.text
+    body = (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()
+    assert body["agreement_status"] == "awaiting_agency_upload"
+    assert body["delete_cancels"] is True
+    assert (await client.delete(f"/api/v1/tenancies/{tenancy}", headers=h)).status_code == 204
+    after = (await client.get(f"/api/v1/tenancies/{tenancy}", headers=h)).json()
+    assert after["status"] == "cancelled"

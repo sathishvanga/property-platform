@@ -128,6 +128,9 @@ class TenancyOut(BaseModel):
     # that were active before agreements existed.
     agreement_status: AgreementStatus | None
     cancelled_at: datetime | None
+    # A draft only: deleting it cancels it instead (it keeps its agreement history or a
+    # completed agreement), so the screen says "Cancel draft". False for every other status.
+    delete_cancels: bool
 
 
 class TenancyListItem(BaseModel):

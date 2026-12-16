@@ -178,6 +178,7 @@ export function tenancyFixture(overrides: Partial<Schemas["TenancyOut"]> = {}): 
     can_manage: true,
     agreement_status: "completed",
     cancelled_at: null,
+    delete_cancels: false,
     ...overrides,
   };
 }

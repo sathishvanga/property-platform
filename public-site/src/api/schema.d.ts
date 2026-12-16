@@ -3257,6 +3257,8 @@ export interface components {
             can_manage: boolean;
             /** Cancelled At */
             cancelled_at: string | null;
+            /** Delete Cancels */
+            delete_cancels: boolean;
             /** End Date */
             end_date: string | null;
             /** End Reason */

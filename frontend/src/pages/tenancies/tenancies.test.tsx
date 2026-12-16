@@ -353,6 +353,41 @@ test("a refused delete shows the server's reason", async () => {
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Only a draft tenancy can be deleted");
 });
 
+test("a draft whose earlier agreement was cancelled says the delete cancels it", async () => {
+  signIn("agency_admin");
+  // The open agreement is fresh, but the cancelled one has history: the server says so.
+  tenancyReturns(tenancyFixture({ status: "draft", agreement_status: "awaiting_agency_upload", delete_cancels: true }));
+  server.use(http.delete("*/api/v1/tenancies/t-riverside", () => new HttpResponse(null, { status: 204 })));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  expect(await screen.findByRole("region", { name: "Cancel the draft" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete draft" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Cancel draft" }));
+  const dialog = screen.getByRole("dialog", { name: "Cancel this draft tenancy?" });
+  expect(dialog).toHaveTextContent("Every file stays in the history.");
+  expect(dialog).not.toHaveTextContent("removed");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel draft" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Draft tenancy cancelled");
+});
+
+test("a draft with a completed agreement says the agreement is kept", async () => {
+  signIn("agency_admin");
+  tenancyReturns(tenancyFixture({ status: "draft", agreement_status: "completed", delete_cancels: true }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  await userEvent.click(await screen.findByRole("button", { name: "Cancel draft" }));
+  const dialog = screen.getByRole("dialog", { name: "Cancel this draft tenancy?" });
+  expect(dialog).toHaveTextContent("The draft is cancelled. The completed agreement is kept, with every file, for the record.");
+  expect(dialog).not.toHaveTextContent("its agreement are cancelled");
+});
+
+test("a draft with nothing to keep says the delete removes it", async () => {
+  signIn("agency_admin");
+  tenancyReturns(tenancyFixture({ status: "draft", agreement_status: "agency_draft_uploaded", delete_cancels: false }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  expect(await screen.findByRole("region", { name: "Delete the draft" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Delete draft" }));
+  expect(screen.getByRole("dialog", { name: "Delete this draft tenancy?" })).toHaveTextContent("The draft and its tenant list are removed.");
+});
+
 const ANN_INVITE: Schemas["TenancyTenantOut"] = { id: "tt-ann", user_id: null, full_name: "Ann Lee", email: "ann@example.test", is_lead: false, pending_invite: true };
 const TOM_ACCOUNT: Schemas["TenancyTenantOut"] = { ...TENANT_TOM_INVITE, user_id: "u-tom", pending_invite: false };
 

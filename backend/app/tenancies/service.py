@@ -391,6 +391,14 @@ async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
     )
 
 
+async def _delete_cancels(ctx: Ctx, tenancy_id: UUID, agreement_status: str | None) -> bool:
+    """Whether deleting this draft cancels it instead. Every agreement counts, cancelled ones
+    too (a cancelled one keeps its files and history), and a completed agreement is kept."""
+    return agreement_status == "completed" or await agreements_repo.any_has_files_or_events(
+        ctx.db, tenancy_id
+    )
+
+
 async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
     """Remove a draft. If its agreement has any file or history, the draft is cancelled
     instead (kept, with its tenants, for the record) and the agreement is cancelled with the
@@ -405,8 +413,7 @@ async def delete_draft(ctx: Ctx, tenancy_id: UUID) -> None:
         if agreement_id
         else None
     )
-    # Every agreement counts, cancelled ones too: a cancelled one keeps its files and history.
-    if await agreements_repo.any_has_files_or_events(ctx.db, tenancy_id):
+    if await _delete_cancels(ctx, tenancy_id, agreement.status if agreement else None):
         # A completed agreement stays completed (it is a signed record, kept for 6 years from
         # the cancellation); any other open agreement is cancelled with the reason.
         if agreement is not None and agreement.status not in CLOSED_STATUSES:
@@ -483,6 +490,8 @@ async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
         can_manage=ctx.has("tenancies.manage"),
         agreement_status=agreement.status if agreement else None,
         cancelled_at=row.cancelled_at,
+        delete_cancels=row.status == "draft"
+        and await _delete_cancels(ctx, tenancy_id, agreement.status if agreement else None),
     )
 
 

@@ -5083,6 +5083,10 @@
             ],
             "title": "Cancelled At"
           },
+          "delete_cancels": {
+            "title": "Delete Cancels",
+            "type": "boolean"
+          },
           "end_date": {
             "anyOf": [
               {
@@ -5229,7 +5233,8 @@
           "agency_name",
           "can_manage",
           "agreement_status",
-          "cancelled_at"
+          "cancelled_at",
+          "delete_cancels"
         ],
         "title": "TenancyOut",
         "type": "object"

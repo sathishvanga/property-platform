@@ -190,8 +190,10 @@ function ActivateCard({ tenancy, dirty, onDiscard }: { tenancy: TenancyOut; dirt
 }
 
 function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
-  // An agreement with any upload makes the draft cancelled (kept for the record), not deleted.
-  const keeps = tenancy.agreement_status !== null && tenancy.agreement_status !== "awaiting_agency_upload";
+  // The server says whether deleting cancels the draft instead (any agreement with files or
+  // history, cancelled ones included, or a completed agreement): kept for the record.
+  const keeps = tenancy.delete_cancels;
+  const completed = tenancy.agreement_status === "completed";
   const toast = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -215,7 +217,7 @@ function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
     <Card title={keeps ? "Cancel the draft" : "Delete the draft"}>
       <p className="text-sm text-body">
         {keeps
-          ? "Not going ahead? The agreement has uploads, so the draft is cancelled and kept for the record. This can't be undone."
+          ? "Not going ahead? The agreement has files or history, so the draft is cancelled and kept for the record. This can't be undone."
           : "Not going ahead? Deleting a draft removes it completely. This can't be undone."}
       </p>
       <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setConfirming(true)}>{keeps ? "Cancel draft" : "Delete draft"}</Button>
@@ -231,13 +233,15 @@ function DeleteCard({ tenancy }: { tenancy: TenancyOut }) {
         }
       >
         <p>
-          {keeps
-            ? "The draft and its agreement are cancelled. Every file stays in the history."
-            : "The draft and its tenant list are removed. Nothing has been shared with the tenants."}
+          {!keeps
+            ? "The draft and its tenant list are removed. Nothing has been shared with the tenants."
+            : completed
+              ? "The draft is cancelled. The completed agreement is kept, with every file, for the record."
+              : "The draft and its agreement are cancelled. Every file stays in the history."}
         </p>
         {remove.error != null && (
           <p role="alert" className="mt-3 rounded-xl bg-red-50 px-3 py-2 font-medium text-red-700">
-            {errorText(remove.error, "Could not delete the draft tenancy")}
+            {errorText(remove.error, keeps ? "Could not cancel the draft tenancy" : "Could not delete the draft tenancy")}
           </p>
         )}
       </Dialog>
