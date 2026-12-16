@@ -37,7 +37,7 @@ from app.agreements.service import (
 )
 from app.agreements.workflow import after_signed_upload
 from app.auth.deps import Ctx
-from app.core.documents import _MISSING_CODES, DocumentStore
+from app.core.documents import DocumentStore
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.media import MediaNotFound, MediaTooLarge
 from app.core.scanning import Scanner, ScanResult
@@ -45,6 +45,9 @@ from app.listings.schemas import PresignedPostOut
 from app.viewings.rules import invalid
 
 log = logging.getLogger(__name__)
+# Only these mean the object is not there (yet). AccessDenied or 403 on a tag read is a missing
+# grant and must be logged.
+_OBJECT_MISSING_CODES = frozenset({"NoSuchKey", "404"})
 UPLOAD_TTL_SECONDS = 3600
 DOWNLOAD_SECONDS = 300
 NOT_ACCEPTED = "This file could not be accepted"
@@ -330,7 +333,7 @@ async def _scan_result(scanner: Scanner, store: DocumentStore, key: str) -> Scan
         return "pending"
     except ClientError as exc:
         code = exc.response.get("Error", {}).get("Code")
-        if code not in _MISSING_CODES:
+        if code not in _OBJECT_MISSING_CODES:
             log.error(
                 "agreement scan result unavailable",
                 extra={"fields": {"error_type": "ClientError", "aws_error_code": str(code)}},
