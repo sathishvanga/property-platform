@@ -7,7 +7,7 @@ from app.access.models import User
 from app.auth.deps import Ctx, require
 from app.cases.people import active_holders
 from app.cases.schemas import HandlerOut
-from app.core.errors import Forbidden
+from app.issues.service import refuse
 
 router = APIRouter(prefix="/api/v1", tags=["cases"])
 
@@ -20,7 +20,7 @@ async def list_handlers(
     """Managing-side members of the workspace who can handle issues or complaints, by name."""
     permission = f"{for_}.manage"
     if not ctx.has(permission):
-        raise Forbidden("You cannot assign handlers here")
+        await refuse(ctx, "handlers.list", "handlers", None, "You cannot assign handlers here")
     rows = await ctx.db.execute(
         select(User.id, User.full_name)
         .where(User.id.in_(active_holders(permission, ctx.agency_id)))

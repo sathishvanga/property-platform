@@ -7,6 +7,7 @@ from httpx import AsyncClient, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.auth.deps import Ctx
 from app.evidence.files import incoming_key
 from tests.auth_helpers import bearer_for_role
 from tests.factories import (
@@ -401,3 +402,25 @@ async def test_a_purged_issue_is_frozen_and_left_out_of_the_open_views(
     summary = (await client.get("/api/v1/issues/summary", headers=w["staff"])).json()
     all_open = (await client.get("/api/v1/issues?open=true&limit=100", headers=w["staff"])).json()
     assert sum(summary["open_by_status"].values()) == len(all_open["items"])
+
+
+async def test_asking_for_handlers_you_cannot_assign_is_audited(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    original = Ctx.has
+    monkeypatch.setattr(Ctx, "has", lambda self, p: p != "complaints.manage" and original(self, p))
+    r = await client.get("/api/v1/handlers?for=complaints", headers=w["staff"])
+    assert r.status_code == 403 and r.json()["detail"] == "You cannot assign handlers here"
+    rows = [
+        a
+        for a in await audit_rows(migrator_engine, w["agency"], "handlers.list")
+        if a["actor_user_id"] == w["staff_user"]
+    ]
+    assert [(a["outcome"], a["target_type"], a["target_id"]) for a in rows] == [
+        ("denied", "handlers", None)
+    ]

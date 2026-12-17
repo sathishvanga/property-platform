@@ -88,7 +88,9 @@ async def _audit(ctx: Ctx, action: str, issue_id: UUID, **metadata: object) -> N
     )
 
 
-async def refuse(ctx: Ctx, action: str, target_type: str, target_id: UUID, message: str) -> None:
+async def refuse(
+    ctx: Ctx, action: str, target_type: str, target_id: UUID | None, message: str
+) -> None:
     """Audit a refused action (outcome=denied), commit it and raise the 403."""
     await audit(
         ctx.db,
@@ -97,7 +99,7 @@ async def refuse(ctx: Ctx, action: str, target_type: str, target_id: UUID, messa
         action=action,
         outcome="denied",
         target_type=target_type,
-        target_id=str(target_id),
+        target_id=str(target_id) if target_id is not None else None,
     )
     await ctx.db.commit()
     raise Forbidden(message)
