@@ -12,6 +12,9 @@ import { Home } from "@/pages/Home";
 import { IssueDetail } from "@/pages/issues/IssueDetail";
 import { IssueNew } from "@/pages/issues/IssueNew";
 import { IssuesList } from "@/pages/issues/IssuesList";
+import { ComplaintDetail } from "@/pages/complaints/ComplaintDetail";
+import { ComplaintNew } from "@/pages/complaints/ComplaintNew";
+import { ComplaintsList } from "@/pages/complaints/ComplaintsList";
 import { ConversationPage } from "@/pages/messages/ConversationPage";
 import { MessagesList } from "@/pages/messages/MessagesList";
 import { MyApplications } from "@/pages/MyApplications";
@@ -110,6 +113,9 @@ function MainRoutes() {
         <Route path="/issues" element={<IssuesList />} />
         <Route path="/issues/new" element={<IssueNew />} />
         <Route path="/issues/:issueId" element={<IssueDetail />} />
+        <Route path="/complaints" element={<ComplaintsList />} />
+        <Route path="/complaints/new" element={<ComplaintNew />} />
+        <Route path="/complaints/:complaintId" element={<ComplaintDetail />} />
         <Route path="/team" element={<Team />} />
         <Route path="/properties" element={<PropertiesList />} />
         <Route path="/properties/new" element={<PropertyNew />} />

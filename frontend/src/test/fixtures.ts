@@ -723,3 +723,81 @@ export function issueUpdateFixture(overrides: Partial<Schemas["IssueUpdateOut"]>
     ...overrides,
   };
 }
+
+export function complaintItemFixture(overrides: Partial<Schemas["ComplaintListItem"]> = {}): Schemas["ComplaintListItem"] {
+  return {
+    level: "full",
+    id: "c-fees",
+    reference: "CMP-00001",
+    title: "Unexpected admin fee",
+    category: "fees_charges",
+    status: "submitted",
+    property_id: "p-riverside",
+    address: "24 Riverside Apartments, London E14 2AB",
+    received_on: "2027-01-14",
+    response_due_on: "2027-02-11",
+    overdue: false,
+    outcome: null,
+    closed_at: null,
+    last_activity_at: "2027-01-14T10:30:00Z",
+    handler_name: null,
+    ...overrides,
+  };
+}
+
+export function complaintFixture(overrides: Partial<Schemas["ComplaintOut"]> = {}): Schemas["ComplaintOut"] {
+  return {
+    ...complaintItemFixture(),
+    level: "full",
+    last_activity_at: "2027-01-14T10:30:00Z",
+    title: "Unexpected admin fee",
+    tenancy_id: "t-riverside",
+    description: "I was charged a fee that was not in my agreement.",
+    complainant: { name: "Sarah Williams", is_me: false },
+    recorded_by_role: "Tenant",
+    files: [],
+    handler_user_id: null,
+    escalated_at: null,
+    tenancy_status: "active",
+    can_comment: true,
+    can_manage: true,
+    ...overrides,
+  };
+}
+
+export function complaintSummaryFixture(overrides: Partial<Schemas["ComplaintSummaryOut"]> = {}): Schemas["ComplaintSummaryOut"] {
+  return {
+    level: "summary",
+    id: "c-fees",
+    reference: "CMP-00001",
+    category: "fees_charges",
+    status: "acknowledged",
+    property_id: "p-riverside",
+    address: "24 Riverside Apartments, London E14 2AB",
+    received_on: "2027-01-14",
+    response_due_on: "2027-02-11",
+    overdue: true,
+    outcome: null,
+    closed_at: null,
+    ...overrides,
+  };
+}
+
+export function complaintUpdateFixture(overrides: Partial<Schemas["ComplaintUpdateOut"]> = {}): Schemas["ComplaintUpdateOut"] {
+  return {
+    id: "cu-1",
+    kind: "comment",
+    visibility: "shared",
+    author: { name: "Sarah Williams", role_label: "Tenant", is_me: false },
+    from_status: null,
+    to_status: null,
+    response_due_on: null,
+    outcome: null,
+    handler_name: null,
+    body: "Any news?",
+    blanked: false,
+    files: [],
+    created_at: "2027-01-15T09:00:00Z",
+    ...overrides,
+  };
+}
