@@ -834,7 +834,7 @@ the managing side's updates.
   `npx cdk diff PpData-dev PpApp-dev`. Expect in-place changes (`[~]`) to the malware protection plan's protected
   prefixes, the `MalwareScanRole` policy (its trust keeps the `aws:SourceAccount` condition) and the API and jobs task
   role policies, and nothing else. Check the current GuardDuty quotas page for the number of protected prefixes a plan
-  may hold (three are used now: `agreements/`, `messages/` and `evidence/`) and the pricing page for the scanned
+  may hold (three after this release: `agreements/`, `messages/` and `evidence/`) and the pricing page for the scanned
   volume; neither is confirmed here. If the diff shows the plan as `[-/+]`, deploy in a quiet period (15). Deploy
   `PpData-dev` before `PpApp-dev` (10.0).
 - **Settings** (all optional, defaults shown): `PP_CASE_RATE_PER_HOUR` (10) issues and complaints a person may create
@@ -850,13 +850,15 @@ the managing side's updates.
   photo that is still over the limit is refused with 422 "Each file must be 10 MB or smaller" before anything is
   stored. PDFs are stored as uploaded. A file cannot be downloaded, nor its thumbnail shown, until it is clean.
   Downloads are 5-minute links and are audited (`evidence.download`); thumbnail views are not.
-- **Daily purge** (10.3 of the spec): the new family `cases` blanks issues 6 years after the later of the tenancy's
+- **Daily purge** (section 10.3 of `docs/superpowers/specs/2026-12-17-issues-complaints-design.md`): the new family `cases` blanks issues 6 years after the later of the tenancy's
   end and the last activity (issues without a tenancy once resolved; issues on an active tenancy never), and
   complaints 6 years after they were closed (open complaints never). A purge deletes the evidence objects and
   thumbnails, blanks titles, descriptions, update bodies and file names, and keeps the rows (audited as `issue.purge`
   and `complaint.purge` with counts). Evidence never linked is removed after 24 hours (`evidence.purge`). Output gains
-  `cases_purged`, `complaints_purged` and `staged_evidence_purged`. A storage error skips that record until the next run
-  (logged). Only the jobs task role may delete evidence.
+  `cases_purged`, `complaints_purged` and `staged_evidence_purged`. A purged issue is read-only and is left out of the open counts and the open list. A storage error skips that
+  record, is logged, and the run still exits 0 (no failure email); the record is tried again the next day. A family
+  or an agency that fails as a whole makes the command exit 1 after printing the counters (failure email, spec 10.4).
+  Only the jobs task role may delete evidence.
 - **Erasure:** a person with an open complaint cannot be erased until it is closed ("they have an open complaint").
   Issues and complaints they reported or wrote on stay until retention ends and show "Erased person"; the person page
   says "Issues and complaints they reported are kept until <date>, then removed".
