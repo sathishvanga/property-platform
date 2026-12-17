@@ -214,9 +214,12 @@ async def lock_tenancy(db: AsyncSession, tenancy_id: UUID) -> str:
     return status
 
 
-async def lock_issue(db: AsyncSession, issue_id: UUID) -> str:
-    """The issue's current status, with the row locked for the change."""
-    status: str = (
-        await db.execute(select(Issue.status).where(Issue.id == issue_id).with_for_update())
-    ).scalar_one()
-    return status
+async def lock_issue(db: AsyncSession, issue_id: UUID) -> tuple[str, bool]:
+    """The issue's current status and whether it has been purged, with the row locked for the
+    change."""
+    status, purged_at = (
+        await db.execute(
+            select(Issue.status, Issue.purged_at).where(Issue.id == issue_id).with_for_update()
+        )
+    ).one()
+    return status, purged_at is not None

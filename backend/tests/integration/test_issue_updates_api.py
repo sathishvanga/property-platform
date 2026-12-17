@@ -348,3 +348,56 @@ async def test_updates_carry_files_and_have_an_hourly_limit(
     r = await post_update(client, issue, w["tenant_h"], body="b")
     assert r.status_code == 429 and r.headers["Retry-After"] == "3600"
     assert (await post_update(client, issue, w["staff"], body="c")).status_code == 201
+
+
+async def test_a_purged_issue_is_frozen_and_left_out_of_the_open_views(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    issue = await _issue(migrator_engine, w, status="resolved")
+    other = await _issue(migrator_engine, w)
+    stale = await _issue(migrator_engine, w)  # still open when purged
+    for i in (issue, stale):
+        await _exec(
+            migrator_engine,
+            w["agency"],
+            "UPDATE issues SET purged_at = now(), title = '', description = '' WHERE id = :i",
+            i=i,
+        )
+    gone = "This issue is no longer available"
+    for r in (
+        await post_update(client, issue, w["staff"], body="Tidy up"),
+        await post_update(client, issue, w["staff"], status="in_progress"),
+        await client.post(
+            f"/api/v1/issues/{issue}/reopen", headers=w["tenant_h"], json={"reason": "Again"}
+        ),
+        await client.patch(
+            f"/api/v1/issues/{issue}", headers=w["staff"], json={"priority": "high"}
+        ),
+        await client.post(
+            f"/api/v1/issues/{issue}/files/presign",
+            headers=w["staff"],
+            json={"filename": "a.png", "size_bytes": 100},
+        ),
+    ):
+        assert r.status_code == 409, r.text
+        assert r.json()["detail"] == gone
+    detail = (await client.get(f"/api/v1/issues/{issue}", headers=w["staff"])).json()
+    assert detail["can_comment"] is False and detail["can_update"] is False
+    assert detail["can_reopen"] is False and detail["allowed_statuses"] == []
+    # Purged issues stay listed, but are not open work.
+    listed = (await client.get("/api/v1/issues", headers=w["staff"])).json()["items"]
+    assert issue in {UUID(i["id"]) for i in listed}
+    open_ids = {
+        UUID(i["id"])
+        for i in (await client.get("/api/v1/issues?open=true", headers=w["staff"])).json()["items"]
+    }
+    assert other in open_ids and stale not in open_ids
+    listed_ids = {UUID(i["id"]) for i in listed}
+    assert stale in listed_ids
+    summary = (await client.get("/api/v1/issues/summary", headers=w["staff"])).json()
+    all_open = (await client.get("/api/v1/issues?open=true&limit=100", headers=w["staff"])).json()
+    assert sum(summary["open_by_status"].values()) == len(all_open["items"])

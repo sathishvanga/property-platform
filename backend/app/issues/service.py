@@ -61,6 +61,7 @@ NOTE_REQUIRED = "Add a note to explain this change"
 BODY_TOO_LONG = "Enter up to 5,000 characters"
 CANNOT_UPDATE = "You cannot update this issue"
 CANNOT_ASSIGN = "You cannot assign handlers here"
+GONE = "This issue is no longer available"
 ONLY_RESOLVED = "Only a resolved issue can be reopened"
 NOT_TEAM = "Choose someone from your team"
 STATUS_LABELS = {
@@ -280,9 +281,9 @@ async def list_issues(
     if tenancy_id is not None:
         stmt = stmt.where(Issue.tenancy_id == tenancy_id)
     if open_only:
-        stmt = stmt.where(Issue.status.in_(OPEN_STATUSES))
+        stmt = stmt.where(Issue.status.in_(OPEN_STATUSES), Issue.purged_at.is_(None))
     if mine and ctx.has("issues.manage"):
-        stmt = stmt.where(Issue.handler_user_id == ctx.user_id)
+        stmt = stmt.where(Issue.handler_user_id == ctx.user_id, Issue.purged_at.is_(None))
     if cursor:
         at, last_id = decode_id_cursor(cursor)
         stmt = stmt.where(
@@ -330,6 +331,7 @@ async def build_out(ctx: Ctx, row: repo.IssueRow, files: Files | None = None) ->
     grouped = await _files_by_update(ctx, row.id, files)
     reported = await repo.reported_update_id(ctx.db, row.id)
     updater, tenant, active = await permissions_on(ctx, row)
+    live = row.purged_at is None  # a purged issue is read-only
     return IssueOut(
         **_item(row, handler, sum(len(v) for v in grouped.values())),
         description=row.description,
@@ -342,10 +344,12 @@ async def build_out(ctx: Ctx, row: repo.IssueRow, files: Files | None = None) ->
         resolved_at=row.resolved_at,
         handler_user_id=row.handler_user_id if handler is not None else None,
         tenancy_status=row.tenancy_status,
-        can_comment=updater or (tenant and active),
-        can_update=updater,
-        can_reopen=row.status == "resolved" and (updater or (tenant and active)),
-        allowed_statuses=[s for s in SETTABLE_STATUSES if s != row.status] if updater else [],
+        can_comment=live and (updater or (tenant and active)),
+        can_update=live and updater,
+        can_reopen=live and row.status == "resolved" and (updater or (tenant and active)),
+        allowed_statuses=(
+            [s for s in SETTABLE_STATUSES if s != row.status] if live and updater else []
+        ),
     )
 
 
@@ -411,12 +415,16 @@ def _check_body(body: str, *, required: bool, field: str = "body") -> str:
 
 async def _lock(ctx: Ctx, row: repo.IssueRow) -> tuple[str, str | None]:
     """Lock in the order property, tenancy, issue (sub-project 2) and return the issue's
-    current status and its tenancy's status, read inside the transaction."""
+    current status and its tenancy's status, read inside the transaction. Refuses a purged
+    issue."""
     await repo.lock_property(ctx.db, row.property_id)
     tenancy_status = (
         await repo.lock_tenancy(ctx.db, row.tenancy_id) if row.tenancy_id is not None else None
     )
-    return await repo.lock_issue(ctx.db, row.id), tenancy_status
+    status, purged = await repo.lock_issue(ctx.db, row.id)
+    if purged:  # a purged issue is a frozen record (spec 10.3)
+        raise Conflict(GONE)
+    return status, tenancy_status
 
 
 async def _may_add(ctx: Ctx, row: repo.IssueRow, action: str) -> bool:
@@ -437,6 +445,8 @@ async def presign_for(
 ) -> EvidencePresignOut:
     """A file for a later update on this issue (spec 7.1): whoever may comment on it."""
     row = await visible_row(ctx, issue_id)
+    if row.purged_at is not None:
+        raise Conflict(GONE)
     await _may_add(ctx, row, "issue.update")
     staging = Staging(
         subject_type=KIND, property_id=row.property_id, tenancy_id=row.tenancy_id, record_id=row.id
@@ -482,8 +492,9 @@ async def _write(
             update_id=update_id,
         )
     values = dict(issue_values)
-    if updater and row.first_response_at is None and row.reported_by != ctx.user_id:
-        values["first_response_at"] = func.now()
+    if updater and row.reported_by != ctx.user_id:
+        # coalesce, so a concurrent first response keeps the earlier time (decided in the database)
+        values["first_response_at"] = func.coalesce(Issue.first_response_at, func.now())
     await repo.set_issue(ctx.db, row.id, values)
     created = await repo.get_update(ctx.db, row.id, update_id)
     if created is None:  # pragma: no cover - inserted above in this transaction
@@ -635,7 +646,7 @@ async def summary(ctx: Ctx) -> IssueSummaryOut:
     """Counts of open issues by status and priority over what the caller can see; for the
     managing side also how many have no handler (or one who has left the team)."""
     base = select(Issue.status, Issue.priority, Issue.handler_user_id).where(
-        Issue.status.in_(OPEN_STATUSES)
+        Issue.status.in_(OPEN_STATUSES), Issue.purged_at.is_(None)
     )
     ids = visible_ids(ctx, KIND)
     if ids is not None:
