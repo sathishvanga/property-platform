@@ -6,6 +6,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
 import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
+import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { Button, Card, Hero, useToast } from "@/ui";
 
 function greeting(date = new Date()): string {
@@ -44,7 +45,7 @@ function NewAccessNotice() {
 }
 
 export function Home() {
-  const { me, activeMembership, can } = useAuth();
+  const { me, activeMembership, can, role } = useAuth();
   const selfManaged = useSelfManaged();
   const firstName = me?.user.full_name.split(" ")[0] || "there";
   return (
@@ -56,6 +57,18 @@ export function Home() {
       <NewAccessNotice />
       <ActionNeededCard />
       {can("agreements.manage") && <AgreementSummaryCard />}
+      {(can("issues.manage") || (role === "landlord" && can("issues.view"))) && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <OpenIssuesCard />
+          {can("complaints.view") && <OpenComplaintsCard />}
+        </div>
+      )}
+      {can("issues.report") && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <YourIssuesCard />
+          {can("complaints.raise") && <YourComplaintsCard />}
+        </div>
+      )}
       <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
       <Card title="What you can do now">
         <p className="text-sm text-body">

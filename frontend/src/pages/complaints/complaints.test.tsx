@@ -63,7 +63,7 @@ test("landlords see summaries without the summary text and no filters", async ()
   expect(await screen.findByRole("link", { name: /^CMP-00001/ })).toBeInTheDocument();
   expect(screen.queryByText(/Unexpected admin fee/)).toBeNull();
   expect(screen.queryByLabelText("Status")).toBeNull();
-  expect(screen.queryByRole("link", { name: /complaint/i })).toBeNull();
+  expect(screen.queryByRole("link", { name: /a complaint$/ })).toBeNull();
 });
 
 test("a tenant makes a complaint and sees the confirmation", async () => {

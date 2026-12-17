@@ -30,7 +30,7 @@ test("the landlord sidebar has Listings after My properties", async () => {
   renderWithProviders(<AppRoutes />, { route: "/home" });
   const main = await screen.findByRole("navigation", { name: "Main" });
   expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual([
-    "Dashboard", "My properties", "Listings", "Agreements", "Finance", "Inspections", "Issues", "Messages", "Activity", "Profile",
+    "Dashboard", "My properties", "Listings", "Agreements", "Finance", "Inspections", "Issues", "Complaints", "Messages", "Activity", "Profile",
   ]);
 });
 

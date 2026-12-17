@@ -9,6 +9,7 @@ import { JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Badge, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
 import { YourAgreement } from "../agreements/YourAgreement";
 import { Forbidden } from "../Forbidden";
+import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { termText, useTenancyQuery } from "./queries";
 
@@ -100,6 +101,13 @@ function MyTenancyBody() {
             <KeyValue rows={[{ label: "Name", value: t.agency_name }]} />
           </Card>
           {can("messages.use") && <MessagesCard scope={{ tenancyId: t.id }} start={{ kind: "tenancy", tenancyId: t.id }} startLabel={selfManaged ? "Message the owner" : "Message the agent"} />}
+          {can("issues.view") && (
+            <IssuesCard
+              scope={{ tenancyId: t.id }}
+              showPriority={false}
+              action={can("issues.report") ? { label: "Report an issue", to: `/issues/new?tenancy=${t.id}` } : undefined}
+            />
+          )}
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

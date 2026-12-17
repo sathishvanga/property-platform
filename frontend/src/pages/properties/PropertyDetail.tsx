@@ -12,6 +12,7 @@ import { ListingCard } from "../listings/ListingCard";
 import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
 import { TenanciesCard } from "../tenancies/TenanciesCard";
+import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { ViewingsCard } from "../viewings/ViewingsCard";
 import { LandlordsCard } from "./LandlordsCard";
@@ -106,6 +107,12 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         {showAccess && <PropertyAccessCard propertyId={p.id} />}
         {can("messages.use") && (can("messages.manage") || roleGroup(role) === "landlord") && (
           <MessagesCard scope={{ propertyId: p.id }} start={p.archived_at ? undefined : { kind: "property", propertyId: p.id }} />
+        )}
+        {can("issues.view") && (
+          <IssuesCard
+            scope={{ propertyId: p.id }}
+            action={can("issues.manage") && !p.archived_at ? { label: "Record an issue", to: `/issues/new?property=${p.id}` } : undefined}
+          />
         )}
       </div>
     </div>

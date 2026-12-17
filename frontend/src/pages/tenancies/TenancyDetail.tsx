@@ -7,6 +7,7 @@ import { END_REASON_LABELS, JURISDICTION_LABELS, label } from "@/lib/labels";
 import { Badge, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { AgreementCard } from "../agreements/AgreementCard";
 import { Forbidden } from "../Forbidden";
+import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { ActiveManagement } from "./ActiveManagement";
 import { DraftManagement } from "./DraftManagement";
@@ -78,6 +79,12 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
           <MessagesCard
             scope={{ tenancyId: t.id }}
             start={t.status === "draft" || t.status === "active" ? { kind: "tenancy", tenancyId: t.id } : undefined}
+          />
+        )}
+        {can("issues.view") && (
+          <IssuesCard
+            scope={{ tenancyId: t.id }}
+            action={can("issues.manage") && t.status === "active" ? { label: "Record an issue", to: `/issues/new?property=${t.property_id}&tenancy=${t.id}` } : undefined}
           />
         )}
       </div>

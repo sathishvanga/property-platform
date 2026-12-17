@@ -4,6 +4,8 @@ import type { Delivery } from "./queries";
 export const CATEGORIES = [
   { key: "agreements", label: "Agreements", hint: "Approvals, documents to sign, corrections and completed agreements" },
   { key: "messages", label: "Messages", hint: "New messages about your properties and tenancies" },
+  { key: "issues", label: "Issues", hint: "New issues, updates, status changes and issues assigned to you" },
+  { key: "complaints", label: "Complaints", hint: "New complaints, responses, outcomes and complaints assigned to you" },
 ] as const;
 
 const TYPE_LABELS: Record<string, string> = {
@@ -13,6 +15,16 @@ const TYPE_LABELS: Record<string, string> = {
   "agreement.correction_requested": "Agreement correction",
   "agreement.completed": "Agreement complete",
   "message.received": "New message",
+  "issue.reported": "New issue",
+  "issue.status_changed": "Issue status changed",
+  "issue.updated": "Issue update",
+  "issue.assigned": "Issue assigned to you",
+  "complaint.submitted": "New complaint",
+  "complaint.updated": "Complaint update",
+  "complaint.comment": "Tenant added to a complaint",
+  "complaint.assigned": "Complaint assigned to you",
+  "complaint.internal_note": "Internal note on a complaint",
+  "complaint.closed": "Complaint closed",
 };
 
 export function typeLabel(type: string): string {

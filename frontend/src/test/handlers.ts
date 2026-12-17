@@ -34,12 +34,19 @@ export const handlers = [
       categories: [
         { category: "agreements", email_enabled: true },
         { category: "messages", email_enabled: true },
+        { category: "issues", email_enabled: true },
+        { category: "complaints", email_enabled: true },
       ],
     }),
   ),
   http.get("*/api/v1/me/notification-deliveries", () => HttpResponse.json({ items: [], next_cursor: null })),
   // Messages (7a): tenancy, property and My tenancy pages show a Messages card.
   http.get("*/api/v1/conversations", () => HttpResponse.json({ items: [], next_cursor: null })),
+  // Issues and complaints (8a): Home cards and the tenancy, property and My tenancy Issues cards.
+  http.get("*/api/v1/issues", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/issues/summary", () => HttpResponse.json({ open_by_status: {}, open_by_priority: {}, unassigned: 0 })),
+  http.get("*/api/v1/complaints", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/complaints/summary", () => HttpResponse.json({ open: 0, overdue: 0, escalated: 0 })),
   // S-F3: landlords' property pages ask who can access the property; 404 means the card stays hidden.
   http.get("*/api/v1/properties/:propertyId/access", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),

@@ -111,6 +111,7 @@ function MainRoutes() {
         <Route path="/messages" element={<MessagesList />} />
         <Route path="/messages/:conversationId" element={<ConversationPage />} />
         <Route path="/issues" element={<IssuesList />} />
+        <Route path="/support" element={<Navigate to="/issues" replace />} />
         <Route path="/issues/new" element={<IssueNew />} />
         <Route path="/issues/:issueId" element={<IssueDetail />} />
         <Route path="/complaints" element={<ComplaintsList />} />
