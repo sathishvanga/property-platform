@@ -12,8 +12,11 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from app.access.service import audit
 from app.agreements.models import Agreement
 from app.auth.deps import Ctx
+from app.cases.counters import format_reference
+from app.complaints.models import Complaint
 from app.core.errors import NotFound
 from app.core.pagination import Page, decode_id_cursor, encode_cursor
+from app.issues.models import Issue
 from app.messages.models import Conversation
 from app.notifications.models import (
     CATEGORIES,
@@ -44,7 +47,20 @@ TITLES = {
     "agreement.correction_requested": "Your signed copy for {address} needs a correction",
     "agreement.completed": "The agreement for {address} is complete",
     "message.received": "New message about {address}",
+    # Spec 8a, 9.2: the reference and the address only, never a title or a person.
+    "issue.reported": "New issue {reference} at {address}",
+    "issue.status_changed": "The status of issue {reference} at {address} has changed",
+    "issue.updated": "New update on issue {reference} at {address}",
+    "issue.assigned": "Issue {reference} at {address} has been assigned to you",
+    "complaint.submitted": "New complaint {reference} about {address}",
+    "complaint.updated": "There is an update on your complaint {reference}",
+    "complaint.comment": "The tenant has added to complaint {reference}",
+    "complaint.assigned": "Complaint {reference} has been assigned to you",
+    "complaint.internal_note": "New internal note on complaint {reference}",
+    "complaint.closed": "Complaint {reference} has been closed",
 }
+# Where each case target opens in the app.
+CASE_LINKS = {"issue": "/issues/{id}", "complaint": "/complaints/{id}"}
 
 
 def _now() -> datetime:
@@ -52,7 +68,8 @@ def _now() -> datetime:
 
 
 async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, str | None]]:
-    """For each target: (property address, conversation subject or None)."""
+    """For each target: (property address, conversation subject or case reference or None).
+    Rows go through row-level security, so a target outside the workspace is never named."""
     ids: dict[str, set[UUID]] = defaultdict(set)
     for r in rows:
         ids[r.target_type].add(r.target_id)
@@ -72,6 +89,14 @@ async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, 
             .where(Conversation.id.in_(ids["conversation"]))
         )
         found.update({c_id: (address, subject) for c_id, address, subject in conversations})
+    for kind, model in (("issue", Issue), ("complaint", Complaint)):
+        if ids[kind]:
+            cases = await ctx.db.execute(
+                select(model.id, property_address_expr(), model.reference_no)
+                .join(Property, Property.id == model.property_id)
+                .where(model.id.in_(ids[kind]))
+            )
+            found.update({c_id: (address, format_reference(kind, n)) for c_id, address, n in cases})
     return found
 
 
@@ -81,6 +106,11 @@ def _title_and_link(
     if target is None:
         return GONE_TITLE, None
     address, subject = target
+    if row.target_type in CASE_LINKS:
+        title = TITLES.get(row.type, "You have a new notification").format(
+            address=address, reference=subject or ""
+        )
+        return title, CASE_LINKS[row.target_type].format(id=row.target_id)
     title = TITLES.get(row.type, "You have a new notification").format(address=address)
     if row.target_type == "conversation":
         return (f"{title}: {subject}" if subject else title), f"/messages/{row.target_id}"

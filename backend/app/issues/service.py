@@ -583,9 +583,9 @@ async def reopen(
     return row, created
 
 
-async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID:
+async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID | None:
     """Priority (updaters) and handler (the managing side); each change writes its own update
-    row. An unchanged value writes nothing."""
+    row. An unchanged value writes nothing. Returns the newly assigned handler, if any."""
     row = await visible_row(ctx, issue_id)
     fields = body.model_fields_set
     if "handler_user_id" in fields and not ctx.has("issues.manage"):
@@ -596,6 +596,7 @@ async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID:
     current = await repo.get_issue(ctx.db, row.id)  # read again under the lock
     if current is None:  # pragma: no cover - checked by the resolver above
         raise NotFound("issue not found")
+    assigned: UUID | None = None
     if "priority" in fields and body.priority != current.priority:
         await _write(
             ctx,
@@ -621,7 +622,8 @@ async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID:
             handler_user_id=handler,
         )
         await _audit(ctx, "issue.assign", row.id, handler_user_id=str(handler) if handler else None)
-    return row.id
+        assigned = handler
+    return assigned
 
 
 async def update_out(ctx: Ctx, row: repo.IssueRow, update_row: repo.UpdateRow) -> IssueUpdateOut:

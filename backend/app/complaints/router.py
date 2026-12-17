@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request
 
 from app.auth.deps import Ctx, require
 from app.cases import limits
-from app.complaints import service
+from app.complaints import notify, service
 from app.complaints.schemas import (
     ComplaintCategory,
     ComplaintCloseIn,
@@ -24,11 +24,23 @@ from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.evidence.schemas import EvidencePresignOut
+from app.notifications.service import PendingEmail, deliver
 
 router = APIRouter(prefix="/api/v1", tags=["complaints"])
 # A tenant raises on their own tenancy; the managing side records on a tenant's behalf.
 _raise = require("complaints.manage", "complaints.raise")
 WRITE_LIMIT = [Depends(rate_limit("case-write", "rate_limit_auth_per_minute"))]
+
+
+async def _commit_and_deliver(
+    request: Request, ctx: Ctx, pending: list[PendingEmail], limit: limits.Kind | None
+) -> None:
+    """Commit, count the hourly limit, then send the emails (never before the commit)."""
+    await ctx.db.commit()
+    if limit is not None:
+        await limits.count(request, limit, ctx.user_id)
+    settings = request.app.state.settings
+    await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
 
 
 def _files(request: Request) -> service.Files | None:
@@ -79,9 +91,9 @@ async def raise_complaint(
     await limits.check(request, "case", ctx.user_id)
     complaint_id = await service.create_complaint(ctx, body)
     row, _ = await service.visible(ctx, complaint_id)
+    pending = await notify.submitted(ctx, row)
     out = await service.build_out(ctx, row)
-    await ctx.db.commit()
-    await limits.count(request, "case", ctx.user_id)
+    await _commit_and_deliver(request, ctx, pending, "case")
     return out
 
 
@@ -138,9 +150,9 @@ async def add_complaint_update(
 ) -> ComplaintUpdateOut:
     await limits.check(request, "case-update", ctx.user_id)
     row, created = await service.add_update(ctx, complaint_id, body)
+    pending = await notify.updated(ctx, row, created)
     out = await service.update_out(ctx, row, created)
-    await ctx.db.commit()
-    await limits.count(request, "case-update", ctx.user_id)
+    await _commit_and_deliver(request, ctx, pending, "case-update")
     return out
 
 
@@ -150,11 +162,13 @@ async def add_complaint_update(
 async def change_complaint_status(
     complaint_id: UUID,
     body: ComplaintStatusIn,
+    request: Request,
     ctx: Ctx = Depends(require("complaints.manage")),
 ) -> ComplaintUpdateOut:
     row, created = await service.change_status(ctx, complaint_id, body)
+    pending = await notify.updated(ctx, row, created)
     out = await service.update_out(ctx, row, created)
-    await ctx.db.commit()
+    await _commit_and_deliver(request, ctx, pending, None)
     return out
 
 
@@ -162,12 +176,16 @@ async def change_complaint_status(
 async def patch_complaint(
     complaint_id: UUID,
     body: ComplaintPatchIn,
+    request: Request,
     ctx: Ctx = Depends(require("complaints.manage")),
 ) -> ComplaintOut:
-    await service.patch_complaint(ctx, complaint_id, body)
+    row, deadline, handler = await service.patch_complaint(ctx, complaint_id, body)
+    pending = await notify.updated(ctx, row, deadline) if deadline else []
+    if handler is not None:
+        pending += await notify.assigned(ctx, complaint_id, handler)
     row, _ = await service.visible(ctx, complaint_id)
     out = await service.build_out(ctx, row)
-    await ctx.db.commit()
+    await _commit_and_deliver(request, ctx, pending, None)
     return out
 
 
@@ -175,10 +193,12 @@ async def patch_complaint(
 async def close_complaint(
     complaint_id: UUID,
     body: ComplaintCloseIn,
+    request: Request,
     ctx: Ctx = Depends(require("complaints.manage")),
 ) -> ComplaintOut:
-    await service.close(ctx, complaint_id, body)
+    row, _ = await service.close(ctx, complaint_id, body)
+    pending = await notify.closed(ctx, row)
     row, _ = await service.visible(ctx, complaint_id)
     out = await service.build_out(ctx, row)
-    await ctx.db.commit()
+    await _commit_and_deliver(request, ctx, pending, None)
     return out

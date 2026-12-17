@@ -8,7 +8,7 @@ from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.evidence.schemas import EvidencePresignOut
-from app.issues import service
+from app.issues import notify, service
 from app.issues.schemas import (
     IssueCategory,
     IssueFileIn,
@@ -23,12 +23,24 @@ from app.issues.schemas import (
     IssueUpdateOut,
     NewIssueFileIn,
 )
+from app.notifications.service import PendingEmail, deliver
 
 router = APIRouter(prefix="/api/v1", tags=["issues"])
 # A tenant reports on their own tenancy; the managing side records anywhere (spec 6.2).
 _report = require("issues.manage", "issues.report")
 # Per-IP limit on top of the per-person hourly limits (spec D23).
 WRITE_LIMIT = [Depends(rate_limit("case-write", "rate_limit_auth_per_minute"))]
+
+
+async def _commit_and_deliver(
+    request: Request, ctx: Ctx, pending: list[PendingEmail], limit: limits.Kind | None
+) -> None:
+    """Commit, count the hourly limit, then send the emails (never before the commit)."""
+    await ctx.db.commit()
+    if limit is not None:
+        await limits.count(request, limit, ctx.user_id)
+    settings = request.app.state.settings
+    await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
 
 
 def _files(request: Request) -> service.Files | None:
@@ -79,9 +91,9 @@ async def presign_new_issue_file(
 async def report_issue(body: IssueIn, request: Request, ctx: Ctx = Depends(_report)) -> IssueOut:
     await limits.check(request, "case", ctx.user_id)
     issue_id = await service.create_issue(ctx, body)
+    pending = await notify.reported(ctx, await service.visible_row(ctx, issue_id))
     out = await service.get_issue(ctx, issue_id)
-    await ctx.db.commit()
-    await limits.count(request, "case", ctx.user_id)
+    await _commit_and_deliver(request, ctx, pending, "case")
     return out
 
 
@@ -138,9 +150,9 @@ async def add_issue_update(
 ) -> IssueUpdateOut:
     await limits.check(request, "case-update", ctx.user_id)
     row, created = await service.add_update(ctx, issue_id, body)
+    pending = await notify.updated(ctx, row, created)
     out = await service.update_out(ctx, row, created)
-    await ctx.db.commit()
-    await limits.count(request, "case-update", ctx.user_id)
+    await _commit_and_deliver(request, ctx, pending, "case-update")
     return out
 
 
@@ -158,17 +170,21 @@ async def reopen_issue(
 ) -> IssueUpdateOut:
     await limits.check(request, "case-update", ctx.user_id)
     row, created = await service.reopen(ctx, issue_id, body)
+    pending = await notify.updated(ctx, row, created)
     out = await service.update_out(ctx, row, created)
-    await ctx.db.commit()
-    await limits.count(request, "case-update", ctx.user_id)
+    await _commit_and_deliver(request, ctx, pending, "case-update")
     return out
 
 
 @router.patch("/issues/{issue_id}", response_model=IssueOut)
 async def patch_issue(
-    issue_id: UUID, body: IssuePatchIn, ctx: Ctx = Depends(require("issues.update"))
+    issue_id: UUID,
+    body: IssuePatchIn,
+    request: Request,
+    ctx: Ctx = Depends(require("issues.update")),
 ) -> IssueOut:
-    await service.patch_issue(ctx, issue_id, body)
+    handler = await service.patch_issue(ctx, issue_id, body)
+    pending = await notify.assigned(ctx, issue_id, handler) if handler else []
     out = await service.get_issue(ctx, issue_id)
-    await ctx.db.commit()
+    await _commit_and_deliver(request, ctx, pending, None)
     return out

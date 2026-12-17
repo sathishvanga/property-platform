@@ -585,17 +585,21 @@ async def change_status(
     return row, created
 
 
-async def patch_complaint(ctx: Ctx, complaint_id: UUID, body: ComplaintPatchIn) -> None:
+async def patch_complaint(
+    ctx: Ctx, complaint_id: UUID, body: ComplaintPatchIn
+) -> tuple[repo.ComplaintRow, repo.UpdateRow | None, UUID | None]:
     """Handler (an internal entry) and response deadline (a shared entry); an unchanged value
-    writes nothing."""
+    writes nothing. Returns the row, the deadline entry and the newly assigned handler."""
     row = await _managing_row(ctx, complaint_id, "complaint.assign")
     fields = body.model_fields_set
     await _lock(ctx, row)
+    deadline: repo.UpdateRow | None = None
+    assigned: UUID | None = None
     if "response_due_on" in fields and body.response_due_on != row.response_due_on:
         due = body.response_due_on
         if due is not None and due < row.received_on:
             raise invalid("response_due_on", DEADLINE_BEFORE, str(due))
-        await _write(
+        deadline = await _write(
             ctx,
             row,
             kind="deadline_change",
@@ -619,6 +623,8 @@ async def patch_complaint(ctx: Ctx, complaint_id: UUID, body: ComplaintPatchIn) 
         await _audit(
             ctx, "complaint.assign", row.id, handler_user_id=str(handler) if handler else None
         )
+        assigned = handler
+    return row, deadline, assigned
 
 
 async def close(
