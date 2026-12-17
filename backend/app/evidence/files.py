@@ -1,4 +1,5 @@
-"""Evidence files for issues and complaints (spec 8a, section 8), shared with 8b inspections.
+"""Evidence files for issues and complaints (spec 8a, section 8) and inspections (spec 8b,
+section 8).
 
 A file is uploaded by presigned POST into `incoming/`, bound in Redis to its uploader, the
 workspace, the record type and the property (and tenancy) for one hour. Confirm reads at most
@@ -7,6 +8,10 @@ a WebP thumbnail), hashes the cleaned bytes and stores exactly those bytes under
 the prefix the malware scan protects; the original upload is never kept. A confirmed file is
 staged until a report or update links it to its record. Downloads are 5-minute links after the
 permission check, clean files only. Audit rows hold ids and codes only.
+
+Each record type registers a `Subject` (spec 8b, section 8): its record and update columns,
+its view permission, its limits and messages, and who may open its linked files. A type that
+is not registered is a programming error, never a fall-back to another type.
 """
 
 import asyncio
@@ -14,12 +19,13 @@ import dataclasses
 import hashlib
 import json
 import uuid
-from datetime import datetime
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import ColumnElement, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resources import require_resource
@@ -29,6 +35,7 @@ from app.agreements.uploads import _scan_result
 from app.auth.deps import Ctx
 from app.complaints.models import ComplaintUpdate
 from app.complaints.resolver import ComplaintResolver
+from app.core.config import Settings
 from app.core.documents import DocumentStore
 from app.core.errors import Conflict, NotFound, ProblemError
 from app.core.evidence_images import InvalidImage, clean_evidence_image
@@ -36,6 +43,8 @@ from app.core.media import MediaNotFound, MediaTooLarge
 from app.core.scanning import Scanner
 from app.evidence.models import MAX_PER_ENTRY, MAX_PER_RECORD, EvidenceFile
 from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut, FileLinkOut, FileOut
+from app.inspections.models import InspectionReport
+from app.inspections.resolver import InspectionResolver
 from app.listings.schemas import PresignedPostOut
 from app.viewings.rules import invalid
 
@@ -45,8 +54,10 @@ THUMB_TYPE = "image/webp"
 MAX_DISPLAY_NAME = 200
 UPLOAD_TTL_SECONDS = 3600
 LINK_SECONDS = 300
-TOO_MANY = "You can attach up to 5 files at a time"
-RECORD_FULL = "This record already has the maximum of 50 files"
+TOO_MANY = "You can attach up to {limit} files at a time"
+RECORD_FULL = "This record already has the maximum of {limit} files"
+INSPECTION_TOO_MANY = "You can add up to {limit} files at a time"
+INSPECTION_FULL = "This inspection already has the maximum of {limit} photos and files"
 NOT_USABLE = "One of the attached files cannot be used"
 WRONG_TYPE = "Attach a photo (JPEG, PNG or WebP) or a PDF"
 UNREADABLE = "This photo could not be read. Try a different photo."
@@ -84,6 +95,7 @@ class FileRow:
     complaint_id: UUID | None
     issue_update_id: UUID | None
     complaint_update_id: UUID | None
+    inspection_id: UUID | None
     uploaded_by: UUID
     object_key: str
     thumb_key: str | None
@@ -94,14 +106,73 @@ class FileRow:
     height: int | None
     scan_status: str
     purged_at: datetime | None
+    captured_at: datetime | None
+    created_at: datetime
 
     @property
     def record_id(self) -> UUID | None:
-        return _pick(self.subject_type, self.issue_id, self.complaint_id)
+        value: UUID | None = getattr(self, subject(self.subject_type).record_attr)
+        return value
 
     @property
     def update_id(self) -> UUID | None:
-        return _pick(self.subject_type, self.issue_update_id, self.complaint_update_id)
+        attr = subject(self.subject_type).update_attr
+        value: UUID | None = getattr(self, attr) if attr is not None else None
+        return value
+
+
+@dataclasses.dataclass(frozen=True)
+class Limits:
+    per_batch: int
+    per_record: int
+
+
+@dataclasses.dataclass(frozen=True)
+class Subject:
+    """How one record type uses evidence files (spec 8b, section 8)."""
+
+    kind: str
+    record_attr: str  # the EvidenceFile column holding the record id
+    update_attr: str | None  # the column holding the update id; None when files join the record
+    view_permission: str
+    limits: Callable[[Settings | None], Limits]
+    too_many: str  # with {limit}
+    record_full: str  # with {limit}
+    # Whether the caller may open a file linked to a record (after the view permission check).
+    visible: Callable[[Ctx, "FileRow"], Awaitable[bool]]
+    keep_capture_time: bool = False
+
+    @property
+    def record_column(self) -> Any:
+        return getattr(EvidenceFile, self.record_attr)
+
+    @property
+    def update_column(self) -> Any:
+        return getattr(EvidenceFile, self.update_attr) if self.update_attr else None
+
+
+_SUBJECTS: dict[str, Subject] = {}
+
+
+def register_subject(entry: Subject) -> None:
+    """Register a record type. The same entry again is harmless; a different one for the same
+    type is a programming error."""
+    existing = _SUBJECTS.get(entry.kind)
+    if existing is not None and existing != entry:
+        raise ValueError(f"a different evidence subject is already registered for {entry.kind!r}")
+    _SUBJECTS[entry.kind] = entry
+
+
+def subject(kind: str) -> Subject:
+    try:
+        return _SUBJECTS[kind]
+    except KeyError:
+        raise ValueError(f"unsupported evidence subject type: {kind!r}") from None
+
+
+def unlinked() -> ColumnElement[bool]:
+    """A file that belongs to no record yet: every record column is empty."""
+    return func.coalesce(*(s.record_column for s in _SUBJECTS.values())).is_(None)
 
 
 _COLUMNS = (
@@ -112,6 +183,7 @@ _COLUMNS = (
     EvidenceFile.complaint_id,
     EvidenceFile.issue_update_id,
     EvidenceFile.complaint_update_id,
+    EvidenceFile.inspection_id,
     EvidenceFile.uploaded_by,
     EvidenceFile.object_key,
     EvidenceFile.thumb_key,
@@ -122,6 +194,8 @@ _COLUMNS = (
     EvidenceFile.height,
     EvidenceFile.scan_status,
     EvidenceFile.purged_at,
+    EvidenceFile.captured_at,
+    EvidenceFile.created_at,
 )
 
 
@@ -150,42 +224,34 @@ def to_out(f: FileRow) -> FileOut:
         height=f.height,
         scan_status=f.scan_status,
         has_thumbnail=f.thumb_key is not None,
+        captured_at=f.captured_at,
+        created_at=f.created_at,
     )
-
-
-def _pick[T](subject_type: str, issue: T, complaint: T) -> T:
-    """Explicit dispatch on the record type: a type this module does not know (8b inspections
-    will add theirs) is a programming error, never a silent fallback to complaints."""
-    if subject_type == "issue":
-        return issue
-    if subject_type == "complaint":
-        return complaint
-    raise ValueError(f"unsupported evidence subject type: {subject_type!r}")
-
-
-def _record_column(subject_type: str) -> Any:
-    return _pick(subject_type, EvidenceFile.issue_id, EvidenceFile.complaint_id)
-
-
-def _update_column(subject_type: str) -> Any:
-    return _pick(subject_type, EvidenceFile.issue_update_id, EvidenceFile.complaint_update_id)
 
 
 async def files_of(db: AsyncSession, subject_type: str, record_id: UUID) -> list[FileRow]:
     """Every file linked to one record, oldest first."""
     rows = await db.execute(
         select(*_COLUMNS)
-        .where(_record_column(subject_type) == record_id)
+        .where(subject(subject_type).record_column == record_id)
         .order_by(EvidenceFile.created_at, EvidenceFile.id)
     )
     return [FileRow(*r) for r in rows]
+
+
+async def files_by_id(db: AsyncSession, file_ids: list[UUID]) -> dict[UUID, FileRow]:
+    """The files with these ids (any state), by id."""
+    if not file_ids:
+        return {}
+    rows = await db.execute(select(*_COLUMNS).where(EvidenceFile.id.in_(file_ids)))
+    return {r[0]: FileRow(*r) for r in rows}
 
 
 async def counts_of(db: AsyncSession, subject_type: str, record_ids: list[UUID]) -> dict[UUID, int]:
     """How many files each record has (for list rows)."""
     if not record_ids:
         return {}
-    column = _record_column(subject_type)
+    column = subject(subject_type).record_column
     rows = await db.execute(
         select(column, func.count()).where(column.in_(record_ids)).group_by(column)
     )
@@ -220,7 +286,7 @@ async def presign(
 ) -> EvidencePresignOut:
     """The caller has checked that the person may add files here. The upload is bound to the
     caller and the staging for the confirm call."""
-    _pick(staging.subject_type, None, None)  # refuses a record type this module cannot serve
+    subject(staging.subject_type)  # refuses a record type this module cannot serve
     max_bytes: int = request.app.state.settings.evidence_max_bytes
     if body.size_bytes > max_bytes:
         raise invalid("size_bytes", TOO_LARGE, body.size_bytes)
@@ -248,16 +314,20 @@ async def presign(
     )
 
 
-async def _clean(request: Request, data: bytes, source_type: str) -> tuple[bytes, str, Any]:
-    """(stored bytes, stored type, cleaned image or None). PDFs are stored as uploaded."""
+async def _clean(
+    request: Request, data: bytes, source_type: str, *, capture_time: bool
+) -> tuple[bytes, str, Any]:
+    """(stored bytes, stored type, cleaned image or None). PDFs are stored as uploaded. With
+    `capture_time` the photo's device capture time is read before its metadata is dropped."""
     if source_type == PDF:
         return data, PDF, None
     slots: asyncio.Semaphore = request.app.state.photo_slots
     max_edge: int = request.app.state.settings.evidence_max_edge
+    extra = {"uploaded_at": datetime.now(UTC)} if capture_time else {}
     try:
         async with slots:
             cleaned = await asyncio.to_thread(
-                clean_evidence_image, data, source_type, max_edge=max_edge
+                clean_evidence_image, data, source_type, max_edge=max_edge, **extra
             )
     except InvalidImage as exc:
         raise invalid("file_id", UNREADABLE, None) from exc
@@ -294,7 +364,10 @@ async def confirm(
     source_type = sniff(data)
     if source_type not in SOURCE_TYPES:
         raise invalid("file_id", WRONG_TYPE, None)
-    stored, content_type, image = await _clean(request, data, source_type)
+    entry = subject(str(bound["subject_type"]))
+    stored, content_type, image = await _clean(
+        request, data, source_type, capture_time=entry.keep_capture_time
+    )
     # Consume the binding atomically before anything is stored: of two simultaneous or repeated
     # confirms only one gets it, so the stored object cannot be overwritten afterwards.
     if await redis.getdel(_binding_key(file_id)) is None:
@@ -307,24 +380,30 @@ async def confirm(
         await store.put(thumb_key, image.thumb, content_type=THUMB_TYPE)
     name = display_filename(bound["filename"], content_type)[:MAX_DISPLAY_NAME]
     tenancy_id = UUID(bound["tenancy_id"]) if bound["tenancy_id"] else None
-    await ctx.db.execute(
-        insert(EvidenceFile).values(
-            id=file_id,
-            agency_id=ctx.agency_id,
-            subject_type=subject_type,
-            property_id=UUID(bound["property_id"]),
-            tenancy_id=tenancy_id,
-            uploaded_by=ctx.user_id,
-            object_key=key,
-            thumb_key=thumb_key,
-            display_filename=name,
-            content_type=content_type,
-            size_bytes=len(stored),
-            width=image.width if image is not None else None,
-            height=image.height if image is not None else None,
-            sha256=hashlib.sha256(stored).hexdigest(),
+    captured_at = image.captured_at if image is not None and entry.keep_capture_time else None
+    created_at: datetime = (
+        await ctx.db.execute(
+            insert(EvidenceFile)
+            .values(
+                id=file_id,
+                agency_id=ctx.agency_id,
+                subject_type=subject_type,
+                property_id=UUID(bound["property_id"]),
+                tenancy_id=tenancy_id,
+                uploaded_by=ctx.user_id,
+                object_key=key,
+                thumb_key=thumb_key,
+                display_filename=name,
+                content_type=content_type,
+                size_bytes=len(stored),
+                width=image.width if image is not None else None,
+                height=image.height if image is not None else None,
+                sha256=hashlib.sha256(stored).hexdigest(),
+                captured_at=captured_at,
+            )
+            .returning(EvidenceFile.created_at)
         )
-    )
+    ).scalar_one()
     await audit(
         ctx.db,
         agency_id=ctx.agency_id,
@@ -343,6 +422,7 @@ async def confirm(
         complaint_id=None,
         issue_update_id=None,
         complaint_update_id=None,
+        inspection_id=None,
         uploaded_by=ctx.user_id,
         object_key=key,
         thumb_key=thumb_key,
@@ -353,6 +433,8 @@ async def confirm(
         height=image.height if image is not None else None,
         scan_status="pending",
         purged_at=None,
+        captured_at=captured_at,
+        created_at=created_at,
     )
     return (await refresh(ctx.db, store, scanner, [row]))[0]
 
@@ -364,14 +446,18 @@ async def link(
     subject_type: str,
     property_id: UUID,
     record_id: UUID,
-    update_id: UUID,
+    update_id: UUID | None,
+    settings: Settings | None = None,
 ) -> int:
-    """Link staged files to a record and the update that adds them (spec 7.1): each must be
-    the caller's own, staged for the same record type and property, unlinked, not purged, and
-    `clean` or `pending`; at most 5 per entry and 50 per record. Returns the number linked."""
+    """Link staged files to a record (and, for record types with updates, the update that adds
+    them; spec 8a 7.1, 8b 7.3): each must be the caller's own, staged for the same record type
+    and property, linked to no record, not purged, and `clean` or `pending`; the per-call and
+    per-record limits come from the subject. Returns the number linked."""
+    entry = subject(subject_type)
+    limits = entry.limits(settings)
     ids = list(dict.fromkeys(file_ids))
-    if len(ids) > MAX_PER_ENTRY:
-        raise invalid("file_ids", TOO_MANY, None)
+    if len(ids) > limits.per_batch:
+        raise invalid("file_ids", entry.too_many.format(limit=limits.per_batch), None)
     if not ids:
         return 0
     rows = [
@@ -388,48 +474,37 @@ async def link(
         and f.property_id == property_id
         and f.issue_id is None
         and f.complaint_id is None
+        and f.inspection_id is None
         and f.purged_at is None
         and f.scan_status in ("pending", "clean")
     ]
     if len(usable) != len(ids):
         raise invalid("file_ids", NOT_USABLE, None)
     existing = (
-        await ctx.db.execute(select(func.count()).where(_record_column(subject_type) == record_id))
+        await ctx.db.execute(select(func.count()).where(entry.record_column == record_id))
     ).scalar_one()
-    if existing + len(ids) > MAX_PER_RECORD:
-        raise invalid("file_ids", RECORD_FULL, None)
-    await ctx.db.execute(
-        update(EvidenceFile)
-        .where(EvidenceFile.id.in_(ids))
-        .values({_record_column(subject_type): record_id, _update_column(subject_type): update_id})
-    )
+    if existing + len(ids) > limits.per_record:
+        raise invalid("file_ids", entry.record_full.format(limit=limits.per_record), None)
+    values: dict[Any, UUID | None] = {entry.record_column: record_id}
+    if entry.update_column is not None:
+        values[entry.update_column] = update_id
+    await ctx.db.execute(update(EvidenceFile).where(EvidenceFile.id.in_(ids)).values(values))
     return len(ids)
 
 
-async def _visible_file(ctx: Ctx, file_id: UUID) -> FileRow:
-    """The file, if the caller may open it (spec 6.2): staged files only for their uploader;
-    linked ones for whoever can see the record, complaint files only at the `full` level, and
-    files of internal complaint entries only for the managing side. Anything else is 404."""
-    r = (await ctx.db.execute(select(*_COLUMNS).where(EvidenceFile.id == file_id))).one_or_none()
-    if r is None:
-        raise NotFound(FILE_NOT_FOUND)
-    f = FileRow(*r)
-    if f.record_id is None:
-        if f.uploaded_by != ctx.user_id:
-            raise NotFound(FILE_NOT_FOUND)
-        return f
-    if not ctx.has(f"{f.subject_type}s.view"):  # the route accepts either view permission
-        raise NotFound(FILE_NOT_FOUND)
-    if f.subject_type == "issue":
-        try:
-            await require_resource(ctx, "issue", f.record_id)
-        except NotFound as exc:
-            raise NotFound(FILE_NOT_FOUND) from exc
-        return f
-    if f.subject_type != "complaint":
-        raise ValueError(f"unsupported evidence subject type: {f.subject_type!r}")
-    if await ComplaintResolver().level(ctx, f.record_id) != "full":
-        raise NotFound(FILE_NOT_FOUND)
+async def _issue_visible(ctx: Ctx, f: FileRow) -> bool:
+    """Whoever can see the issue (spec 8a, 6.2)."""
+    try:
+        await require_resource(ctx, "issue", f.issue_id)  # type: ignore[arg-type]
+    except NotFound:
+        return False
+    return True
+
+
+async def _complaint_visible(ctx: Ctx, f: FileRow) -> bool:
+    """The `full` level only, and files of internal entries only for the managing side."""
+    if f.complaint_id is None or await ComplaintResolver().level(ctx, f.complaint_id) != "full":
+        return False
     if f.complaint_update_id is not None and not ctx.has("complaints.manage"):
         visibility = (
             await ctx.db.execute(
@@ -438,8 +513,94 @@ async def _visible_file(ctx: Ctx, file_id: UUID) -> FileRow:
                 )
             )
         ).scalar_one()
-        if visibility != "shared":
+        return bool(visibility == "shared")
+    return True
+
+
+async def _inspection_visible(ctx: Ctx, f: FileRow) -> bool:
+    """Spec 8b, section 8: the managing side always (the draft included); landlords when the
+    file is in a published version; tenants when it is in a version shared with them."""
+    if f.inspection_id is None:
+        return False
+    level = await InspectionResolver().level(ctx, f.inspection_id)
+    if level == "manage":
+        return True
+    if level is None:
+        return False
+    stmt = select(InspectionReport.id).where(
+        InspectionReport.inspection_id == f.inspection_id,
+        InspectionReport.file_ids.contains([f.id]),
+    )
+    if level == "tenant":
+        stmt = stmt.where(InspectionReport.shared_with_tenants_at.is_not(None))
+    return (await ctx.db.execute(stmt.limit(1))).first() is not None
+
+
+def _case_limits(settings: Settings | None) -> Limits:
+    return Limits(MAX_PER_ENTRY, MAX_PER_RECORD)
+
+
+def _inspection_limits(settings: Settings | None) -> Limits:
+    if settings is None:
+        return Limits(10, 200)  # the settings' defaults (spec 5.12)
+    return Limits(settings.inspection_files_per_batch, settings.inspection_max_files)
+
+
+register_subject(
+    Subject(
+        kind="issue",
+        record_attr="issue_id",
+        update_attr="issue_update_id",
+        view_permission="issues.view",
+        limits=_case_limits,
+        too_many=TOO_MANY,
+        record_full=RECORD_FULL,
+        visible=_issue_visible,
+    )
+)
+register_subject(
+    Subject(
+        kind="complaint",
+        record_attr="complaint_id",
+        update_attr="complaint_update_id",
+        view_permission="complaints.view",
+        limits=_case_limits,
+        too_many=TOO_MANY,
+        record_full=RECORD_FULL,
+        visible=_complaint_visible,
+    )
+)
+register_subject(
+    Subject(
+        kind="inspection",
+        record_attr="inspection_id",
+        update_attr=None,
+        view_permission="inspections.view",
+        limits=_inspection_limits,
+        too_many=INSPECTION_TOO_MANY,
+        record_full=INSPECTION_FULL,
+        visible=_inspection_visible,
+        keep_capture_time=True,
+    )
+)
+
+
+async def _visible_file(ctx: Ctx, file_id: UUID) -> FileRow:
+    """The file, if the caller may open it (spec 8a 6.2, 8b 8): staged files only for their
+    uploader; linked ones for holders of the subject's view permission whom the subject lets
+    see it. Anything else is 404."""
+    r = (await ctx.db.execute(select(*_COLUMNS).where(EvidenceFile.id == file_id))).one_or_none()
+    if r is None:
+        raise NotFound(FILE_NOT_FOUND)
+    f = FileRow(*r)
+    if f.record_id is None:
+        if f.uploaded_by != ctx.user_id:
             raise NotFound(FILE_NOT_FOUND)
+        return f
+    entry = subject(f.subject_type)
+    # The route accepts any view permission: the file's own subject decides.
+    if not ctx.has(entry.view_permission) or not await entry.visible(ctx, f):
+        raise NotFound(FILE_NOT_FOUND)
     return f
 
 

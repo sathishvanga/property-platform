@@ -69,3 +69,23 @@ def mpo_bytes(width: int = 80, height: int = 60) -> bytes:
     second = Image.new("RGB", (width, height), (0, 200, 0))
     first.save(out, format="MPO", save_all=True, append_images=[second])
     return out.getvalue()
+
+
+def jpeg_with_capture_time(
+    taken: str = "2026:12:01 09:30:00", offset: str | None = None, *, gps: bool = True
+) -> bytes:
+    """A JPEG whose EXIF carries a device capture time (and, optionally, its UTC offset and a
+    GPS position)."""
+    exif = Image.Exif()
+    exif[ExifTags.Base.Make] = "TestCam"
+    details = exif.get_ifd(ExifTags.IFD.Exif)
+    details[ExifTags.Base.DateTimeOriginal] = taken
+    if offset is not None:
+        details[ExifTags.Base.OffsetTimeOriginal] = offset
+    if gps:
+        location = exif.get_ifd(ExifTags.IFD.GPSInfo)
+        location[ExifTags.GPS.GPSLatitudeRef] = "N"
+        location[ExifTags.GPS.GPSLatitude] = (51.0, 30.0, 0.0)
+    out = BytesIO()
+    Image.new("RGB", (120, 90), color=(10, 20, 200)).save(out, format="JPEG", exif=exif)
+    return out.getvalue()

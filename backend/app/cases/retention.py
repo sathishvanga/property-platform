@@ -11,7 +11,8 @@ daily `purge-applications` job, one transaction per agency.
   blanks the title, the description, every update body and the file names, and sets
   `purged_at`. Rows stay, so references, statuses, dates and counts remain. A storage failure
   skips that record until the next run.
-- Evidence staged more than 24 hours ago and never linked is deleted and marked purged.
+- Evidence staged more than 24 hours ago and never linked to any record (an inspection
+  included) is deleted and marked purged.
 Idempotent: purged rows are skipped. Audit rows hold counts only.
 """
 
@@ -232,6 +233,7 @@ async def purge_agency_cases(
         and_(
             EvidenceFile.issue_id.is_(None),
             EvidenceFile.complaint_id.is_(None),
+            EvidenceFile.inspection_id.is_(None),  # never an inspection's photo (spec 8b, 8)
             EvidenceFile.created_at < now - timedelta(hours=STAGED_HOURS),
         ),
         "staged",

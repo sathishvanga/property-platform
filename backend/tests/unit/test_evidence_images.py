@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from io import BytesIO
 
 import pytest
@@ -10,6 +11,7 @@ from tests.image_factory import (
     XMP_MARKER,
     has_gps,
     image_bytes,
+    jpeg_with_capture_time,
     jpeg_with_gps_and_orientation,
     jpeg_with_icc_and_xmp,
     png_with_text,
@@ -93,3 +95,46 @@ def test_unreadable_animated_and_oversized_photos_are_refused(
     monkeypatch.setattr(images, "MAX_PIXELS", 10_000)
     with pytest.raises(InvalidImage, match="megapixels"):
         clean_evidence_image(image_bytes(200, 100), "image/jpeg")
+
+
+UPLOADED = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+
+
+def test_the_capture_time_is_read_only_when_asked_and_never_kept_in_the_bytes() -> None:
+    src = jpeg_with_capture_time("2026:12:01 09:30:00", "+01:00")
+    assert clean_evidence_image(src, "image/jpeg").captured_at is None  # issues and complaints
+    result = clean_evidence_image(src, "image/jpeg", uploaded_at=UPLOADED)
+    assert result.captured_at == datetime(2026, 12, 1, 8, 30, tzinfo=UTC)
+    for out in (result.data, result.thumb):
+        im = _open(out)
+        assert dict(im.getexif()) == {} and not has_gps(out) and b"2026:12:01" not in out
+
+
+def test_a_capture_time_without_an_offset_is_read_as_uk_time() -> None:
+    winter = clean_evidence_image(
+        jpeg_with_capture_time("2026:12:01 09:30:00"), "image/jpeg", uploaded_at=UPLOADED
+    )
+    assert winter.captured_at == datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
+    summer = clean_evidence_image(
+        jpeg_with_capture_time("2026:07:01 09:30:00"), "image/jpeg", uploaded_at=UPLOADED
+    )
+    assert summer.captured_at == datetime(2026, 7, 1, 8, 30, tzinfo=UTC)  # BST
+
+
+@pytest.mark.parametrize(
+    "taken",
+    [
+        "1999:12:31 23:59:59",  # before 2000
+        "2026:12:18 12:00:01",  # more than a day after the upload
+        "0000:00:00 00:00:00",  # an unset camera clock
+        "not a date",
+    ],
+)
+def test_implausible_or_unreadable_capture_times_are_ignored(taken: str) -> None:
+    result = clean_evidence_image(jpeg_with_capture_time(taken), "image/jpeg", uploaded_at=UPLOADED)
+    assert result.captured_at is None
+
+
+def test_a_photo_without_exif_has_no_capture_time() -> None:
+    result = clean_evidence_image(image_bytes(80, 60), "image/jpeg", uploaded_at=UPLOADED)
+    assert result.captured_at is None
