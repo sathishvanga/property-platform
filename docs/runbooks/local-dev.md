@@ -195,6 +195,45 @@ were never sent after 24 hours, and deletes notifications and delivery rows olde
 `PP_NOTIFICATION_RETENTION_DAYS` (output `conversations_purged`, `unsent_attachments_purged`, `notifications_deleted`,
 `deliveries_deleted`).
 
+## Trying issues and complaints locally
+
+A tenant reports an issue with a phone photo, the agency works it through to Resolved, the tenant reopens it, and a
+complaint goes from submission to an outcome while the landlord sees only its summary. This is the live check for
+sub-project 8a (spec section 14); agents do not run it. Locally, files go to the moto bucket `pp-local-documents`, the
+fake scanner marks every file clean straight away (a PDF containing the EICAR test string is marked infected), and
+emails are only written to the API log as `email not sent (log sender)` with their type.
+
+1. Have an active tenancy whose tenant has an account (see "Trying agreements locally"), with a property that has a
+   landlord with an account, and sign in as the tenant on a phone (or a narrow browser window). Staff can also record
+   a complaint on a tenancy that has ended.
+2. Open **Issues** and choose **Report an issue**. Pick a category, write a short summary and what the problem is,
+   choose **Add photos or files** and take a photo with the camera. It shows "Uploading", then "Checking file" or
+   "Ready". Choose **Submit issue**: the page reads "Issue ISS-00001 received" and "We have let your agent know".
+3. As the agency admin, the bell shows "New issue ISS-00001 at <address>" and the API log shows one `issue.reported`
+   email. Open the issue and download the photo: check it has no location or camera data (for example with
+   `exiftool <file>`, which lists no GPS or Make/Model tags).
+4. Under **Add an update**, set **Change status to** "In progress", write a note and choose **Post update**. Then set
+   it to "Resolved": the note is now labelled "What was done to resolve it?" and is required. Attach a photo and post.
+5. As the tenant, open the issue: the timeline lists the report, "<name> changed the status to In progress" and the
+   resolution with its photo. Choose **Report that this is not fixed**, say what is still wrong and choose
+   **Reopen issue**: the status reads "Reopened" and the agency is notified.
+6. As the tenant, open **Complaints** and choose **Make a complaint**. Pick a category, write a summary and the
+   complaint and choose **Submit complaint**: the page reads "Complaint CMP-00001 received".
+7. As the admin, open the complaint. Add an **Internal note** (shown on a tinted background as "Internal note: not
+   visible to the tenant"), then a **Response to the tenant**, which asks you to confirm "The tenant will see this
+   response." Choose **Close complaint**, pick an outcome and write the final response.
+8. As the tenant, the complaint shows the outcome and the final response at the top and no internal note; the
+   managing side's entries are labelled "Agent" or "Owner", never a staff name. As the landlord, **Complaints** lists
+   CMP-00001 without its summary or a last-activity time (internal notes and handler changes do not move a
+   complaint's last activity), and opening it shows only the summary card with "Complaint details are kept
+   confidential between the tenant and the agency."
+9. Optional: on **Profile**, untick **Email me about issues**; the next issue update reaches the tenant in the app only
+   (logged as `suppressed`). Attach a PDF containing the EICAR test string: it shows "This file could not be accepted"
+   and sending is blocked until you remove the file; it cannot be downloaded.
+
+Running the retention purge by hand also blanks issues and complaints past their retention and removes evidence that
+was never linked after 24 hours (output `cases_purged`, `complaints_purged`, `staged_evidence_purged`).
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it

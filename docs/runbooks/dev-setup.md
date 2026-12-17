@@ -818,6 +818,58 @@ are not part of 7a.
   Otherwise check that the plan lists `messages/` in the GuardDuty console and run
   `aws s3api get-object-tagging --bucket "$DOCS" --key messages/<agency>/<conversation>/<attachment>` (14.2).
 
+## 16. Issues and complaints (sub-project 8a)
+
+What changes: migration `0017` adds `record_counters` (per-workspace reference numbers such as `ISS-00042` and
+`CMP-00007`), `issues`, `issue_updates`, `complaints`, `complaint_updates` and `evidence_files` (row-level security on
+all of them; none can be deleted by the runtime role, and text can only ever be blanked by retention), widens the
+notification categories and types, and adds the permissions `issues.view`, `issues.report`, `issues.update`,
+`issues.manage`, `complaints.view`, `complaints.raise` and `complaints.manage` (ids 33 to 39). The normal deploy runs the
+migration (3d and 3e). `PpData-dev` widens the GuardDuty malware protection plan to the `evidence/` prefix of the
+documents bucket, and `PpApp-dev` lets the API role read and write `evidence/*` and the jobs role delete it. No new
+schedule, secret or third-party account. The app does not arrange repairs or contact contractors: it records reports and
+the managing side's updates.
+
+- **Before the deploy (operator only):** from `infra/` with the section 1 variables exported, run
+  `npx cdk diff PpData-dev PpApp-dev`. Expect in-place changes (`[~]`) to the malware protection plan's protected
+  prefixes, the `MalwareScanRole` policy (its trust keeps the `aws:SourceAccount` condition) and the API and jobs task
+  role policies, and nothing else. Check the current GuardDuty quotas page for the number of protected prefixes a plan
+  may hold (three are used now: `agreements/`, `messages/` and `evidence/`) and the pricing page for the scanned
+  volume; neither is confirmed here. If the diff shows the plan as `[-/+]`, deploy in a quiet period (15). Deploy
+  `PpData-dev` before `PpApp-dev` (10.0).
+- **Settings** (all optional, defaults shown): `PP_CASE_RATE_PER_HOUR` (10) issues and complaints a person may create
+  per hour; `PP_CASE_UPDATE_RATE_PER_HOUR` (60) updates per person per hour; `PP_EVIDENCE_MAX_BYTES` (10485760);
+  `PP_EVIDENCE_MAX_EDGE` (4096) pixels on the long edge of a stored photo; `PP_ISSUE_RETENTION_YEARS` (6);
+  `PP_COMPLAINT_RETENTION_YEARS` (6). Retention periods are still subject to legal advice before go-live.
+- **Emails:** the shared notification service of 15 sends the ten issue and complaint types under the categories
+  `issues` and `complaints`, which people can switch off on their profile. An email names the reference and the
+  address, never the description, an update or a file name. Internal complaint notes never reach the tenant.
+- **Evidence:** up to 5 JPEG, PNG, WebP or PDF files of at most 10 MB per entry, uploaded to `incoming/`, confirmed by
+  the API and stored under `evidence/<agency>/<issue or complaint>/<file>` (plus `.thumb` for photos), so GuardDuty
+  scans them. Photos are re-encoded without location, camera or other metadata before they are stored; a cleaned
+  photo that is still over the limit is refused with 422 "Each file must be 10 MB or smaller" before anything is
+  stored. PDFs are stored as uploaded. A file cannot be downloaded, nor its thumbnail shown, until it is clean.
+  Downloads are 5-minute links and are audited (`evidence.download`); thumbnail views are not.
+- **Daily purge** (10.3 of the spec): the new family `cases` blanks issues 6 years after the later of the tenancy's
+  end and the last activity (issues without a tenancy once resolved; issues on an active tenancy never), and
+  complaints 6 years after they were closed (open complaints never). A purge deletes the evidence objects and
+  thumbnails, blanks titles, descriptions, update bodies and file names, and keeps the rows (audited as `issue.purge`
+  and `complaint.purge` with counts). Evidence never linked is removed after 24 hours (`evidence.purge`). Output gains
+  `cases_purged`, `complaints_purged` and `staged_evidence_purged`. A storage error skips that record until the next run
+  (logged). Only the jobs task role may delete evidence.
+- **Erasure:** a person with an open complaint cannot be erased until it is closed ("they have an open complaint").
+  Issues and complaints they reported or wrote on stay until retention ends and show "Erased person"; the person page
+  says "Issues and complaints they reported are kept until <date>, then removed".
+- **Downgrade:** rolling back migration `0017` drops every issue, complaint, update and evidence record and the
+  reference counters, and the issue and complaint notifications; evidence objects stay in the documents bucket. Do not
+  roll back after real use without a database snapshot.
+- **Live check:** after the first deploy that includes this release, follow "Trying issues and complaints locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>` with real inboxes and a phone. A file shows "Checking file"
+  until GuardDuty tags it (usually under a minute; reload the page). If it never clears, look in the API log for an
+  error line from the scan-result read: `AccessDenied` means the API role lacks `s3:GetObjectTagging` on `evidence/*`.
+  Otherwise check that the plan lists `evidence/` in the GuardDuty console and run
+  `aws s3api get-object-tagging --bucket "$DOCS" --key evidence/<agency>/issue/<file>` (14.2).
+
 ## Cost control (dev)
 
 Roughly USD 90-130 per month, mostly NAT gateway, ALB and RDS. Out of hours:
