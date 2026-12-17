@@ -16,6 +16,7 @@ from app.cases.counters import format_reference
 from app.complaints.models import Complaint
 from app.core.errors import NotFound
 from app.core.pagination import Page, decode_id_cursor, encode_cursor
+from app.inspections.models import Inspection
 from app.issues.models import Issue
 from app.messages.models import Conversation
 from app.notifications.models import (
@@ -58,9 +59,30 @@ TITLES = {
     "complaint.assigned": "Complaint {reference} has been assigned to you",
     "complaint.internal_note": "New internal note on complaint {reference}",
     "complaint.closed": "Complaint {reference} has been closed",
+    # Spec 8b, 9.2: the reference and the address only; "proposed", never a right of entry.
+    "inspection.requested": "An inspection of {address} has been requested ({reference})",
+    "inspection.proposed": "An inspection visit to {address} has been proposed ({reference})",
+    "inspection.rescheduled": (
+        "The proposed inspection visit to {address} has changed ({reference})"
+    ),
+    "inspection.cancelled": "The inspection of {address} has been cancelled ({reference})",
+    "inspection.reply": "The tenant has replied about inspection {reference} at {address}",
+    "inspection.missed": "Inspection {reference} at {address} did not go ahead",
+    "inspection.report_published": "A new inspection report for {address} is ready ({reference})",
+    "inspection.report_shared": (
+        "An inspection report for {address} has been shared with you ({reference})"
+    ),
+    "inspection.comment": "New comment on inspection {reference} at {address}",
+    "inspection.acknowledged": (
+        "An inspection report for {address} has been acknowledged ({reference})"
+    ),
 }
 # Where each case target opens in the app.
-CASE_LINKS = {"issue": "/issues/{id}", "complaint": "/complaints/{id}"}
+CASE_LINKS = {
+    "issue": "/issues/{id}",
+    "complaint": "/complaints/{id}",
+    "inspection": "/inspections/{id}",
+}
 
 
 def _now() -> datetime:
@@ -89,12 +111,13 @@ async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, 
             .where(Conversation.id.in_(ids["conversation"]))
         )
         found.update({c_id: (address, subject) for c_id, address, subject in conversations})
-    for kind, model in (("issue", Issue), ("complaint", Complaint)):
+    # A purged case shows the "gone" title (spec 8b, 10.3; the 8a review follow-up).
+    for kind, model in (("issue", Issue), ("complaint", Complaint), ("inspection", Inspection)):
         if ids[kind]:
             cases = await ctx.db.execute(
                 select(model.id, property_address_expr(), model.reference_no)
                 .join(Property, Property.id == model.property_id)
-                .where(model.id.in_(ids[kind]))
+                .where(model.id.in_(ids[kind]), model.purged_at.is_(None))
             )
             found.update({c_id: (address, format_reference(kind, n)) for c_id, address, n in cases})
     return found

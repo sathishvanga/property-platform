@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -9,7 +9,7 @@ from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut, FileOut
-from app.inspections import reports, service
+from app.inspections import notify, reports, service
 from app.inspections.schemas import (
     AcknowledgedOut,
     Bucket,
@@ -39,6 +39,7 @@ from app.inspections.schemas import (
     ScheduleIn,
     StartFromPreviousIn,
 )
+from app.notifications.service import PendingEmail, deliver
 
 router = APIRouter(prefix="/api/v1", tags=["inspections"])
 _view = require("inspections.view")
@@ -49,11 +50,24 @@ _arrange = require("inspections.manage", "inspections.request")
 WRITE_LIMIT = [Depends(rate_limit("case-write", "rate_limit_auth_per_minute"))]
 
 
-async def _commit(request: Request, ctx: Ctx, limit: limits.Kind | None) -> None:
-    """Commit, then count the hourly limit (never before the commit)."""
+async def _commit(
+    request: Request,
+    ctx: Ctx,
+    limit: limits.Kind | None,
+    pending: list[PendingEmail] | None = None,
+) -> None:
+    """Commit, count the hourly limit, then send the emails (never before the commit)."""
     await ctx.db.commit()
     if limit is not None:
         await limits.count(request, limit, ctx.user_id)
+    if pending:
+        settings = request.app.state.settings
+        await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
+
+
+async def _row(ctx: Ctx, inspection_id: UUID) -> Any:
+    row, _ = await service.visible_row(ctx, inspection_id)
+    return row
 
 
 @router.get("/properties/{property_id}/inspection-plan", response_model=PlanOut)
@@ -122,9 +136,15 @@ async def create_inspection(
     body: InspectionIn, request: Request, ctx: Ctx = Depends(_arrange)
 ) -> InspectionOut:
     await limits.check(request, "inspection", ctx.user_id)
-    inspection_id, _ = await service.create_inspection(ctx, body)
+    inspection_id, proposed = await service.create_inspection(ctx, body)
+    row = await _row(ctx, inspection_id)
+    pending = []
+    if row.status == "requested":
+        pending = await notify.requested(ctx, row)
+    elif proposed:  # a visit that already took place notifies nobody (spec 7.2)
+        pending = await notify.proposed(ctx, row, notify.PROPOSED)
     out = await service.get_inspection(ctx, inspection_id)
-    await _commit(request, ctx, "inspection")
+    await _commit(request, ctx, "inspection", pending)
     return out
 
 
@@ -147,9 +167,13 @@ async def list_inspection_updates(
 async def schedule_inspection(
     inspection_id: UUID, body: ScheduleIn, request: Request, ctx: Ctx = Depends(_manage)
 ) -> InspectionOut:
-    await service.schedule(ctx, inspection_id, body)
+    kind, proposed = await service.schedule(ctx, inspection_id, body)
+    pending = []
+    if proposed:
+        type_ = notify.PROPOSED if kind == "scheduled" else notify.RESCHEDULED
+        pending = await notify.proposed(ctx, await _row(ctx, inspection_id), type_)
     out = await service.get_inspection(ctx, inspection_id)
-    await _commit(request, ctx, None)
+    await _commit(request, ctx, None, pending)
     return out
 
 
@@ -158,8 +182,9 @@ async def cancel_inspection(
     inspection_id: UUID, body: ReasonIn, request: Request, ctx: Ctx = Depends(_manage)
 ) -> InspectionOut:
     await service.cancel(ctx, inspection_id, body)
+    pending = await notify.cancelled(ctx, await _row(ctx, inspection_id), declined=False)
     out = await service.get_inspection(ctx, inspection_id)
-    await _commit(request, ctx, None)
+    await _commit(request, ctx, None, pending)
     return out
 
 
@@ -168,8 +193,9 @@ async def decline_inspection(
     inspection_id: UUID, body: ReasonIn, request: Request, ctx: Ctx = Depends(_manage)
 ) -> InspectionOut:
     await service.decline(ctx, inspection_id, body)
+    pending = await notify.cancelled(ctx, await _row(ctx, inspection_id), declined=True)
     out = await service.get_inspection(ctx, inspection_id)
-    await _commit(request, ctx, None)
+    await _commit(request, ctx, None, pending)
     return out
 
 
@@ -178,8 +204,9 @@ async def inspection_missed(
     inspection_id: UUID, body: ReasonIn, request: Request, ctx: Ctx = Depends(_manage)
 ) -> InspectionOut:
     await service.missed(ctx, inspection_id, body)
+    pending = await notify.missed(ctx, await _row(ctx, inspection_id))
     out = await service.get_inspection(ctx, inspection_id)
-    await _commit(request, ctx, None)
+    await _commit(request, ctx, None, pending)
     return out
 
 
@@ -197,8 +224,9 @@ async def respond_to_inspection(
 ) -> InspectionUpdateOut:
     await limits.check(request, "inspection-update", ctx.user_id)
     update_id = await service.respond(ctx, inspection_id, body)
+    pending = await notify.reply(ctx, await _row(ctx, inspection_id))
     out = await service.update_out(ctx, inspection_id, update_id)
-    await _commit(request, ctx, "inspection-update")
+    await _commit(request, ctx, "inspection-update", pending)
     return out
 
 
@@ -276,9 +304,10 @@ async def attach_inspection_files(
 async def publish_report(
     inspection_id: UUID, body: PublishIn, request: Request, ctx: Ctx = Depends(_manage)
 ) -> ReportOut:
-    version = await reports.publish(ctx, request, inspection_id, body)
+    version, shared = await reports.publish(ctx, request, inspection_id, body)
+    pending = await notify.published(ctx, await _row(ctx, inspection_id), shared=shared)
     out = await reports.get_report(ctx, inspection_id, version)
-    await _commit(request, ctx, None)
+    await _commit(request, ctx, None, pending)
     return out
 
 
@@ -303,8 +332,9 @@ async def share_report(
     inspection_id: UUID, version: int, request: Request, ctx: Ctx = Depends(_manage)
 ) -> ReportOut:
     await reports.share(ctx, inspection_id, version)
+    pending = await notify.report_shared(ctx, await _row(ctx, inspection_id))
     out = await reports.get_report(ctx, inspection_id, version)
-    await _commit(request, ctx, None)
+    await _commit(request, ctx, None, pending)
     return out
 
 
@@ -321,7 +351,10 @@ async def acknowledge_report(
     ctx: Ctx = Depends(require("inspections.respond")),
 ) -> AcknowledgedOut:
     at, new = await reports.acknowledge(ctx, inspection_id, version)
-    await _commit(request, ctx, None)
+    pending = []
+    if new:
+        pending = await notify.acknowledged(ctx, await _row(ctx, inspection_id), version)
+    await _commit(request, ctx, None, pending)
     if not new:
         response.status_code = 200  # a repeat keeps the first time (spec 7.4)
     return AcknowledgedOut(acknowledged_at=at)
@@ -337,9 +370,10 @@ async def comment_on_inspection(
     inspection_id: UUID, body: CommentIn, request: Request, ctx: Ctx = Depends(_view)
 ) -> InspectionUpdateOut:
     await limits.check(request, "inspection-update", ctx.user_id)
-    update_id = await reports.comment(ctx, inspection_id, body)
+    update_id, level, visibility = await reports.comment(ctx, inspection_id, body)
+    pending = await notify.comment(ctx, await _row(ctx, inspection_id), level, visibility)
     out = await service.update_out(ctx, inspection_id, update_id)
-    await _commit(request, ctx, "inspection-update")
+    await _commit(request, ctx, "inspection-update", pending)
     return out
 
 

@@ -348,11 +348,13 @@ async def attach(
 # ---- Publishing (spec 7.4) ----
 
 
-async def publish(ctx: Ctx, request: Request, inspection_id: UUID, body: PublishIn) -> int:
+async def publish(
+    ctx: Ctx, request: Request, inspection_id: UUID, body: PublishIn
+) -> tuple[int, bool]:
     """One transaction: lock the inspection and the draft, check the revision, validate for
     publication, check the files, insert the next version, create follow-ups, complete the
     inspection on the first version, recompute the plan, write the timeline and the audit.
-    Returns the version number. The caller notifies and commits."""
+    Returns the version number and whether it was shared. The caller notifies and commits."""
     row, level = await visible_row(ctx, inspection_id)
     _manage_only(level)
     status = await _editable(ctx, row)
@@ -451,7 +453,7 @@ async def publish(ctx: Ctx, request: Request, inspection_id: UUID, body: Publish
         observations_new=sum(1 for o in observations if o not in known),
         follow_ups_created=created,
     )
-    return version
+    return version, share
 
 
 # ---- Reading versions ----
@@ -676,7 +678,7 @@ async def acknowledge(ctx: Ctx, inspection_id: UUID, version: int) -> tuple[date
     return first, False
 
 
-async def comment(ctx: Ctx, inspection_id: UUID, body: CommentIn) -> UUID:
+async def comment(ctx: Ctx, inspection_id: UUID, body: CommentIn) -> tuple[UUID, Level, str]:
     """D14: the managing side chooses the audience; landlords' comments are for the managing
     side and landlords; tenants comment when comments are on, on a shared version, while the
     tenancy is active, and everyone who can see the inspection reads them."""
@@ -722,7 +724,7 @@ async def comment(ctx: Ctx, inspection_id: UUID, body: CommentIn) -> UUID:
         visibility=visibility,
         report_version=body.report_version,
     )
-    return update_id
+    return update_id, level, visibility
 
 
 # ---- Follow-ups (spec 7.5) ----
