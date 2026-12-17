@@ -89,6 +89,12 @@ class Settings(BaseSettings):
     evidence_max_edge: int = Field(4096, ge=400, le=8192)
     issue_retention_years: int = Field(6, ge=1, le=50)
     complaint_retention_years: int = Field(6, ge=1, le=50)
+    # Inspections (spec 8b, section 5.12): how long inspections are kept after the tenancy ends
+    # (or after the last activity without a tenancy), and the photo and file limits per
+    # inspection and per attach call. Rate limits reuse the two case settings above.
+    inspection_retention_years: int = Field(6, ge=1, le=50)
+    inspection_max_files: int = Field(200, ge=1, le=1000)
+    inspection_files_per_batch: int = Field(10, ge=1, le=50)
 
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)

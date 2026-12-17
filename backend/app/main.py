@@ -33,6 +33,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
 from app.core.scanning import build_scanner
 from app.evidence.router import router as evidence_router
+from app.inspections.resolver import InspectionResolver
 from app.issues.resolver import IssueResolver
 from app.issues.router import router as issues_router
 from app.listings.public_router import router as public_listings_router
@@ -154,6 +155,8 @@ def create_app(
     app.include_router(complaints_router)
     register_resolver("issue", IssueResolver())
     register_resolver("complaint", ComplaintResolver())
+    # Inspections (spec 8b): their evidence files use the same router.
+    register_resolver("inspection", InspectionResolver())
     app.include_router(evidence_router)
     app.include_router(people_router)
     # The notification centre and preferences: own rows only, no resolver.

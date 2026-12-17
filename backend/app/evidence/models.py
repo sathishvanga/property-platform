@@ -7,8 +7,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.access.models import Base
 
-# Record types evidence can belong to (spec D18); 8b widens to `inspection`.
-SUBJECT_TYPES = ("issue", "complaint")
+# Record types evidence can belong to (spec 8a D18, 8b D15).
+SUBJECT_TYPES = ("issue", "complaint", "inspection")
 STORED_TYPES = ("application/pdf", "image/jpeg", "image/png")
 SCAN_STATUSES = ("pending", "clean", "infected", "failed")
 MAX_PER_ENTRY = 5
@@ -36,6 +36,9 @@ class EvidenceFile(Base):
             ["agency_id", "complaint_update_id"],
             ["complaint_updates.agency_id", "complaint_updates.id"],
         ),
+        ForeignKeyConstraint(
+            ["agency_id", "inspection_id"], ["inspections.agency_id", "inspections.id"]
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
@@ -46,6 +49,7 @@ class EvidenceFile(Base):
     complaint_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     issue_update_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     complaint_update_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    inspection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     uploaded_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     object_key: Mapped[str] = mapped_column(Text, unique=True)
     thumb_key: Mapped[str | None] = mapped_column(Text, unique=True)
@@ -57,4 +61,6 @@ class EvidenceFile(Base):
     sha256: Mapped[str] = mapped_column(Text)
     scan_status: Mapped[str] = mapped_column(Text, server_default="pending")
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The device capture time of an inspection photo, read before cleaning (spec 8b, D15).
+    captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

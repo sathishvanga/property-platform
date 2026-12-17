@@ -6,8 +6,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.access.models import Base
 
-# Reference kinds and their prefixes (spec D9); 8b adds inspections with the check constraint.
-REFERENCE_PREFIXES = {"issue": "ISS", "complaint": "CMP"}
+# Reference kinds and their prefixes (spec 8a D9, 8b D21), with the check constraint.
+REFERENCE_PREFIXES = {"issue": "ISS", "complaint": "CMP", "inspection": "INS"}
 
 
 class RecordCounter(Base):

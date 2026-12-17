@@ -10,6 +10,7 @@ from app.applications import models as applications_models
 from app.cases import models as cases_models
 from app.complaints import models as complaints_models
 from app.evidence import models as evidence_models
+from app.inspections import models as inspections_models
 from app.issues import models as issues_models
 from app.listings import models as listings_models
 from app.marketplace import models as marketplace_models
@@ -27,6 +28,7 @@ __all__ = [
     "cases_models",
     "complaints_models",
     "evidence_models",
+    "inspections_models",
     "issues_models",
     "listings_models",
     "marketplace_models",

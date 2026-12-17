@@ -1186,10 +1186,12 @@ async def create_evidence(
     complaint_id: UUID | None = None,
     issue_update_id: UUID | None = None,
     complaint_update_id: UUID | None = None,
+    inspection_id: UUID | None = None,
     scan_status: str = "clean",
     content_type: str = "image/jpeg",
     display_filename: str = "leak.jpg",
     created_at: datetime | None = None,
+    captured_at: datetime | None = None,
 ) -> UUID:
     """An evidence file row (no object is stored). Images get a thumbnail key."""
     file_id = uuid.uuid4()
@@ -1200,10 +1202,11 @@ async def create_evidence(
             text(
                 "INSERT INTO evidence_files (id, agency_id, subject_type, property_id, "
                 "tenancy_id, issue_id, complaint_id, issue_update_id, complaint_update_id, "
-                "uploaded_by, object_key, thumb_key, display_filename, content_type, size_bytes, "
-                "width, height, sha256, scan_status, created_at) VALUES (:id, :a, :st, :p, :t, "
-                ":i, :c, :iu, :cu, :by, :key, :thumb, :name, :ct, 26, :w, :h, :sha, :scan, "
-                "coalesce(CAST(:at AS timestamptz), now()))"
+                "inspection_id, uploaded_by, object_key, thumb_key, display_filename, "
+                "content_type, size_bytes, width, height, sha256, scan_status, created_at, "
+                "captured_at) VALUES (:id, :a, :st, :p, :t, :i, :c, :iu, :cu, :ins, :by, :key, "
+                ":thumb, :name, :ct, 26, :w, :h, :sha, :scan, "
+                "coalesce(CAST(:at AS timestamptz), now()), :cap)"
             ),
             {
                 "id": file_id,
@@ -1215,6 +1218,7 @@ async def create_evidence(
                 "c": complaint_id,
                 "iu": issue_update_id,
                 "cu": complaint_update_id,
+                "ins": inspection_id,
                 "by": uploaded_by,
                 "key": key,
                 "thumb": f"{key}.thumb" if content_type.startswith("image/") else None,
@@ -1225,6 +1229,297 @@ async def create_evidence(
                 "sha": "a" * 64,
                 "scan": scan_status,
                 "at": created_at,
+                "cap": captured_at,
             },
         )
     return file_id
+
+
+# ---- Inspections (sub-project 8b) ----
+
+
+def room(
+    name: str = "Kitchen",
+    *,
+    condition: str | None = "good",
+    observations: list[dict[str, Any]] | None = None,
+    photo_ids: list[UUID] | None = None,
+    room_id: UUID | None = None,
+) -> dict[str, Any]:
+    """One room of report content (spec 5.5), JSON-ready."""
+    return {
+        "id": str(room_id or uuid.uuid4()),
+        "name": name,
+        "condition": condition,
+        "notes": "",
+        "inventory_changes": "",
+        "photo_ids": [str(p) for p in photo_ids or []],
+        "observations": observations or [],
+    }
+
+
+def observation(
+    text_: str = "Dripping tap",
+    *,
+    severity: str = "minor",
+    follow_up: bool = False,
+    observation_id: UUID | None = None,
+    photo_ids: list[UUID] | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": str(observation_id or uuid.uuid4()),
+        "text": text_,
+        "severity": severity,
+        "follow_up": follow_up,
+        "photo_ids": [str(p) for p in photo_ids or []],
+    }
+
+
+async def create_inspection(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    created_by: UUID,
+    *,
+    tenancy_id: UUID | None = None,
+    purpose: str = "routine",
+    purpose_label: str = "",
+    status: str = "scheduled",
+    planned_on: date | None = None,
+    time_from: str | None = None,
+    time_to: str | None = None,
+    notice_message: str = "",
+    requested_by: UUID | None = None,
+    request_note: str = "",
+    preferred_on: date | None = None,
+    tenant_comments_enabled: bool = False,
+    closed_reason: str = "",
+    last_activity_at: datetime | None = None,
+    with_update: bool = True,
+) -> UUID:
+    """An inspection at `status` with its first timeline entry (`requested` or `scheduled`).
+    A scheduled one is planned for today unless `planned_on` is given; a completed one has
+    `completed_at` (its report versions are made with `create_inspection_report`)."""
+    planned = planned_on or (None if status == "requested" else date.today())
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        number = await _next_reference(conn, agency_id, "inspection")
+        inspection_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO inspections (agency_id, reference_no, property_id, tenancy_id, "
+                    "purpose, purpose_label, status, requested_by, preferred_on, request_note, "
+                    "planned_on, time_from, time_to, notice_message, scheduled_by, "
+                    "tenant_comments_enabled, completed_at, closed_reason, last_activity_at, "
+                    "created_by) VALUES (:a, :n, :p, :t, :pu, :pl, :s, :rb, :pref, :rn, :po, "
+                    "CAST(:tf AS time), CAST(:tt AS time), :msg, "
+                    "CASE WHEN :s <> 'requested' THEN CAST(:by AS uuid) END, :tce, "
+                    "CASE WHEN :s = 'completed' THEN now() END, :cr, "
+                    "coalesce(CAST(:at AS timestamptz), now()), :by) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "n": number,
+                    "p": property_id,
+                    "t": tenancy_id,
+                    "pu": purpose,
+                    "pl": purpose_label,
+                    "s": status,
+                    "rb": requested_by,
+                    "pref": preferred_on,
+                    "rn": request_note,
+                    "po": planned,
+                    "tf": time_from,
+                    "tt": time_to,
+                    "msg": notice_message,
+                    "tce": tenant_comments_enabled,
+                    "cr": closed_reason,
+                    "at": last_activity_at,
+                    "by": created_by,
+                },
+            )
+        ).scalar_one()
+        if with_update:
+            first = "requested" if requested_by is not None else "scheduled"
+            await conn.execute(
+                text(
+                    "INSERT INTO inspection_updates (agency_id, inspection_id, author_user_id, "
+                    "kind, visibility, planned_on, time_from, time_to) VALUES (:a, :i, :by, :k, "
+                    ":v, :po, CAST(:tf AS time), CAST(:tt AS time))"
+                ),
+                {
+                    "a": agency_id,
+                    "i": inspection_id,
+                    "by": requested_by or created_by,
+                    "k": first,
+                    "v": "landlords" if first == "requested" else "everyone",
+                    "po": planned if first == "scheduled" else None,
+                    "tf": time_from if first == "scheduled" else None,
+                    "tt": time_to if first == "scheduled" else None,
+                },
+            )
+    return inspection_id
+
+
+async def create_inspection_update(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    inspection_id: UUID,
+    author: UUID,
+    *,
+    kind: str = "comment",
+    visibility: str = "everyone",
+    body: str = "Please use the side gate.",
+    response: str | None = None,
+    report_version: int | None = None,
+    created_at: datetime | None = None,
+) -> UUID:
+    """A timeline entry of a kind that needs no visit snapshot (a comment by default)."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        update_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO inspection_updates (agency_id, inspection_id, author_user_id, "
+                    "kind, visibility, response, report_version, body, created_at) VALUES (:a, "
+                    ":i, :by, :k, :v, :r, :rv, :b, coalesce(CAST(:at AS timestamptz), now())) "
+                    "RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "i": inspection_id,
+                    "by": author,
+                    "k": kind,
+                    "v": visibility,
+                    "r": response,
+                    "rv": report_version,
+                    "b": body,
+                    "at": created_at,
+                },
+            )
+        ).scalar_one()
+    return update_id
+
+
+async def create_inspection_report(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    inspection_id: UUID,
+    published_by: UUID,
+    *,
+    version_no: int = 1,
+    rooms: list[dict[str, Any]] | None = None,
+    file_ids: list[UUID] | None = None,
+    shared: bool = False,
+    change_note: str | None = None,
+    conducted_on: date | None = None,
+    attendees: str = "Sam Staff",
+    summary: str = "In good order.",
+    observations_new: int | None = None,
+    published_at: datetime | None = None,
+) -> UUID:
+    """A published report version (the inspection is not changed: make it `completed`)."""
+    content = {"rooms": rooms if rooms is not None else [room()], "meters": []}
+    total = sum(len(r["observations"]) for r in content["rooms"])
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        report_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO inspection_reports (agency_id, inspection_id, version_no, "
+                    "conducted_on, attendees, tenant_present, summary, content, file_ids, "
+                    "observations_total, observations_new, change_note, published_by, "
+                    "published_at, shared_with_tenants_at, shared_by) VALUES (:a, :i, :v, :c, "
+                    ":att, 'yes', :sum, CAST(:content AS jsonb), CAST(:files AS uuid[]), :tot, "
+                    ":new, :note, :by, coalesce(CAST(:at AS timestamptz), now()), "
+                    "CASE WHEN :sh THEN now() END, CASE WHEN :sh THEN CAST(:by AS uuid) END) "
+                    "RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "i": inspection_id,
+                    "v": version_no,
+                    "c": conducted_on or date.today(),
+                    "att": attendees,
+                    "sum": summary,
+                    "content": json.dumps(content),
+                    "files": [str(f) for f in file_ids or []],
+                    "tot": total,
+                    "new": total if observations_new is None else observations_new,
+                    "note": change_note
+                    if change_note is not None
+                    else ("" if version_no == 1 else "Corrected the kitchen."),
+                    "by": published_by,
+                    "at": published_at,
+                    "sh": shared,
+                },
+            )
+        ).scalar_one()
+    return report_id
+
+
+async def create_follow_up(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    inspection_id: UUID,
+    report_id: UUID,
+    observation_id: UUID,
+    *,
+    done_by: UUID | None = None,
+    created_at: datetime | None = None,
+    done_at: datetime | None = None,
+) -> UUID:
+    """A follow-up, open, or done by `done_by`."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        follow_up_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO inspection_follow_ups (agency_id, inspection_id, report_id, "
+                    "observation_id, status, done_by, done_at, created_at) VALUES (:a, :i, :r, "
+                    ":o, CASE WHEN CAST(:by AS uuid) IS NULL THEN 'open' ELSE 'done' END, :by, "
+                    "CASE WHEN CAST(:by AS uuid) IS NOT NULL "
+                    "THEN coalesce(CAST(:dat AS timestamptz), now()) END, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "i": inspection_id,
+                    "r": report_id,
+                    "o": observation_id,
+                    "by": done_by,
+                    "dat": done_at,
+                    "at": created_at,
+                },
+            )
+        ).scalar_one()
+    return follow_up_id
+
+
+async def create_inspection_plan(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    updated_by: UUID,
+    *,
+    interval_months: int | None = 3,
+    starts_on: date | None = None,
+    next_due_on: date | None = None,
+) -> None:
+    start = starts_on or (date.today() if interval_months else None)
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text(
+                "INSERT INTO inspection_plans (agency_id, property_id, interval_months, "
+                "starts_on, next_due_on, updated_by) VALUES (:a, :p, :m, :s, :n, :by)"
+            ),
+            {
+                "a": agency_id,
+                "p": property_id,
+                "m": interval_months,
+                "s": start,
+                "n": next_due_on if next_due_on is not None else start,
+                "by": updated_by,
+            },
+        )

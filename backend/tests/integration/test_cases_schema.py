@@ -315,7 +315,7 @@ async def test_composite_foreign_keys_refuse_other_agency_records(
         ),
         (
             "INSERT INTO record_counters (agency_id, kind, last_value) "
-            "VALUES (:a, 'inspection', 1)",
+            "VALUES (:a, 'viewing', 1)",
             "record_counters_kind_check",
         ),
     ],
