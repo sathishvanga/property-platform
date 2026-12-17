@@ -114,7 +114,16 @@ export function ComplaintComposer({ complaint, onPosted }: { complaint: Complain
           </>
         }
       >
-        The tenant will see this response.
+        <p>The tenant will see this response.</p>
+        {errors.body || errors.file_ids ? (
+          <p role="alert" className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+            {errors.body ?? errors.file_ids}
+          </p>
+        ) : (
+          <div className="mt-2">
+            <FormError error={post.error} fallback="Could not post the update" />
+          </div>
+        )}
       </Dialog>
     </form>
   );

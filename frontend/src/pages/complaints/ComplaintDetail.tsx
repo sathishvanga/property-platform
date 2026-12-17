@@ -3,6 +3,7 @@ import { useRef, useState, type RefObject } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
+import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
 import { Button, Card, DateField, Dialog, FormError, KeyValue, LoadError, PageHeader, SelectField, Spinner, TextArea } from "@/ui";
@@ -233,6 +234,8 @@ function FinalResponse({ updates }: { updates: ComplaintUpdate[] }) {
 }
 
 function FullView({ c }: { c: Complaint }) {
+  const { can } = useAuth();
+  const managing = can("complaints.manage");
   const selfManaged = useSelfManaged();
   const categories = complaintCategories(selfManaged);
   const refresh = useRefreshComplaints();
@@ -248,9 +251,10 @@ function FullView({ c }: { c: Complaint }) {
     getNextPageParam: (last) => last.next_cursor ?? null,
   });
   // The server never sends internal entries to the complainant; this keeps them out of view even if one arrived.
-  const items = (updates.data?.pages ?? []).flatMap((p) => p.items).filter((u) => c.can_manage || u.visibility !== "internal");
+  const items = (updates.data?.pages ?? []).flatMap((p) => p.items).filter((u) => managing || u.visibility !== "internal");
   const after = () => refresh(c.id);
-  const complainantView = !c.can_manage;
+  // The audience follows the permission; can_manage is false once closed, so it only gates actions and the composer.
+  const complainantView = !managing;
   const statusRef = useRef<HTMLDivElement>(null);
   return (
     <div className="space-y-4">
@@ -269,7 +273,7 @@ function FullView({ c }: { c: Complaint }) {
             <dt className="sr-only">Address</dt>
             <dd className="font-semibold text-navy">{c.address}</dd>
           </div>
-          {c.can_manage && (
+          {managing && (
             <div>
               <dt className="sr-only">Complainant</dt>
               <dd>{`Complainant: ${c.complainant.name}`}</dd>

@@ -18,12 +18,16 @@ export function ComplaintNew() {
   return <ComplaintNewBody manage={can("complaints.manage")} />;
 }
 
-function useActiveTenancies() {
+/** Tenants raise complaints on an active tenancy; the managing side may record on an active or ended one. */
+function useTenancies(manage: boolean) {
   return useQuery({
-    queryKey: ["tenancies", { status: "active", complaints: true }],
+    queryKey: ["tenancies", { complaints: true, manage }],
     queryFn: async () => {
-      const page = unwrap(await api.GET("/api/v1/tenancies", { params: { query: { status: "active", limit: 100 } } }));
-      return [...page.items].sort((a, b) => a.start_date.localeCompare(b.start_date));
+      const get = async (status: "active" | "ended") =>
+        unwrap(await api.GET("/api/v1/tenancies", { params: { query: { status, limit: 100 } } })).items.map((t) => ({ ...t, ended: status === "ended" }));
+      const [active, ended] = await Promise.all([get("active"), manage ? get("ended") : Promise.resolve([])]);
+      const seen = new Set<string>();
+      return [...active, ...ended].filter((t) => !seen.has(t.id) && !!seen.add(t.id)).sort((a, b) => a.start_date.localeCompare(b.start_date));
     },
   });
 }
@@ -57,7 +61,7 @@ function ComplaintNewBody({ manage }: { manage: boolean }) {
   const [created, setCreated] = useState<Complaint | null>(null);
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstError(form, attempt);
-  const tenancies = useActiveTenancies();
+  const tenancies = useTenancies(manage);
   const chosen = tenancyId || (manage ? "" : tenancies.data?.[0]?.id ?? "");
   const tenants = useTenants(chosen, manage);
 
@@ -118,7 +122,7 @@ function ComplaintNewBody({ manage }: { manage: boolean }) {
     setProblems(found);
     return Object.values(found).every((v) => !v);
   };
-  const tenancyOptions = (tenancies.data ?? []).map((t) => ({ value: t.id, label: t.property_address }));
+  const tenancyOptions = (tenancies.data ?? []).map((t) => ({ value: t.id, label: t.ended ? `${t.property_address} (ended)` : t.property_address }));
   return (
     <div className="space-y-4">
       <PageHeader title="Make a complaint" back="/complaints" />

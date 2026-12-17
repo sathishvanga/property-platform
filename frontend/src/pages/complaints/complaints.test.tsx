@@ -362,3 +362,51 @@ test("a background change to closed does not steal focus", async () => {
   await vi.waitFor(() => expect(screen.queryByLabelText(/Add to your complaint/)).toBeNull());
   expect(screen.getByText("Closed").closest("[role=status]")).not.toHaveFocus();
 });
+
+test("the managing side sees internal entries, the complainant and no actions on a closed complaint", async () => {
+  signIn("agency_staff");
+  complaintServer(complaintFixture({ status: "closed", outcome: "upheld", can_manage: false, can_comment: false, handler_name: "Sam Patel" }), [
+    complaintUpdateFixture({ id: "cu-1", kind: "internal_note", visibility: "internal", author: { name: "Sam Patel", role_label: "Agent", is_me: false }, body: "Check the fee schedule." }),
+    complaintUpdateFixture({ id: "cu-2", kind: "handler_change", visibility: "internal", author: { name: "Sam Patel", role_label: "Agent", is_me: false }, handler_name: "Sam Patel", body: "" }),
+    complaintUpdateFixture({ id: "cu-3", kind: "closed", outcome: "upheld", body: "Refunded." }),
+  ]);
+  renderWithProviders(<AppRoutes />, { route: "/complaints/c-fees" });
+  expect(await screen.findByText("Complainant: Sarah Williams")).toBeInTheDocument();
+  expect(await screen.findByText("Check the fee schedule.")).toBeInTheDocument();
+  expect(screen.getByRole("listitem", { name: "Sam Patel assigned this to Sam Patel" })).toBeInTheDocument();
+  expect(screen.queryByText("Being handled by your agent")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Close complaint" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
+  expect(screen.queryByLabelText("Type")).toBeNull();
+  expect(screen.queryByRole("region", { name: "Outcome" })).toBeNull();
+});
+
+test("the managing side can record a complaint on an ended tenancy", async () => {
+  signIn("agency_staff");
+  const asked: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/tenancies", ({ request }) => {
+      const status = new URL(request.url).searchParams.get("status");
+      asked.push(status);
+      return HttpResponse.json({ items: status === "ended" ? [{ ...TENANCY_LIST[0], id: "t-old", property_address: "9 Old Road, London E1 1AA", status: "ended" as const }] : TENANCY_LIST.slice(0, 1), next_cursor: null });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/complaints/new" });
+  expect(await screen.findByRole("option", { name: "9 Old Road, London E1 1AA (ended)" })).toBeInTheDocument();
+  expect(screen.getByRole("option", { name: TENANCY_LIST[0].property_address })).toBeInTheDocument();
+  expect(asked.sort()).toEqual(["active", "ended"]);
+});
+
+test("a failed confirmed response shows its error inside the dialog and keeps the text", async () => {
+  signIn("agency_staff");
+  complaintServer(complaintFixture());
+  server.use(http.post("*/api/v1/complaints/:id/updates", () => HttpResponse.json({ type: "validation-error", title: "Check the form", status: 422, errors: [{ loc: ["body", "body"], msg: "Enter up to 5,000 characters" }] }, { status: 422 })));
+  renderWithProviders(<AppRoutes />, { route: "/complaints/c-fees" });
+  await userEvent.selectOptions(await screen.findByLabelText("Type"), "response");
+  await userEvent.type(screen.getByLabelText(/^Response to the tenant/), "We are refunding the fee.");
+  await userEvent.click(screen.getByRole("button", { name: "Send response" }));
+  const confirm = await screen.findByRole("dialog", { name: "Send this response?" });
+  await userEvent.click(within(confirm).getByRole("button", { name: "Send response" }));
+  await vi.waitFor(() => expect(within(confirm).getByRole("alert")).toHaveTextContent("Enter up to 5,000 characters"));
+  expect(screen.getByLabelText(/^Response to the tenant/)).toHaveValue("We are refunding the fee.");
+});
