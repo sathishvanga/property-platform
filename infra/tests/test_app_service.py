@@ -513,6 +513,10 @@ def test_api_and_migrate_get_the_report_salt_secret(cfg: EnvConfig) -> None:
         assert "PP_REPORT_IP_SALT" in {s["Name"] for s in container["Secrets"]}
 
 
+# The documents bucket prefixes GuardDuty scans (pp_infra/data.py SCANNED_PREFIXES), as ARN suffixes.
+SCANNED = ["/agreements/*", "/evidence/*", "/messages/*"]
+
+
 def test_api_role_reads_and_writes_documents_but_never_deletes_them(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     statements = {s.get("Sid"): s for s in _role_statements(t, "ApiTaskTaskRole")}
@@ -520,12 +524,13 @@ def test_api_role_reads_and_writes_documents_but_never_deletes_them(cfg: EnvConf
     assert docs["Action"] == ["s3:GetObject", "s3:PutObject"]
     assert sorted(r["Fn::Join"][1][1] for r in docs["Resource"]) == [
         "/agreements/*",
+        "/evidence/*",
         "/incoming/*",
         "/messages/*",
     ]
     tags = statements["DocumentScanResult"]
     assert tags["Action"] == "s3:GetObjectTagging"
-    assert sorted(r["Fn::Join"][1][1] for r in tags["Resource"]) == ["/agreements/*", "/messages/*"]
+    assert sorted(r["Fn::Join"][1][1] for r in tags["Resource"]) == SCANNED
     for s in statements.values():
         if "Documents" in json.dumps(s["Resource"]):
             assert "s3:DeleteObject" not in json.dumps(s["Action"])
@@ -536,13 +541,13 @@ def test_api_role_reads_and_writes_documents_but_never_deletes_them(cfg: EnvConf
     assert "Fn::ImportValue" in json.dumps(env["PP_DOCUMENTS_BUCKET"])
 
 
-def test_only_the_jobs_role_deletes_agreement_documents_and_message_attachments(cfg: EnvConfig) -> None:
+def test_only_the_jobs_role_deletes_documents_attachments_and_evidence(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     (delete,) = [
         s for s in _role_statements(t, "JobsTaskTaskRole") if s.get("Sid") == "PurgeAgreementDocuments"
     ]
     assert delete["Action"] == "s3:DeleteObject"
-    assert sorted(r["Fn::Join"][1][1] for r in delete["Resource"]) == ["/agreements/*", "/messages/*"]
+    assert sorted(r["Fn::Join"][1][1] for r in delete["Resource"]) == SCANNED
     (jobs,) = t.find_resources("AWS::ECS::TaskDefinition", {"Properties": {"Family": "pp-dev-jobs"}}).values()
     (container,) = jobs["Properties"]["ContainerDefinitions"]
     assert container["Name"] == "jobs" and container["Command"] == PURGE_COMMAND

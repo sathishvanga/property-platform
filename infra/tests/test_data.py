@@ -222,13 +222,16 @@ def test_documents_bucket_is_private_encrypted_retained_and_not_public(cfg: EnvC
     t.has_output("DocumentsBucketName", {})
 
 
-def test_guardduty_scans_and_tags_the_agreements_and_messages_prefixes(cfg: EnvConfig) -> None:
+def test_guardduty_scans_and_tags_the_agreements_messages_and_evidence_prefixes(cfg: EnvConfig) -> None:
     t = build(cfg)
     logical_id, _ = _bucket(t, "Documents")
     (plan,) = t.find_resources("AWS::GuardDuty::MalwareProtectionPlan").values()
     props = plan["Properties"]
     assert props["ProtectedResource"] == {
-        "S3Bucket": {"BucketName": {"Ref": logical_id}, "ObjectPrefixes": ["agreements/", "messages/"]}
+        "S3Bucket": {
+            "BucketName": {"Ref": logical_id},
+            "ObjectPrefixes": ["agreements/", "messages/", "evidence/"],
+        }
     }
     assert props["Actions"] == {"Tagging": {"Status": "ENABLED"}}
     assert props["Role"]["Fn::GetAtt"][0].startswith("MalwareScanRole")
@@ -258,4 +261,5 @@ def test_guardduty_scans_and_tags_the_agreements_and_messages_prefixes(cfg: EnvC
         actions = [s["Action"]] if isinstance(s["Action"], str) else s["Action"]
         assert "s3:DeleteObject" not in actions
         if s["Sid"] in ("AllowPostScanTag", "AllowMalwareScan"):
-            assert sorted(r["Fn::Join"][1][1] for r in s["Resource"]) == ["/agreements/*", "/messages/*"]
+            resources = sorted(r["Fn::Join"][1][1] for r in s["Resource"])
+            assert resources == ["/agreements/*", "/evidence/*", "/messages/*"]

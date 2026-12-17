@@ -21,7 +21,10 @@ DOCUMENT_PREFIX = "agreements/"
 # Message attachments (backend app/messages/attachments.py, messages spec D6) share the bucket and
 # the incoming/ prefix; confirmed files live under messages/, which GuardDuty scans as well.
 MESSAGE_PREFIX = "messages/"
-SCANNED_PREFIXES = (DOCUMENT_PREFIX, MESSAGE_PREFIX)
+# Issue and complaint evidence (backend app/evidence/files.py, spec 8a section 7) shares the bucket
+# and the incoming/ prefix too; cleaned files and their thumbnails live under evidence/, also scanned.
+EVIDENCE_PREFIX = "evidence/"
+SCANNED_PREFIXES = (DOCUMENT_PREFIX, MESSAGE_PREFIX, EVIDENCE_PREFIX)
 
 
 class DataStack(cdk.Stack):
@@ -201,7 +204,7 @@ class DataStack(cdk.Stack):
                 ),
             ],
         )
-        # GuardDuty Malware Protection for S3 scans each new object under agreements/ and messages/
+        # GuardDuty Malware Protection for S3 scans each new object under agreements/, messages/ and evidence/
         # and writes its result to the GuardDutyMalwareScanStatus object tag, which the app reads. The
         # role follows the GuardDuty user guide's policy for a bucket with SSE-S3 (re-check it before
         # the first deploy: see the runbook).
