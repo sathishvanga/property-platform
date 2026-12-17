@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cases.retention import purge_cases
 from app.core.config import Settings
-from app.people.erasure import case_kept_until
+from app.people.erasure import case_kept_until, case_pending_notice
 from app.people.repository import KeptCase
 from tests.auth_helpers import bearer_for_role
 from tests.factories import (
@@ -324,3 +324,21 @@ async def test_the_staged_purge_skips_a_file_that_link_has_locked(
     assert row[0][0] is True
     await purge_cases(app_engine, store, issue_years=6, complaint_years=6, now=NOW)
     assert key not in store.objects
+
+
+def test_the_notice_for_an_unfinished_case_names_what_it_waits_for(settings: Settings) -> None:
+    def notice(**kw: Any) -> str:
+        values: dict[str, Any] = {
+            "kind": "issue",
+            "tenancy_status": "active",
+            "ended_on": None,
+            "status": "submitted",
+            "last_activity_at": datetime(2026, 5, 4, 10, tzinfo=UTC),
+            "closed_at": None,
+        }
+        return case_pending_notice(KeptCase(**(values | kw)), settings)
+
+    start = "Issues and complaints they reported are kept until 6 years after "
+    assert notice() == start + "the tenancy ends, then removed"
+    assert notice(tenancy_status=None) == start + "the issue is resolved, then removed"
+    assert notice(kind="complaint") == start + "the complaint is closed, then removed"

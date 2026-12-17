@@ -225,15 +225,26 @@ def case_kept_until(kept: repo.KeptCase, settings: Settings) -> date | None:
     return years_after(max(kept.ended_on, kept.last_activity_at.date()), years)
 
 
+def case_pending_notice(kept: repo.KeptCase, settings: Settings) -> str:
+    """The notice for a case with no end date yet, naming what it waits for."""
+    if kept.kind == "complaint":
+        years, event = settings.complaint_retention_years, "the complaint is closed"
+    elif kept.tenancy_status is None:
+        years, event = settings.issue_retention_years, "the issue is resolved"
+    else:
+        years, event = settings.issue_retention_years, "the tenancy ends"
+    return (
+        f"Issues and complaints they reported are kept until {years} years after {event}, "
+        "then removed"
+    )
+
+
 async def _case_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
     dates = []
     for kept in await repo.kept_cases(db, user_id):
         until = case_kept_until(kept, settings)
         if until is None:
-            return (
-                "Issues and complaints they reported are kept until "
-                f"{settings.issue_retention_years} years after the tenancy ends, then removed"
-            )
+            return case_pending_notice(kept, settings)
         dates.append(until)
     if not dates:
         return None
