@@ -138,3 +138,13 @@ def test_implausible_or_unreadable_capture_times_are_ignored(taken: str) -> None
 def test_a_photo_without_exif_has_no_capture_time() -> None:
     result = clean_evidence_image(image_bytes(80, 60), "image/jpeg", uploaded_at=UPLOADED)
     assert result.captured_at is None
+
+
+@pytest.mark.parametrize("offset", ["      ", "\t", "   :  ", "garbage", "+01:00"])
+def test_a_blank_unknown_or_valid_offset_always_gives_an_aware_capture_time(offset: str) -> None:
+    result = clean_evidence_image(
+        jpeg_with_capture_time("2026:12:01 09:30:00", offset), "image/jpeg", uploaded_at=UPLOADED
+    )
+    expected = datetime(2026, 12, 1, 8 if offset == "+01:00" else 9, 30, tzinfo=UTC)
+    assert result.captured_at == expected
+    assert result.captured_at.utcoffset() is not None  # type: ignore[union-attr]

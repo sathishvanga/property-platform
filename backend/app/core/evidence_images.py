@@ -54,11 +54,15 @@ def capture_time(data: bytes, *, uploaded_at: datetime) -> datetime | None:
             exif = im.getexif().get_ifd(ExifTags.IFD.Exif)
         raw = exif.get(ExifTags.Base.DateTimeOriginal)
         local = datetime.strptime(str(raw).strip("\x00 "), "%Y:%m:%d %H:%M:%S")
-        offset = exif.get(ExifTags.Base.OffsetTimeOriginal)
+        offset = str(exif.get(ExifTags.Base.OffsetTimeOriginal) or "").strip("\x00 \t")
+        moment = local.replace(tzinfo=UK)  # no usable offset (absent, blank or "unknown")
         if offset:
-            moment = datetime.fromisoformat(f"{local.isoformat()}{str(offset).strip()}")
-        else:
-            moment = local.replace(tzinfo=UK)
+            try:
+                with_offset = datetime.fromisoformat(f"{local.isoformat()}{offset}")
+            except ValueError:
+                with_offset = None
+            if with_offset is not None and with_offset.tzinfo is not None:
+                moment = with_offset
     except (OSError, ValueError, TypeError, SyntaxError):
         return None
     if moment < EARLIEST_CAPTURE or moment > uploaded_at + timedelta(days=1):
