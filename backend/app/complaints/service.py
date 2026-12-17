@@ -12,7 +12,7 @@ from datetime import date
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.access.resources import require_resource
 from app.access.service import audit
@@ -21,14 +21,25 @@ from app.cases.counters import format_reference, next_reference
 from app.cases.people import is_active_holder, load_people, managing_label
 from app.cases.schemas import PersonOut
 from app.complaints import repository as repo
-from app.complaints.models import COMPLAINT_CATEGORIES, OPEN_STATUSES, Complaint
+from app.complaints.models import (
+    COMPLAINT_CATEGORIES,
+    INTERNAL_KINDS,
+    OPEN_STATUSES,
+    OUTCOMES,
+    Complaint,
+)
 from app.complaints.resolver import ComplaintResolver, Visibility
 from app.complaints.schemas import (
     ComplainantOut,
+    ComplaintCloseIn,
+    ComplaintFileIn,
     ComplaintIn,
     ComplaintListItem,
     ComplaintOut,
+    ComplaintPatchIn,
+    ComplaintStatusIn,
     ComplaintSummaryOut,
+    ComplaintUpdateIn,
     ComplaintUpdateOut,
     NewComplaintFileIn,
 )
@@ -52,6 +63,27 @@ NOT_ACTIVE = "This tenancy is not active, so you cannot add to it"
 CHOOSE_CATEGORY = "Choose a category"
 CHOOSE_TENANT = "Choose a tenant of this tenancy"
 FUTURE_RECEIVED = "The date received cannot be in the future"
+CLOSED = "This complaint is closed"
+CANNOT_ADD = "You cannot add to this complaint"
+NOTE_REQUIRED = "Add a note to explain this change"
+BODY_TOO_LONG = "Enter up to 5,000 characters"
+NOT_TEAM = "Choose someone from your team"
+DEADLINE_BEFORE = "The response deadline must be on or after the date received"
+CHOOSE_OUTCOME = "Choose an outcome"
+STATUS_LABELS = {
+    "submitted": "submitted",
+    "acknowledged": "acknowledged",
+    "under_investigation": "under investigation",
+    "escalated": "escalated",
+    "closed": "closed",
+}
+# Spec 7.2: nothing goes backwards and `escalated` is set once; closing has its own route.
+NEXT_STATUSES = {
+    "submitted": ("acknowledged", "under_investigation", "escalated"),
+    "acknowledged": ("under_investigation", "escalated"),
+    "under_investigation": ("escalated",),
+    "escalated": (),
+}
 RESOLVER = ComplaintResolver()
 
 
@@ -403,3 +435,217 @@ async def list_updates(
     items = await update_outs(ctx, row, updates, files)
     next_cursor = encode_cursor(updates[-1].created_at, str(updates[-1].id)) if more else None
     return Page[ComplaintUpdateOut](items=items, next_cursor=next_cursor)
+
+
+def _check_body(body: str, *, required: bool, field: str) -> str:
+    clean = body.strip()
+    if len(clean) > 5000:
+        raise invalid(field, BODY_TOO_LONG, None)
+    if required and not clean:
+        raise invalid(field, NOTE_REQUIRED, None)
+    return clean
+
+
+async def _lock(ctx: Ctx, row: repo.ComplaintRow) -> tuple[str, str]:
+    """Lock in the order property, tenancy, complaint and return the complaint's status and
+    its tenancy's status, read inside the transaction. A closed complaint is refused."""
+    await issues_repo.lock_property(ctx.db, row.property_id)
+    tenancy_status = await issues_repo.lock_tenancy(ctx.db, row.tenancy_id)
+    status = await repo.lock_complaint(ctx.db, row.id)
+    if status == "closed":
+        raise Conflict(CLOSED)
+    return status, tenancy_status
+
+
+async def _managing_row(ctx: Ctx, complaint_id: UUID, action: str) -> repo.ComplaintRow:
+    row = await full_row(ctx, complaint_id, action)
+    if not ctx.has("complaints.manage"):
+        await refuse(ctx, action, KIND, complaint_id, CANNOT_ADD)
+    return row
+
+
+async def _may_add(ctx: Ctx, row: repo.ComplaintRow, kind: str, action: str) -> None:
+    """Spec 6.2: the complainant comments; the managing side responds and adds notes."""
+    allowed = (
+        row.complainant_user_id == ctx.user_id
+        if kind == "comment"
+        else ctx.has("complaints.manage")
+    )
+    if not allowed:
+        await refuse(ctx, action, KIND, row.id, CANNOT_ADD)
+    if row.status == "closed":
+        raise Conflict(CLOSED)
+
+
+async def presign_for(
+    ctx: Ctx, request: Request, store: DocumentStore, complaint_id: UUID, body: ComplaintFileIn
+) -> EvidencePresignOut:
+    """A file for a later entry: the complainant's comment, or the managing side's response,
+    note or final response."""
+    row = await full_row(ctx, complaint_id, "complaint.update")
+    kind = "response" if ctx.has("complaints.manage") else "comment"
+    await _may_add(ctx, row, kind, "complaint.update")
+    staging = Staging(
+        subject_type=KIND, property_id=row.property_id, tenancy_id=row.tenancy_id, record_id=row.id
+    )
+    return await evidence.presign(
+        ctx,
+        request,
+        store,
+        staging,
+        EvidencePresignIn(filename=body.filename, size_bytes=body.size_bytes),
+    )
+
+
+async def _write(
+    ctx: Ctx,
+    row: repo.ComplaintRow,
+    *,
+    kind: str,
+    complaint_values: dict[str, object],
+    file_ids: list[UUID] | None = None,
+    **update_values: object,
+) -> repo.UpdateRow:
+    visibility = "internal" if kind in INTERNAL_KINDS else "shared"
+    update_id = await repo.insert_update(
+        ctx.db,
+        {
+            "agency_id": ctx.agency_id,
+            "complaint_id": row.id,
+            "author_user_id": ctx.user_id,
+            "kind": kind,
+            "visibility": visibility,
+            **update_values,
+        },
+    )
+    if file_ids:
+        await evidence.link(
+            ctx,
+            file_ids,
+            subject_type=KIND,
+            property_id=row.property_id,
+            record_id=row.id,
+            update_id=update_id,
+        )
+    # Internal-only entries must not move last_activity_at (spec D14).
+    await repo.set_complaint(ctx.db, row.id, complaint_values, bump=visibility == "shared")
+    created = await repo.get_update(ctx.db, row.id, update_id)
+    if created is None:  # pragma: no cover - inserted above in this transaction
+        raise NotFound("complaint not found")
+    return created
+
+
+async def add_update(
+    ctx: Ctx, complaint_id: UUID, body: ComplaintUpdateIn
+) -> tuple[repo.ComplaintRow, repo.UpdateRow]:
+    """A response, an internal note or the complainant's comment. The caller notifies,
+    commits and counts the rate limit."""
+    row = await full_row(ctx, complaint_id, "complaint.update")
+    await _may_add(ctx, row, body.kind, "complaint.update")
+    _, tenancy_status = await _lock(ctx, row)
+    if body.kind == "comment" and tenancy_status not in ("active", "ended"):
+        raise Conflict(NOT_ACTIVE)  # pragma: no cover - a tenancy never returns to draft
+    text = _check_body(body.body, required=True, field="body")
+    created = await _write(
+        ctx, row, kind=body.kind, complaint_values={}, file_ids=body.file_ids, body=text
+    )
+    await _audit(
+        ctx,
+        "complaint.update",
+        row.id,
+        update_id=str(created.id),
+        kind=body.kind,
+        visibility=created.visibility,
+        file_count=len(body.file_ids),
+    )
+    return row, created
+
+
+async def change_status(
+    ctx: Ctx, complaint_id: UUID, body: ComplaintStatusIn
+) -> tuple[repo.ComplaintRow, repo.UpdateRow]:
+    row = await _managing_row(ctx, complaint_id, "complaint.status")
+    status, _ = await _lock(ctx, row)
+    if body.status not in NEXT_STATUSES[status]:
+        raise Conflict(f"You cannot move this complaint to {STATUS_LABELS[body.status]}")
+    note = _check_body(body.note, required=body.status == "escalated", field="note")
+    values: dict[str, object] = {"status": body.status}
+    if body.status == "escalated":
+        values["escalated_at"] = func.now()
+    created = await _write(
+        ctx,
+        row,
+        kind="status_change",
+        complaint_values=values,
+        from_status=status,
+        to_status=body.status,
+        body=note,
+    )
+    await _audit(ctx, "complaint.status", row.id, from_status=status, to_status=body.status)
+    return row, created
+
+
+async def patch_complaint(ctx: Ctx, complaint_id: UUID, body: ComplaintPatchIn) -> None:
+    """Handler (an internal entry) and response deadline (a shared entry); an unchanged value
+    writes nothing."""
+    row = await _managing_row(ctx, complaint_id, "complaint.assign")
+    fields = body.model_fields_set
+    await _lock(ctx, row)
+    if "response_due_on" in fields and body.response_due_on != row.response_due_on:
+        due = body.response_due_on
+        if due is not None and due < row.received_on:
+            raise invalid("response_due_on", DEADLINE_BEFORE, str(due))
+        await _write(
+            ctx,
+            row,
+            kind="deadline_change",
+            complaint_values={"response_due_on": due},
+            response_due_on=due,
+        )
+        await _audit(ctx, "complaint.deadline", row.id, response_due_on=str(due) if due else None)
+    if "handler_user_id" in fields and body.handler_user_id != row.handler_user_id:
+        handler = body.handler_user_id
+        if handler is not None and not await is_active_holder(
+            ctx.db, ctx.agency_id, handler, "complaints.manage"
+        ):
+            raise invalid("handler_user_id", NOT_TEAM, str(handler))
+        await _write(
+            ctx,
+            row,
+            kind="handler_change",
+            complaint_values={"handler_user_id": handler},
+            handler_user_id=handler,
+        )
+        await _audit(
+            ctx, "complaint.assign", row.id, handler_user_id=str(handler) if handler else None
+        )
+
+
+async def close(
+    ctx: Ctx, complaint_id: UUID, body: ComplaintCloseIn
+) -> tuple[repo.ComplaintRow, repo.UpdateRow]:
+    """The outcome and the final response to the complainant; a closed complaint is final."""
+    row = await _managing_row(ctx, complaint_id, "complaint.close")
+    status, _ = await _lock(ctx, row)
+    if body.outcome not in OUTCOMES:
+        raise invalid("outcome", CHOOSE_OUTCOME, body.outcome)
+    text = _check_body(body.final_response, required=True, field="final_response")
+    created = await _write(
+        ctx,
+        row,
+        kind="closed",
+        complaint_values={"status": "closed", "outcome": body.outcome, "closed_at": func.now()},
+        file_ids=body.file_ids,
+        from_status=status,
+        to_status="closed",
+        outcome=body.outcome,
+        body=text,
+    )
+    await _audit(ctx, "complaint.close", row.id, outcome=body.outcome)
+    return row, created
+
+
+async def update_out(
+    ctx: Ctx, row: repo.ComplaintRow, update_row: repo.UpdateRow
+) -> ComplaintUpdateOut:
+    return (await update_outs(ctx, row, [update_row]))[0]

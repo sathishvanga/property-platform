@@ -7,11 +7,16 @@ from app.cases import limits
 from app.complaints import service
 from app.complaints.schemas import (
     ComplaintCategory,
+    ComplaintCloseIn,
+    ComplaintFileIn,
     ComplaintIn,
     ComplaintListItem,
     ComplaintOut,
+    ComplaintPatchIn,
     ComplaintStatus,
+    ComplaintStatusIn,
     ComplaintSummaryOut,
+    ComplaintUpdateIn,
     ComplaintUpdateOut,
     NewComplaintFileIn,
 )
@@ -105,4 +110,75 @@ async def list_complaint_updates(
     )
     if files is not None:
         await ctx.db.commit()
+    return out
+
+
+@router.post("/complaints/{complaint_id}/files/presign", response_model=EvidencePresignOut)
+async def presign_complaint_file(
+    complaint_id: UUID,
+    body: ComplaintFileIn,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(require("complaints.view")),
+) -> EvidencePresignOut:
+    return await service.presign_for(ctx, request, store, complaint_id, body)
+
+
+@router.post(
+    "/complaints/{complaint_id}/updates",
+    response_model=ComplaintUpdateOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def add_complaint_update(
+    complaint_id: UUID,
+    body: ComplaintUpdateIn,
+    request: Request,
+    ctx: Ctx = Depends(require("complaints.view")),
+) -> ComplaintUpdateOut:
+    await limits.check(request, "case-update", ctx.user_id)
+    row, created = await service.add_update(ctx, complaint_id, body)
+    out = await service.update_out(ctx, row, created)
+    await ctx.db.commit()
+    await limits.count(request, "case-update", ctx.user_id)
+    return out
+
+
+@router.post(
+    "/complaints/{complaint_id}/status", response_model=ComplaintUpdateOut, status_code=201
+)
+async def change_complaint_status(
+    complaint_id: UUID,
+    body: ComplaintStatusIn,
+    ctx: Ctx = Depends(require("complaints.manage")),
+) -> ComplaintUpdateOut:
+    row, created = await service.change_status(ctx, complaint_id, body)
+    out = await service.update_out(ctx, row, created)
+    await ctx.db.commit()
+    return out
+
+
+@router.patch("/complaints/{complaint_id}", response_model=ComplaintOut)
+async def patch_complaint(
+    complaint_id: UUID,
+    body: ComplaintPatchIn,
+    ctx: Ctx = Depends(require("complaints.manage")),
+) -> ComplaintOut:
+    await service.patch_complaint(ctx, complaint_id, body)
+    row, _ = await service.visible(ctx, complaint_id)
+    out = await service.build_out(ctx, row)
+    await ctx.db.commit()
+    return out
+
+
+@router.post("/complaints/{complaint_id}/close", response_model=ComplaintOut)
+async def close_complaint(
+    complaint_id: UUID,
+    body: ComplaintCloseIn,
+    ctx: Ctx = Depends(require("complaints.manage")),
+) -> ComplaintOut:
+    await service.close(ctx, complaint_id, body)
+    row, _ = await service.visible(ctx, complaint_id)
+    out = await service.build_out(ctx, row)
+    await ctx.db.commit()
     return out

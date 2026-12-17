@@ -136,3 +136,34 @@ class ComplaintUpdateOut(BaseModel):
     blanked: bool
     files: list[FileOut]
     created_at: datetime
+
+
+class ComplaintUpdateIn(BaseModel):
+    """`response` or `internal_note` from the managing side, `comment` from the complainant."""
+
+    kind: Literal["response", "internal_note", "comment"]
+    body: str = Field(max_length=20000)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+class ComplaintStatusIn(BaseModel):
+    status: Literal["acknowledged", "under_investigation", "escalated"]
+    note: str = Field(default="", max_length=20000)  # required for `escalated`
+
+
+class ComplaintPatchIn(BaseModel):
+    """Either or both; null clears. A field left out is not changed."""
+
+    handler_user_id: UUID | None = None
+    response_due_on: date | None = None
+
+
+class ComplaintCloseIn(BaseModel):
+    outcome: str | None = Field(default=None, max_length=60)
+    final_response: str = Field(max_length=20000)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+class ComplaintFileIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(ge=1)
