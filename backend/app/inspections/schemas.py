@@ -1,10 +1,12 @@
 from datetime import date, datetime, time
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.cases.schemas import CasePersonOut
+from app.evidence.schemas import FileOut
+from app.inspections.content import ContentIn
 
 InspectionStatus = Literal["requested", "scheduled", "completed", "cancelled", "missed"]
 InspectionPurpose = Literal["routine", "check_in", "check_out", "other"]
@@ -176,3 +178,121 @@ class LastMessageOut(BaseModel):
     """The message to the tenants used last in the workspace (prefills the form, spec D7)."""
 
     notice_message: str
+
+
+class DraftIn(BaseModel):
+    """`revision` is 0 for the first save, then the revision last read (spec 5.4)."""
+
+    revision: int = Field(ge=0)
+    conducted_on: date | None = None
+    attendees: str = Field(default="", max_length=20000)
+    tenant_present: Literal["yes", "no", "not_recorded"] = "not_recorded"
+    summary: str = Field(default="", max_length=50000)
+    content: ContentIn = Field(default_factory=ContentIn)
+
+
+class StartFromPreviousIn(BaseModel):
+    revision: int = Field(ge=0)
+    include: Literal["rooms", "rooms_and_notes"]
+
+
+class DraftOut(BaseModel):
+    """The draft (or, before the first save, the starter rooms with `revision` 0). `files` are
+    every photo and file linked to the inspection, for the editor's gallery."""
+
+    revision: int
+    conducted_on: date | None
+    attendees: str
+    tenant_present: Literal["yes", "no", "not_recorded"]
+    summary: str
+    content: dict[str, Any]
+    files: list[FileOut]
+    next_version: int
+    can_start_from_previous: bool
+    updated_at: datetime | None
+    updated_by_name: str | None
+
+
+class InspectionFilesIn(BaseModel):
+    file_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
+class PublishIn(BaseModel):
+    revision: int = Field(ge=0)
+    change_note: str = Field(default="", max_length=20000)
+    share_with_tenants: bool = False
+
+
+class AcknowledgementOut(BaseModel):
+    name: str
+    role_label: str
+    is_me: bool
+    acknowledged_at: datetime
+
+
+class AcknowledgedOut(BaseModel):
+    acknowledged_at: datetime
+
+
+class ReportListItem(BaseModel):
+    version: int
+    conducted_on: date
+    published_at: datetime
+    published_by: str  # the name, or the role label for tenants (D24)
+    shared_with_tenants_at: datetime | None
+    change_note: str
+    observations_total: int
+    my_acknowledgement: datetime | None
+    purged: bool
+
+
+class ReportOut(ReportListItem):
+    """A published version. Photos are listed once in `files` and referred to by id in
+    `content`."""
+
+    attendees: str
+    tenant_present: Literal["yes", "no", "not_recorded"]
+    summary: str
+    content: dict[str, Any]
+    files: list[FileOut]
+    observations_new: int
+    acknowledgements: list[AcknowledgementOut]
+    total_versions: int  # the versions the caller can see
+    latest: bool
+    can_acknowledge: bool
+    can_share: bool
+
+
+class CommentIn(BaseModel):
+    body: str = Field(max_length=20000)
+    report_version: int | None = None
+    audience: Literal["landlords", "everyone"] = "landlords"  # the managing side only
+
+
+class FollowUpIssueOut(BaseModel):
+    id: UUID
+    reference: str
+    status: str
+
+
+class FollowUpOut(BaseModel):
+    id: UUID
+    inspection_id: UUID
+    inspection_reference: str
+    property_id: UUID
+    address: str
+    room_name: str
+    observation_text: str
+    severity: str | None
+    raised_in_version: int
+    in_latest_version: bool
+    status: Literal["open", "done"]
+    done_note: str
+    done_by_name: str | None
+    done_at: datetime | None
+    issue: FollowUpIssueOut | None  # an issue created from it (8b-2)
+    created_at: datetime
+
+
+class FollowUpDoneIn(BaseModel):
+    note: str = Field(default="", max_length=20000)

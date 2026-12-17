@@ -1,15 +1,25 @@
+from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.auth.deps import Ctx, require
 from app.cases import limits
+from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
-from app.inspections import service
+from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut, FileOut
+from app.inspections import reports, service
 from app.inspections.schemas import (
+    AcknowledgedOut,
     Bucket,
+    CommentIn,
+    DraftIn,
+    DraftOut,
     DuePropertyOut,
+    FollowUpDoneIn,
+    FollowUpOut,
+    InspectionFilesIn,
     InspectionIn,
     InspectionListItem,
     InspectionOut,
@@ -21,9 +31,13 @@ from app.inspections.schemas import (
     LastMessageOut,
     PlanIn,
     PlanOut,
+    PublishIn,
     ReasonIn,
+    ReportListItem,
+    ReportOut,
     ResponseIn,
     ScheduleIn,
+    StartFromPreviousIn,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["inspections"])
@@ -194,5 +208,166 @@ async def patch_inspection(
 ) -> InspectionOut:
     await service.patch(ctx, inspection_id, body)
     out = await service.get_inspection(ctx, inspection_id)
+    await _commit(request, ctx, None)
+    return out
+
+
+def _files(request: Request) -> reports.Files | None:
+    """Pending scan results are read again when the document store is configured."""
+    if request.app.state.settings.documents_bucket:
+        return request.app.state.documents, request.app.state.scanner
+    return None
+
+
+@router.get("/inspections/{inspection_id}/draft", response_model=DraftOut)
+async def get_draft(inspection_id: UUID, request: Request, ctx: Ctx = Depends(_manage)) -> DraftOut:
+    files = _files(request)
+    out = await reports.get_draft(ctx, inspection_id, files)
+    if files is not None:
+        await ctx.db.commit()  # scan results read meanwhile
+    return out
+
+
+@router.put("/inspections/{inspection_id}/draft", response_model=DraftOut)
+async def save_draft(
+    inspection_id: UUID, body: DraftIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> DraftOut:
+    out = await reports.save_draft(ctx, request, inspection_id, body)
+    await _commit(request, ctx, None)
+    return out
+
+
+@router.post("/inspections/{inspection_id}/draft/start-from-previous", response_model=DraftOut)
+async def start_from_previous(
+    inspection_id: UUID,
+    body: StartFromPreviousIn,
+    request: Request,
+    ctx: Ctx = Depends(_manage),
+) -> DraftOut:
+    out = await reports.start_from_previous(ctx, inspection_id, body)
+    await _commit(request, ctx, None)
+    return out
+
+
+@router.post("/inspections/{inspection_id}/files/presign", response_model=EvidencePresignOut)
+async def presign_inspection_file(
+    inspection_id: UUID,
+    body: EvidencePresignIn,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(_manage),
+) -> EvidencePresignOut:
+    return await reports.presign(ctx, request, store, inspection_id, body)
+
+
+@router.post("/inspections/{inspection_id}/files", response_model=list[FileOut])
+async def attach_inspection_files(
+    inspection_id: UUID,
+    body: InspectionFilesIn,
+    request: Request,
+    ctx: Ctx = Depends(_manage),
+) -> list[FileOut]:
+    out = await reports.attach(ctx, request, inspection_id, body.file_ids)
+    await _commit(request, ctx, None)
+    return out
+
+
+@router.post("/inspections/{inspection_id}/reports", response_model=ReportOut, status_code=201)
+async def publish_report(
+    inspection_id: UUID, body: PublishIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> ReportOut:
+    version = await reports.publish(ctx, request, inspection_id, body)
+    out = await reports.get_report(ctx, inspection_id, version)
+    await _commit(request, ctx, None)
+    return out
+
+
+@router.get("/inspections/{inspection_id}/reports", response_model=list[ReportListItem])
+async def list_reports(inspection_id: UUID, ctx: Ctx = Depends(_view)) -> list[ReportListItem]:
+    return await reports.list_reports(ctx, inspection_id)
+
+
+@router.get("/inspections/{inspection_id}/reports/{version}", response_model=ReportOut)
+async def get_report(
+    inspection_id: UUID, version: int, request: Request, ctx: Ctx = Depends(_view)
+) -> ReportOut:
+    files = _files(request)
+    out = await reports.get_report(ctx, inspection_id, version, files)
+    if files is not None:
+        await ctx.db.commit()
+    return out
+
+
+@router.post("/inspections/{inspection_id}/reports/{version}/share", response_model=ReportOut)
+async def share_report(
+    inspection_id: UUID, version: int, request: Request, ctx: Ctx = Depends(_manage)
+) -> ReportOut:
+    await reports.share(ctx, inspection_id, version)
+    out = await reports.get_report(ctx, inspection_id, version)
+    await _commit(request, ctx, None)
+    return out
+
+
+@router.post(
+    "/inspections/{inspection_id}/reports/{version}/acknowledge",
+    response_model=AcknowledgedOut,
+    status_code=201,
+)
+async def acknowledge_report(
+    inspection_id: UUID,
+    version: int,
+    request: Request,
+    response: Response,
+    ctx: Ctx = Depends(require("inspections.respond")),
+) -> AcknowledgedOut:
+    at, new = await reports.acknowledge(ctx, inspection_id, version)
+    await _commit(request, ctx, None)
+    if not new:
+        response.status_code = 200  # a repeat keeps the first time (spec 7.4)
+    return AcknowledgedOut(acknowledged_at=at)
+
+
+@router.post(
+    "/inspections/{inspection_id}/comments",
+    response_model=InspectionUpdateOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def comment_on_inspection(
+    inspection_id: UUID, body: CommentIn, request: Request, ctx: Ctx = Depends(_view)
+) -> InspectionUpdateOut:
+    await limits.check(request, "inspection-update", ctx.user_id)
+    update_id = await reports.comment(ctx, inspection_id, body)
+    out = await service.update_out(ctx, inspection_id, update_id)
+    await _commit(request, ctx, "inspection-update")
+    return out
+
+
+@router.get("/inspections/{inspection_id}/follow-ups", response_model=list[FollowUpOut])
+async def inspection_follow_ups(
+    inspection_id: UUID, ctx: Ctx = Depends(_view)
+) -> list[FollowUpOut]:
+    return await reports.inspection_follow_ups(ctx, inspection_id)
+
+
+@router.get("/inspection-follow-ups", response_model=Page[FollowUpOut])
+async def list_follow_ups(
+    status: Literal["open", "done"] | None = None,
+    property_id: UUID | None = None,
+    limit: int = DEFAULT_LIMIT,
+    cursor: str | None = None,
+    ctx: Ctx = Depends(_view),
+) -> Page[FollowUpOut]:
+    return await reports.list_follow_ups(
+        ctx, status=status, property_id=property_id, limit=clamp_limit(limit), cursor=cursor
+    )
+
+
+@router.post("/inspection-follow-ups/{follow_up_id}/done", response_model=FollowUpOut)
+async def follow_up_done(
+    follow_up_id: UUID, body: FollowUpDoneIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> FollowUpOut:
+    await reports.mark_done(ctx, follow_up_id, body.note)
+    out = await reports.follow_up_out(ctx, follow_up_id)
     await _commit(request, ctx, None)
     return out

@@ -20,7 +20,9 @@ from tests.factories import (
     create_complaint,
     create_conversation,
     create_evidence,
+    create_follow_up,
     create_inspection,
+    create_inspection_report,
     create_issue,
     create_landlord_link,
     create_listing,
@@ -34,6 +36,8 @@ from tests.factories import (
     create_user,
     create_viewing,
     make_operator,
+    observation,
+    room,
     set_agreement_state,
     sync_listing,
     workspace_owner,
@@ -353,7 +357,8 @@ async def _lettings_world(
     applicant's viewing request for the listing, the draft's agreement under review (its
     unsigned file and the tenant's received signed copy), the tenant's tenancy conversation
     with one message and its attachment, the tenant's issue with a clean photo, the
-    tenant's complaint, and a routine inspection proposed for today on the draft tenancy.
+    tenant's complaint, and a routine inspection proposed for today on the draft tenancy with
+    a shared report version whose flagged observation has a follow-up.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -396,6 +401,16 @@ async def _lettings_world(
     complaint = await create_complaint(engine, agency, prop, tenancy, tenant)
     created_by = owner if owner is not None else landlord
     inspection = await create_inspection(engine, agency, prop, created_by, tenancy_id=tenancy)
+    flagged = uuid4()
+    report = await create_inspection_report(
+        engine,
+        agency,
+        inspection,
+        created_by,
+        shared=True,
+        rooms=[room(observations=[observation(follow_up=True, observation_id=flagged)])],
+    )
+    follow_up = await create_follow_up(engine, agency, inspection, report, flagged)
     return {
         "agency": agency,
         "property": prop,
@@ -418,6 +433,8 @@ async def _lettings_world(
         "evidence": evidence,
         "complaint": complaint,
         "inspection": inspection,
+        "follow_up": follow_up,
+        "version": 1,  # type: ignore[dict-item]  # the report version in paths
     }
 
 
@@ -696,6 +713,44 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"tenant_comments_enabled": True},
         "inspections.manage",
     ),
+    ("GET", "/api/v1/inspections/{inspection}/draft", None, "inspections.manage"),
+    ("PUT", "/api/v1/inspections/{inspection}/draft", {"revision": 0}, "inspections.manage"),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/draft/start-from-previous",
+        {"revision": 0, "include": "rooms"},
+        "inspections.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/files/presign",
+        {"filename": "a.jpg", "size_bytes": 10},
+        "inspections.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/files",
+        {"file_ids": ["{evidence}"]},
+        "inspections.manage",
+    ),
+    ("POST", "/api/v1/inspections/{inspection}/reports", {"revision": 0}, "inspections.manage"),
+    ("GET", "/api/v1/inspections/{inspection}/reports", None, "inspections.view"),
+    ("GET", "/api/v1/inspections/{inspection}/reports/{version}", None, "inspections.view"),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/reports/{version}/share",
+        None,
+        "inspections.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/reports/{version}/acknowledge",
+        None,
+        "inspections.respond",
+    ),
+    ("POST", "/api/v1/inspections/{inspection}/comments", {"body": "Hi"}, "inspections.view"),
+    ("GET", "/api/v1/inspections/{inspection}/follow-ups", None, "inspections.view"),
+    ("POST", "/api/v1/inspection-follow-ups/{follow_up}/done", {}, "inspections.manage"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -767,6 +822,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/issues", "issues.view", "property_id"),
     ("/api/v1/complaints", "complaints.view", "property_id"),
     ("/api/v1/inspections", "inspections.view", "property_id"),
+    ("/api/v1/inspection-follow-ups", "inspections.view", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -1094,6 +1150,15 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "SELECT count(*), max(interval_months) FROM inspection_plans WHERE property_id = :id",
         "property",
     ),
+    (
+        "SELECT (SELECT count(*) FROM inspection_drafts d WHERE d.inspection_id = :id), "
+        "(SELECT count(*) FROM inspection_reports r WHERE r.inspection_id = :id), "
+        "(SELECT count(*) FROM inspection_acknowledgements a JOIN inspection_reports r "
+        "ON r.id = a.report_id WHERE r.inspection_id = :id), "
+        "(SELECT count(*) FROM evidence_files e WHERE e.inspection_id = :id)",
+        "inspection",
+    ),
+    ("SELECT status, done_note, done_at FROM inspection_follow_ups WHERE id = :id", "follow_up"),
 ]
 
 
@@ -1481,6 +1546,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/issues": "issue",
         "/api/v1/complaints": "complaint",
         "/api/v1/inspections": "inspection",
+        "/api/v1/inspection-follow-ups": "follow_up",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
