@@ -281,7 +281,7 @@ async def list_complaints(
             ComplaintListItem(
                 **summary_out(r).model_dump(exclude={"level"}),
                 level=level,
-                last_activity_at=r.last_activity_at,
+                last_activity_at=r.last_activity_at if level == "full" else None,
                 title=r.title if level == "full" else None,
                 handler_name=await _handler_name(ctx, r, people.name(r.handler_user_id)),
             )

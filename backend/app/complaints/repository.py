@@ -118,12 +118,15 @@ async def insert_update(db: AsyncSession, values: dict[str, Any]) -> UUID:
     return update_id
 
 
-async def set_complaint(db: AsyncSession, complaint_id: UUID, values: dict[str, Any]) -> None:
-    await db.execute(
-        update(Complaint)
-        .where(Complaint.id == complaint_id)
-        .values(**values, last_activity_at=func.now(), updated_at=func.now())
-    )
+async def set_complaint(
+    db: AsyncSession, complaint_id: UUID, values: dict[str, Any], *, bump: bool = True
+) -> None:
+    """`bump=False` for internal-only writes (internal notes, handler changes): they must not
+    move `last_activity_at`, which the complainant and landlords can see or infer (spec D14)."""
+    values = values | {"updated_at": func.now()}
+    if bump:
+        values["last_activity_at"] = func.now()
+    await db.execute(update(Complaint).where(Complaint.id == complaint_id).values(**values))
 
 
 def _update_query() -> Select[Any]:

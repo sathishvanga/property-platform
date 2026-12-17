@@ -5,8 +5,10 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.complaints import repository as complaints_repo
 from app.evidence.files import incoming_key
 from app.viewings.rules import london_today
 from tests.factories import (
@@ -299,6 +301,14 @@ async def test_lists_show_each_row_at_the_callers_level(
     assert set(landlord) == {str(mine), str(theirs)}
     assert all(i["level"] == "summary" and i["title"] is None for i in landlord.values())
     assert all(i["handler_name"] is None for i in landlord.values())
+    # D14: a summary row carries the closed field list only, with no activity time.
+    assert all(i["last_activity_at"] is None for i in landlord.values())
+    assert set(landlord[str(mine)]) == {
+        "level", "id", "reference", "category", "status", "property_id", "address",
+        "received_on", "response_due_on", "overdue", "outcome", "closed_at",
+        "last_activity_at", "title", "handler_name",
+    }  # fmt: skip
+    assert all(i["last_activity_at"] for i in staff.values())
     assert list(await rows(w["staff"], "?overdue=true")) == [str(elsewhere)]  # closed is not
     assert list(await rows(w["staff"], "?status=closed")) == [str(theirs)]
     assert list(await rows(w["staff"], "?category=deposit")) == [str(elsewhere)]
@@ -367,3 +377,35 @@ async def test_people_have_an_hourly_limit_on_new_complaints(
     ).status_code == 201
     r = await client.post("/api/v1/complaints", headers=w["tenant_h"], json=body)
     assert r.status_code == 429 and r.headers["Retry-After"] == "3600"
+
+
+async def test_internal_only_writes_do_not_move_last_activity(
+    migrator_engine: AsyncEngine,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+) -> None:
+    """Internal notes and handler changes must not leak activity times (spec D14)."""
+    w = await _world(issuer, idp, migrator_engine)
+    complaint = await create_complaint(
+        migrator_engine, w["agency"], w["property"], w["tenancy"], w["tenant"]
+    )
+
+    async def stamp() -> object:
+        async with migrator_engine.connect() as c:
+            return (
+                await c.execute(
+                    text("SELECT last_activity_at FROM complaints WHERE id = :i"), {"i": complaint}
+                )
+            ).scalar_one()
+
+    before = await stamp()
+    async with AsyncSession(migrator_engine) as db:
+        await complaints_repo.set_complaint(
+            db, complaint, {"handler_user_id": w["staff_user"]}, bump=False
+        )
+        await db.commit()
+    assert await stamp() == before
+    async with AsyncSession(migrator_engine) as db:
+        await complaints_repo.set_complaint(db, complaint, {"status": "acknowledged"})
+        await db.commit()
+    assert await stamp() != before  # type: ignore[operator]

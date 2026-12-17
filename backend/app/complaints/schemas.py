@@ -88,7 +88,7 @@ class ComplaintListItem(BaseModel):
     overdue: bool
     outcome: ComplaintOutcome | None
     closed_at: datetime | None
-    last_activity_at: datetime
+    last_activity_at: datetime | None  # None at the summary level (spec D14)
     title: str | None
     handler_name: str | None
 
