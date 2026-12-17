@@ -381,3 +381,65 @@ async def test_people_have_an_hourly_limit_on_new_reports(
     # Per person: the agent is not affected.
     r = await client.post("/api/v1/issues", headers=w["staff"], json=report_body(w["tenancy"]))
     assert r.status_code == 201
+
+
+@pytest.mark.parametrize("who", ["tenant", "landlord"])
+async def test_a_removed_tenant_or_landlord_loses_the_issue_at_once(
+    who: str,
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 14, Revocation: the issue, its timeline and its files go with the link."""
+    w = await _world(issuer, idp, migrator_engine)
+    issue = await create_issue(
+        migrator_engine, w["agency"], w["property"], w["tenant"], tenancy_id=w["tenancy"]
+    )
+    photo = await create_evidence(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        w["tenant"],
+        tenancy_id=w["tenancy"],
+        issue_id=issue,
+    )
+    urls = [
+        f"/api/v1/issues/{issue}",
+        f"/api/v1/issues/{issue}/updates",
+        f"/api/v1/evidence/{photo}/download",
+    ]
+    headers = w[f"{who}_h"]
+    for url in urls:
+        assert (await client.get(url, headers=headers)).status_code == 200, url
+    if who == "tenant":
+        sql = "DELETE FROM tenancy_tenants WHERE tenancy_id = :x"
+        key = w["tenancy"]
+    else:
+        sql = "DELETE FROM property_landlords WHERE property_id = :x"
+        key = w["property"]
+    await _exec(migrator_engine, w["agency"], sql, x=key)
+    for url in urls:
+        assert (await client.get(url, headers=headers)).status_code == 404, url
+    assert (await client.get(urls[0], headers=w["staff"])).status_code == 200
+
+
+async def test_an_issue_cannot_be_reported_on_a_draft_tenancy(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="draft")
+    r = await client.post(
+        "/api/v1/issues",
+        headers=w["staff"],
+        json={
+            "tenancy_id": str(w["tenancy"]),
+            "category": "plumbing",
+            "title": "Leak",
+            "description": "Dripping tap",
+        },
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "This tenancy is not active, so you cannot add to it"
