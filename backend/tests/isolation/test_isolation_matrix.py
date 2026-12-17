@@ -604,6 +604,15 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ),
     ("GET", "/api/v1/issues/{issue}", None, "issues.view"),
     ("GET", "/api/v1/issues/{issue}/updates", None, "issues.view"),
+    ("POST", "/api/v1/issues/{issue}/updates", {"body": "Hi"}, "issues.view"),
+    ("POST", "/api/v1/issues/{issue}/reopen", {"reason": "Hi"}, "issues.view"),
+    ("PATCH", "/api/v1/issues/{issue}", {"priority": "high"}, "issues.update"),
+    (
+        "POST",
+        "/api/v1/issues/{issue}/files/presign",
+        {"filename": "a.jpg", "size_bytes": 10},
+        "issues.view",
+    ),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -734,6 +743,9 @@ AGENCY_SCOPED_EXEMPT = {
     ("GET", "/api/v1/me/notification-preferences"),
     ("PUT", "/api/v1/me/notification-preferences"),
     ("GET", "/api/v1/me/notification-deliveries"),
+    # Managing-side members of the active workspace (spec 8a, 7.1): no record id. Tested in
+    # test_issue_updates_api.py.
+    ("GET", "/api/v1/handlers"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {

@@ -11,11 +11,15 @@ from app.evidence.schemas import EvidencePresignOut
 from app.issues import service
 from app.issues.schemas import (
     IssueCategory,
+    IssueFileIn,
     IssueIn,
     IssueListItem,
     IssueOut,
+    IssuePatchIn,
     IssuePriority,
+    IssueReopenIn,
     IssueStatus,
+    IssueUpdateIn,
     IssueUpdateOut,
     NewIssueFileIn,
 )
@@ -106,4 +110,65 @@ async def list_issue_updates(
     )
     if files is not None:
         await ctx.db.commit()
+    return out
+
+
+@router.post("/issues/{issue_id}/files/presign", response_model=EvidencePresignOut)
+async def presign_issue_file(
+    issue_id: UUID,
+    body: IssueFileIn,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(require("issues.view")),
+) -> EvidencePresignOut:
+    return await service.presign_for(ctx, request, store, issue_id, body)
+
+
+@router.post(
+    "/issues/{issue_id}/updates",
+    response_model=IssueUpdateOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def add_issue_update(
+    issue_id: UUID,
+    body: IssueUpdateIn,
+    request: Request,
+    ctx: Ctx = Depends(require("issues.view")),
+) -> IssueUpdateOut:
+    await limits.check(request, "case-update", ctx.user_id)
+    row, created = await service.add_update(ctx, issue_id, body)
+    out = await service.update_out(ctx, row, created)
+    await ctx.db.commit()
+    await limits.count(request, "case-update", ctx.user_id)
+    return out
+
+
+@router.post(
+    "/issues/{issue_id}/reopen",
+    response_model=IssueUpdateOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def reopen_issue(
+    issue_id: UUID,
+    body: IssueReopenIn,
+    request: Request,
+    ctx: Ctx = Depends(require("issues.view")),
+) -> IssueUpdateOut:
+    await limits.check(request, "case-update", ctx.user_id)
+    row, created = await service.reopen(ctx, issue_id, body)
+    out = await service.update_out(ctx, row, created)
+    await ctx.db.commit()
+    await limits.count(request, "case-update", ctx.user_id)
+    return out
+
+
+@router.patch("/issues/{issue_id}", response_model=IssueOut)
+async def patch_issue(
+    issue_id: UUID, body: IssuePatchIn, ctx: Ctx = Depends(require("issues.update"))
+) -> IssueOut:
+    await service.patch_issue(ctx, issue_id, body)
+    out = await service.get_issue(ctx, issue_id)
+    await ctx.db.commit()
     return out

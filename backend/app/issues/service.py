@@ -11,6 +11,7 @@ addresses.
 from uuid import UUID
 
 from fastapi import Request
+from sqlalchemy import func
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit
@@ -35,9 +36,13 @@ from app.issues.models import (
     Issue,
 )
 from app.issues.schemas import (
+    IssueFileIn,
     IssueIn,
     IssueListItem,
     IssueOut,
+    IssuePatchIn,
+    IssueReopenIn,
+    IssueUpdateIn,
     IssueUpdateOut,
     NewIssueFileIn,
 )
@@ -51,6 +56,11 @@ ARCHIVED = "This property is archived"
 CHOOSE_CATEGORY = "Choose a category"
 TITLE_MESSAGE = "Enter a short summary of up to 120 characters"
 DESCRIPTION_MESSAGE = "Describe the problem in up to 5,000 characters"
+NOTE_REQUIRED = "Add a note to explain this change"
+BODY_TOO_LONG = "Enter up to 5,000 characters"
+CANNOT_UPDATE = "You cannot update this issue"
+ONLY_RESOLVED = "Only a resolved issue can be reopened"
+NOT_TEAM = "Choose someone from your team"
 STATUS_LABELS = {
     "submitted": "submitted",
     "under_review": "under review",
@@ -382,3 +392,236 @@ async def list_updates(
     items = await update_outs(ctx, row, updates, files)
     next_cursor = encode_cursor(updates[-1].created_at, str(updates[-1].id)) if more else None
     return Page[IssueUpdateOut](items=items, next_cursor=next_cursor)
+
+
+def _status_label(status: str) -> str:
+    return STATUS_LABELS[status]
+
+
+def _check_body(body: str, *, required: bool, field: str = "body") -> str:
+    clean = body.strip()
+    if len(clean) > MAX_TEXT:
+        raise invalid(field, BODY_TOO_LONG, None)
+    if required and not clean:
+        raise invalid(field, NOTE_REQUIRED, None)
+    return clean
+
+
+async def _lock(ctx: Ctx, row: repo.IssueRow) -> tuple[str, str | None]:
+    """Lock in the order property, tenancy, issue (sub-project 2) and return the issue's
+    current status and its tenancy's status, read inside the transaction."""
+    await repo.lock_property(ctx.db, row.property_id)
+    tenancy_status = (
+        await repo.lock_tenancy(ctx.db, row.tenancy_id) if row.tenancy_id is not None else None
+    )
+    return await repo.lock_issue(ctx.db, row.id), tenancy_status
+
+
+async def _may_add(ctx: Ctx, row: repo.IssueRow, action: str) -> bool:
+    """Whether the caller may add to the issue (spec 6.2): updaters at any time, a tenant of
+    the issue's tenancy while it is active. Returns True for an updater. Refuses others with a
+    403 (audited) and a tenant of an ended tenancy with a 409."""
+    if ctx.has("issues.update"):
+        return True
+    if row.tenancy_id is None or not await repo.is_tenant_of(ctx.db, row.tenancy_id, ctx.user_id):
+        await refuse(ctx, action, KIND, row.id, CANNOT_UPDATE)
+    if row.tenancy_status != "active":
+        raise Conflict(NOT_ACTIVE)
+    return False
+
+
+async def presign_for(
+    ctx: Ctx, request: Request, store: DocumentStore, issue_id: UUID, body: IssueFileIn
+) -> EvidencePresignOut:
+    """A file for a later update on this issue (spec 7.1): whoever may comment on it."""
+    row = await visible_row(ctx, issue_id)
+    await _may_add(ctx, row, "issue.update")
+    staging = Staging(
+        subject_type=KIND, property_id=row.property_id, tenancy_id=row.tenancy_id, record_id=row.id
+    )
+    return await evidence.presign(
+        ctx,
+        request,
+        store,
+        staging,
+        EvidencePresignIn(filename=body.filename, size_bytes=body.size_bytes),
+    )
+
+
+async def _write(
+    ctx: Ctx,
+    row: repo.IssueRow,
+    *,
+    kind: str,
+    updater: bool,
+    issue_values: dict[str, object],
+    file_ids: list[UUID] | None = None,
+    **update_values: object,
+) -> repo.UpdateRow:
+    """Insert one update, link its files, and move the issue's activity time (and its first
+    response time on an updater's first update)."""
+    update_id = await repo.insert_update(
+        ctx.db,
+        {
+            "agency_id": ctx.agency_id,
+            "issue_id": row.id,
+            "author_user_id": ctx.user_id,
+            "kind": kind,
+            **update_values,
+        },
+    )
+    if file_ids:
+        await evidence.link(
+            ctx,
+            file_ids,
+            subject_type=KIND,
+            property_id=row.property_id,
+            record_id=row.id,
+            update_id=update_id,
+        )
+    values = dict(issue_values)
+    if updater and row.first_response_at is None and row.reported_by != ctx.user_id:
+        values["first_response_at"] = func.now()
+    await repo.set_issue(ctx.db, row.id, values)
+    created = await repo.get_update(ctx.db, row.id, update_id)
+    if created is None:  # pragma: no cover - inserted above in this transaction
+        raise NotFound("issue not found")
+    return created
+
+
+async def add_update(
+    ctx: Ctx, issue_id: UUID, body: IssueUpdateIn
+) -> tuple[repo.IssueRow, repo.UpdateRow]:
+    """A comment, or a status change with an optional note (required for `resolved`), as one
+    update. The caller notifies, commits and counts the rate limit."""
+    row = await visible_row(ctx, issue_id)
+    updater = await _may_add(ctx, row, "issue.update")
+    if body.status is not None and not updater:
+        await refuse(ctx, "issue.update", KIND, row.id, CANNOT_UPDATE)
+    status, tenancy_status = await _lock(ctx, row)
+    if not updater and tenancy_status != "active":
+        raise Conflict(NOT_ACTIVE)
+    if body.status is None:
+        note = _check_body(body.body, required=True)
+        created = await _write(
+            ctx,
+            row,
+            kind="comment",
+            updater=updater,
+            issue_values={},
+            file_ids=body.file_ids,
+            body=note,
+        )
+        await _audit(
+            ctx,
+            "issue.update",
+            row.id,
+            update_id=str(created.id),
+            kind="comment",
+            from_status=None,
+            to_status=None,
+            file_count=len(body.file_ids),
+        )
+        return row, created
+    if body.status == status:
+        raise Conflict(f"This issue is already {_status_label(status)}")
+    if body.status not in SETTABLE_STATUSES:
+        raise Conflict(f"You cannot move this issue to {_status_label(body.status)}")
+    note = _check_body(body.body, required=body.status == "resolved")
+    created = await _write(
+        ctx,
+        row,
+        kind="status_change",
+        updater=updater,
+        issue_values={
+            "status": body.status,
+            "resolved_at": func.now() if body.status == "resolved" else None,
+        },
+        file_ids=body.file_ids,
+        from_status=status,
+        to_status=body.status,
+        body=note,
+    )
+    await _audit(
+        ctx,
+        "issue.update",
+        row.id,
+        update_id=str(created.id),
+        kind="status_change",
+        from_status=status,
+        to_status=body.status,
+        file_count=len(body.file_ids),
+    )
+    return row, created
+
+
+async def reopen(
+    ctx: Ctx, issue_id: UUID, body: IssueReopenIn
+) -> tuple[repo.IssueRow, repo.UpdateRow]:
+    """A tenant of the active tenancy or an updater says a resolved issue is not fixed."""
+    row = await visible_row(ctx, issue_id)
+    updater = await _may_add(ctx, row, "issue.reopen")
+    status, tenancy_status = await _lock(ctx, row)
+    if not updater and tenancy_status != "active":
+        raise Conflict(NOT_ACTIVE)
+    if status != "resolved":
+        raise Conflict(ONLY_RESOLVED)
+    reason = _check_body(body.reason, required=True, field="reason")
+    created = await _write(
+        ctx,
+        row,
+        kind="status_change",
+        updater=updater,
+        issue_values={"status": "reopened", "resolved_at": None},
+        file_ids=body.file_ids,
+        from_status="resolved",
+        to_status="reopened",
+        body=reason,
+    )
+    await _audit(ctx, "issue.reopen", row.id, update_id=str(created.id))
+    return row, created
+
+
+async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID:
+    """Priority (updaters) and handler (the managing side); each change writes its own update
+    row. An unchanged value writes nothing."""
+    row = await visible_row(ctx, issue_id)
+    fields = body.model_fields_set
+    if "handler_user_id" in fields and not ctx.has("issues.manage"):
+        await refuse(ctx, "issue.assign", KIND, row.id, CANNOT_UPDATE)
+    if "priority" in fields and body.priority is None:
+        raise invalid("priority", "Choose a priority", None)
+    await _lock(ctx, row)
+    current = await repo.get_issue(ctx.db, row.id)  # read again under the lock
+    if current is None:  # pragma: no cover - checked by the resolver above
+        raise NotFound("issue not found")
+    if "priority" in fields and body.priority != current.priority:
+        await _write(
+            ctx,
+            current,
+            kind="priority_change",
+            updater=True,
+            issue_values={"priority": body.priority},
+            priority=body.priority,
+        )
+        await _audit(ctx, "issue.priority", row.id, priority=body.priority)
+    if "handler_user_id" in fields and body.handler_user_id != current.handler_user_id:
+        handler = body.handler_user_id
+        if handler is not None and not await is_active_holder(
+            ctx.db, ctx.agency_id, handler, "issues.manage"
+        ):
+            raise invalid("handler_user_id", NOT_TEAM, str(handler))
+        await _write(
+            ctx,
+            current,
+            kind="handler_change",
+            updater=True,
+            issue_values={"handler_user_id": handler},
+            handler_user_id=handler,
+        )
+        await _audit(ctx, "issue.assign", row.id, handler_user_id=str(handler) if handler else None)
+    return row.id
+
+
+async def update_out(ctx: Ctx, row: repo.IssueRow, update_row: repo.UpdateRow) -> IssueUpdateOut:
+    return (await update_outs(ctx, row, [update_row]))[0]

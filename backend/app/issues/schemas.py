@@ -102,3 +102,29 @@ class IssueUpdateOut(BaseModel):
     blanked: bool
     files: list[FileOut]
     created_at: datetime
+
+
+class IssueUpdateIn(BaseModel):
+    """A comment, a status change, or both in one update (spec 7.1). The body is required for a
+    comment and for `resolved`; lengths are checked by the service."""
+
+    body: str = Field(default="", max_length=20000)
+    status: IssueStatus | None = None
+    file_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+class IssueReopenIn(BaseModel):
+    reason: str = Field(max_length=20000)
+    file_ids: list[UUID] = Field(default_factory=list, max_length=50)
+
+
+class IssuePatchIn(BaseModel):
+    """Either or both; `handler_user_id: null` unassigns. A field left out is not changed."""
+
+    priority: IssuePriority | None = None
+    handler_user_id: UUID | None = None
+
+
+class IssueFileIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    size_bytes: int = Field(ge=1)

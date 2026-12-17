@@ -18,6 +18,7 @@ from app.auth.idp import CognitoIdentityProvider, IdentityProvider
 from app.auth.oidc import OidcClient
 from app.auth.router import router as auth_router
 from app.auth.sessions import SessionStore
+from app.cases.router import router as cases_router
 from app.complaints.resolver import ComplaintResolver
 from app.core.config import Settings, get_settings
 from app.core.db import build_engine, build_sessionmaker
@@ -148,6 +149,7 @@ def create_app(
     register_resolver("conversation", ConversationResolver())
     # Issues and complaints (spec 8a): the resolvers are shared by the evidence files of both.
     app.include_router(issues_router)
+    app.include_router(cases_router)
     register_resolver("issue", IssueResolver())
     register_resolver("complaint", ComplaintResolver())
     app.include_router(evidence_router)
