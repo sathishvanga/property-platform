@@ -59,6 +59,7 @@ DESCRIPTION_MESSAGE = "Describe the problem in up to 5,000 characters"
 NOTE_REQUIRED = "Add a note to explain this change"
 BODY_TOO_LONG = "Enter up to 5,000 characters"
 CANNOT_UPDATE = "You cannot update this issue"
+CANNOT_ASSIGN = "You cannot assign handlers here"
 ONLY_RESOLVED = "Only a resolved issue can be reopened"
 NOT_TEAM = "Choose someone from your team"
 STATUS_LABELS = {
@@ -588,7 +589,7 @@ async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID:
     row = await visible_row(ctx, issue_id)
     fields = body.model_fields_set
     if "handler_user_id" in fields and not ctx.has("issues.manage"):
-        await refuse(ctx, "issue.assign", KIND, row.id, CANNOT_UPDATE)
+        await refuse(ctx, "issue.assign", KIND, row.id, CANNOT_ASSIGN)
     if "priority" in fields and body.priority is None:
         raise invalid("priority", "Choose a priority", None)
     await _lock(ctx, row)

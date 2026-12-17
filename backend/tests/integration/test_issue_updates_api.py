@@ -249,7 +249,7 @@ async def test_priority_and_handler_changes_write_their_own_updates(
     assert r.json()["priority"] == "urgent" and r.json()["handler_name"] is None
     # Landlords may not assign handlers.
     r = await client.patch(url, headers=w["landlord_h"], json={"handler_user_id": str(colleague)})
-    assert r.status_code == 403
+    assert r.status_code == 403 and r.json()["detail"] == "You cannot assign handlers here"
     assert (await audit_rows(migrator_engine, w["agency"], "issue.assign"))[0][
         "outcome"
     ] == "denied"
