@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { components } from "@/api/schema";
 import { externalRedirect } from "@/auth/externalRedirect";
+import { s3Upload } from "@/pages/listings/upload";
 import { AppRoutes } from "@/routes";
 import { evidenceFixture, issueFixture, issueUpdateFixture, meFixture, type Role } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
@@ -144,4 +145,128 @@ test("a tenant whose tenancy ended can read but not add", async () => {
   renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
   expect(await screen.findByText("This tenancy has ended. You can still read this issue.")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Post comment" })).toBeNull();
+});
+
+function uploadServer(scan: "clean" | "infected") {
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_u, _f, onProgress) => onProgress(100));
+  server.use(
+    http.post("*/api/v1/issues/:id/files/presign", () =>
+      HttpResponse.json({ file_id: "f-new", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+    http.post("*/api/v1/evidence/:id/confirm", () => HttpResponse.json(evidenceFixture({ id: "f-new", scan_status: scan }))),
+  );
+}
+
+test("a refused file blocks posting until it is removed", async () => {
+  signIn("agency_staff");
+  issueServer(issueFixture());
+  uploadServer("infected");
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await userEvent.type(await screen.findByLabelText(/Add an update/), "Photo attached.");
+  await userEvent.upload(screen.getByLabelText("Attach photos or files"), new File(["jpg"], "leak.jpg", { type: "image/jpeg" }));
+  await vi.waitFor(() => expect(screen.getAllByText("This file could not be accepted").length).toBeGreaterThan(0));
+  expect(screen.getByRole("button", { name: "Post update" })).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Remove leak.jpg" }));
+  expect(screen.getByRole("button", { name: "Post update" })).toBeEnabled();
+});
+
+test("a failed upload blocks posting", async () => {
+  signIn("agency_staff");
+  issueServer(issueFixture());
+  vi.spyOn(s3Upload, "post").mockRejectedValue(new Error("network"));
+  server.use(
+    http.post("*/api/v1/issues/:id/files/presign", () =>
+      HttpResponse.json({ file_id: "f-new", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await userEvent.type(await screen.findByLabelText(/Add an update/), "Photo attached.");
+  await userEvent.upload(screen.getByLabelText("Attach photos or files"), new File(["jpg"], "leak.jpg", { type: "image/jpeg" }));
+  await vi.waitFor(() => expect(screen.getByText("The file could not be uploaded")).toBeInTheDocument());
+  expect(screen.getByRole("button", { name: "Post update" })).toBeDisabled();
+});
+
+test("a refused handler change shows the reason in the dialog", async () => {
+  signIn("agency_admin");
+  issueServer(issueFixture());
+  server.use(
+    http.get("*/api/v1/handlers", () => HttpResponse.json([{ user_id: "u-sam", name: "Sam Patel" }])),
+    http.patch("*/api/v1/issues/:id", () => HttpResponse.json({ type: "forbidden", title: "Forbidden", status: 403, detail: "You cannot assign handlers here" }, { status: 403 })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await userEvent.click(await screen.findByRole("button", { name: "Change handler" }));
+  const dialog = await screen.findByRole("dialog", { name: "Change handler" });
+  await userEvent.selectOptions(within(dialog).getByLabelText("Handler"), "u-sam");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(await within(dialog).findByText("You cannot assign handlers here")).toBeInTheDocument();
+});
+
+test("a landlord can change the priority but not the handler", async () => {
+  signIn("landlord");
+  issueServer(issueFixture());
+  let patched: unknown = null;
+  server.use(
+    http.patch("*/api/v1/issues/:id", async ({ request }) => {
+      patched = await request.json();
+      return HttpResponse.json(issueFixture({ priority: "urgent" }));
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await userEvent.click(await screen.findByRole("button", { name: "Change priority" }));
+  expect(screen.queryByRole("button", { name: "Change handler" })).toBeNull();
+  expect(screen.queryByText("Unassigned")).toBeNull();
+  const dialog = await screen.findByRole("dialog", { name: "Change priority" });
+  await userEvent.selectOptions(within(dialog).getByLabelText("Priority"), "urgent");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(patched).toEqual({ priority: "urgent" }));
+});
+
+test("a tenant has no change buttons", async () => {
+  signIn("tenant");
+  issueServer(issueFixture({ can_update: false, allowed_statuses: [] }));
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await screen.findByRole("heading", { name: "ISS-00001 · Leak under the kitchen sink" });
+  expect(screen.queryByRole("button", { name: "Change handler" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Change priority" })).toBeNull();
+});
+
+test("reopening without a note asks for one", async () => {
+  signIn("tenant");
+  issueServer(issueFixture({ status: "resolved", can_update: false, can_comment: true, can_reopen: true, allowed_statuses: [] }));
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await userEvent.click(await screen.findByRole("button", { name: "Report that this is not fixed" }));
+  const dialog = await screen.findByRole("dialog", { name: "Report that this is not fixed" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Reopen issue" }));
+  expect(await within(dialog).findByText("Add a note to explain this change")).toBeInTheDocument();
+});
+
+test("after posting, the announcement is made and focus returns to the box", async () => {
+  signIn("agency_staff");
+  issueServer(issueFixture());
+  server.use(http.post("*/api/v1/issues/:id/updates", () => HttpResponse.json(issueUpdateFixture({ id: "u-new" }), { status: 201 })));
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  const box = await screen.findByLabelText(/Add an update/);
+  await userEvent.type(box, "Plumber booked.");
+  await userEvent.click(screen.getByRole("button", { name: "Post update" }));
+  expect(await screen.findByText("Update posted")).toBeInTheDocument();
+  expect(box).toHaveFocus();
+});
+
+test("resolving moves focus to the status when the composer goes away", async () => {
+  signIn("agency_staff");
+  let current = issueFixture({ status: "in_progress", allowed_statuses: ["resolved"] });
+  server.use(
+    http.get("*/api/v1/issues/:id", () => HttpResponse.json(current)),
+    http.get("*/api/v1/issues/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.post("*/api/v1/issues/:id/updates", () => {
+      current = issueFixture({ status: "resolved", allowed_statuses: [] });
+      return HttpResponse.json(issueUpdateFixture({ id: "u-new" }), { status: 201 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  await userEvent.selectOptions(await screen.findByLabelText("Change status to"), "resolved");
+  await userEvent.type(screen.getByLabelText(/What was done to resolve it\?/), "Fixed.");
+  await userEvent.click(screen.getByRole("button", { name: "Post update" }));
+  await vi.waitFor(() => expect(screen.queryByLabelText("Change status to")).toBeNull());
+  await vi.waitFor(() => expect(screen.getAllByRole("status")[0]).toHaveFocus());
 });

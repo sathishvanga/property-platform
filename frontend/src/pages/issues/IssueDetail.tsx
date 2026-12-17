@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { unwrap } from "@/api/errors";
@@ -44,11 +44,12 @@ function usePatch(issue: Issue, done: () => void) {
   });
 }
 
-function Header({ issue, manage }: { issue: Issue; manage: boolean }) {
+function Header({ issue, manage, statusRef }: { issue: Issue; manage: boolean; statusRef: RefObject<HTMLDivElement> }) {
   const { can } = useAuth();
   const [editing, setEditing] = useState<"handler" | "priority" | null>(null);
   const handlers = useHandlers(manage && editing === "handler");
   const patch = usePatch(issue, () => setEditing(null));
+  // issues.report is held by tenants only (migration 0017), so it identifies the tenant audience by design.
   const tenant = can("issues.report");
   const close = () => {
     setEditing(null);
@@ -56,7 +57,7 @@ function Header({ issue, manage }: { issue: Issue; manage: boolean }) {
   };
   return (
     <Card>
-      <div className="flex flex-wrap items-center gap-2">
+      <div ref={statusRef} tabIndex={-1} role="status" className="flex flex-wrap items-center gap-2 outline-none">
         <IssueStatusBadge status={issue.status} />
         {!tenant && <Badge tone={issue.priority === "urgent" || issue.priority === "high" ? "red" : "gray"}>{`${PRIORITIES[issue.priority]} priority`}</Badge>}
         <Badge tone="gray">{ISSUE_CATEGORIES[issue.category] ?? issue.category}</Badge>
@@ -182,10 +183,19 @@ export function IssueDetail() {
       ),
     getNextPageParam: (last) => last.next_cursor ?? null,
   });
+  const statusRef = useRef<HTMLDivElement>(null);
+  const status = issue.data?.status;
+  const previous = useRef(status);
+  // A post that resolves the issue unmounts the composer: keep focus on the page, at the status.
+  useEffect(() => {
+    if (previous.current !== undefined && status !== previous.current) statusRef.current?.focus();
+    previous.current = status;
+  }, [status]);
   if (issue.isPending) return <Spinner />;
   if (issue.error) return <LoadError error={issue.error} thing="issue" onRetry={() => void issue.refetch()} />;
   const i = issue.data;
   const manage = can("issues.manage");
+  // issues.report is held by tenants only (migration 0017), so it identifies the tenant audience by design.
   const tenant = can("issues.report");
   const ended = tenant && i.tenancy_status !== null && i.tenancy_status !== "active";
   const after = async () => {
@@ -194,7 +204,7 @@ export function IssueDetail() {
   return (
     <div className="space-y-4">
       <PageHeader title={`${i.reference} · ${i.title}`} back="/issues" />
-      <Header issue={i} manage={manage} />
+      <Header issue={i} manage={manage} statusRef={statusRef} />
       <Card title="Description">
         <p className="whitespace-pre-wrap break-words text-sm text-navy">{i.description}</p>
         <div className="mt-3">
