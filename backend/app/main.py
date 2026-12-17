@@ -20,6 +20,7 @@ from app.auth.router import router as auth_router
 from app.auth.sessions import SessionStore
 from app.cases.router import router as cases_router
 from app.complaints.resolver import ComplaintResolver
+from app.complaints.router import router as complaints_router
 from app.core.config import Settings, get_settings
 from app.core.db import build_engine, build_sessionmaker
 from app.core.documents import DocumentStore, S3DocumentStore
@@ -150,6 +151,7 @@ def create_app(
     # Issues and complaints (spec 8a): the resolvers are shared by the evidence files of both.
     app.include_router(issues_router)
     app.include_router(cases_router)
+    app.include_router(complaints_router)
     register_resolver("issue", IssueResolver())
     register_resolver("complaint", ComplaintResolver())
     app.include_router(evidence_router)

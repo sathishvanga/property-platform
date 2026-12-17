@@ -17,6 +17,7 @@ from tests.factories import (
     create_application,
     create_application_check,
     create_attachment,
+    create_complaint,
     create_conversation,
     create_evidence,
     create_issue,
@@ -350,7 +351,8 @@ async def _lettings_world(
     published listing with a photo, an application whose lead is an applicant member, that
     applicant's viewing request for the listing, the draft's agreement under review (its
     unsigned file and the tenant's received signed copy), the tenant's tenancy conversation
-    with one message and its attachment, and the tenant's issue with a clean photo.
+    with one message and its attachment, the tenant's issue with a clean photo, and the
+    tenant's complaint.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -390,6 +392,7 @@ async def _lettings_world(
     evidence = await create_evidence(
         engine, agency, prop, tenant, tenancy_id=tenancy, issue_id=issue
     )
+    complaint = await create_complaint(engine, agency, prop, tenancy, tenant)
     return {
         "agency": agency,
         "property": prop,
@@ -410,6 +413,7 @@ async def _lettings_world(
         "attachment": attachment,
         "issue": issue,
         "evidence": evidence,
+        "complaint": complaint,
     }
 
 
@@ -613,6 +617,20 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"filename": "a.jpg", "size_bytes": 10},
         "issues.view",
     ),
+    (
+        "POST",
+        "/api/v1/complaints",
+        {"tenancy_id": "{tenancy}", "category": "other", "title": "Hi", "description": "Hello"},
+        "complaints.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/complaints/files/presign",
+        {"tenancy_id": "{tenancy}", "filename": "a.pdf", "size_bytes": 10},
+        "complaints.manage",
+    ),
+    ("GET", "/api/v1/complaints/{complaint}", None, "complaints.view"),
+    ("GET", "/api/v1/complaints/{complaint}/updates", None, "complaints.view"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -638,11 +656,13 @@ OWN_ROUTES = {
 # Routes that accept a second permission besides their own: the requester cancels their own
 # viewing with viewings.request (spec 2026-12-16 viewings, 6.2); a signer uploads their own
 # signed copy with agreements.sign (spec 2026-12-13 agreements, section 5); a tenant reports
-# an issue with issues.report and evidence files of issues and complaints take either view
-# permission (spec 8a, 6.2 and 7.3).
+# an issue with issues.report and raises a complaint with complaints.raise, and evidence
+# files of issues and complaints take either view permission (spec 8a, 6.2 and 7.3).
 ALSO_ACCEPTS = {
     ("POST", "/api/v1/issues"): "issues.report",
     ("POST", "/api/v1/issues/files/presign"): "issues.report",
+    ("POST", "/api/v1/complaints"): "complaints.raise",
+    ("POST", "/api/v1/complaints/files/presign"): "complaints.raise",
     ("POST", "/api/v1/viewings/{viewing}/cancel"): "viewings.request",
     ("POST", "/api/v1/agreements/{agreement}/files/presign"): "agreements.sign",
     ("POST", "/api/v1/agreements/{agreement}/files"): "agreements.sign",
@@ -678,6 +698,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/agreements", "agreements.view", "property_id"),
     ("/api/v1/conversations", "messages.use", "property_id"),
     ("/api/v1/issues", "issues.view", "property_id"),
+    ("/api/v1/complaints", "complaints.view", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -977,6 +998,13 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "issue",
     ),
     ("SELECT count(*) FROM issues WHERE property_id = :id", "property"),
+    (
+        "SELECT status, handler_user_id, response_due_on, outcome, title, "
+        "(SELECT count(*) FROM complaint_updates u WHERE u.complaint_id = complaints.id) "
+        "FROM complaints WHERE id = :id",
+        "complaint",
+    ),
+    ("SELECT count(*) FROM complaints WHERE property_id = :id", "property"),
 ]
 
 
@@ -1361,6 +1389,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/agreements": "agreement",
         "/api/v1/conversations": "conversation",
         "/api/v1/issues": "issue",
+        "/api/v1/complaints": "complaint",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"
