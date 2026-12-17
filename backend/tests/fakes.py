@@ -88,6 +88,7 @@ class FakeDocumentStore:
         self.object_tags: dict[str, dict[str, str]] = {}
         self.posts: list[tuple[str, int, int]] = []
         self.gets: list[tuple[str, str, str, int]] = []
+        self.inline_gets: list[str] = []  # keys presigned for inline display (thumbnails)
         self.deleted: list[str] = []
         self.put_types: dict[str, str] = {}
         self.delete_failures = 0  # the next N deletes raise
@@ -96,8 +97,18 @@ class FakeDocumentStore:
         self.posts.append((key, max_bytes, expires))
         return PresignedPost(url="https://documents.test/upload", fields={"key": key})
 
-    def presign_get(self, key: str, *, filename: str, content_type: str, expires: int = 300) -> str:
+    def presign_get(
+        self,
+        key: str,
+        *,
+        filename: str,
+        content_type: str,
+        expires: int = 300,
+        inline: bool = False,
+    ) -> str:
         self.gets.append((key, filename, content_type, expires))
+        if inline:
+            self.inline_gets.append(key)
         return f"https://documents.test/get/{key}?expires={expires}"
 
     async def get(self, key: str, *, max_bytes: int) -> bytes:

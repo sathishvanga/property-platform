@@ -30,6 +30,7 @@ from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
 from app.core.scanning import build_scanner
+from app.evidence.router import router as evidence_router
 from app.issues.resolver import IssueResolver
 from app.listings.public_router import router as public_listings_router
 from app.listings.resolver import ListingResolver
@@ -144,10 +145,10 @@ def create_app(
     register_resolver("agreement", AgreementResolver())
     app.include_router(messages_router)
     register_resolver("conversation", ConversationResolver())
-    # Issues and complaints (spec 8a): routers come with their tasks; resolvers are shared by
-    # the evidence files of both.
+    # Issues and complaints (spec 8a): the resolvers are shared by the evidence files of both.
     register_resolver("issue", IssueResolver())
     register_resolver("complaint", ComplaintResolver())
+    app.include_router(evidence_router)
     app.include_router(people_router)
     # The notification centre and preferences: own rows only, no resolver.
     app.include_router(notifications_router)

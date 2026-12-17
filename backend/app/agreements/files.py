@@ -11,6 +11,7 @@ MAX_FILE_BYTES = 20 * 1024 * 1024
 PDF = "application/pdf"
 JPEG = "image/jpeg"
 PNG = "image/png"
+WEBP = "image/webp"  # evidence photos only (spec 8a, D19): agreements never accept it
 DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 # Unsigned and executed copies: PDF or DOCX. Signed copies: PDF, JPEG or PNG (spec 12).
 ALLOWED_TYPES: dict[str, tuple[str, ...]] = {
@@ -50,6 +51,8 @@ def sniff(data: bytes) -> str | None:
         return JPEG
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         return PNG
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return WEBP
     if data.startswith(b"PK\x03\x04") and _is_docx(data):
         return DOCX
     return None

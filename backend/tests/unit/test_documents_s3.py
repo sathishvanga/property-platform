@@ -72,6 +72,17 @@ def test_presigned_get_is_an_attachment_with_the_safe_name(store: S3DocumentStor
     assert query["X-Amz-Expires"] == ["300"]
 
 
+def test_presigned_get_can_be_inline_for_thumbnails(store: S3DocumentStore) -> None:
+    url = store.presign_get(
+        "evidence/a/issue/f.thumb", filename="leak.webp", content_type="image/webp", inline=True
+    )
+    query = parse_qs(urlparse(url).query)
+    assert query["response-content-type"] == ["image/webp"]
+    assert query["response-content-disposition"] == [
+        "inline; filename=\"leak.webp\"; filename*=UTF-8''leak.webp"
+    ]
+
+
 def test_attachment_header_replaces_quotes_and_non_ascii() -> None:
     assert attachment_header('a"b\\c\u00e9.pdf') == (
         "attachment; filename=\"a_b_c_.pdf\"; filename*=UTF-8''a%22b%5Cc%C3%A9.pdf"

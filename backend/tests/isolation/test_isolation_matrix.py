@@ -18,6 +18,8 @@ from tests.factories import (
     create_application_check,
     create_attachment,
     create_conversation,
+    create_evidence,
+    create_issue,
     create_landlord_link,
     create_listing,
     create_listing_photo,
@@ -347,8 +349,8 @@ async def _lettings_world(
     """One agency's records: a property with a landlord, a draft tenancy with a tenant, a
     published listing with a photo, an application whose lead is an applicant member, that
     applicant's viewing request for the listing, the draft's agreement under review (its
-    unsigned file and the tenant's received signed copy), and the tenant's tenancy conversation
-    with one message and its attachment.
+    unsigned file and the tenant's received signed copy), the tenant's tenancy conversation
+    with one message and its attachment, and the tenant's issue with a clean photo.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -384,6 +386,10 @@ async def _lettings_world(
     conversation = await create_conversation(engine, agency, prop, tenant, tenancy_id=tenancy)
     message = await create_message(engine, agency, conversation, tenant)
     attachment = await create_attachment(engine, agency, conversation, tenant, message_id=message)
+    issue = await create_issue(engine, agency, prop, tenant, tenancy_id=tenancy)
+    evidence = await create_evidence(
+        engine, agency, prop, tenant, tenancy_id=tenancy, issue_id=issue
+    )
     return {
         "agency": agency,
         "property": prop,
@@ -402,6 +408,8 @@ async def _lettings_world(
         "conversation": conversation,
         "message": message,
         "attachment": attachment,
+        "issue": issue,
+        "evidence": evidence,
     }
 
 
@@ -582,6 +590,9 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         None,
         "messages.manage",
     ),
+    ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
+    ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
+    ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
 ]
 
 # Record routes answered only for a landlord of the property (agency roles get 404 too).
@@ -603,12 +614,21 @@ OWN_ROUTES = {
 
 # Routes that accept a second permission besides their own: the requester cancels their own
 # viewing with viewings.request (spec 2026-12-16 viewings, 6.2); a signer uploads their own
-# signed copy with agreements.sign (spec 2026-12-13 agreements, section 5).
+# signed copy with agreements.sign (spec 2026-12-13 agreements, section 5); evidence files of
+# issues and complaints take either view permission (spec 8a, 7.3).
 ALSO_ACCEPTS = {
     ("POST", "/api/v1/viewings/{viewing}/cancel"): "viewings.request",
     ("POST", "/api/v1/agreements/{agreement}/files/presign"): "agreements.sign",
     ("POST", "/api/v1/agreements/{agreement}/files"): "agreements.sign",
+    ("POST", "/api/v1/evidence/{evidence}/confirm"): "complaints.view",
+    ("GET", "/api/v1/evidence/{evidence}/download"): "complaints.view",
+    ("GET", "/api/v1/evidence/{evidence}/thumbnail"): "complaints.view",
 }
+# Confirm answers only the caller's own live upload binding (spec 8a, 7.3): any other file id,
+# another workspace's included, is the spec's 422 "We could not find the uploaded file", which
+# says nothing about the file. Holders of the permission get that instead of 404.
+UPLOAD_BOUND_ROUTES = {("POST", "/api/v1/evidence/{evidence}/confirm")}
+UPLOAD_NOT_FOUND = (422, "validation-error")
 
 
 def _accepted(method: str, path: str, permission: str) -> set[str]:
@@ -915,6 +935,11 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "WHERE id = :id",
         "attachment",
     ),
+    (
+        "SELECT issue_id, issue_update_id, scan_status, display_filename, purged_at "
+        "FROM evidence_files WHERE id = :id",
+        "evidence",
+    ),
 ]
 
 
@@ -1051,7 +1076,8 @@ async def _assert_records_unreachable(
         r = await client.request(method, _fill(path, world_b), headers=h, json=_fill(body, world_b))
         got[(method, path)] = _problem(r)
         allowed = _accepted(method, path, permission) & permissions
-        expected[(method, path)] = NOT_FOUND if allowed else FORBIDDEN
+        found = UPLOAD_NOT_FOUND if (method, path) in UPLOAD_BOUND_ROUTES else NOT_FOUND
+        expected[(method, path)] = found if allowed else FORBIDDEN
     assert got == expected
     assert await _snapshot(engine, world_b) == before
     assert idp.users == invited_before and idp.disabled == []  # no invite, no disable

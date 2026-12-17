@@ -24,7 +24,13 @@ _MISSING_CODES = frozenset({"NoSuchKey", "404", "AccessDenied", "403"})
 class DocumentStore(Protocol):
     def presign_post(self, key: str, *, max_bytes: int, expires: int = 300) -> PresignedPost: ...
     def presign_get(
-        self, key: str, *, filename: str, content_type: str, expires: int = 300
+        self,
+        key: str,
+        *,
+        filename: str,
+        content_type: str,
+        expires: int = 300,
+        inline: bool = False,
     ) -> str: ...
     async def get(self, key: str, *, max_bytes: int) -> bytes: ...
     async def put(self, key: str, data: bytes, *, content_type: str) -> None: ...
@@ -32,13 +38,15 @@ class DocumentStore(Protocol):
     async def delete(self, key: str) -> None: ...
 
 
-def attachment_header(filename: str) -> str:
-    """Content-Disposition for a download: always an attachment, with an ASCII fallback name
-    and the UTF-8 name (RFC 6266). The name is already sanitised for display."""
+def attachment_header(filename: str, *, inline: bool = False) -> str:
+    """Content-Disposition for a download: an attachment (or, for evidence thumbnails, inline),
+    with an ASCII fallback name and the UTF-8 name (RFC 6266). The name is already sanitised
+    for display."""
     fallback = "".join(
         c if c.isascii() and c.isprintable() and c not in '"\\' else "_" for c in filename
     )
-    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
+    kind = "inline" if inline else "attachment"
+    return f"{kind}; filename=\"{fallback}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 class S3DocumentStore:
@@ -60,7 +68,15 @@ class S3DocumentStore:
         )
         return PresignedPost(url=str(result["url"]), fields=dict(result["fields"]))
 
-    def presign_get(self, key: str, *, filename: str, content_type: str, expires: int = 300) -> str:
+    def presign_get(
+        self,
+        key: str,
+        *,
+        filename: str,
+        content_type: str,
+        expires: int = 300,
+        inline: bool = False,
+    ) -> str:
         return str(
             self._client.generate_presigned_url(
                 "get_object",
@@ -68,7 +84,7 @@ class S3DocumentStore:
                     "Bucket": self._bucket,
                     "Key": key,
                     "ResponseContentType": content_type,
-                    "ResponseContentDisposition": attachment_header(filename),
+                    "ResponseContentDisposition": attachment_header(filename, inline=inline),
                 },
                 ExpiresIn=expires,
             )

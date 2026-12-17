@@ -9,6 +9,7 @@ from app.agreements.files import (
     JPEG,
     PDF,
     PNG,
+    WEBP,
     display_filename,
     incoming_key,
     sniff,
@@ -33,6 +34,8 @@ DOCX_BYTES = _zip(["[Content_Types].xml", "word/document.xml"])
         (b"%PDF-1.7\n...", PDF),
         (b"\xff\xd8\xff\xe0JFIF", JPEG),
         (b"\x89PNG\r\n\x1a\n....", PNG),
+        (b"RIFF\x10\x00\x00\x00WEBPVP8 ", WEBP),  # evidence photos only (spec 8a, D19)
+        (b"RIFF\x10\x00\x00\x00WAVEfmt ", None),
         (DOCX_BYTES, DOCX),
         (_zip(["[Content_Types].xml", "xl/workbook.xml"]), None),  # a spreadsheet
         (b"PK\x03\x04 not really a zip", None),
