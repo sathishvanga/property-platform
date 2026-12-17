@@ -123,14 +123,21 @@ def _keys(rows: Sequence[Any]) -> list[str]:
 
 
 async def _purge_files(
-    db: AsyncSession, store: DocumentStore | None, where: Any, what: str
+    db: AsyncSession,
+    store: DocumentStore | None,
+    where: Any,
+    what: str,
+    *,
+    skip_locked: bool = False,
 ) -> int | None:
-    """Delete and mark the files matched by `where`; None when storage failed."""
+    """Delete and mark the files matched by `where`; None when storage failed. Rows another
+    transaction holds (a `link()` claiming a staged file) are skipped until the next run, and
+    `where` is checked again when marking, so a file claimed meanwhile is never marked."""
     rows = (
         await db.execute(
-            select(EvidenceFile.id, EvidenceFile.object_key, EvidenceFile.thumb_key).where(
-                where, EvidenceFile.purged_at.is_(None)
-            )
+            select(EvidenceFile.id, EvidenceFile.object_key, EvidenceFile.thumb_key)
+            .where(where, EvidenceFile.purged_at.is_(None))
+            .with_for_update(skip_locked=skip_locked)
         )
     ).all()
     if not await _delete_objects(store, _keys(rows), what):
@@ -138,7 +145,7 @@ async def _purge_files(
     if rows:
         await db.execute(
             update(EvidenceFile)
-            .where(EvidenceFile.id.in_([r.id for r in rows]))
+            .where(EvidenceFile.id.in_([r.id for r in rows]), where)
             .values(purged_at=func.now(), display_filename="")
         )
     return len(rows)
@@ -228,6 +235,7 @@ async def purge_agency_cases(
             EvidenceFile.created_at < now - timedelta(hours=STAGED_HOURS),
         ),
         "staged",
+        skip_locked=True,
     )
     if issues.records:
         await _audit_counts(

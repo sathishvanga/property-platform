@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cases.retention import purge_cases
@@ -293,3 +294,33 @@ async def test_issue_and_complaint_summaries_count_what_the_caller_sees(
     assert r.json() == {"open": 2, "overdue": 1, "escalated": 1}
     r = await client.get("/api/v1/complaints/summary", headers=tenant_h)
     assert r.json() == {"open": 2, "overdue": 1, "escalated": 1}
+
+
+async def test_the_staged_purge_skips_a_file_that_link_has_locked(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    staged = await create_evidence(
+        migrator_engine, a, p["property"], p["tenant"], created_at=NOW - timedelta(hours=25)
+    )
+    store = FakeDocumentStore()
+    key = (
+        await _one(
+            migrator_engine, a, "SELECT object_key FROM evidence_files WHERE id = :f", f=staged
+        )
+    )[0][0]
+    store.objects[key] = b"x"
+    async with migrator_engine.begin() as conn:  # what link() holds while it claims the file
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(a)})
+        await conn.execute(
+            text("SELECT id FROM evidence_files WHERE id = :f FOR UPDATE"), {"f": staged}
+        )
+        await purge_cases(app_engine, store, issue_years=6, complaint_years=6, now=NOW)
+    assert key in store.objects
+    row = await _one(
+        migrator_engine, a, "SELECT purged_at IS NULL FROM evidence_files WHERE id = :f", f=staged
+    )
+    assert row[0][0] is True
+    await purge_cases(app_engine, store, issue_years=6, complaint_years=6, now=NOW)
+    assert key not in store.objects
