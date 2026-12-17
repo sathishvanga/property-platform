@@ -68,7 +68,7 @@ async def updated(ctx: Ctx, row: repo.ComplaintRow, update: repo.UpdateRow) -> l
     """After a response, an internal note, a comment, a status change or a deadline change."""
     if update.kind == "internal_note":
         handler = await _handler(ctx, row.id)
-        recipients = [handler] if handler is not None else []
+        recipients = [handler] if handler is not None and handler in await _managers(ctx) else []
         return await notify(
             ctx, recipients, INTERNAL_NOTE, CATEGORY, TARGET, row.id, email_to=set()
         )

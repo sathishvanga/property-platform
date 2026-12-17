@@ -267,3 +267,29 @@ async def test_issue_handlers_who_left_do_not_follow(
         w["admin"],
         w["landlord"],
     }
+
+
+async def test_internal_notes_do_not_follow_a_handler_who_left(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    w = await _world_with_admin(issuer, idp, migrator_engine)
+    former = await create_user(migrator_engine, sub=f"sub-{uuid4()}")
+    await create_membership(migrator_engine, w["agency"], former, "agency_staff", "removed")
+    complaint = await create_complaint(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        w["tenancy"],
+        w["tenant"],
+        handler_user_id=former,
+    )
+    r = await client.post(
+        f"/api/v1/complaints/{complaint}/updates",
+        headers=w["admin_h"],
+        json={"kind": "internal_note", "body": "Hmm"},
+    )
+    assert r.status_code == 201, r.text
+    assert "complaint.internal_note" not in await _entries(migrator_engine, complaint)

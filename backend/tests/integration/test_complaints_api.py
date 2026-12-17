@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -409,3 +409,43 @@ async def test_internal_only_writes_do_not_move_last_activity(
         await complaints_repo.set_complaint(db, complaint, {"status": "acknowledged"})
         await db.commit()
     assert await stamp() != before  # type: ignore[operator]
+
+
+async def test_callers_without_manage_get_complaints_in_the_order_received(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Activity time is hidden from them, so it must not order or page their list (D14)."""
+    w = await _world(issuer, idp, migrator_engine)
+    a = w["agency"]
+    older = await create_complaint(
+        migrator_engine,
+        a,
+        w["property"],
+        w["tenancy"],
+        w["tenant"],
+        last_activity_at=datetime(2030, 1, 1, tzinfo=UTC),
+    )
+    newer = await create_complaint(
+        migrator_engine,
+        a,
+        w["property"],
+        w["tenancy"],
+        w["tenant"],
+        last_activity_at=datetime(2029, 1, 1, tzinfo=UTC),
+    )
+
+    async def ids(headers: dict[str, str], query: str = "") -> tuple[list[str], str | None]:
+        r = await client.get(f"/api/v1/complaints{query}", headers=headers)
+        assert r.status_code == 200, r.text
+        return [i["id"] for i in r.json()["items"]], r.json()["next_cursor"]
+
+    assert (await ids(w["staff"]))[0][:2] == [str(older), str(newer)]
+    for headers in (w["landlord_h"], w["tenant_h"]):
+        assert (await ids(headers))[0][:2] == [str(newer), str(older)]
+        first, cursor = await ids(headers, "?limit=1")
+        assert first == [str(newer)] and cursor
+        second, _ = await ids(headers, f"?limit=1&cursor={cursor}")
+        assert second == [str(older)]

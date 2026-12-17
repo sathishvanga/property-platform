@@ -1,3 +1,4 @@
+import dataclasses
 from datetime import date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -8,6 +9,7 @@ from httpx import AsyncClient, Response
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.complaints import service
 from app.evidence.files import incoming_key
 from tests.factories import (
     audit_rows,
@@ -360,3 +362,47 @@ async def test_internal_writes_do_not_move_last_activity(
     r = await post_update(client, complaint, w["staff"], "response", body="Shared")
     assert r.status_code == 201
     assert await activity() > before
+
+
+async def test_an_unchanged_patch_is_judged_on_the_row_read_under_the_lock(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A concurrent identical PATCH must not write a second entry: the first read is stale."""
+    w = await _world(issuer, idp, migrator_engine)
+    complaint = await _complaint(
+        migrator_engine,
+        w,
+        received_on=date(2026, 12, 1),
+        response_due_on=date(2026, 12, 29),
+        handler_user_id=w["staff_user"],
+    )
+    real = service._managing_row
+
+    async def stale(ctx: Any, complaint_id: UUID, action: str) -> Any:
+        row = await real(ctx, complaint_id, action)
+        return dataclasses.replace(row, response_due_on=date(2027, 1, 5), handler_user_id=uuid4())
+
+    monkeypatch.setattr(service, "_managing_row", stale)
+    r = await client.patch(
+        f"/api/v1/complaints/{complaint}",
+        headers=w["staff"],
+        json={"response_due_on": "2026-12-29", "handler_user_id": str(w["staff_user"])},
+    )
+    assert r.status_code == 200, r.text
+    async with migrator_engine.connect() as conn:
+        kinds = (
+            (
+                await conn.execute(
+                    text("SELECT kind FROM complaint_updates WHERE complaint_id = :c"),
+                    {"c": complaint},
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert list(kinds) == ["submitted"]
+    assert await audit_rows(migrator_engine, w["agency"], "complaint.deadline") == []

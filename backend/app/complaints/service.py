@@ -272,7 +272,9 @@ async def list_complaints(
     limit: int,
     cursor: str | None,
 ) -> Page[ComplaintListItem]:
-    """Most recent activity first, each row at the caller's level (spec 7.2)."""
+    """Most recent activity first for the managing side; everyone else, who never sees activity
+    times (D14), gets the most recently received first. Each row is at the caller's level
+    (spec 7.2)."""
     stmt = repo.complaint_query()
     ids = RESOLVER.visible_ids(ctx)
     if ids is not None:
@@ -289,13 +291,11 @@ async def list_complaints(
         stmt = stmt.where(Complaint.status != "closed", Complaint.response_due_on < london_today())
     if mine and ctx.has("complaints.manage"):
         stmt = stmt.where(Complaint.handler_user_id == ctx.user_id)
+    order = Complaint.last_activity_at if ctx.has("complaints.manage") else Complaint.created_at
     if cursor:
         at, last_id = decode_id_cursor(cursor)
-        stmt = stmt.where(
-            (Complaint.last_activity_at < at)
-            | ((Complaint.last_activity_at == at) & (Complaint.id < last_id))
-        )
-    stmt = stmt.order_by(Complaint.last_activity_at.desc(), Complaint.id.desc()).limit(limit + 1)
+        stmt = stmt.where((order < at) | ((order == at) & (Complaint.id < last_id)))
+    stmt = stmt.order_by(order.desc(), Complaint.id.desc()).limit(limit + 1)
     rows = await repo.list_complaints(ctx.db, stmt)
     more = len(rows) > limit
     rows = rows[:limit]
@@ -319,7 +319,12 @@ async def list_complaints(
                 handler_name=await _handler_name(ctx, r, people.name(r.handler_user_id)),
             )
         )
-    next_cursor = encode_cursor(rows[-1].last_activity_at, str(rows[-1].id)) if more else None
+    if more:
+        last = rows[-1]
+        at = last.last_activity_at if ctx.has("complaints.manage") else last.created_at
+        next_cursor: str | None = encode_cursor(at, str(last.id))
+    else:
+        next_cursor = None
     return Page[ComplaintListItem](items=items, next_cursor=next_cursor)
 
 
@@ -603,6 +608,10 @@ async def patch_complaint(
     row = await _managing_row(ctx, complaint_id, "complaint.assign")
     fields = body.model_fields_set
     await _lock(ctx, row)
+    current = await repo.get_complaint(ctx.db, row.id)  # read again under the lock
+    if current is None:  # pragma: no cover - checked by the resolver above
+        raise NotFound("complaint not found")
+    row = current
     deadline: repo.UpdateRow | None = None
     assigned: UUID | None = None
     if "response_due_on" in fields and body.response_due_on != row.response_due_on:
