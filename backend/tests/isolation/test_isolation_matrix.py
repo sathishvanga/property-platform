@@ -590,6 +590,20 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         None,
         "messages.manage",
     ),
+    (
+        "POST",
+        "/api/v1/issues",
+        {"tenancy_id": "{tenancy}", "category": "other", "title": "Hi", "description": "Hello"},
+        "issues.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/issues/files/presign",
+        {"tenancy_id": "{tenancy}", "filename": "a.jpg", "size_bytes": 10},
+        "issues.manage",
+    ),
+    ("GET", "/api/v1/issues/{issue}", None, "issues.view"),
+    ("GET", "/api/v1/issues/{issue}/updates", None, "issues.view"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -614,9 +628,12 @@ OWN_ROUTES = {
 
 # Routes that accept a second permission besides their own: the requester cancels their own
 # viewing with viewings.request (spec 2026-12-16 viewings, 6.2); a signer uploads their own
-# signed copy with agreements.sign (spec 2026-12-13 agreements, section 5); evidence files of
-# issues and complaints take either view permission (spec 8a, 7.3).
+# signed copy with agreements.sign (spec 2026-12-13 agreements, section 5); a tenant reports
+# an issue with issues.report and evidence files of issues and complaints take either view
+# permission (spec 8a, 6.2 and 7.3).
 ALSO_ACCEPTS = {
+    ("POST", "/api/v1/issues"): "issues.report",
+    ("POST", "/api/v1/issues/files/presign"): "issues.report",
     ("POST", "/api/v1/viewings/{viewing}/cancel"): "viewings.request",
     ("POST", "/api/v1/agreements/{agreement}/files/presign"): "agreements.sign",
     ("POST", "/api/v1/agreements/{agreement}/files"): "agreements.sign",
@@ -651,6 +668,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/viewings", "viewings.view", "property_id"),
     ("/api/v1/agreements", "agreements.view", "property_id"),
     ("/api/v1/conversations", "messages.use", "property_id"),
+    ("/api/v1/issues", "issues.view", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -940,6 +958,13 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "FROM evidence_files WHERE id = :id",
         "evidence",
     ),
+    (
+        "SELECT status, priority, handler_user_id, title, last_activity_at, "
+        "(SELECT count(*) FROM issue_updates u WHERE u.issue_id = issues.id) "
+        "FROM issues WHERE id = :id",
+        "issue",
+    ),
+    ("SELECT count(*) FROM issues WHERE property_id = :id", "property"),
 ]
 
 
@@ -1323,6 +1348,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/viewings": "viewing",
         "/api/v1/agreements": "agreement",
         "/api/v1/conversations": "conversation",
+        "/api/v1/issues": "issue",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"

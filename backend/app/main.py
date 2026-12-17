@@ -32,6 +32,7 @@ from app.core.redis import build_redis
 from app.core.scanning import build_scanner
 from app.evidence.router import router as evidence_router
 from app.issues.resolver import IssueResolver
+from app.issues.router import router as issues_router
 from app.listings.public_router import router as public_listings_router
 from app.listings.resolver import ListingResolver
 from app.listings.router import router as listings_router
@@ -146,6 +147,7 @@ def create_app(
     app.include_router(messages_router)
     register_resolver("conversation", ConversationResolver())
     # Issues and complaints (spec 8a): the resolvers are shared by the evidence files of both.
+    app.include_router(issues_router)
     register_resolver("issue", IssueResolver())
     register_resolver("complaint", ComplaintResolver())
     app.include_router(evidence_router)
