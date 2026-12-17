@@ -418,6 +418,8 @@ async def _visible_file(ctx: Ctx, file_id: UUID) -> FileRow:
         if f.uploaded_by != ctx.user_id:
             raise NotFound(FILE_NOT_FOUND)
         return f
+    if not ctx.has(f"{f.subject_type}s.view"):  # the route accepts either view permission
+        raise NotFound(FILE_NOT_FOUND)
     if f.subject_type == "issue":
         try:
             await require_resource(ctx, "issue", f.record_id)

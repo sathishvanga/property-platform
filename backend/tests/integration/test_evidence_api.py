@@ -12,6 +12,7 @@ from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.auth.deps import Ctx
 from app.core.evidence_images import CleanedImage
 from app.core.scanning import EICAR, GuardDutyTagScanner
 from app.evidence import files
@@ -418,3 +419,57 @@ async def test_a_cleaned_photo_that_grows_past_the_limit_is_refused_before_anyth
             )
         ).scalar_one()
     assert count == 0
+
+
+async def test_a_file_needs_the_view_permission_of_its_own_subject(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Holding one view permission opens only that subject's files (the route accepts either)."""
+    w = await _world(issuer, idp, migrator_engine)
+    issue = await create_issue(
+        migrator_engine, w["agency"], w["property"], w["tenant"], tenancy_id=w["tenancy"]
+    )
+    issue_file = await create_evidence(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        w["tenant"],
+        tenancy_id=w["tenancy"],
+        issue_id=issue,
+    )
+    complaint = await create_complaint(
+        migrator_engine, w["agency"], w["property"], w["tenancy"], w["tenant"]
+    )
+    response = await create_complaint_update(
+        migrator_engine, w["agency"], complaint, w["staff_user"]
+    )
+    complaint_file = await create_evidence(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        w["staff_user"],
+        subject_type="complaint",
+        complaint_id=complaint,
+        complaint_update_id=response,
+    )
+
+    async def status(file_id: UUID, kind: str) -> int:
+        return (
+            await client.get(f"/api/v1/evidence/{file_id}/{kind}", headers=w["staff"])
+        ).status_code
+
+    for kind in ("download", "thumbnail"):
+        assert await status(issue_file, kind) == 200
+    assert await status(complaint_file, "download") == 200
+    original = Ctx.has
+    monkeypatch.setattr(Ctx, "has", lambda self, p: p != "issues.view" and original(self, p))
+    for kind in ("download", "thumbnail"):
+        assert await status(issue_file, kind) == 404
+    assert await status(complaint_file, "download") == 200
+    monkeypatch.setattr(Ctx, "has", lambda self, p: p != "complaints.view" and original(self, p))
+    assert await status(issue_file, "download") == 200
+    assert await status(complaint_file, "download") == 404
