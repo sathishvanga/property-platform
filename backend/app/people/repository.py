@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.models import Agency, Membership, Permission, Role, User, role_permissions
 from app.agreements.models import CLOSED_STATUSES, Agreement, AgreementSigner
 from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
+from app.complaints.models import Complaint
+from app.issues.models import Issue
 from app.messages.models import Conversation, Message
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
@@ -146,6 +148,42 @@ async def has_open_agreement(db: AsyncSession, user_id: UUID) -> bool:
         )
     )
     return bool((await db.execute(stmt)).scalar_one())
+
+
+async def has_open_complaint(db: AsyncSession, user_id: UUID) -> bool:
+    """A complaint they made that has not reached an outcome (scoped agency, spec 8a 10.2)."""
+    stmt = select(
+        exists().where(Complaint.complainant_user_id == user_id, Complaint.status != "closed")
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+@dataclass(frozen=True)
+class KeptCase:
+    """An issue they reported or a complaint they made, not yet purged (spec 8a 10.2)."""
+
+    kind: str
+    tenancy_status: str | None
+    ended_on: date | None
+    status: str
+    last_activity_at: datetime
+    closed_at: datetime | None
+
+
+async def kept_cases(db: AsyncSession, user_id: UUID) -> list[KeptCase]:
+    issues = await db.execute(
+        select(Tenancy.status, Tenancy.ended_on, Issue.status, Issue.last_activity_at)
+        .outerjoin(Tenancy, Tenancy.id == Issue.tenancy_id)
+        .where(Issue.reported_by == user_id, Issue.purged_at.is_(None))
+    )
+    complaints = await db.execute(
+        select(Complaint.status, Complaint.last_activity_at, Complaint.closed_at).where(
+            Complaint.complainant_user_id == user_id, Complaint.purged_at.is_(None)
+        )
+    )
+    return [KeptCase("issue", t, e, s, at, None) for t, e, s, at in issues] + [
+        KeptCase("complaint", None, None, s, at, closed) for s, at, closed in complaints
+    ]
 
 
 @dataclass(frozen=True)

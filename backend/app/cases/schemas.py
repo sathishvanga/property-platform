@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from app.cases.people import RoleLabel
 
 
-class PersonOut(BaseModel):
+class CasePersonOut(BaseModel):
     """Who wrote or reported something (spec 6.3)."""
 
     name: str

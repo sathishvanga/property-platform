@@ -5,7 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from app.cases.people import RoleLabel
-from app.cases.schemas import PersonOut
+from app.cases.schemas import CasePersonOut
 from app.evidence.schemas import FileOut
 
 ComplaintStatus = Literal["submitted", "acknowledged", "under_investigation", "escalated", "closed"]
@@ -126,7 +126,7 @@ class ComplaintUpdateOut(BaseModel):
     id: UUID
     kind: ComplaintUpdateKind
     visibility: Literal["shared", "internal"]
-    author: PersonOut
+    author: CasePersonOut
     from_status: ComplaintStatus | None
     to_status: ComplaintStatus | None
     response_due_on: date | None
@@ -167,3 +167,11 @@ class ComplaintCloseIn(BaseModel):
 class ComplaintFileIn(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     size_bytes: int = Field(ge=1)
+
+
+class ComplaintSummaryCountsOut(BaseModel):
+    """Counts over the complaints the caller can see (spec 7.2)."""
+
+    open: int
+    overdue: int
+    escalated: int

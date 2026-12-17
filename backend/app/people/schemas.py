@@ -15,6 +15,7 @@ EraseBlocker = Literal[
     "staff_member",
     "already_erased",
     "owns_workspace_properties",
+    "open_complaint",
 ]
 
 

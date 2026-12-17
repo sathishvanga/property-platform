@@ -19,6 +19,7 @@ from app.access.service import identity_matches_email
 from app.access.slugs import unique_agency_slug
 from app.agreements.retention import purge_agreements
 from app.auth.idp import CognitoIdentityProvider, IdentityProvider
+from app.cases.retention import CasePurge, purge_cases
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore, S3DocumentStore
@@ -185,6 +186,17 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
                 notification_days=settings.notification_retention_days,
             ),
         )
+        cases = await _family(
+            "cases",
+            CasePurge(),
+            failed,
+            purge_cases(
+                engine,
+                store,
+                issue_years=settings.issue_retention_years,
+                complaint_years=settings.complaint_retention_years,
+            ),
+        )
     print(
         json.dumps(
             {
@@ -195,6 +207,9 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
                 "unsent_attachments_purged": messages.unsent_attachments,
                 "notifications_deleted": messages.notifications,
                 "deliveries_deleted": messages.deliveries,
+                "cases_purged": cases.issues,
+                "complaints_purged": cases.complaints,
+                "staged_evidence_purged": cases.staged_evidence,
                 "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                 "reports_deleted": reports.reports_deleted,
             }

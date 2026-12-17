@@ -15,6 +15,7 @@ from app.complaints.schemas import (
     ComplaintPatchIn,
     ComplaintStatus,
     ComplaintStatusIn,
+    ComplaintSummaryCountsOut,
     ComplaintSummaryOut,
     ComplaintUpdateIn,
     ComplaintUpdateOut,
@@ -72,6 +73,13 @@ async def list_complaints(
         limit=clamp_limit(limit),
         cursor=cursor,
     )
+
+
+@router.get("/complaints/summary", response_model=ComplaintSummaryCountsOut)
+async def complaint_summary(
+    ctx: Ctx = Depends(require("complaints.view")),
+) -> ComplaintSummaryCountsOut:
+    return await service.summary(ctx)
 
 
 @router.post("/complaints/files/presign", response_model=EvidencePresignOut)

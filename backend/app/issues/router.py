@@ -19,6 +19,7 @@ from app.issues.schemas import (
     IssuePriority,
     IssueReopenIn,
     IssueStatus,
+    IssueSummaryOut,
     IssueUpdateIn,
     IssueUpdateOut,
     NewIssueFileIn,
@@ -75,6 +76,11 @@ async def list_issues(
         limit=clamp_limit(limit),
         cursor=cursor,
     )
+
+
+@router.get("/issues/summary", response_model=IssueSummaryOut)
+async def issue_summary(ctx: Ctx = Depends(require("issues.view"))) -> IssueSummaryOut:
+    return await service.summary(ctx)
 
 
 @router.post("/issues/files/presign", response_model=EvidencePresignOut)

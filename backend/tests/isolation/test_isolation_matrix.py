@@ -792,6 +792,10 @@ AGENCY_SCOPED_EXEMPT = {
     # Managing-side members of the active workspace (spec 8a, 7.1): no record id. Tested in
     # test_issue_updates_api.py.
     ("GET", "/api/v1/handlers"),
+    # Counts over what the caller can see in the active workspace (spec 8a, 7.1 and 7.2).
+    # Tested in test_cases_erasure_retention.py.
+    ("GET", "/api/v1/issues/summary"),
+    ("GET", "/api/v1/complaints/summary"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {

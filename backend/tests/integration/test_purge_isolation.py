@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app import cli
 from app.agreements import retention as agreement_retention
+from app.cases import retention as case_retention
+from app.cases.retention import CasePurge
 from app.core.config import Settings
 from app.messages import retention as message_retention
 from app.messages.retention import MessagePurge, purge_messages
@@ -51,6 +53,7 @@ async def test_cli_purge_keeps_going_after_one_agency_fails_in_every_loop(
         "viewings": [],
         "agreements": [],
         "messages": [],
+        "cases": [],
     }
 
     def visit(job: str, agency_id: UUID) -> int:
@@ -71,10 +74,14 @@ async def test_cli_purge_keeps_going_after_one_agency_fails_in_every_loop(
     async def messages(_db: AsyncSession, _store: Any, agency_id: UUID, **_k: Any) -> MessagePurge:
         return MessagePurge(conversations=visit("messages", agency_id))
 
+    async def cases(_db: AsyncSession, _store: Any, agency_id: UUID, **_k: Any) -> CasePurge:
+        return CasePurge(issues=visit("cases", agency_id))
+
     monkeypatch.setattr(people_retention, "purge_agency", applications)
     monkeypatch.setattr(people_retention, "purge_agency_viewings", viewings)
     monkeypatch.setattr(agreement_retention, "purge_agency_agreements", agreements)
     monkeypatch.setattr(message_retention, "purge_agency_messages", messages)
+    monkeypatch.setattr(case_retention, "purge_agency_cases", cases)
     monkeypatch.setattr(cli, "S3DocumentStore", lambda _s: FakeDocumentStore())
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
     monkeypatch.setattr(sys, "argv", ["app.cli", "purge-applications"])
@@ -90,6 +97,7 @@ async def test_cli_purge_keeps_going_after_one_agency_fails_in_every_loop(
     counters = json.loads(out.out)
     assert counters["purged"] >= 1 and counters["viewings_purged"] >= 1
     assert counters["agreements_purged"] >= 1 and counters["conversations_purged"] >= 1
+    assert counters["cases_purged"] >= 1
     assert exc.value.code == 1
     assert "purge incomplete" in out.err
     failures = [r for r in caplog.records if getattr(r, "fields", {}).get("agency_id")]

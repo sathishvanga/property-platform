@@ -19,7 +19,7 @@ from app.access.service import audit
 from app.auth.deps import Ctx
 from app.cases.counters import format_reference, next_reference
 from app.cases.people import is_active_holder, load_people, managing_label
-from app.cases.schemas import PersonOut
+from app.cases.schemas import CasePersonOut
 from app.complaints import repository as repo
 from app.complaints.models import (
     COMPLAINT_CATEGORIES,
@@ -38,6 +38,7 @@ from app.complaints.schemas import (
     ComplaintOut,
     ComplaintPatchIn,
     ComplaintStatusIn,
+    ComplaintSummaryCountsOut,
     ComplaintSummaryOut,
     ComplaintUpdateIn,
     ComplaintUpdateOut,
@@ -397,7 +398,7 @@ async def update_outs(
             id=u.id,
             kind=u.kind,
             visibility=u.visibility,
-            author=PersonOut(
+            author=CasePersonOut(
                 name=people.name(u.author_user_id),
                 role_label=people.label(u.author_user_id),
                 is_me=u.author_user_id == ctx.user_id,
@@ -655,3 +656,19 @@ async def update_out(
     ctx: Ctx, row: repo.ComplaintRow, update_row: repo.UpdateRow
 ) -> ComplaintUpdateOut:
     return (await update_outs(ctx, row, [update_row]))[0]
+
+
+async def summary(ctx: Ctx) -> ComplaintSummaryCountsOut:
+    """Open, overdue and escalated complaints over what the caller can see."""
+    stmt = select(
+        func.count().filter(Complaint.status != "closed"),
+        func.count().filter(
+            Complaint.status != "closed", Complaint.response_due_on < london_today()
+        ),
+        func.count().filter(Complaint.status == "escalated"),
+    )
+    ids = RESOLVER.visible_ids(ctx)
+    if ids is not None:
+        stmt = stmt.where(Complaint.id.in_(ids))
+    open_, overdue, escalated = (await ctx.db.execute(stmt)).one()
+    return ComplaintSummaryCountsOut(open=open_, overdue=overdue, escalated=escalated)

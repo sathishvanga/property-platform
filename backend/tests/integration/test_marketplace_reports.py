@@ -230,6 +230,9 @@ async def test_the_daily_purge_command_also_purges_reports(
         "unsent_attachments_purged",
         "notifications_deleted",
         "deliveries_deleted",
+        "cases_purged",
+        "complaints_purged",
+        "staged_evidence_purged",
         "report_ip_hashes_cleared",
         "reports_deleted",
     }

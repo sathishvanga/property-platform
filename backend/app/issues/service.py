@@ -11,14 +11,14 @@ addresses.
 from uuid import UUID
 
 from fastapi import Request
-from sqlalchemy import func
+from sqlalchemy import func, or_, select
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit
 from app.auth.deps import Ctx
 from app.cases.counters import format_reference, next_reference
-from app.cases.people import People, is_active_holder, load_people
-from app.cases.schemas import PersonOut
+from app.cases.people import People, active_holders, is_active_holder, load_people
+from app.cases.schemas import CasePersonOut
 from app.core.documents import DocumentStore
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.pagination import Page, decode_id_cursor, encode_cursor
@@ -42,6 +42,7 @@ from app.issues.schemas import (
     IssueOut,
     IssuePatchIn,
     IssueReopenIn,
+    IssueSummaryOut,
     IssueUpdateIn,
     IssueUpdateOut,
     NewIssueFileIn,
@@ -332,7 +333,7 @@ async def build_out(ctx: Ctx, row: repo.IssueRow, files: Files | None = None) ->
     return IssueOut(
         **_item(row, handler, sum(len(v) for v in grouped.values())),
         description=row.description,
-        reported_by=PersonOut(
+        reported_by=CasePersonOut(
             name=people.name(row.reported_by),
             role_label=people.label(row.reported_by),
             is_me=row.reported_by == ctx.user_id,
@@ -363,7 +364,7 @@ async def update_outs(
         IssueUpdateOut(
             id=u.id,
             kind=u.kind,
-            author=PersonOut(
+            author=CasePersonOut(
                 name=people.name(u.author_user_id),
                 role_label=people.label(u.author_user_id),
                 is_me=u.author_user_id == ctx.user_id,
@@ -628,3 +629,40 @@ async def patch_issue(ctx: Ctx, issue_id: UUID, body: IssuePatchIn) -> UUID | No
 
 async def update_out(ctx: Ctx, row: repo.IssueRow, update_row: repo.UpdateRow) -> IssueUpdateOut:
     return (await update_outs(ctx, row, [update_row]))[0]
+
+
+async def summary(ctx: Ctx) -> IssueSummaryOut:
+    """Counts of open issues by status and priority over what the caller can see; for the
+    managing side also how many have no handler (or one who has left the team)."""
+    base = select(Issue.status, Issue.priority, Issue.handler_user_id).where(
+        Issue.status.in_(OPEN_STATUSES)
+    )
+    ids = visible_ids(ctx, KIND)
+    if ids is not None:
+        base = base.where(Issue.id.in_(ids))
+    sub = base.subquery()
+    by_status = dict.fromkeys(OPEN_STATUSES, 0)
+    for status, count in await ctx.db.execute(
+        select(sub.c.status, func.count()).group_by(sub.c.status)
+    ):
+        by_status[status] = count
+    by_priority = {"low": 0, "normal": 0, "high": 0, "urgent": 0}
+    for priority, count in await ctx.db.execute(
+        select(sub.c.priority, func.count()).group_by(sub.c.priority)
+    ):
+        by_priority[priority] = count
+    unassigned = None
+    if ctx.has("issues.manage"):
+        team = active_holders("issues.manage", ctx.agency_id)
+        unassigned = (
+            await ctx.db.execute(
+                select(func.count()).where(
+                    or_(sub.c.handler_user_id.is_(None), sub.c.handler_user_id.not_in(team))
+                )
+            )
+        ).scalar_one()
+    return IssueSummaryOut(
+        open_by_status=by_status,
+        open_by_priority=by_priority,
+        unassigned=unassigned,
+    )

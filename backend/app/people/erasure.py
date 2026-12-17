@@ -40,6 +40,7 @@ from app.agreements.retention import kept_until
 from app.applications.models import Application, ApplicationCheck, ApplicationPerson
 from app.auth.deps import Ctx
 from app.auth.idp import IdentityProvider
+from app.cases.retention import years_after
 from app.core.config import Settings
 from app.core.db import set_db_scope
 from app.core.errors import BadRequest, Conflict, NotFound
@@ -68,6 +69,7 @@ BLOCKER_TEXT = {
         "they own this workspace and it has properties (archive or hand over the properties "
         "first)"
     ),
+    "open_complaint": "they have an open complaint",
 }
 
 
@@ -159,17 +161,20 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
         blockers.append("staff_member")
     if await repo.owns_workspace_with_properties(ctx.db, ctx.agency_id, user_id=user.id):
         blockers.append("owns_workspace_properties")
+    if await repo.has_open_complaint(ctx.db, user.id):
+        blockers.append("open_complaint")
     return blockers
 
 
 async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
     """Why some of the person's data stays after erasure, in plain words (agreements spec
-    section 8, messages spec 10.2)."""
+    section 8, messages spec 10.2, issues and complaints spec 10.2)."""
     parts = [
         p
         for p in (
             await _agreement_notice(db, user_id, settings),
             await _message_notice(db, user_id, settings),
+            await _case_notice(db, user_id, settings),
         )
         if p
     ]
@@ -201,6 +206,38 @@ async def _message_notice(db: AsyncSession, user_id: UUID, settings: Settings) -
     if not dates:
         return None
     return f"Messages they sent are kept until {_day(max(dates))}, then removed"
+
+
+def case_kept_until(kept: repo.KeptCase, settings: Settings) -> date | None:
+    """The last day an issue or complaint is kept (spec 8a 10.3), or None while it can still
+    change: an issue on a tenancy that has not ended or an unresolved property-level issue."""
+    if kept.kind == "complaint":
+        if kept.closed_at is None:
+            return None
+        return years_after(kept.closed_at.date(), settings.complaint_retention_years)
+    years = settings.issue_retention_years
+    if kept.tenancy_status is None:
+        if kept.status != "resolved":
+            return None
+        return years_after(kept.last_activity_at.date(), years)
+    if kept.tenancy_status != "ended" or kept.ended_on is None:
+        return None
+    return years_after(max(kept.ended_on, kept.last_activity_at.date()), years)
+
+
+async def _case_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
+    dates = []
+    for kept in await repo.kept_cases(db, user_id):
+        until = case_kept_until(kept, settings)
+        if until is None:
+            return (
+                "Issues and complaints they reported are kept until "
+                f"{settings.issue_retention_years} years after the tenancy ends, then removed"
+            )
+        dates.append(until)
+    if not dates:
+        return None
+    return f"Issues and complaints they reported are kept until {_day(max(dates))}, then removed"
 
 
 async def _agreement_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:

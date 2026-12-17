@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.cases.schemas import PersonOut
+from app.cases.schemas import CasePersonOut
 from app.evidence.schemas import FileOut
 
 IssueStatus = Literal[
@@ -75,7 +75,7 @@ class IssueListItem(BaseModel):
 
 class IssueOut(IssueListItem):
     description: str
-    reported_by: PersonOut
+    reported_by: CasePersonOut
     # The files added with the report; later files belong to their timeline entries.
     files: list[FileOut]
     resolved_at: datetime | None
@@ -93,7 +93,7 @@ class IssueOut(IssueListItem):
 class IssueUpdateOut(BaseModel):
     id: UUID
     kind: IssueUpdateKind
-    author: PersonOut
+    author: CasePersonOut
     from_status: IssueStatus | None
     to_status: IssueStatus | None
     priority: IssuePriority | None
@@ -128,3 +128,11 @@ class IssuePatchIn(BaseModel):
 class IssueFileIn(BaseModel):
     filename: str = Field(min_length=1, max_length=255)
     size_bytes: int = Field(ge=1)
+
+
+class IssueSummaryOut(BaseModel):
+    """Open issues the caller can see (spec 7.1). `unassigned` is for the managing side only."""
+
+    open_by_status: dict[IssueStatus, int]
+    open_by_priority: dict[IssuePriority, int]
+    unassigned: int | None
