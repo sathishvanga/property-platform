@@ -127,6 +127,7 @@ test("the managing side records an issue against a property and opens it", async
   await vi.waitFor(() =>
     expect(sent).toEqual({ property_id: PROPERTY_LIST[0].id, category: "heating", title: "No hot water", description: "Boiler shows an error.", file_ids: [] }),
   );
+  expect(await screen.findByRole("heading", { name: /ISS-00001 · Leak under the kitchen sink/ })).toBeInTheDocument();
 });
 
 test("server field errors show on the form", async () => {
@@ -146,4 +147,79 @@ test("server field errors show on the form", async () => {
   await userEvent.type(screen.getByLabelText(/What is the problem/), "In the hall.");
   await userEvent.click(screen.getByRole("button", { name: "Submit issue" }));
   expect(await screen.findByText("This tenancy is not active, so you cannot add to it")).toBeInTheDocument();
+});
+
+const TENANT_MOCKS = () =>
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST.slice(0, 1), next_cursor: null })),
+    http.post("*/api/v1/issues/files/presign", () =>
+      HttpResponse.json({ file_id: "f-leak", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+  );
+
+async function fillTenantForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(await screen.findByLabelText(/Category/), "plumbing");
+  await user.type(screen.getByLabelText(/Short summary/), "Leak under the kitchen sink");
+  await user.type(screen.getByLabelText(/What is the problem/), "Water drips from the trap.");
+}
+
+test("a rejected file blocks submit until it is removed", async () => {
+  signIn("tenant");
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_u, _f, onProgress) => onProgress(100));
+  TENANT_MOCKS();
+  server.use(http.post("*/api/v1/evidence/:id/confirm", () => HttpResponse.json(evidenceFixture({ scan_status: "infected" }))));
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/issues/new" });
+  await fillTenantForm(user);
+  await user.upload(screen.getByLabelText("Add photos or files"), new File(["jpg"], "leak.jpg", { type: "image/jpeg" }));
+  const list = await screen.findByRole("list", { name: "Attached files" });
+  expect(await within(list).findByText("This file could not be accepted")).toBeInTheDocument();
+  const submit = screen.getByRole("button", { name: "Submit issue" });
+  expect(submit).toBeDisabled();
+  expect(submit).toHaveAccessibleDescription(/remove any that failed/);
+  await user.click(screen.getByRole("button", { name: "Remove leak.jpg" }));
+  expect(screen.getByRole("button", { name: "Submit issue" })).toBeEnabled();
+});
+
+test("a failed upload blocks submit until it is removed", async () => {
+  signIn("tenant");
+  vi.spyOn(s3Upload, "post").mockRejectedValue(new Error("network"));
+  TENANT_MOCKS();
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/issues/new" });
+  await fillTenantForm(user);
+  await user.upload(screen.getByLabelText("Add photos or files"), new File(["jpg"], "leak.jpg", { type: "image/jpeg" }));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Submit issue" })).toBeDisabled());
+  await user.click(screen.getByRole("button", { name: "Remove leak.jpg" }));
+  expect(screen.getByRole("button", { name: "Submit issue" })).toBeEnabled();
+});
+
+test("the file count and size limits are refused with their messages", async () => {
+  signIn("tenant");
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_u, _f, onProgress) => onProgress(100));
+  TENANT_MOCKS();
+  server.use(http.post("*/api/v1/evidence/:id/confirm", () => HttpResponse.json(evidenceFixture({ scan_status: "pending" }))));
+  const user = userEvent.setup({ applyAccept: false });
+  renderWithProviders(<AppRoutes />, { route: "/issues/new" });
+  const picker = await screen.findByLabelText("Add photos or files");
+  const big = new File(["x"], "huge.jpg", { type: "image/jpeg" });
+  Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
+  await user.upload(picker, big);
+  expect(screen.getByRole("alert")).toHaveTextContent("huge.jpg: Each file must be 10 MB or smaller");
+  const six = Array.from({ length: 6 }, (_, i) => new File(["x"], `p${i}.jpg`, { type: "image/jpeg" }));
+  await user.upload(picker, six);
+  expect(screen.getByRole("alert")).toHaveTextContent("You can attach up to 5 files at a time");
+  expect(within(await screen.findByRole("list", { name: "Attached files" })).getAllByRole("listitem")).toHaveLength(5);
+});
+
+test("a landlord cannot report an issue", async () => {
+  signIn("landlord");
+  server.use(http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })));
+  server.use(http.get("*/api/v1/issues", () => HttpResponse.json({ items: [], next_cursor: null })));
+  const list = renderWithProviders(<AppRoutes />, { route: "/issues" });
+  await screen.findByText(/No issues/);
+  expect(screen.queryByRole("link", { name: /Report an issue|Record an issue/ })).toBeNull();
+  list.unmount();
+  renderWithProviders(<AppRoutes />, { route: "/issues/new" });
+  expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
 });

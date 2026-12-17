@@ -25,9 +25,9 @@ export function readyIds(uploads: Upload[]): string[] {
   return uploads.flatMap((u) => (u.file && (u.file.scan_status === "clean" || u.file.scan_status === "pending") ? [u.file.id] : []));
 }
 
-/** True while a file is still uploading or one was refused: the form waits or asks to remove it. */
+/** True while a file is still uploading, failed or was refused: the form waits or asks to remove it. */
 export function blocking(uploads: Upload[]): boolean {
-  return uploads.some((u) => (!u.file && !u.error) || (u.file !== undefined && u.file.scan_status !== "clean" && u.file.scan_status !== "pending"));
+  return uploads.some((u) => !u.file || (u.file !== undefined && u.file.scan_status !== "clean" && u.file.scan_status !== "pending"));
 }
 
 /** "Photos or files" (spec 8a, section 11): up to 5 photos or PDFs, each uploaded straight to storage

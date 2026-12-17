@@ -227,7 +227,12 @@ function IssueNewBody({ manage }: { manage: boolean }) {
           {errors.file_ids && <p role="alert" className="text-sm text-red-700">{errors.file_ids}</p>}
         </div>
         <FormError error={submit.error} fallback="Could not submit the issue" />
-        <Button type="submit" loading={submit.isPending} disabled={blocking(uploads)}>
+        {blocking(uploads) && (
+          <p id="issue-files-hint" className="text-sm text-body">
+            Wait for your files to finish uploading, or remove any that failed, before you submit.
+          </p>
+        )}
+        <Button type="submit" loading={submit.isPending} disabled={blocking(uploads)} aria-describedby={blocking(uploads) ? "issue-files-hint" : undefined}>
           Submit issue
         </Button>
       </form>
