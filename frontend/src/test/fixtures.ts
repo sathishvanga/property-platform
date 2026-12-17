@@ -9,6 +9,7 @@ const AGENCY_PERMS = [
   "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view",
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
   "viewings.manage", "viewings.view", "messages.manage", "messages.use",
+  "issues.view", "issues.update", "issues.manage", "complaints.view", "complaints.manage",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -24,8 +25,12 @@ const PERMS: Record<Role, string[]> = {
     "agreements.approve", "agreements.sign", "agreements.view",
     "applications.decide", "applications.view", "listings.manage_own", "profile.view", "properties.manage_own",
     "properties.set_approval", "properties.view", "tenancies.view", "viewings.view", "messages.use",
+    "issues.view", "issues.update", "complaints.view",
   ],
-  tenant: ["agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use"],
+  tenant: [
+    "agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use",
+    "issues.view", "issues.report", "complaints.view", "complaints.raise",
+  ],
   applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view", "messages.use"],
 };
 
@@ -647,6 +652,74 @@ export function messageFixture(overrides: Partial<Schemas["MessageOut"]> = {}): 
     blanked: false,
     attachments: [],
     created_at: "2027-01-14T10:30:00Z",
+    ...overrides,
+  };
+}
+
+// ---- Issues and complaints (8a) ----
+export function evidenceFixture(overrides: Partial<Schemas["FileOut"]> = {}): Schemas["FileOut"] {
+  return {
+    id: "f-leak",
+    display_filename: "leak.jpg",
+    content_type: "image/jpeg",
+    size_bytes: 240_000,
+    width: 1600,
+    height: 1200,
+    scan_status: "clean",
+    has_thumbnail: true,
+    ...overrides,
+  };
+}
+
+export function issueItemFixture(overrides: Partial<Schemas["IssueListItem"]> = {}): Schemas["IssueListItem"] {
+  return {
+    id: "i-leak",
+    reference: "ISS-00001",
+    title: "Leak under the kitchen sink",
+    category: "plumbing",
+    status: "submitted",
+    priority: "normal",
+    property_id: "p-riverside",
+    address: "24 Riverside Apartments, London E14 2AB",
+    tenancy_id: "t-riverside",
+    reported_at: "2027-01-14T10:30:00Z",
+    last_activity_at: "2027-01-14T10:30:00Z",
+    handler_name: null,
+    file_count: 0,
+    ...overrides,
+  };
+}
+
+export function issueFixture(overrides: Partial<Schemas["IssueOut"]> = {}): Schemas["IssueOut"] {
+  return {
+    ...issueItemFixture(),
+    description: "Water drips from the trap when the tap runs.",
+    reported_by: { name: "Sarah Williams", role_label: "Tenant", is_me: false },
+    resolved_at: null,
+    files: [],
+    handler_user_id: null,
+    tenancy_status: "active",
+    can_update: true,
+    can_comment: true,
+    can_reopen: false,
+    allowed_statuses: ["under_review", "action_being_arranged", "in_progress", "awaiting_completion", "resolved"],
+    ...overrides,
+  };
+}
+
+export function issueUpdateFixture(overrides: Partial<Schemas["IssueUpdateOut"]> = {}): Schemas["IssueUpdateOut"] {
+  return {
+    id: "u-1",
+    kind: "comment",
+    author: { name: "Sarah Williams", role_label: "Tenant", is_me: false },
+    from_status: null,
+    to_status: null,
+    priority: null,
+    handler_name: null,
+    body: "It is getting worse.",
+    blanked: false,
+    files: [],
+    created_at: "2027-01-14T11:00:00Z",
     ...overrides,
   };
 }

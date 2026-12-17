@@ -137,7 +137,6 @@ export const OPERATOR_SIDEBAR: NavItem[] = [
 export const COMING_SOON_ROUTES = [
   { path: "/finance", title: "Finance" },
   { path: "/inspections", title: "Inspections" },
-  { path: "/issues", title: "Issues and complaints" },
   { path: "/documents", title: "Documents" },
   { path: "/activity", title: "Activity" },
   { path: "/payments", title: "Payments" },
