@@ -393,13 +393,22 @@ async def update_outs(
     involved |= {u.handler_user_id for u in updates}
     people = await load_people(ctx, row.property_id, involved)
     grouped = await _files_by_update(ctx, row, files)
+    manage = ctx.has("complaints.manage")
+    managing = managing_label(ctx)
+
+    def author_name(user_id: UUID) -> str:
+        # The complainant sees the managing side's role, never a staff name (spec 8a, section 11).
+        if not manage and user_id != ctx.user_id and people.label(user_id) == managing:
+            return managing
+        return people.name(user_id)
+
     return [
         ComplaintUpdateOut(
             id=u.id,
             kind=u.kind,
             visibility=u.visibility,
             author=CasePersonOut(
-                name=people.name(u.author_user_id),
+                name=author_name(u.author_user_id),
                 role_label=people.label(u.author_user_id),
                 is_me=u.author_user_id == ctx.user_id,
             ),

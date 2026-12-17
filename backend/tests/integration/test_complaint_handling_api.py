@@ -262,6 +262,28 @@ async def test_closing_records_the_outcome_and_freezes_the_complaint(
     assert [c["metadata"] for c in closes] == [{"outcome": "partly_upheld"}]
 
 
+async def test_the_complainant_sees_the_managing_role_not_the_staff_name(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    complaint = await _complaint(migrator_engine, w)
+    assert (await post_update(client, complaint, w["staff"], "response")).status_code == 201
+    assert (await post_update(client, complaint, w["tenant_h"], "comment")).status_code == 201
+    url = f"/api/v1/complaints/{complaint}/updates"
+    staff_items = (await client.get(url, headers=w["staff"])).json()["items"]
+    staff_author = next(i["author"] for i in staff_items if i["kind"] == "response")
+    assert staff_author["name"] not in ("", "Agent", "Owner")
+    items = (await client.get(url, headers=w["tenant_h"])).json()["items"]
+    response = next(i["author"] for i in items if i["kind"] == "response")
+    assert response["name"] == response["role_label"] == "Agent"
+    assert staff_author["name"] not in str(items)
+    comment = next(i["author"] for i in items if i["kind"] == "comment")
+    assert comment["name"] == "Tom Tenant" and comment["is_me"] is True
+
+
 async def test_internal_files_stay_internal(
     app: FastAPI,
     client: AsyncClient,
