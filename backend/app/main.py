@@ -34,6 +34,7 @@ from app.core.redis import build_redis
 from app.core.scanning import build_scanner
 from app.evidence.router import router as evidence_router
 from app.inspections.resolver import InspectionResolver
+from app.inspections.router import router as inspections_router
 from app.issues.resolver import IssueResolver
 from app.issues.router import router as issues_router
 from app.listings.public_router import router as public_listings_router
@@ -156,6 +157,7 @@ def create_app(
     register_resolver("issue", IssueResolver())
     register_resolver("complaint", ComplaintResolver())
     # Inspections (spec 8b): their evidence files use the same router.
+    app.include_router(inspections_router)
     register_resolver("inspection", InspectionResolver())
     app.include_router(evidence_router)
     app.include_router(people_router)

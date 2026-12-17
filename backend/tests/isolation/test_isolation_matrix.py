@@ -20,6 +20,7 @@ from tests.factories import (
     create_complaint,
     create_conversation,
     create_evidence,
+    create_inspection,
     create_issue,
     create_landlord_link,
     create_listing,
@@ -351,8 +352,8 @@ async def _lettings_world(
     published listing with a photo, an application whose lead is an applicant member, that
     applicant's viewing request for the listing, the draft's agreement under review (its
     unsigned file and the tenant's received signed copy), the tenant's tenancy conversation
-    with one message and its attachment, the tenant's issue with a clean photo, and the
-    tenant's complaint.
+    with one message and its attachment, the tenant's issue with a clean photo, the
+    tenant's complaint, and a routine inspection proposed for today on the draft tenancy.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -393,6 +394,8 @@ async def _lettings_world(
         engine, agency, prop, tenant, tenancy_id=tenancy, issue_id=issue
     )
     complaint = await create_complaint(engine, agency, prop, tenancy, tenant)
+    created_by = owner if owner is not None else landlord
+    inspection = await create_inspection(engine, agency, prop, created_by, tenancy_id=tenancy)
     return {
         "agency": agency,
         "property": prop,
@@ -414,6 +417,7 @@ async def _lettings_world(
         "issue": issue,
         "evidence": evidence,
         "complaint": complaint,
+        "inspection": inspection,
     }
 
 
@@ -656,6 +660,42 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"outcome": "upheld", "final_response": "Hi"},
         "complaints.manage",
     ),
+    ("GET", "/api/v1/properties/{property}/inspection-plan", None, "inspections.view"),
+    (
+        "PUT",
+        "/api/v1/properties/{property}/inspection-plan",
+        {"interval_months": None},
+        "inspections.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/inspections",
+        {"property_id": "{property}", "purpose": "routine", "planned_on": "2030-01-07"},
+        "inspections.manage",
+    ),
+    ("GET", "/api/v1/inspections/{inspection}", None, "inspections.view"),
+    ("GET", "/api/v1/inspections/{inspection}/updates", None, "inspections.view"),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/schedule",
+        {"planned_on": "2030-01-08"},
+        "inspections.manage",
+    ),
+    ("POST", "/api/v1/inspections/{inspection}/cancel", {}, "inspections.manage"),
+    ("POST", "/api/v1/inspections/{inspection}/decline", {"reason": "Hi"}, "inspections.manage"),
+    ("POST", "/api/v1/inspections/{inspection}/missed", {"reason": "Hi"}, "inspections.manage"),
+    (
+        "POST",
+        "/api/v1/inspections/{inspection}/response",
+        {"response": "suits"},
+        "inspections.respond",
+    ),
+    (
+        "PATCH",
+        "/api/v1/inspections/{inspection}",
+        {"tenant_comments_enabled": True},
+        "inspections.manage",
+    ),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -682,8 +722,10 @@ OWN_ROUTES = {
 # viewing with viewings.request (spec 2026-12-16 viewings, 6.2); a signer uploads their own
 # signed copy with agreements.sign (spec 2026-12-13 agreements, section 5); a tenant reports
 # an issue with issues.report and raises a complaint with complaints.raise, and evidence
-# files of issues and complaints take either view permission (spec 8a, 6.2 and 7.3).
+# files of issues and complaints take either view permission (spec 8a, 6.2 and 7.3); a
+# landlord requests an inspection with inspections.request (spec 8b, D5).
 ALSO_ACCEPTS = {
+    ("POST", "/api/v1/inspections"): "inspections.request",
     ("POST", "/api/v1/issues"): "issues.report",
     ("POST", "/api/v1/issues/files/presign"): "issues.report",
     ("POST", "/api/v1/complaints"): "complaints.raise",
@@ -724,6 +766,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/conversations", "messages.use", "property_id"),
     ("/api/v1/issues", "issues.view", "property_id"),
     ("/api/v1/complaints", "complaints.view", "property_id"),
+    ("/api/v1/inspections", "inspections.view", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -796,6 +839,12 @@ AGENCY_SCOPED_EXEMPT = {
     # Tested in test_cases_erasure_retention.py.
     ("GET", "/api/v1/issues/summary"),
     ("GET", "/api/v1/complaints/summary"),
+    # Counts, properties overdue by their plan and the last message to tenants, over what the
+    # caller can see in the active workspace (spec 8b, 7.6 and D7). Tested in
+    # test_inspections_api.py.
+    ("GET", "/api/v1/inspections/summary"),
+    ("GET", "/api/v1/inspections/due-properties"),
+    ("GET", "/api/v1/inspections/last-message"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
@@ -1034,6 +1083,17 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "complaint",
     ),
     ("SELECT count(*) FROM complaints WHERE property_id = :id", "property"),
+    (
+        "SELECT status, planned_on, tenant_comments_enabled, closed_reason, "
+        "(SELECT count(*) FROM inspection_updates u WHERE u.inspection_id = inspections.id) "
+        "FROM inspections WHERE id = :id",
+        "inspection",
+    ),
+    ("SELECT count(*) FROM inspections WHERE property_id = :id", "property"),
+    (
+        "SELECT count(*), max(interval_months) FROM inspection_plans WHERE property_id = :id",
+        "property",
+    ),
 ]
 
 
@@ -1248,6 +1308,7 @@ async def test_matrix_requests_work_in_the_callers_own_agency(
                     "applications.apply": "applicant",
                     "viewings.request": "applicant",
                     "agreements.approve": "landlord",
+                    "inspections.respond": "tenant",
                 }[permission]
             )
             h = await _as_user(
@@ -1419,6 +1480,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/conversations": "conversation",
         "/api/v1/issues": "issue",
         "/api/v1/complaints": "complaint",
+        "/api/v1/inspections": "inspection",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"

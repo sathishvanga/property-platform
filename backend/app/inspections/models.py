@@ -52,6 +52,14 @@ MAX_NOTE = 1000
 MAX_MESSAGE = 2000
 MAX_ATTENDEES = 500
 MAX_SUMMARY = 5000
+# "This inspection is {label}, so this cannot be done" (spec 7.8).
+STATUS_LABELS = {
+    "requested": "requested",
+    "scheduled": "scheduled",
+    "completed": "completed",
+    "cancelled": "cancelled",
+    "missed": "recorded as not gone ahead",
+}
 EMPTY_CONTENT: dict[str, Any] = {"rooms": [], "meters": []}
 
 

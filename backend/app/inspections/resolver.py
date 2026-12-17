@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import ColumnElement, Select, and_, or_, select
 
 from app.auth.deps import Ctx
 from app.inspections.models import Inspection
@@ -19,11 +19,17 @@ def tenant_of(ctx: Ctx) -> Select[tuple[UUID]]:
     return select(TenancyTenant.tenancy_id).where(TenancyTenant.user_id == ctx.user_id)
 
 
+def proposed() -> ColumnElement[bool]:
+    """A visit has been proposed to the tenants: only scheduling sets the planned date."""
+    return Inspection.planned_on.is_not(None)
+
+
 class InspectionResolver:
     """A level, not just yes or no (spec 6.1): `manage` for holders of `inspections.manage`,
     `landlord` for a landlord of the property, `tenant` for someone on the inspection's tenancy
-    once it is no longer a request, none (404) otherwise. Read on every request, so a removed
-    tenant or landlord loses access at once."""
+    once a visit has been proposed (`planned_on` is set: a request, and a request that was
+    declined, never reach the tenants), none (404) otherwise. Read on every request, so a
+    removed tenant or landlord loses access at once."""
 
     def visible_ids(self, ctx: Ctx) -> Select[tuple[UUID]] | None:
         if ctx.has("inspections.manage"):
@@ -31,10 +37,7 @@ class InspectionResolver:
         return select(Inspection.id).where(
             or_(
                 Inspection.property_id.in_(landlord_of(ctx)),
-                and_(
-                    Inspection.tenancy_id.in_(tenant_of(ctx)),
-                    Inspection.status != "requested",
-                ),
+                and_(Inspection.tenancy_id.in_(tenant_of(ctx)), proposed()),
             )
         )
 
@@ -48,7 +51,7 @@ class InspectionResolver:
         landlord = Inspection.property_id.in_(landlord_of(ctx))
         if (await ctx.db.execute(stmt.where(landlord))).first() is not None:
             return "landlord"
-        tenant = and_(Inspection.tenancy_id.in_(tenant_of(ctx)), Inspection.status != "requested")
+        tenant = and_(Inspection.tenancy_id.in_(tenant_of(ctx)), proposed())
         if (await ctx.db.execute(stmt.where(tenant))).first() is not None:
             return "tenant"
         return None
