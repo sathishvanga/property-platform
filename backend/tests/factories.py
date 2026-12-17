@@ -975,3 +975,256 @@ async def create_notification(
             )
         ).scalar_one()
     return notification_id
+
+
+# ---- Issues and complaints (sub-project 8a) ----
+
+
+async def _next_reference(conn: AsyncConnection, agency_id: UUID, kind: str) -> int:
+    """The next reference number, taken from the workspace counter as the app does."""
+    value: int = (
+        await conn.execute(
+            text(
+                "INSERT INTO record_counters (agency_id, kind, last_value) VALUES (:a, :k, 1) "
+                "ON CONFLICT (agency_id, kind) DO UPDATE "
+                "SET last_value = record_counters.last_value + 1 RETURNING last_value"
+            ),
+            {"a": agency_id, "k": kind},
+        )
+    ).scalar_one()
+    return value
+
+
+async def create_issue(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    reported_by: UUID,
+    *,
+    tenancy_id: UUID | None = None,
+    category: str = "plumbing",
+    title: str = "Leaking tap",
+    description: str = "The kitchen tap drips all night.",
+    status: str = "submitted",
+    priority: str = "normal",
+    handler_user_id: UUID | None = None,
+    last_activity_at: datetime | None = None,
+) -> UUID:
+    """An issue with its `reported` update, at `status` (a resolved one has resolved_at)."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        number = await _next_reference(conn, agency_id, "issue")
+        issue_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO issues (agency_id, reference_no, property_id, tenancy_id, "
+                    "category, title, description, status, priority, handler_user_id, "
+                    "reported_by, resolved_at, last_activity_at) VALUES (:a, :n, :p, :t, :c, "
+                    ":ti, :d, :s, :pr, :h, :by, CASE WHEN :s = 'resolved' THEN now() END, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "n": number,
+                    "p": property_id,
+                    "t": tenancy_id,
+                    "c": category,
+                    "ti": title,
+                    "d": description,
+                    "s": status,
+                    "pr": priority,
+                    "h": handler_user_id,
+                    "by": reported_by,
+                    "at": last_activity_at,
+                },
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO issue_updates (agency_id, issue_id, author_user_id, kind, to_status) "
+                "VALUES (:a, :i, :by, 'reported', 'submitted')"
+            ),
+            {"a": agency_id, "i": issue_id, "by": reported_by},
+        )
+    return issue_id
+
+
+async def create_issue_update(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    issue_id: UUID,
+    author: UUID,
+    *,
+    body: str = "We have booked a plumber for Tuesday.",
+    created_at: datetime | None = None,
+) -> UUID:
+    """A comment on an issue."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        update_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO issue_updates (agency_id, issue_id, author_user_id, kind, body, "
+                    "created_at) VALUES (:a, :i, :by, 'comment', :b, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {"a": agency_id, "i": issue_id, "by": author, "b": body, "at": created_at},
+            )
+        ).scalar_one()
+    return update_id
+
+
+async def create_complaint(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    tenancy_id: UUID,
+    complainant: UUID,
+    *,
+    recorded_by: UUID | None = None,
+    category: str = "communication",
+    title: str = "No reply to my emails",
+    description: str = "I have emailed three times about the deposit.",
+    status: str = "submitted",
+    outcome: str | None = None,
+    response_due_on: date | None = None,
+    received_on: date | None = None,
+    handler_user_id: UUID | None = None,
+    closed_at: datetime | None = None,
+    last_activity_at: datetime | None = None,
+) -> UUID:
+    """A complaint with its `submitted` update. A closed one needs `outcome`."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        number = await _next_reference(conn, agency_id, "complaint")
+        complaint_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO complaints (agency_id, reference_no, property_id, tenancy_id, "
+                    "complainant_user_id, recorded_by, received_on, category, title, "
+                    "description, status, handler_user_id, response_due_on, escalated_at, "
+                    "outcome, closed_at, last_activity_at) VALUES (:a, :n, :p, :t, :c, :rb, "
+                    "coalesce(CAST(:ro AS date), current_date), :cat, :ti, :d, :s, :h, :due, "
+                    "CASE WHEN :s = 'escalated' THEN now() END, :o, "
+                    "CASE WHEN :s = 'closed' THEN coalesce(CAST(:ca AS timestamptz), now()) END, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "n": number,
+                    "p": property_id,
+                    "t": tenancy_id,
+                    "c": complainant,
+                    "rb": recorded_by or complainant,
+                    "ro": received_on,
+                    "cat": category,
+                    "ti": title,
+                    "d": description,
+                    "s": status,
+                    "h": handler_user_id,
+                    "due": response_due_on,
+                    "o": outcome,
+                    "ca": closed_at,
+                    "at": last_activity_at,
+                },
+            )
+        ).scalar_one()
+        await conn.execute(
+            text(
+                "INSERT INTO complaint_updates (agency_id, complaint_id, author_user_id, kind, "
+                "visibility, to_status) VALUES (:a, :c, :by, 'submitted', 'shared', 'submitted')"
+            ),
+            {"a": agency_id, "c": complaint_id, "by": recorded_by or complainant},
+        )
+    return complaint_id
+
+
+async def create_complaint_update(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    complaint_id: UUID,
+    author: UUID,
+    *,
+    kind: str = "response",
+    body: str = "We are looking into this.",
+    created_at: datetime | None = None,
+) -> UUID:
+    """A response, comment or internal note (visibility follows the kind)."""
+    visibility = "internal" if kind == "internal_note" else "shared"
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        update_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO complaint_updates (agency_id, complaint_id, author_user_id, kind, "
+                    "visibility, body, created_at) VALUES (:a, :c, :by, :k, :v, :b, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "c": complaint_id,
+                    "by": author,
+                    "k": kind,
+                    "v": visibility,
+                    "b": body,
+                    "at": created_at,
+                },
+            )
+        ).scalar_one()
+    return update_id
+
+
+async def create_evidence(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    uploaded_by: UUID,
+    *,
+    subject_type: str = "issue",
+    tenancy_id: UUID | None = None,
+    issue_id: UUID | None = None,
+    complaint_id: UUID | None = None,
+    issue_update_id: UUID | None = None,
+    complaint_update_id: UUID | None = None,
+    scan_status: str = "clean",
+    content_type: str = "image/jpeg",
+    display_filename: str = "leak.jpg",
+    created_at: datetime | None = None,
+) -> UUID:
+    """An evidence file row (no object is stored). Images get a thumbnail key."""
+    file_id = uuid.uuid4()
+    key = f"evidence/{agency_id}/{subject_type}/{file_id}"
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text(
+                "INSERT INTO evidence_files (id, agency_id, subject_type, property_id, "
+                "tenancy_id, issue_id, complaint_id, issue_update_id, complaint_update_id, "
+                "uploaded_by, object_key, thumb_key, display_filename, content_type, size_bytes, "
+                "width, height, sha256, scan_status, created_at) VALUES (:id, :a, :st, :p, :t, "
+                ":i, :c, :iu, :cu, :by, :key, :thumb, :name, :ct, 26, :w, :h, :sha, :scan, "
+                "coalesce(CAST(:at AS timestamptz), now()))"
+            ),
+            {
+                "id": file_id,
+                "a": agency_id,
+                "st": subject_type,
+                "p": property_id,
+                "t": tenancy_id,
+                "i": issue_id,
+                "c": complaint_id,
+                "iu": issue_update_id,
+                "cu": complaint_update_id,
+                "by": uploaded_by,
+                "key": key,
+                "thumb": f"{key}.thumb" if content_type.startswith("image/") else None,
+                "name": display_filename,
+                "ct": content_type,
+                "w": 40 if content_type.startswith("image/") else None,
+                "h": 30 if content_type.startswith("image/") else None,
+                "sha": "a" * 64,
+                "scan": scan_status,
+                "at": created_at,
+            },
+        )
+    return file_id

@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     message_attachment_max_bytes: int = Field(10_485_760, ge=1, le=10_485_760)
     notification_retention_days: int = Field(365, ge=1, le=3650)
     message_retention_years: int = Field(6, ge=1, le=50)
+    # Issues and complaints (spec 8a, section 5.9). New issues and complaints, and updates, per
+    # user per hour, counted like message_rate_per_hour; the evidence size limit and the long
+    # edge cleaned photos are capped at; how long issues and complaints are kept (section 10.3).
+    case_rate_per_hour: int = Field(10, ge=1)
+    case_update_rate_per_hour: int = Field(60, ge=1)
+    evidence_max_bytes: int = Field(10_485_760, ge=1, le=10_485_760)
+    evidence_max_edge: int = Field(4096, ge=400, le=8192)
+    issue_retention_years: int = Field(6, ge=1, le=50)
+    complaint_retention_years: int = Field(6, ge=1, le=50)
 
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
