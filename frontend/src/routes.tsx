@@ -9,6 +9,7 @@ import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
+import { IssueDetail } from "@/pages/issues/IssueDetail";
 import { IssueNew } from "@/pages/issues/IssueNew";
 import { IssuesList } from "@/pages/issues/IssuesList";
 import { ConversationPage } from "@/pages/messages/ConversationPage";
@@ -108,6 +109,7 @@ function MainRoutes() {
         <Route path="/messages/:conversationId" element={<ConversationPage />} />
         <Route path="/issues" element={<IssuesList />} />
         <Route path="/issues/new" element={<IssueNew />} />
+        <Route path="/issues/:issueId" element={<IssueDetail />} />
         <Route path="/team" element={<Team />} />
         <Route path="/properties" element={<PropertiesList />} />
         <Route path="/properties/new" element={<PropertyNew />} />
