@@ -1,3 +1,4 @@
+import dataclasses
 import hashlib
 import json
 from io import BytesIO
@@ -11,7 +12,9 @@ from PIL import Image
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.core.evidence_images import CleanedImage
 from app.core.scanning import EICAR, GuardDutyTagScanner
+from app.evidence import files
 from app.evidence.files import incoming_key, stored_key
 from tests.factories import (
     audit_rows,
@@ -377,3 +380,41 @@ async def test_complaint_files_follow_the_visibility_level(
         t=w["tenancy"],
     )
     assert await status(files["shared"], w["tenant_h"]) == 404
+
+
+async def test_a_cleaned_photo_that_grows_past_the_limit_is_refused_before_anything_is_stored(
+    app: FastAPI,
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Re-encoding can make a file bigger (a palette PNG). The 422 comes while the binding is
+    still there, with nothing stored and no row, so a retry is possible."""
+    w = await _world(issuer, idp, migrator_engine)
+    file_id = await stage(app, documents, w, w["tenant"], image_bytes(40, 30, "PNG"))
+    real = files.clean_evidence_image
+    source = documents.objects[incoming_key(w["agency"], file_id)]
+    limit = len(source) + 10  # the incoming object is within the bound ...
+
+    def grown(data: bytes, source_type: str, *, max_edge: int) -> CleanedImage:
+        out = real(data, source_type, max_edge=max_edge)  # ... only the cleaned output is over it
+        return dataclasses.replace(out, data=out.data + b"\0" * limit)
+
+    monkeypatch.setattr(files, "clean_evidence_image", grown)
+    monkeypatch.setattr(app.state.settings, "evidence_max_bytes", limit)
+    r = await confirm(client, file_id, w["tenant_h"])
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["msg"] == "Each file must be 10 MB or smaller"
+    assert await app.state.redis.get(f"evidence-upload:{file_id}") is not None
+    assert stored_key(w["agency"], "issue", file_id) not in documents.objects
+    assert f"{stored_key(w['agency'], 'issue', file_id)}.thumb" not in documents.objects
+    async with migrator_engine.connect() as conn:
+        count = (
+            await conn.execute(
+                text("SELECT count(*) FROM evidence_files WHERE id = :i"), {"i": file_id}
+            )
+        ).scalar_one()
+    assert count == 0

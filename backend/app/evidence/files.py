@@ -97,11 +97,11 @@ class FileRow:
 
     @property
     def record_id(self) -> UUID | None:
-        return self.issue_id if self.subject_type == "issue" else self.complaint_id
+        return _pick(self.subject_type, self.issue_id, self.complaint_id)
 
     @property
     def update_id(self) -> UUID | None:
-        return self.issue_update_id if self.subject_type == "issue" else self.complaint_update_id
+        return _pick(self.subject_type, self.issue_update_id, self.complaint_update_id)
 
 
 _COLUMNS = (
@@ -153,16 +153,22 @@ def to_out(f: FileRow) -> FileOut:
     )
 
 
+def _pick[T](subject_type: str, issue: T, complaint: T) -> T:
+    """Explicit dispatch on the record type: a type this module does not know (8b inspections
+    will add theirs) is a programming error, never a silent fallback to complaints."""
+    if subject_type == "issue":
+        return issue
+    if subject_type == "complaint":
+        return complaint
+    raise ValueError(f"unsupported evidence subject type: {subject_type!r}")
+
+
 def _record_column(subject_type: str) -> Any:
-    return EvidenceFile.issue_id if subject_type == "issue" else EvidenceFile.complaint_id
+    return _pick(subject_type, EvidenceFile.issue_id, EvidenceFile.complaint_id)
 
 
 def _update_column(subject_type: str) -> Any:
-    return (
-        EvidenceFile.issue_update_id
-        if subject_type == "issue"
-        else EvidenceFile.complaint_update_id
-    )
+    return _pick(subject_type, EvidenceFile.issue_update_id, EvidenceFile.complaint_update_id)
 
 
 async def files_of(db: AsyncSession, subject_type: str, record_id: UUID) -> list[FileRow]:
@@ -214,6 +220,7 @@ async def presign(
 ) -> EvidencePresignOut:
     """The caller has checked that the person may add files here. The upload is bound to the
     caller and the staging for the confirm call."""
+    _pick(staging.subject_type, None, None)  # refuses a record type this module cannot serve
     max_bytes: int = request.app.state.settings.evidence_max_bytes
     if body.size_bytes > max_bytes:
         raise invalid("size_bytes", TOO_LARGE, body.size_bytes)
@@ -254,6 +261,10 @@ async def _clean(request: Request, data: bytes, source_type: str) -> tuple[bytes
             )
     except InvalidImage as exc:
         raise invalid("file_id", UNREADABLE, None) from exc
+    if len(cleaned.data) > request.app.state.settings.evidence_max_bytes:
+        # Re-encoding can grow a file (a palette PNG): refuse it while the upload can still be
+        # retried, before the binding is consumed and before anything is stored.
+        raise invalid("file_id", TOO_LARGE, None)
     return cleaned.data, cleaned.content_type, cleaned
 
 
@@ -413,6 +424,8 @@ async def _visible_file(ctx: Ctx, file_id: UUID) -> FileRow:
         except NotFound as exc:
             raise NotFound(FILE_NOT_FOUND) from exc
         return f
+    if f.subject_type != "complaint":
+        raise ValueError(f"unsupported evidence subject type: {f.subject_type!r}")
     if await ComplaintResolver().level(ctx, f.record_id) != "full":
         raise NotFound(FILE_NOT_FOUND)
     if f.complaint_update_id is not None and not ctx.has("complaints.manage"):
