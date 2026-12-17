@@ -186,9 +186,11 @@ export function IssueDetail() {
   const statusRef = useRef<HTMLDivElement>(null);
   const status = issue.data?.status;
   const previous = useRef(status);
-  // A post that resolves the issue unmounts the composer: keep focus on the page, at the status.
+  // A post that resolves the issue unmounts the composer and drops focus: put it at the status.
+  // A change that leaves focus where it is (a background refetch, a post that keeps the composer) is left alone.
   useEffect(() => {
-    if (previous.current !== undefined && status !== previous.current) statusRef.current?.focus();
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (previous.current !== undefined && status !== previous.current && lost) statusRef.current?.focus();
     previous.current = status;
   }, [status]);
   if (issue.isPending) return <Spinner />;

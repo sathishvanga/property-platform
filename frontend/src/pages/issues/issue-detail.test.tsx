@@ -270,3 +270,39 @@ test("resolving moves focus to the status when the composer goes away", async ()
   await vi.waitFor(() => expect(screen.queryByLabelText("Change status to")).toBeNull());
   await vi.waitFor(() => expect(screen.getAllByRole("status")[0]).toHaveFocus());
 });
+
+test("a post that changes the status but keeps the composer leaves focus in the box", async () => {
+  signIn("agency_staff");
+  let current = issueFixture({ status: "in_progress", allowed_statuses: ["under_review"] });
+  server.use(
+    http.get("*/api/v1/issues/:id", () => HttpResponse.json(current)),
+    http.get("*/api/v1/issues/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.post("*/api/v1/issues/:id/updates", () => {
+      current = issueFixture({ status: "under_review", allowed_statuses: ["resolved"] });
+      return HttpResponse.json(issueUpdateFixture({ id: "u-new" }), { status: 201 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  const box = await screen.findByLabelText(/Add an update/);
+  await userEvent.selectOptions(screen.getByLabelText("Change status to"), "under_review");
+  await userEvent.type(box, "Reviewing.");
+  await userEvent.click(screen.getByRole("button", { name: "Post update" }));
+  await vi.waitFor(() => expect(screen.getByText("Under review")).toBeInTheDocument());
+  expect(screen.getByLabelText(/Add an update/)).toHaveFocus();
+});
+
+test("a background status change does not pull focus out of the box", async () => {
+  signIn("agency_staff");
+  let current = issueFixture({ status: "in_progress", allowed_statuses: ["resolved"] });
+  server.use(
+    http.get("*/api/v1/issues/:id", () => HttpResponse.json(current)),
+    http.get("*/api/v1/issues/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/issues/i-leak" });
+  const box = await screen.findByLabelText(/Add an update/);
+  await userEvent.click(box);
+  current = issueFixture({ status: "under_review", allowed_statuses: ["resolved"] });
+  await queryClient.invalidateQueries({ queryKey: ["issue", "i-leak"] });
+  await vi.waitFor(() => expect(screen.getByText("Under review")).toBeInTheDocument());
+  expect(box).toHaveFocus();
+});
