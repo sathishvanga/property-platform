@@ -1,15 +1,16 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, isNotFound, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { Icon } from "@/layout/Icon";
-import { Button, Card, EmptyState, Spinner, useToast } from "@/ui";
+import { Button, Card, EmptyState, Spinner } from "@/ui";
 import { ApplyForm } from "./ApplyForm";
 import { ListingSummary } from "./ListingSummary";
+import { useOpenAsApplicant } from "./useOpenAsApplicant";
 import { ViewingRequestCard } from "./ViewingRequestCard";
 
 type PublicListingOut = components["schemas"]["PublicListingOut"];
@@ -55,7 +56,7 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
   return (
     <>
       <ListingSummary listing={listing} />
-      {listing.accepting_applications && <ViewingRequestCard slug={slug} />}
+      {listing.accepting_applications && <ViewingRequestCard slug={slug} agencyName={listing.agency.name} />}
       {submitted ? (
         <Submitted listing={listing} />
       ) : !listing.accepting_applications ? (
@@ -81,24 +82,9 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
 }
 
 function Submitted({ listing }: { listing: PublicListingOut }) {
-  const { me, switchMembership } = useAuth();
-  const navigate = useNavigate();
-  const toast = useToast();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
-  const open = useMutation({
-    mutationFn: async () => {
-      const memberships = me?.memberships ?? [];
-      const target =
-        memberships.find((m) => m.role === "applicant" && m.agency_name === listing.agency.name) ??
-        memberships.find((m) => m.role === "applicant");
-      if (target && me?.active_membership_id !== target.id) {
-        await switchMembership(target.id);
-      }
-    },
-    onSuccess: () => navigate("/my-applications"),
-    onError: (e) => toast.show(errorText(e, "Could not open your applications"), "error"),
-  });
+  const open = useOpenAsApplicant(listing.agency.name, "/my-applications", "Could not open your applications");
   return (
     <Card>
       <h2 ref={heading} tabIndex={-1} className="text-lg font-bold text-navy outline-none">Application sent</h2>

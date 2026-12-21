@@ -1,7 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { api } from "@/api/client";
-import { errorText, unwrap } from "@/api/errors";
+import { errorText } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, formatMoney } from "@/lib/format";
@@ -13,7 +11,7 @@ import { MyTenancyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { TenancyRentCard } from "../rent/RentCards";
-import { termText, useTenancyQuery } from "./queries";
+import { termText, useMyActiveTenancies, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
   const { can, role } = useAuth();
@@ -25,13 +23,7 @@ function MyTenancyBody() {
   const { can } = useAuth();
   const selfManaged = useSelfManaged();
   const [selected, setSelected] = useState("");
-  const list = useQuery({
-    queryKey: ["tenancies", { status: "active", mine: true }],
-    queryFn: async () => {
-      const page = unwrap(await api.GET("/api/v1/tenancies", { params: { query: { status: "active", limit: 25 } } }));
-      return [...page.items].sort((a, b) => a.start_date.localeCompare(b.start_date));
-    },
-  });
+  const list = useMyActiveTenancies();
   const items = list.data ?? [];
   const tenancyId = selected || items[0]?.id || "";
   const detail = useTenancyQuery(tenancyId, items.length > 0);

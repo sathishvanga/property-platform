@@ -159,3 +159,32 @@ test("the header says view or apply until the listing loads", async () => {
   expect(await screen.findByText("This listing isn't available")).toBeInTheDocument();
   expect(screen.getByText("View or apply for a property")).toBeInTheDocument();
 });
+
+test("after requesting a viewing there is a way to My viewings", async () => {
+  const applicant = meFixture("applicant");
+  let requested = false;
+  let switched: unknown = null;
+  server.use(
+    http.get("*/api/v1/auth/me", () => {
+      if (!requested) return HttpResponse.json(NEW_USER);
+      return HttpResponse.json(switched ? applicant : { ...applicant, active_membership_id: null, permissions: [] });
+    }),
+    http.post("*/api/v1/viewings/request/k3J9xQ2mP0aZ", () => {
+      requested = true;
+      return HttpResponse.json(viewingFixture(), { status: 201 });
+    }),
+    http.post("*/api/v1/auth/switch-membership", async ({ request }) => {
+      switched = await request.json();
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get("*/api/v1/viewings", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  listing();
+  renderWithProviders(<AppRoutes />, { route: `${ROUTE}#viewing` });
+  const card = await screen.findByRole("region", { name: "Request a viewing" });
+  fireEvent.change(within(card).getByLabelText("Date"), { target: { value: inDays(2) } });
+  await userEvent.click(within(card).getByRole("button", { name: "Request viewing" }));
+  await userEvent.click(await within(card).findByRole("button", { name: "View my viewings" }));
+  expect(await screen.findByRole("heading", { name: "My viewings" })).toBeInTheDocument();
+  expect(switched).toEqual({ membership_id: applicant.memberships[0].id });
+});

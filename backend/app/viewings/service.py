@@ -173,6 +173,21 @@ async def request_viewing(
         raise NotFound("listing not found")
     if not listing.accepting_applications:
         raise Conflict("This listing is not accepting viewing requests")
+    if await applications_repo.manages_listing(
+        db, agency_id=agency_id, property_id=listing.property_id, user_id=user.user_id
+    ):
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=user.user_id,
+            action="viewing.request",
+            outcome="denied",
+            target_type="listing",
+            target_id=str(listing.id),
+            metadata={"reason": "manages_listing"},
+        )
+        await db.commit()
+        raise Forbidden("You manage this property, so you cannot request a viewing of it")
     account = await applications_repo.get_user_for_apply(db, user.user_id)
     if account is None:  # pragma: no cover - the session's user always exists
         raise NotFound("user not found")

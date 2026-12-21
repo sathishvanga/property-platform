@@ -225,6 +225,7 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
             for m in memberships
         ],
         active_membership_id=active_membership_id,
+        role_lost=auth.membership_id is not None and active_membership_id is None,
         permissions=permissions,
         csrf_token=auth.session.csrf_token if auth.session else None,
         new_memberships=[

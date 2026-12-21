@@ -19,6 +19,7 @@ from sqlalchemy import (
     tuple_,
     update,
 )
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import User
@@ -231,23 +232,56 @@ def _amount_sum(condition: ColumnElement[bool]) -> ColumnElement[int]:
 
 
 def figures(today: date) -> Subquery:
-    """Per tracked tenancy: live debits, credits, debits due before today and the next due
-    date of a live charge today or later."""
-    next_due = case(
-        (and_(RentEntry.kind == "charge", RentEntry.effective_on >= today), RentEntry.effective_on)
-    )
-    return (
+    """Per tracked tenancy: live debits, credits, debits due before today, and the next charge
+    due today or later that still has money owed, with that amount. Payments and credits clear
+    the oldest debit first, as in app.rent.ledger."""
+    debit = case((RentEntry.kind.in_(DEBIT_KINDS), RentEntry.amount_pence), else_=0)
+    credit = case((RentEntry.kind.in_(CREDIT_KINDS), RentEntry.amount_pence), else_=0)
+    live = (
         select(
             RentEntry.tenancy_id,
-            _amount_sum(RentEntry.kind.in_(DEBIT_KINDS)).label("debits"),
-            _amount_sum(RentEntry.kind.in_(CREDIT_KINDS)).label("credits"),
-            _amount_sum(
-                and_(RentEntry.kind.in_(DEBIT_KINDS), RentEntry.effective_on < today)
-            ).label("due"),
-            func.min(next_due).label("next_due"),
+            RentEntry.kind,
+            RentEntry.amount_pence,
+            RentEntry.effective_on,
+            # Debits up to and including this one, in the order they are cleared.
+            func.sum(debit)
+            .over(
+                partition_by=RentEntry.tenancy_id,
+                order_by=(RentEntry.effective_on, RentEntry.created_at, RentEntry.id),
+            )
+            .label("debited"),
+            func.sum(credit).over(partition_by=RentEntry.tenancy_id).label("credited"),
         )
         .where(RentEntry.reversed_at.is_(None))
-        .group_by(RentEntry.tenancy_id)
+        .subquery("live")
+    )
+    outstanding = cast(
+        func.least(live.c.amount_pence, func.greatest(live.c.debited - live.c.credited, 0)),
+        BigInteger,
+    )
+    is_next = and_(live.c.kind == "charge", live.c.effective_on >= today, outstanding > 0)
+
+    def amount_sum(condition: ColumnElement[bool]) -> ColumnElement[int]:
+        return cast(func.sum(case((condition, live.c.amount_pence), else_=0)), BigInteger)
+
+    return (
+        select(
+            live.c.tenancy_id,
+            amount_sum(live.c.kind.in_(DEBIT_KINDS)).label("debits"),
+            amount_sum(live.c.kind.in_(CREDIT_KINDS)).label("credits"),
+            amount_sum(and_(live.c.kind.in_(DEBIT_KINDS), live.c.effective_on < today)).label(
+                "due"
+            ),
+            func.min(case((is_next, live.c.effective_on))).label("next_due"),
+            # A due date has at most one live charge, so the first in date order is that one.
+            func.array_agg(
+                aggregate_order_by(outstanding, live.c.effective_on),  # type: ignore[no-untyped-call]
+                type_=ARRAY(BigInteger),
+            )
+            .filter(is_next)[1]
+            .label("next_due_pence"),
+        )
+        .group_by(live.c.tenancy_id)
         .subquery("figures")
     )
 
@@ -271,6 +305,7 @@ class RentRow:
     rent_frequency: str
     tracked: bool
     next_due_on: date | None
+    next_due_pence: int | None
     balance_pence: int
     arrears_pence: int
     created_at: datetime
@@ -301,6 +336,7 @@ async def list_rows(
             Tenancy.rent_frequency,
             tracked,
             f.c.next_due,
+            f.c.next_due_pence,
             balance_of(f),
             arrears,
             Tenancy.created_at,

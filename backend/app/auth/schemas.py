@@ -30,6 +30,8 @@ class MeOut(BaseModel):
     user: UserOut
     memberships: list[MembershipOut]
     active_membership_id: UUID | None
+    # The session had a role that is no longer active. False for a session that never had one.
+    role_lost: bool
     permissions: list[str]
     csrf_token: str | None
     new_memberships: list[NewMembershipOut]

@@ -476,3 +476,24 @@ async def applicant_removed_by_staff(db: AsyncSession, agency_id: UUID, user_id:
         )
     ).first()
     return banned is not None
+
+
+async def manages_listing(
+    db: AsyncSession, *, agency_id: UUID, property_id: UUID, user_id: UUID
+) -> bool:
+    """True for someone who runs the listing: the workspace owner, agency admin or staff
+    (invited or active), or a landlord of the property. They cannot apply for it or ask to
+    view it. Needs the agency scope set."""
+    found = (
+        await db.execute(
+            text(
+                "SELECT 1 FROM memberships m JOIN roles r ON r.id = m.role_id "
+                "WHERE m.agency_id = :a AND m.user_id = :u AND m.status <> 'removed' "
+                "AND r.key IN ('owner_landlord', 'agency_admin', 'agency_staff') "
+                "UNION ALL SELECT 1 FROM property_landlords "
+                "WHERE property_id = :p AND user_id = :u LIMIT 1"
+            ),
+            {"a": agency_id, "p": property_id, "u": user_id},
+        )
+    ).first()
+    return found is not None

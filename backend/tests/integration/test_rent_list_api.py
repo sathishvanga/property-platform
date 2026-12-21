@@ -6,6 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.rent.schedule import due_dates
 from app.viewings.rules import london_today
 from tests.factories import (
     create_property,
@@ -195,3 +196,40 @@ async def test_the_summary_adds_up_every_tracked_tenancy_not_one_page(
     overdue = 0 if TODAY == MONTH_START else 29 * 750_00 + 250_00
     assert out["outstanding_pence"] == overdue
     assert (out["tracked"], out["untracked"]) == (30, 1)
+
+
+async def test_next_due_is_the_next_charge_still_owed_with_the_unpaid_amount(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await set_up(client, w["tenancy"], w["staff"])  # charges today and a month from today
+    second = due_dates(TODAY, "monthly", after=TODAY, through=TODAY + timedelta(days=35))[0]
+
+    async def pay(pence: int) -> None:
+        r = await client.post(
+            f"/api/v1/tenancies/{w['tenancy']}/rent/payments",
+            headers=w["staff"],
+            json={
+                "request_key": str(uuid4()),
+                "amount_pence": pence,
+                "received_on": TODAY.isoformat(),
+                "method": "cash",
+            },
+        )
+        assert r.status_code == 201, r.text
+
+    async def shown() -> list[tuple[str | None, int | None]]:
+        account = (
+            await client.get(f"/api/v1/tenancies/{w['tenancy']}/rent", headers=w["staff"])
+        ).json()
+        rows = await _pages(client, "/api/v1/rent", w["staff"])
+        row = next(r for r in rows if r["id"] == str(w["tenancy"]))
+        return [(x["next_due_on"], x["next_due_pence"]) for x in (account, row)]
+
+    assert await shown() == [(TODAY.isoformat(), 1850_00)] * 2
+    await pay(450_00)
+    assert await shown() == [(TODAY.isoformat(), 1400_00)] * 2
+    await pay(1800_00)  # covers today's charge and £400 of the next one
+    assert await shown() == [(second.isoformat(), 1450_00)] * 2
+    await pay(2000_00)  # every charge covered, £550 paid ahead
+    assert await shown() == [(None, None)] * 2

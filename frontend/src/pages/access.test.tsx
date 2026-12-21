@@ -52,7 +52,7 @@ test("a lost active membership shows the access-changed screen and lets the user
       HttpResponse.json(
         switched
           ? meFixture("tenant", { memberships: MEMBERSHIPS, active_membership_id: "m-tenant" })
-          : meFixture("tenant", { memberships: MEMBERSHIPS, active_membership_id: null, permissions: [] }),
+          : meFixture("tenant", { memberships: MEMBERSHIPS, active_membership_id: null, permissions: [], role_lost: true }),
       ),
     ),
     http.post("*/api/v1/auth/switch-membership", async ({ request }) => {
@@ -85,4 +85,27 @@ test("with no memberships left the user is told and can log out", async () => {
   expect(screen.getByText(/If you had access before, it may have been removed\./)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Log out" }));
   await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout?x=1"));
+});
+
+test("someone who never had a role is not told their access changed, and can open their viewings", async () => {
+  const applicant = meFixture("applicant");
+  let switched: unknown = null;
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(switched ? applicant : { ...applicant, active_membership_id: null, permissions: [], role_lost: false }),
+    ),
+    http.post("*/api/v1/auth/switch-membership", async ({ request }) => {
+      switched = await request.json();
+      return new HttpResponse(null, { status: 204 });
+    }),
+    http.get("*/api/v1/viewings", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Property Platform" })).toBeInTheDocument();
+  expect(screen.queryByText(/access has changed|no longer available/)).toBeNull();
+  expect(screen.getByText("Choose where to continue.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "My applications" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "My viewings" }));
+  expect(await screen.findByRole("heading", { name: "My viewings" })).toBeInTheDocument();
+  expect(switched).toEqual({ membership_id: applicant.memberships[0].id });
 });

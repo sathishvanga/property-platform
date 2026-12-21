@@ -14,9 +14,11 @@ from tests.auth_helpers import login_as, me
 from tests.factories import (
     audit_rows,
     create_agency,
+    create_landlord_link,
     create_listing,
     create_membership,
     create_property,
+    create_self_managed_workspace,
     create_user,
     random_slug,
 )
@@ -516,3 +518,81 @@ async def test_apply_refuses_a_user_erased_after_authentication(
             )
         ).scalar_one()
     assert count == 0
+
+
+@pytest.mark.parametrize("who_manages", ["agency_admin", "agency_staff", "landlord_of_property"])
+@pytest.mark.parametrize("path", ["apply", "viewings/request"])
+async def test_someone_who_manages_the_listing_cannot_apply_or_ask_to_view_it(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+    who_manages: str,
+    path: str,
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    role = "landlord" if who_manages == "landlord_of_property" else who_manages
+    await create_membership(migrator_engine, world["agency"], user, role)
+    if role == "landlord":
+        await create_landlord_link(migrator_engine, world["agency"], world["property"], user)
+    await _assert_refused_as_manager(client, issuer, migrator_engine, world, sub, path, role)
+
+
+@pytest.mark.parametrize("path", ["apply", "viewings/request"])
+async def test_a_workspace_owner_cannot_apply_or_ask_to_view_their_own_listing(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine, path: str
+) -> None:
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    agency, _ = await create_self_managed_workspace(migrator_engine, user)
+    prop = await create_property(migrator_engine, agency)
+    slug = random_slug()
+    listing = await create_listing(migrator_engine, agency, prop, slug=slug, status="published")
+    world = {"agency": agency, "property": prop, "listing": listing, "slug": slug}
+    await _assert_refused_as_manager(
+        client, issuer, migrator_engine, world, sub, path, "owner_landlord"
+    )
+
+
+async def _assert_refused_as_manager(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    engine: AsyncEngine,
+    world: dict[str, Any],
+    sub: str,
+    path: str,
+    role: str,
+) -> None:
+    if path == "apply":
+        body, action = _form(), "application.submit"
+        detail = "You manage this property, so you cannot apply for it"
+    else:
+        body = {
+            "full_name": "Amelia Grant",
+            "preferred_times": [
+                {"date": (date.today() + timedelta(days=3)).isoformat(), "part": "morning"}
+            ],
+        }
+        action = "viewing.request"
+        detail = "You manage this property, so you cannot request a viewing of it"
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/{path}/{world['slug']}", headers=h, json=body)
+    assert (r.status_code, r.json()["detail"]) == (403, detail)
+    assert await _memberships(engine, world["agency"], sub) == [(role, "active")]
+    denied = (await audit_rows(engine, world["agency"], action))[-1]
+    assert (denied["outcome"], denied["metadata"]) == ("denied", {"reason": "manages_listing"})
+
+
+async def test_a_landlord_may_apply_for_another_landlords_property_in_the_same_agency(
+    client: AsyncClient, issuer: FakeIssuer, migrator_engine: AsyncEngine
+) -> None:
+    world = await _published(migrator_engine)
+    sub = f"sub-{uuid.uuid4()}"
+    user = await create_user(migrator_engine, sub=sub)
+    await create_membership(migrator_engine, world["agency"], user, "landlord")
+    own = await create_property(migrator_engine, world["agency"])
+    await create_landlord_link(migrator_engine, world["agency"], own, user)
+    h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
+    assert r.status_code == 201, r.text

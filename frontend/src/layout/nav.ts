@@ -146,5 +146,4 @@ export const COMING_SOON_ROUTES = [
   { path: "/finance", title: "Finance" },
   { path: "/documents", title: "Documents" },
   { path: "/activity", title: "Activity" },
-  { path: "/payments", title: "Payments" },
 ];

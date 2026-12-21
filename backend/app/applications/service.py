@@ -136,6 +136,21 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
         raise NotFound("listing not found")
     if not listing.accepting_applications:
         raise Conflict("This listing is not accepting applications")
+    if await repo.manages_listing(
+        db, agency_id=agency_id, property_id=listing.property_id, user_id=user.user_id
+    ):
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=user.user_id,
+            action="application.submit",
+            outcome="denied",
+            target_type="listing",
+            target_id=str(listing.id),
+            metadata={"reason": "manages_listing"},
+        )
+        await db.commit()
+        raise Forbidden("You manage this property, so you cannot apply for it")
     if await repo.has_open_application(db, listing.id, user.user_id):
         raise Conflict("You already have an open application for this listing")
     account = await repo.get_user_for_apply(db, user.user_id)

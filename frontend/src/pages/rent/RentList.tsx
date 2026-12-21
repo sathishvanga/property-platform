@@ -19,7 +19,9 @@ function lines(r: RentRow): string[] {
   if (!r.tracked) return [who, "Rent not tracked"];
   const balance = r.balance_pence ?? 0;
   const owed = balance < 0 ? `${formatMoney(-balance)} paid ahead` : `Balance ${formatMoney(balance)}`;
-  return [who, [owed, r.next_due_on ? `next due ${formatDate(r.next_due_on)}` : null, r.tenancy_status === "ended" ? "ended" : null].filter(Boolean).join(" · ")];
+  // On its own line so a narrow screen does not cut the amount off.
+  const next = r.next_due_on ? [`Next due ${formatMoney(r.next_due_pence ?? 0)} on ${formatDate(r.next_due_on)}`] : [];
+  return [who, [owed, r.tenancy_status === "ended" ? "ended" : null].filter(Boolean).join(" · "), ...next];
 }
 
 /** Ordered by tenancy (newest first), never by recent activity; the server works out each

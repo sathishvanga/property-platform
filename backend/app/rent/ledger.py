@@ -75,3 +75,16 @@ def allocate(entries: Iterable[LedgerEntry], today: date) -> dict[UUID, ChargeSt
             status = "due"
         states[e.id] = ChargeState(status, outstanding)
     return states
+
+
+def next_due(entries: Iterable[LedgerEntry], today: date) -> tuple[date, int] | None:
+    """The earliest charge due today or later with money still owed, and that unpaid amount.
+    Charges already covered by payments and credits are passed over."""
+    live = _live(entries)
+    states = allocate(live, today)
+    owed = [
+        (e.effective_on, states[e.id].outstanding_pence)
+        for e in live
+        if e.kind == "charge" and e.effective_on >= today and states[e.id].outstanding_pence > 0
+    ]
+    return min(owed, default=None)

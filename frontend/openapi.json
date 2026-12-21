@@ -6203,6 +6203,10 @@
             "title": "Permissions",
             "type": "array"
           },
+          "role_lost": {
+            "title": "Role Lost",
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/UserOut"
           }
@@ -6211,6 +6215,7 @@
           "user",
           "memberships",
           "active_membership_id",
+          "role_lost",
           "permissions",
           "csrf_token",
           "new_memberships",
@@ -9677,6 +9682,17 @@
             ],
             "title": "Next Due On"
           },
+          "next_due_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Pence"
+          },
           "property_id": {
             "format": "uuid",
             "title": "Property Id",
@@ -9719,6 +9735,7 @@
           "rent_pence",
           "rent_frequency",
           "next_due_on",
+          "next_due_pence",
           "balance_pence",
           "arrears_pence"
         ],

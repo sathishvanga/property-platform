@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID, uuid4
 
-from app.rent.ledger import ChargeState, LedgerEntry, Totals, allocate, totals
+from app.rent.ledger import ChargeState, LedgerEntry, Totals, allocate, next_due, totals
 
 TODAY = date(2027, 3, 10)
 T0 = datetime(2027, 1, 1, 9, tzinfo=UTC)
@@ -82,3 +82,12 @@ def test_same_day_charges_are_cleared_in_the_order_they_were_recorded() -> None:
     found = allocate([second, paid, first], TODAY)
     assert (found[first.id].status, found[second.id].status) == ("paid", "overdue")
     assert isinstance(next(iter(found)), UUID)
+
+
+def test_next_due_passes_over_covered_charges_and_gives_what_is_left() -> None:
+    mar = entry("charge", 100_00, date(2027, 3, 20))
+    apr = entry("charge", 100_00, date(2027, 4, 20))
+    gone = entry("charge", 100_00, date(2027, 3, 15), reversed_=True)
+    paid = entry("payment", 130_00, date(2027, 3, 1))
+    assert next_due([mar, apr, gone, paid], TODAY) == (date(2027, 4, 20), 70_00)
+    assert next_due([mar, apr, entry("credit", 200_00, date(2027, 3, 1))], TODAY) is None

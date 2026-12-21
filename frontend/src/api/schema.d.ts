@@ -4843,6 +4843,8 @@ export interface components {
             operator_permissions: string[];
             /** Permissions */
             permissions: string[];
+            /** Role Lost */
+            role_lost: boolean;
             user: components["schemas"]["UserOut"];
         };
         /** MemberOut */
@@ -6061,6 +6063,8 @@ export interface components {
             lead_tenant_name: string | null;
             /** Next Due On */
             next_due_on: string | null;
+            /** Next Due Pence */
+            next_due_pence: number | null;
             /**
              * Property Id
              * Format: uuid

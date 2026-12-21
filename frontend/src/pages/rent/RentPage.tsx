@@ -20,7 +20,9 @@ export function RentPage() {
   return <RentPageBody tenancyId={tenancyId} />;
 }
 
-function RentPageBody({ tenancyId }: { tenancyId: string }) {
+/** The rent record itself. It is the tenancy's rent page, and (with its own title and no way
+ * back) the tenant's Payments. */
+export function RentPageBody({ tenancyId, title = "Rent", showBack = true }: { tenancyId: string; title?: string; showBack?: boolean }) {
   const { role } = useAuth();
   const query = useRentAccount(tenancyId);
   const [changing, setChanging] = useState(false);
@@ -32,7 +34,7 @@ function RentPageBody({ tenancyId }: { tenancyId: string }) {
   const a = query.data;
   return (
     <div className="space-y-4">
-      <PageHeader back={back} title="Rent" subtitle={formatRent(a.rent_pence, a.rent_frequency)} />
+      <PageHeader back={showBack ? back : undefined} title={title} subtitle={formatRent(a.rent_pence, a.rent_frequency)} />
       {a.purged && (
         <p role="note" className="rounded-card border border-line bg-surface p-3 text-sm text-body">
           This rent record was removed under the retention policy: amounts and dates are kept, references and notes are not.

@@ -11,6 +11,17 @@ export function useTenancyQuery(tenancyId: string, enabled = true) {
   });
 }
 
+/** The tenant's own active tenancies, earliest first. */
+export function useMyActiveTenancies() {
+  return useQuery({
+    queryKey: ["tenancies", { status: "active", mine: true }],
+    queryFn: async () => {
+      const page = unwrap(await api.GET("/api/v1/tenancies", { params: { query: { status: "active", limit: 25 } } }));
+      return [...page.items].sort((a, b) => a.start_date.localeCompare(b.start_date));
+    },
+  });
+}
+
 /** GET /members needs staff.view; owners do not hold it and pass enabled=false. */
 export function useMembers(enabled = true) {
   return useQuery({

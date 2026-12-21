@@ -56,6 +56,7 @@ export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
     permissions: PERMS[role],
     csrf_token: "csrf-test",
     new_memberships: [],
+    role_lost: false,
     operator_permissions: [],
     ...overrides,
   };
@@ -1044,6 +1045,7 @@ export function rentRowFixture(overrides: Partial<Schemas["RentRowOut"]> = {}): 
     rent_pence: 185000,
     rent_frequency: "monthly",
     next_due_on: "2027-04-01",
+    next_due_pence: 40000,
     balance_pence: 92500,
     arrears_pence: 92500,
     ...overrides,
