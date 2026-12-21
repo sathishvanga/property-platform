@@ -1,0 +1,84 @@
+import uuid
+from datetime import date, datetime
+
+from sqlalchemy import (
+    BigInteger,
+    Date,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    Text,
+    func,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.access.models import Base
+
+# Spec 6a, sections 4.1 and 4.2.
+ENTRY_KINDS = ("charge", "opening_owed", "opening_credit", "payment", "debit", "credit")
+# What is owed, and what pays it off: payments and credits clear the oldest charge first.
+DEBIT_KINDS = ("charge", "opening_owed", "debit")
+CREDIT_KINDS = ("payment", "opening_credit", "credit")
+OPENING_KINDS = ("opening_owed", "opening_credit")
+ADJUSTMENT_KINDS = ("debit", "credit")
+METHODS = ("bank_transfer", "standing_order", "cash", "cheque", "card", "other")
+TRACKABLE_STATUSES = ("active", "ended")
+MAX_AMOUNT_PENCE = 100_000_000  # the tenancy rent ceiling: a typing-error guard
+MAX_REFERENCE = 100
+MAX_NOTE = 500
+CHARGE_HORIZON_DAYS = 35  # charges are created this many days ahead
+SETUP_AHEAD_DAYS = 366  # the first due date may be at most this far ahead
+
+
+class RentAccount(Base):
+    """Rent tracking of one tenancy (spec 4.2): created by the setup."""
+
+    __tablename__ = "rent_accounts"
+    __table_args__ = (
+        ForeignKeyConstraint(["agency_id", "tenancy_id"], ["tenancies.agency_id", "tenancies.id"]),
+    )
+    agency_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agencies.id"), primary_key=True
+    )
+    tenancy_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    first_due_on: Mapped[date] = mapped_column(Date)
+    # The last due date a charge was created for; the job carries on after it.
+    charged_through: Mapped[date | None] = mapped_column(Date)
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RentEntry(Base):
+    """One ledger line (spec 4.2). Never edited: reversed once, blanked by retention."""
+
+    __tablename__ = "rent_entries"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["agency_id", "tenancy_id"], ["rent_accounts.agency_id", "rent_accounts.tenancy_id"]
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    tenancy_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(Text)
+    amount_pence: Mapped[int] = mapped_column(BigInteger)
+    effective_on: Mapped[date] = mapped_column(Date)
+    method: Mapped[str | None] = mapped_column(Text)
+    reference: Mapped[str] = mapped_column(Text, server_default="")
+    note: Mapped[str] = mapped_column(Text, server_default="")
+    receipt_number: Mapped[int | None] = mapped_column(Integer)
+    request_key: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    reversal_reason: Mapped[str] = mapped_column(Text, server_default="")
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

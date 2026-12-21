@@ -1523,3 +1523,89 @@ async def create_inspection_plan(
                 "by": updated_by,
             },
         )
+
+
+# ---- Rent (sub-project 6a) ----
+
+
+async def create_rent_account(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    created_by: UUID,
+    *,
+    first_due_on: date | None = None,
+    charged_through: date | None = None,
+) -> None:
+    """A rent account with no entries (the setup and the job create charges; tests add the
+    entries they need with `create_rent_entry`)."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text(
+                "INSERT INTO rent_accounts (agency_id, tenancy_id, first_due_on, charged_through, "
+                "created_by) VALUES (:a, :t, :f, :c, :by)"
+            ),
+            {
+                "a": agency_id,
+                "t": tenancy_id,
+                "f": first_due_on or date.today(),
+                "c": charged_through,
+                "by": created_by,
+            },
+        )
+
+
+async def create_rent_entry(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    created_by: UUID | None,
+    *,
+    kind: str = "payment",
+    amount_pence: int = 185000,
+    effective_on: date | None = None,
+    method: str | None = None,
+    reference: str = "",
+    note: str = "",
+    created_at: datetime | None = None,
+    reversed_at: datetime | None = None,
+    reversal_reason: str = "",
+) -> UUID:
+    """One ledger entry as the app writes it: payments get a method and the next receipt
+    number, manual kinds a request key, debits and credits a note."""
+    manual = kind in ("payment", "debit", "credit")
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        number = await _next_reference(conn, agency_id, "receipt") if kind == "payment" else None
+        entry_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO rent_entries (agency_id, tenancy_id, kind, amount_pence, "
+                    "effective_on, method, reference, note, receipt_number, request_key, "
+                    "created_by, created_at, reversed_at, reversed_by, reversal_reason) "
+                    "VALUES (:a, :t, :k, :amt, :on, :m, :ref, :note, :num, :key, :by, "
+                    "coalesce(CAST(:at AS timestamptz), now()), :rat, "
+                    "CASE WHEN CAST(:rat AS timestamptz) IS NOT NULL THEN CAST(:rby AS uuid) END, "
+                    ":reason) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "t": tenancy_id,
+                    "k": kind,
+                    "amt": amount_pence,
+                    "on": effective_on or date.today(),
+                    "m": (method or "bank_transfer") if kind == "payment" else None,
+                    "ref": reference,
+                    "note": note or ("Adjustment" if kind in ("debit", "credit") else ""),
+                    "num": number,
+                    "key": uuid.uuid4() if manual else None,
+                    "by": created_by,
+                    "at": created_at,
+                    "rat": reversed_at,
+                    "rby": created_by,
+                    "reason": reversal_reason or ("Recorded in error" if reversed_at else ""),
+                },
+            )
+        ).scalar_one()
+    return entry_id

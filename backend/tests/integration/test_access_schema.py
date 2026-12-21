@@ -54,7 +54,7 @@ async def test_roles_and_permissions_seeded(migrator_engine: AsyncEngine) -> Non
         "staff.view",
     }
     # agreements.view and agreements.sign: migration 0015; messages.use: migration 0016;
-    # issues and complaints: migration 0017; inspections: migration 0018.
+    # issues and complaints: migration 0017; inspections: migration 0018; rent: migration 0019.
     assert set(tenant_perms) == {
         "profile.view",
         "tenancies.view",
@@ -67,6 +67,7 @@ async def test_roles_and_permissions_seeded(migrator_engine: AsyncEngine) -> Non
         "complaints.raise",
         "inspections.view",
         "inspections.respond",
+        "rent.view",
     }
 
 
