@@ -9,7 +9,8 @@ transaction per agency:
 2. Retention: rent records are kept until `rent_retention_years` after the later of the
    tenancy's end and the last entry (recorded or reversed). A purge locks the rent account,
    re-checks the rule, blanks every entry's reference, note and reversal reason, and keeps
-   the rows, amounts and dates. Purged accounts are read-only.
+   the rows, amounts and dates, and the note of a reminder pause (6b). Purged accounts are
+   read-only.
 
 Idempotent. Audit rows hold counts only."""
 
@@ -146,7 +147,7 @@ async def _purge_account(db: AsyncSession, tenancy_id: UUID, cutoff: datetime) -
     await db.execute(
         update(RentAccount)
         .where(RentAccount.tenancy_id == tenancy_id)
-        .values(purged_at=func.now(), updated_at=func.now())
+        .values(purged_at=func.now(), updated_at=func.now(), reminders_pause_note="")
     )
     return len(blanked.all())
 

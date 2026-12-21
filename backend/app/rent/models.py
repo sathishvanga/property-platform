@@ -3,11 +3,13 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Integer,
+    SmallInteger,
     Text,
     func,
 )
@@ -30,6 +32,15 @@ MAX_REFERENCE = 100
 MAX_NOTE = 500
 CHARGE_HORIZON_DAYS = 35  # charges are created this many days ahead
 SETUP_AHEAD_DAYS = 366  # the first due date may be at most this far ahead
+# Spec 6b, section 5: reminder kinds, the default timings and their limits.
+REMINDER_KINDS = ("before", "after", "final")
+ALERT = "alert"  # the managing side's one in-app arrears alert per charge
+DEFAULT_BEFORE_DAYS = 3
+DEFAULT_AFTER_DAYS = 3
+DEFAULT_FINAL_DAYS = 14
+MAX_BEFORE_DAYS = 14
+MAX_REMINDER_AGE_DAYS = 30  # nothing for a charge more than 30 days old
+MAX_PAUSE_NOTE = 200
 
 
 class RentAccount(Base):
@@ -50,6 +61,12 @@ class RentAccount(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Spec 6b: reminders for this tenancy are paused, with an optional note (managing side only).
+    reminders_paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reminders_paused_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    reminders_pause_note: Mapped[str] = mapped_column(Text, server_default="")
 
 
 class RentEntry(Base):
@@ -82,3 +99,39 @@ class RentEntry(Base):
     )
     reversal_reason: Mapped[str] = mapped_column(Text, server_default="")
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RentReminderSettings(Base):
+    """Reminder settings of one workspace (spec 6b). No row: off, with the default timings."""
+
+    __tablename__ = "rent_reminder_settings"
+    agency_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agencies.id"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    before_days: Mapped[int] = mapped_column(SmallInteger, server_default=str(DEFAULT_BEFORE_DAYS))
+    after_days: Mapped[int] = mapped_column(SmallInteger, server_default=str(DEFAULT_AFTER_DAYS))
+    final_days: Mapped[int] = mapped_column(SmallInteger, server_default=str(DEFAULT_FINAL_DAYS))
+    # The London date reminders were last turned on: charges due before it get none.
+    enabled_on: Mapped[date | None] = mapped_column(Date)
+    updated_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RentReminder(Base):
+    """One reminder (or the managing side's alert) for one charge: at most one per kind."""
+
+    __tablename__ = "rent_reminders"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["agency_id", "entry_id"], ["rent_entries.agency_id", "rent_entries.id"]
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agencies.id"))
+    entry_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    kind: Mapped[str] = mapped_column(Text)
+    recipients: Mapped[int] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

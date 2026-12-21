@@ -258,6 +258,16 @@ async def test_the_purge_blanks_text_of_expired_accounts_and_keeps_amounts(
         created_at=LONG_AGO,
         reversed_at=LONG_AGO,
     )
+    # Reminders were paused with a note (spec 6b): the purge blanks the note too.
+    await _one(
+        migrator_engine,
+        a,
+        "UPDATE rent_accounts SET reminders_paused_at = :at, reminders_paused_by = :s, "
+        "reminders_pause_note = 'Payment plan agreed' WHERE tenancy_id = :t RETURNING tenancy_id",
+        at=LONG_AGO,
+        s=p["staff"],
+        t=expired,
+    )
     # Same age, but a payment was reversed recently: kept.
     touched = await _tracked(
         migrator_engine, p, status="ended", start=old, first=old, charged_through=old
@@ -297,6 +307,13 @@ async def test_the_purge_blanks_text_of_expired_accounts_and_keeps_amounts(
         a=active,
     )
     assert purged == [(expired,)]
+    assert await _one(
+        migrator_engine,
+        a,
+        "SELECT reminders_pause_note, reminders_paused_at IS NOT NULL FROM rent_accounts "
+        "WHERE tenancy_id = :t",
+        t=expired,
+    ) == [("", True)]
     [audit] = await audit_rows(migrator_engine, a, "rent.purge")
     assert audit["metadata"] == {"accounts_purged": 1, "entries_blanked": 3}
     await run_rent(app_engine, years=2, now=NOW)

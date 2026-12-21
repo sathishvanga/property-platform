@@ -178,7 +178,7 @@ async def test_composite_foreign_keys_refuse_other_agency_records(
             "message_attachments_size_bytes_check",
         ),
         (
-            "UPDATE notifications SET category = 'rent' WHERE id = :n",
+            "UPDATE notifications SET category = 'chores' WHERE id = :n",
             "notifications_category_check",
         ),
         (
@@ -187,7 +187,7 @@ async def test_composite_foreign_keys_refuse_other_agency_records(
         ),
         (
             "INSERT INTO notification_preferences (user_id, category, email_enabled) "
-            "VALUES (:u, 'rent', false)",
+            "VALUES (:u, 'chores', false)",
             "notification_preferences_category_check",
         ),
     ],

@@ -498,7 +498,7 @@ def _insert_update(columns: str, values: str) -> str:
         ),
         (
             "INSERT INTO notifications (agency_id, recipient_user_id, type, category, "
-            "target_type, target_id) VALUES (:a, :u, 'x.y', 'rent', 'inspection', :i)",
+            "target_type, target_id) VALUES (:a, :u, 'x.y', 'chores', 'inspection', :i)",
             "notifications_category_check",
         ),
     ],

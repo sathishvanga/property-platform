@@ -1609,3 +1609,38 @@ async def create_rent_entry(
             )
         ).scalar_one()
     return entry_id
+
+
+# ---- Rent reminders (sub-project 6b) ----
+
+
+async def create_reminder_settings(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    updated_by: UUID,
+    *,
+    enabled: bool = True,
+    before_days: int = 3,
+    after_days: int = 3,
+    final_days: int = 14,
+    enabled_on: date | None = None,
+) -> None:
+    """The workspace's reminder settings; `enabled_on` defaults to long ago so every charge of
+    a test is eligible."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text(
+                "INSERT INTO rent_reminder_settings (agency_id, enabled, before_days, after_days, "
+                "final_days, enabled_on, updated_by) VALUES (:a, :e, :b, :af, :f, :on, :by)"
+            ),
+            {
+                "a": agency_id,
+                "e": enabled,
+                "b": before_days,
+                "af": after_days,
+                "f": final_days,
+                "on": enabled_on or (date(2000, 1, 1) if enabled else None),
+                "by": updated_by,
+            },
+        )

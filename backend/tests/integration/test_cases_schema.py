@@ -310,7 +310,7 @@ async def test_composite_foreign_keys_refuse_other_agency_records(
             "evidence_subject",
         ),
         (
-            "UPDATE notifications SET category = 'rent' WHERE recipient_user_id = :u",
+            "UPDATE notifications SET category = 'chores' WHERE recipient_user_id = :u",
             "notifications_category_check",
         ),
         (
