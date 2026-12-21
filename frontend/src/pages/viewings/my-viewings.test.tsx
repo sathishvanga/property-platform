@@ -112,3 +112,27 @@ test("no viewings yet", async () => {
   renderWithProviders(<AppRoutes />, { route: "/my-viewings" });
   expect(await screen.findByText("You haven't asked to view any properties yet")).toBeInTheDocument();
 });
+
+test("someone who applies to more than one advertiser is told whose viewings these are", async () => {
+  const here = meFixture("applicant").memberships[0];
+  const there = { ...here, id: "m-2", agency_id: "a-2", agency_name: "Harbour Homes", agency_kind: "self_managed" as const };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant", { memberships: [here, there] }))),
+    http.get("*/api/v1/viewings", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-viewings" });
+  const note = await screen.findByRole("note");
+  expect(note).toHaveTextContent("These are your viewings with Prime Property Management only.");
+  expect(note).toHaveTextContent("To see your viewings with Harbour Homes, open Profile and use Switch role.");
+  expect(within(note).getByRole("link", { name: "Profile" })).toHaveAttribute("href", "/profile");
+});
+
+test("with one advertiser there is no switching note on viewings", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant"))),
+    http.get("*/api/v1/viewings", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-viewings" });
+  expect(await screen.findByText(/You haven't/)).toBeInTheDocument();
+  expect(screen.queryByRole("note")).toBeNull();
+});
