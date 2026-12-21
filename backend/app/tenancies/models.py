@@ -4,6 +4,7 @@ from datetime import date, datetime
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    ColumnElement,
     Date,
     DateTime,
     ForeignKey,
@@ -60,6 +61,12 @@ class Tenancy(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+def last_day() -> ColumnElement[date]:
+    """A tenancy's last day in SQL: the scheduled or actual end when there is one, else the
+    fixed end date; NULL when periodic. The same expression as `tenancies_no_overlap`."""
+    return func.coalesce(Tenancy.ended_on, Tenancy.end_date)
 
 
 class TenancyTenant(Base):

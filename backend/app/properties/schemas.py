@@ -135,6 +135,7 @@ class TenancySummary(BaseModel):
     rent_pence: int
     rent_frequency: RentFrequency
     lead_tenant_name: str | None
+    ended_on: date | None  # a scheduled last day
 
 
 class LandlordOut(BaseModel):

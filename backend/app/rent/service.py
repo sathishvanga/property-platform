@@ -228,7 +228,7 @@ async def set_up(ctx: Ctx, tenancy_id: UUID, body: RentSetupIn) -> None:
         charged_through=None,
         frequency=tenancy.rent_frequency,
         amount_pence=tenancy.rent_pence,
-        through=charge_limit(today, tenancy.status, tenancy.ended_on),
+        through=charge_limit(today, tenancy.ended_on),
     )
     await _audit(
         ctx,

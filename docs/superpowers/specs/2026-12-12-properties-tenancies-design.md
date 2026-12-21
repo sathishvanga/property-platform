@@ -112,6 +112,14 @@ Rules: agency roles see all rows in the agency (RLS still applies). Landlords se
 - **Active:** `rent_pence`, `rent_frequency`, `start_date` and `end_date` are frozen (agreements and rent schedules in sub-projects 3 and 5 depend on them); `notice_period_days` and the lead tenant can change. Correcting frozen fields means ending the tenancy and creating a new one.
 - **End:** `ended_on` (>= `start_date`) and `end_reason` (`notice_given`/`fixed_term_ended`/`surrender`/`eviction`/`created_in_error`/`other`). Each tenant's `tenant` membership is removed if they have no other active tenancy in the agency; the Foundation access-changed screen handles their next visit.
 
+**Scheduled end** (added 2026-12-21; replaces the above where `ended_on` is after today, UK date):
+
+- The tenancy stays `active` with `ended_on` and `end_reason` set. Tenants and the landlord keep access. `POST /tenancies/{id}/end` again changes the day; `DELETE /tenancies/{id}/end` cancels it.
+- Its last day is `coalesce(ended_on, end_date)` everywhere it matters: the overlap constraint and check (a new tenancy may start the day after), occupancy, and listing vacancy. Changing or cancelling is refused (`409`) if it would overlap another active tenancy.
+- After that day has passed, the daily `purge-applications` job ends the tenancy (memberships, audit `tenancy.end` with no user), before its rent steps. Running it again changes nothing.
+- Today or an earlier date ends the tenancy at once.
+- Audit: `tenancy.schedule_end`, `tenancy.cancel_end`, `rent.end_restore`.
+
 ### 5.4 Landlords
 
 Staff add a landlord to a property by choosing an existing landlord member, or by inviting a new person (Foundation invite with role `landlord`, which applies the existing-identity email rule). Staff set the primary landlord. The last landlord cannot be removed.

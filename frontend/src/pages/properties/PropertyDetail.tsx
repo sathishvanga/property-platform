@@ -43,6 +43,7 @@ function CurrentTenancyCard({ property, canOpen }: { property: PropertyOut; canO
             rows={[
               { label: "Rent", value: formatRent(t.rent_pence, t.rent_frequency) },
               { label: "Term", value: `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}` },
+              ...(t.ended_on ? [{ label: "Ends on", value: formatDate(t.ended_on) }] : []),
               { label: "Lead tenant", value: t.lead_tenant_name ?? "-" },
               { label: "Status", value: <StatusBadge status={t.status} /> },
             ]}

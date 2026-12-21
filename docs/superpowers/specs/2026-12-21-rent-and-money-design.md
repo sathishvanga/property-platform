@@ -48,6 +48,7 @@ New permissions: `rent.manage` (agency admin, agency staff, workspace owner) and
 - Weekly: every 7 days from the first due date. Monthly: the same day of the month, or the last day of a shorter month. A 31st stays the anchor: 31 January, 28 February, 31 March.
 - Charges are created up to 35 days ahead, at setup and by the daily job. Creating them twice is impossible (unique per tenancy and due date).
 - Charges continue while the tenancy is active, including after a fixed `end_date`. When a tenancy ends, charges with a due date after `ended_on` are reversed by the system.
+- **Scheduled end** (added 2026-12-21). A last day after today is stored on the tenancy, which stays `active` (properties and tenancies spec, 5.3). Charges and reminders run up to and including that day; charges after it are reversed at once and none are created. If the day moves later or the end is cancelled, every due date of the current schedule whose latest charge was reversed by the end is charged again (as a new entry; the reversed one stays in the ledger). A charge reversed by hand stays reversed. Once the day has passed the tenancy is `ended`, and reminders stop, as for any ended tenancy.
 - No automatic part-period calculation **(proposed)**. The managing side records a credit or an extra charge with a reason.
 - A rent change needs a new tenancy (existing rule). The old ledger stays; the new one starts with its own opening balance.
 - Setup can be changed only while no payment has been recorded. After that, correct with adjustments.
@@ -94,7 +95,7 @@ Lock order: property (share), tenancy, rent account.
 - New notification category `rent` with its own email switch.
 - Sent by the daily job after charges are created. The jobs task needs the email settings and `ses:SendEmail`, which it does not have today.
 
-## 6. Part 6c: deposits, statements and exports (migration `0021_deposits_statements`)
+## 6. Part 6c: deposits, statements and exports (migration `0022_deposits_statements`; `0021` became the scheduled tenancy end)
 
 ### 6.1 Deposits
 

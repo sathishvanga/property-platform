@@ -144,3 +144,4 @@ class TenancyListItem(BaseModel):
     rent_frequency: RentFrequency
     lead_tenant_name: str | None
     agreement_status: AgreementStatus | None
+    ended_on: date | None

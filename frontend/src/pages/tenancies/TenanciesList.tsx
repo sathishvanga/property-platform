@@ -6,7 +6,7 @@ import { formatDate, formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
-import { termText } from "./queries";
+import { endsOnText, termText } from "./queries";
 
 type TenancyListItem = components["schemas"]["TenancyListItem"];
 
@@ -38,7 +38,7 @@ function TenanciesListBody() {
                   to={`/tenancies/${t.id}`}
                   icon="file"
                   title={t.property_address}
-                  lines={[t.lead_tenant_name ?? "No lead tenant yet", termText(t, formatDate), formatRent(t.rent_pence, t.rent_frequency)]}
+                  lines={[t.lead_tenant_name ?? "No lead tenant yet", termText(t, formatDate), endsOnText(t, formatDate), formatRent(t.rent_pence, t.rent_frequency)].filter((line): line is string => line !== null)}
                   badge={<StatusBadge status={t.status} />}
                 />
               </li>

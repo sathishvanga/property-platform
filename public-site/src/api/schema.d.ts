@@ -2314,7 +2314,8 @@ export interface paths {
         put?: never;
         /** End Tenancy */
         post: operations["end_tenancy_api_v1_tenancies__tenancy_id__end_post"];
-        delete?: never;
+        /** Cancel Tenancy End */
+        delete: operations["cancel_tenancy_end_api_v1_tenancies__tenancy_id__end_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6389,6 +6390,8 @@ export interface components {
             agreement_status: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
             /** End Date */
             end_date: string | null;
+            /** Ended On */
+            ended_on: string | null;
             /**
              * Id
              * Format: uuid
@@ -6491,6 +6494,8 @@ export interface components {
         TenancySummary: {
             /** End Date */
             end_date: string | null;
+            /** Ended On */
+            ended_on: string | null;
             /**
              * Id
              * Format: uuid
@@ -11816,6 +11821,37 @@ export interface operations {
                 "application/json": components["schemas"]["TenancyEndIn"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_tenancy_end_api_v1_tenancies__tenancy_id__end_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

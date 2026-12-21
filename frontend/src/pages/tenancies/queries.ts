@@ -24,6 +24,11 @@ export function termText(t: { start_date: string; end_date?: string | null }, fo
   return `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}`;
 }
 
+/** "Ends on ..." for an active tenancy whose end is scheduled; null otherwise. */
+export function endsOnText(t: { status: string; ended_on?: string | null }, formatDate: (iso: string) => string): string | null {
+  return t.status === "active" && t.ended_on ? `Ends on ${formatDate(t.ended_on)}` : null;
+}
+
 export function useRefresh(tenancy: { id: string; property_id: string }) {
   const queryClient = useQueryClient();
   return async () => {

@@ -123,7 +123,7 @@ and the agency records whether they came. This is the live check for sub-project
 Running the retention purge by hand: `docker compose run --rm api python -m app.cli purge-applications` (it also clears
 reporters' IP hashes after 30 days, deletes resolved reports 12 months after resolution, and blanks the message and
 internal note of viewings that ended more than `PP_APPLICATION_RETENTION_DAYS` days ago; its output has
-`viewings_purged`).
+`viewings_purged`). The same job ends tenancies whose scheduled last day has passed (`tenancies_ended`).
 
 ## Trying agreements locally
 

@@ -1,5 +1,6 @@
-"""Creating charges and reversing them when a tenancy ends (spec 6a, 4.1). Callers hold the
-locks in the house order: property (share), tenancy, then the rent account (update)."""
+"""Creating charges, reversing them after a tenancy's last day and restoring them when a
+scheduled end moves or is cancelled (spec 6a, 4.1). Callers hold the locks in the house order:
+property (share), tenancy, then the rent account (update)."""
 
 from datetime import date, timedelta
 from uuid import UUID
@@ -14,13 +15,11 @@ from app.rent.schedule import due_dates
 TENANCY_ENDED = "The tenancy ended"
 
 
-def charge_limit(today: date, status: str, ended_on: date | None) -> date:
-    """The last due date to create a charge for: 35 days ahead, and never after the day an
-    ended tenancy ended."""
+def charge_limit(today: date, ended_on: date | None) -> date:
+    """The last due date to create a charge for: 35 days ahead, and never after a tenancy's
+    last day, whether it has ended or its end is scheduled."""
     horizon = today + timedelta(days=CHARGE_HORIZON_DAYS)
-    if status == "ended" and ended_on is not None:
-        return min(horizon, ended_on)
-    return horizon
+    return horizon if ended_on is None else min(horizon, ended_on)
 
 
 async def create_charges(
@@ -83,11 +82,11 @@ async def _insert_charges(
 
 
 async def reverse_after_end(
-    db: AsyncSession, *, tenancy_id: UUID, ended_on: date, actor: UUID
+    db: AsyncSession, *, tenancy_id: UUID, ended_on: date, actor: UUID | None
 ) -> int:
-    """Called when a tenancy ends, with the property and the tenancy already locked: lock the
-    rent account (if the tenancy is tracked) and reverse the live charges due after the end
-    date. Returns how many were reversed."""
+    """Called when a tenancy ends or its end is scheduled, with the property and the tenancy
+    already locked: lock the rent account (if the tenancy is tracked) and reverse the live
+    charges due after the last day. Returns how many were reversed."""
     tracked = (
         await db.execute(
             select(RentAccount.tenancy_id)
@@ -105,7 +104,65 @@ async def reverse_after_end(
             RentEntry.reversed_at.is_(None),
             RentEntry.effective_on > ended_on,
         )
-        .values(reversed_at=func.now(), reversed_by=actor, reversal_reason=TENANCY_ENDED)
+        .values(
+            reversed_at=func.now(),
+            # The database requires a person: for the daily job, whoever set tracking up.
+            reversed_by=actor
+            if actor is not None
+            else select(RentAccount.created_by)
+            .where(RentAccount.tenancy_id == tenancy_id)
+            .scalar_subquery(),
+            reversal_reason=TENANCY_ENDED,
+        )
         .returning(RentEntry.id)
     )
     return len(reversed_ids.all())
+
+
+async def restore_after_end(
+    db: AsyncSession,
+    *,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    frequency: str,
+    amount_pence: int,
+    ended_on: date | None,
+    today: date,
+) -> int:
+    """A scheduled end moved later or was cancelled: charge again every due date of the current
+    schedule, up to the new limit, whose latest charge was reversed by the end. A charge someone
+    reversed for another reason stays reversed. Dates never charged yet are created as usual.
+    Returns how many charges were created."""
+    account = (
+        await db.execute(
+            select(RentAccount.first_due_on, RentAccount.charged_through)
+            .where(RentAccount.tenancy_id == tenancy_id, RentAccount.purged_at.is_(None))
+            .with_for_update()
+        )
+    ).one_or_none()
+    if account is None:
+        return 0
+    first_due_on, charged_through = account
+    through = charge_limit(today, ended_on)
+    latest = await db.execute(
+        select(RentEntry.effective_on, RentEntry.reversed_at, RentEntry.reversal_reason)
+        .where(RentEntry.tenancy_id == tenancy_id, RentEntry.kind == "charge")
+        .order_by(RentEntry.effective_on, RentEntry.created_at)
+    )
+    last_of = {day: (reversed_at, reason) for day, reversed_at, reason in latest}
+    taken_by_end = [
+        day
+        for day in due_dates(first_due_on, frequency, after=None, through=through)
+        if day in last_of and last_of[day][0] is not None and last_of[day][1] == TENANCY_ENDED
+    ]
+    restored = await _insert_charges(db, agency_id, tenancy_id, amount_pence, taken_by_end)
+    return restored + await create_charges(
+        db,
+        agency_id=agency_id,
+        tenancy_id=tenancy_id,
+        first_due_on=first_due_on,
+        charged_through=charged_through,
+        frequency=frequency,
+        amount_pence=amount_pence,
+        through=through,
+    )

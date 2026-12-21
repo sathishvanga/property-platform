@@ -242,6 +242,7 @@ async def test_cli_purge_applications_runs_as_app_user(
         "staged_evidence_purged": 0,
         "inspections_purged": 0,
         "unused_inspection_files_purged": 0,
+        "tenancies_ended": 0,
         "rent_charges_created": 0,
         "rent_accounts_purged": 0,
         "rent_reminders_sent": 0,

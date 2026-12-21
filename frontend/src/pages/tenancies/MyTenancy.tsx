@@ -70,6 +70,7 @@ function MyTenancyBody() {
               rows={[
                 { label: "Start", value: formatDate(t.start_date) },
                 { label: "End", value: t.end_date ? formatDate(t.end_date) : "Periodic (no fixed end)" },
+                ...(t.ended_on ? [{ label: "Ends on", value: formatDate(t.ended_on) }] : []),
                 { label: t.rent_frequency === "weekly" ? "Weekly rent" : "Monthly rent", value: formatMoney(t.rent_pence) },
                 { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
                 { label: "Notice period", value: `${t.notice_period_days} days` },
