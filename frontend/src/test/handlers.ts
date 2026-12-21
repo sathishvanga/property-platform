@@ -67,10 +67,15 @@ export const handlers = [
       tenancy_id: params.tenancyId, tenancy_status: "active", tracked: false, purged: false, rent_pence: 185000,
       rent_frequency: "monthly", first_due_on: null, opening: null, balance_pence: null, arrears_pence: null,
       next_due_on: null, next_due_pence: null, today: "2027-03-10", can_set_up: false, can_change_setup: false, can_record: false,
+      reminders_paused: null, reminders_pause_note: null, can_pause: false,
     }),
   ),
   http.get("*/api/v1/tenancies/:tenancyId/rent/entries", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/rent", () => HttpResponse.json({ items: [], next_cursor: null })),
+  // Rent reminders (6b): off with the default timings.
+  http.get("*/api/v1/rent/reminder-settings", () =>
+    HttpResponse.json({ enabled: false, before_days: 3, after_days: 3, final_days: 14, enabled_on: null }),
+  ),
   http.get("*/api/v1/rent/summary", () =>
     HttpResponse.json({ month_start: "2027-03-01", expected_pence: 0, received_pence: 0, outstanding_pence: 0, tracked: 0, untracked: 0 }),
   ),

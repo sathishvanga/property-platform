@@ -5,6 +5,7 @@ import { formatDate, formatMoney, formatRent } from "@/lib/format";
 import { Badge, Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { HomeRentCard } from "./RentCards";
+import { ReminderSettingsCard } from "./ReminderSettings";
 import { useRentList, type RentFilter, type RentRow } from "./queries";
 
 const TABS: { key: RentFilter; label: string; empty: string }[] = [
@@ -45,6 +46,7 @@ function RentListPage() {
     <div className="space-y-4">
       <PageHeader title="Rent" subtitle="Rent due and received, as recorded. The app never takes or holds money." />
       {!propertyId && <HomeRentCard />}
+      {!propertyId && <ReminderSettingsCard />}
       <nav aria-label="Rent lists" className="flex flex-wrap gap-2">
         {TABS.map((t) => (
           <button

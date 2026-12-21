@@ -7,6 +7,7 @@ export const CATEGORIES = [
   { key: "issues", label: "Issues", hint: "New issues, updates, status changes and issues assigned to you" },
   { key: "complaints", label: "Complaints", hint: "New complaints, responses, outcomes and complaints assigned to you" },
   { key: "inspections", label: "Inspections", hint: "Proposed visits, replies, reports and comments on inspections" },
+  { key: "rent", label: "Rent", hint: "Reminders before and after rent is due, and late rent alerts" },
 ] as const;
 
 const TYPE_LABELS: Record<string, string> = {
@@ -36,6 +37,9 @@ const TYPE_LABELS: Record<string, string> = {
   "inspection.report_shared": "Inspection report shared",
   "inspection.comment": "Comment on an inspection",
   "inspection.acknowledged": "Inspection report acknowledged",
+  "rent.due_soon": "Rent due soon",
+  "rent.unpaid": "Rent payment not recorded",
+  "rent.arrears": "Late rent",
 };
 
 export function typeLabel(type: string): string {
