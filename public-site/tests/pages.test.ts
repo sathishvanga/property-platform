@@ -76,6 +76,22 @@ describe("search pages", () => {
     expect(body).toContain('<p class="error" id="near-error">We couldn&#39;t find that postcode or place</p>');
   });
 
+  test("a page past the last goes to the last page, keeping the filters", async () => {
+    api.on("GET", paths.search, { status: 200, body: searchOut([], 999, 30, 2) });
+    const r = await searchRoute(req("/to-rent?location=Leeds&page=999"));
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/to-rent?location=Leeds&page=2");
+    expect(r.headers.get("cache-control")).toBe("no-store");
+  });
+
+  test("a page number beyond what the API accepts is treated the same", async () => {
+    api.on("GET", paths.search, { status: 200, body: searchOut([], 1000, 1, 1) });
+    const r = await searchRoute(req("/to-rent?page=5000"));
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("/to-rent");
+    expect(api.seen.find((s) => s.path === paths.search)?.query.get("page")).toBe("1000");
+  });
+
   test("numbers are checked before calling the API", async () => {
     const r = await searchRoute(req("/to-rent?min_beds=two"));
     expect(r.status).toBe(422);
