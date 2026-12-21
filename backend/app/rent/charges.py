@@ -35,9 +35,25 @@ async def create_charges(
     through: date,
 ) -> int:
     """Charges for the due dates after `charged_through` up to `through`; moves
-    `charged_through` on. A due date that already has a live charge is skipped by the unique
-    index, so creating a charge twice is impossible. Returns how many were created."""
+    `charged_through` on to `through` itself, due date or not, so an ended tenancy charged to
+    its end date is not picked again. It never moves back, and stays empty until `through`
+    reaches the first due date. A due date that already has a live charge is skipped by the
+    unique index, so creating a charge twice is impossible. Returns how many were created."""
     dates = due_dates(first_due_on, frequency, after=charged_through, through=through)
+    created = await _insert_charges(db, agency_id, tenancy_id, amount_pence, dates)
+    moved = through if charged_through is None else max(charged_through, through)
+    if through >= first_due_on and moved != charged_through:
+        await db.execute(
+            update(RentAccount)
+            .where(RentAccount.tenancy_id == tenancy_id)
+            .values(charged_through=moved, updated_at=func.now())
+        )
+    return created
+
+
+async def _insert_charges(
+    db: AsyncSession, agency_id: UUID, tenancy_id: UUID, amount_pence: int, dates: list[date]
+) -> int:
     if not dates:
         return 0
     stmt = (
@@ -63,13 +79,7 @@ async def create_charges(
         )
         .returning(RentEntry.id)
     )
-    created = len((await db.execute(stmt)).all())
-    await db.execute(
-        update(RentAccount)
-        .where(RentAccount.tenancy_id == tenancy_id)
-        .values(charged_through=dates[-1], updated_at=func.now())
-    )
-    return created
+    return len((await db.execute(stmt)).all())
 
 
 async def reverse_after_end(

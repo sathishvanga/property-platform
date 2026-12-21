@@ -8,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
+from app.core.db import set_db_scope
 from app.people.erasure import erase_notice, rent_kept_until
 from app.people.repository import KeptRent
 from app.rent import daily
@@ -93,6 +94,91 @@ async def test_the_job_creates_due_charges_once_and_stops_at_the_end_date(
     await run_rent(app_engine, years=6, now=NOW)  # idempotent
     assert await _charges(migrator_engine, a, active) == expected
     assert len(await audit_rows(migrator_engine, a, "rent.charges")) == 1
+
+
+async def _chargeable(engine: AsyncEngine, agency: UUID, today: date) -> list[UUID]:
+    async with AsyncSession(engine) as db, db.begin():
+        await set_db_scope(db, agency_id=agency)
+        return await daily._chargeable(db, today)
+
+
+async def _charged_through(engine: AsyncEngine, agency: UUID, tenancy: UUID) -> date | None:
+    [(through,)] = await _one(
+        engine,
+        agency,
+        "SELECT charged_through FROM rent_accounts WHERE tenancy_id = :t",
+        t=tenancy,
+    )
+    value: date | None = through
+    return value
+
+
+async def test_an_ended_tenancy_drops_out_once_charged_to_its_end(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """The end date is rarely a due date: the account is charged through the end date itself,
+    so the job stops picking (and locking) it every day."""
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    first = TODAY - timedelta(days=60)
+    ended_on = first + timedelta(days=40)  # between two monthly due dates
+    tenancy = await _tracked(migrator_engine, p, status="active", start=first, first=first)
+    await _one(
+        migrator_engine,
+        a,
+        "UPDATE tenancies SET status = 'ended', ended_on = :e, end_reason = 'other' "
+        "WHERE id = :t RETURNING id",
+        e=ended_on,
+        t=tenancy,
+    )
+    assert tenancy in await _chargeable(app_engine, a, TODAY)
+    await run_rent(app_engine, years=6, now=NOW)
+    assert await _charges(migrator_engine, a, tenancy) == due_dates(
+        first, "monthly", after=None, through=ended_on
+    )
+    assert await _charged_through(migrator_engine, a, tenancy) == ended_on
+    assert tenancy not in await _chargeable(app_engine, a, TODAY)
+
+
+async def test_an_end_after_the_horizon_is_charged_up_to_it_then_drops_out(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    tenancy = await _tracked(migrator_engine, p, status="active", start=TODAY, first=TODAY)
+    await run_rent(app_engine, years=6, now=NOW)
+    assert await _charged_through(migrator_engine, a, tenancy) == HORIZON
+    ended_on = TODAY + timedelta(days=75)  # notice given, ends after today's horizon
+    await _one(
+        migrator_engine,
+        a,
+        "UPDATE tenancies SET status = 'ended', ended_on = :e, end_reason = 'other' "
+        "WHERE id = :t RETURNING id",
+        e=ended_on,
+        t=tenancy,
+    )
+    later = NOW + timedelta(days=50)
+    assert tenancy in await _chargeable(app_engine, a, london_today(later))
+    await run_rent(app_engine, years=6, now=later)
+    assert await _charges(migrator_engine, a, tenancy) == due_dates(
+        TODAY, "monthly", after=None, through=ended_on
+    )
+    assert await _charged_through(migrator_engine, a, tenancy) == ended_on
+    assert tenancy not in await _chargeable(app_engine, a, london_today(later))
+
+
+async def test_a_first_due_date_after_the_horizon_leaves_the_account_uncharged(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """Nothing due yet: charged_through stays empty (it can never be before the first due
+    date), and the agency does not fail."""
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    first = TODAY + timedelta(days=60)
+    tenancy = await _tracked(migrator_engine, p, status="active", start=TODAY, first=first)
+    await run_rent(app_engine, years=6, now=NOW)
+    assert await _charges(migrator_engine, a, tenancy) == []
+    assert await _charged_through(migrator_engine, a, tenancy) is None
 
 
 async def test_a_charge_reversed_by_hand_is_not_created_again(

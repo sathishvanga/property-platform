@@ -44,7 +44,7 @@ class RentAccount(Base):
     )
     tenancy_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     first_due_on: Mapped[date] = mapped_column(Date)
-    # The last due date a charge was created for; the job carries on after it.
+    # The last day charges were created up to (a due date or not); the job carries on after it.
     charged_through: Mapped[date | None] = mapped_column(Date)
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
