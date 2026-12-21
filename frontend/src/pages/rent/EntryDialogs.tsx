@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "@/api/client";
-import { fieldErrors, unwrap } from "@/api/errors";
+import { ApiError, fieldErrors, unwrap } from "@/api/errors";
 import { formatMoney, poundsToPence } from "@/lib/format";
 import { Button, DateField, Dialog, FormError, SelectField, TextArea, TextField, useToast } from "@/ui";
 import { AMOUNT_MESSAGE, KIND_LABELS, MAX_AMOUNT_PENCE, MAX_NOTE, MAX_REFERENCE, METHOD_OPTIONS } from "./labels";
@@ -15,22 +15,35 @@ function amountProblem(text: string): string | undefined {
   return pence === null || pence < 1 || pence > MAX_AMOUNT_PENCE ? AMOUNT_MESSAGE : undefined;
 }
 
-function Actions({ saving, submitLabel, onClose }: { saving: boolean; submitLabel: string; onClose: () => void }) {
+/** A 409 will be refused again however often it is sent: above all a duplicate, which means the
+ * money is already recorded. */
+function isRefused(error: unknown): boolean {
+  return error instanceof ApiError && error.problem.status === 409;
+}
+
+/** A write in flight cannot be dismissed (Cancel, Escape or the backdrop): its outcome would be
+ * lost and the same money could be entered again. */
+const stayOpen = () => {};
+
+function Actions({ saving, refused = false, submitLabel, onClose }: { saving: boolean; refused?: boolean; submitLabel: string; onClose: () => void }) {
   return (
     <div className="flex justify-end gap-2">
-      <Button type="button" variant="secondary" onClick={onClose}>
-        Cancel
+      <Button type="button" variant="secondary" disabled={saving} onClick={onClose}>
+        {refused ? "Close" : "Cancel"}
       </Button>
-      <Button type="submit" loading={saving}>
-        {submitLabel}
-      </Button>
+      {!refused && (
+        <Button type="submit" loading={saving}>
+          {submitLabel}
+        </Button>
+      )}
     </div>
   );
 }
 
 /** Mounted only while open: its fields and its request key start fresh on each opening and are
  * never refilled from refetched data. A failed save keeps what was typed and the same key, so a
- * retry of a payment that did reach the server is refused instead of recorded twice. */
+ * retry of a payment that did reach the server is refused instead of recorded twice. It also
+ * refreshes the ledger, because a lost response may hide a write that succeeded. */
 export function PaymentDialog({ tenancyId, today, onClose }: { tenancyId: string; today: string; onClose: () => void }) {
   const [requestKey] = useState(newRequestKey);
   const [amount, setAmount] = useState("");
@@ -59,16 +72,20 @@ export function PaymentDialog({ tenancyId, today, onClose }: { tenancyId: string
       toast.show(`Payment of ${formatMoney(entry.amount_pence)} recorded${entry.receipt_number ? `, receipt ${entry.receipt_number}` : ""}`);
       onClose();
     },
+    // Not awaited: the message must not wait for a refetch that may be failing too.
+    onError: () => void refresh(),
   });
+  const refused = isRefused(save.error);
   const server = fieldErrors(save.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Record a payment" onClose={onClose}>
+    <Dialog open title="Record a payment" onClose={save.isPending ? stayOpen : onClose}>
       <form
         noValidate
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
+          if (refused) return;
           const next: Problems = {
             amount_pence: amountProblem(amount),
             received_on: !receivedOn ? "Enter the date the payment was received" : receivedOn > today ? "A payment cannot be dated in the future" : undefined,
@@ -84,7 +101,7 @@ export function PaymentDialog({ tenancyId, today, onClose }: { tenancyId: string
         <SelectField label="How it was paid" name="method" value={method} onChange={setMethod} options={METHOD_OPTIONS} required error={shown("method")} />
         <TextField label="Reference (optional)" name="reference" value={reference} onChange={setReference} maxLength={MAX_REFERENCE} hint="For example the bank reference" error={shown("reference")} />
         <FormError error={Object.keys(server).length ? null : save.error} fallback="Could not record the payment" />
-        <Actions saving={save.isPending} submitLabel="Record payment" onClose={onClose} />
+        <Actions saving={save.isPending} refused={refused} submitLabel="Record payment" onClose={onClose} />
       </form>
     </Dialog>
   );
@@ -112,16 +129,20 @@ export function AdjustmentDialog({ tenancyId, today, onClose }: { tenancyId: str
       toast.show(`${KIND_LABELS[entry.kind]} of ${formatMoney(entry.amount_pence)} added`);
       onClose();
     },
+    // Not awaited: the message must not wait for a refetch that may be failing too.
+    onError: () => void refresh(),
   });
+  const refused = isRefused(save.error);
   const server = fieldErrors(save.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Add an adjustment" onClose={onClose}>
+    <Dialog open title="Add an adjustment" onClose={save.isPending ? stayOpen : onClose}>
       <form
         noValidate
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
+          if (refused) return;
           const length = note.trim().length;
           const next: Problems = {
             kind: kind ? undefined : "Choose a credit or an extra charge",
@@ -150,7 +171,7 @@ export function AdjustmentDialog({ tenancyId, today, onClose }: { tenancyId: str
         <DateField label="Date" name="effective_on" value={effectiveOn} onChange={setEffectiveOn} required error={shown("effective_on")} />
         <TextArea label="Reason" name="note" value={note} onChange={setNote} maxLength={MAX_NOTE} rows={3} required error={shown("note")} />
         <FormError error={Object.keys(server).length ? null : save.error} fallback="Could not add the adjustment" />
-        <Actions saving={save.isPending} submitLabel="Add adjustment" onClose={onClose} />
+        <Actions saving={save.isPending} refused={refused} submitLabel="Add adjustment" onClose={onClose} />
       </form>
     </Dialog>
   );
@@ -174,10 +195,11 @@ export function ReverseDialog({ entry, onClose }: { entry: RentEntry; onClose: (
       toast.show(`${KIND_LABELS[entry.kind]} reversed`);
       onClose();
     },
+    onError: () => void refresh(),
   });
   const server = fieldErrors(save.error).reason;
   return (
-    <Dialog open title={`Reverse this ${KIND_LABELS[entry.kind].toLowerCase()}?`} onClose={onClose}>
+    <Dialog open title={`Reverse this ${KIND_LABELS[entry.kind].toLowerCase()}?`} onClose={save.isPending ? stayOpen : onClose}>
       <form
         noValidate
         className="space-y-3"

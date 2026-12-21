@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "@/api/client";
-import { fieldErrors, unwrap } from "@/api/errors";
+import { errorText, fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
 import { formatDate, formatDateTime, formatMoney, formatRent, penceToPounds, poundsToPence } from "@/lib/format";
@@ -26,7 +26,8 @@ function RentPageBody({ tenancyId }: { tenancyId: string }) {
   const [dialog, setDialog] = useState<"payment" | "adjustment" | null>(null);
   const back = roleGroup(role) === "tenant" ? "/tenancy" : `/tenancies/${tenancyId}`;
   if (query.isPending) return <Spinner />;
-  if (query.isError) return <LoadError error={query.error} thing="rent record" onRetry={() => void query.refetch()} />;
+  // A failed background refetch keeps the page, and any open form, on the data already loaded.
+  if (query.data === undefined) return <LoadError error={query.error} thing="rent record" onRetry={() => void query.refetch()} />;
   const a = query.data;
   return (
     <div className="space-y-4">
@@ -214,7 +215,7 @@ function Ledger({ tenancyId }: { tenancyId: string }) {
     <Card title="Ledger">
       {list.isLoading ? (
         <Spinner />
-      ) : list.error ? (
+      ) : list.error && list.items.length === 0 ? (
         <LoadError error={list.error} thing="ledger" onRetry={list.refetch} />
       ) : list.items.length === 0 ? (
         <p className="text-sm text-body">No entries yet.</p>
@@ -224,6 +225,18 @@ function Ledger({ tenancyId }: { tenancyId: string }) {
             <EntryRow key={e.id} entry={e} onReverse={setReversing} />
           ))}
         </ul>
+      )}
+      {!!list.error && list.items.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+          <p role="alert" className="text-sm font-medium text-red-700">
+            {errorText(list.error, "Couldn't load the latest entries.")}
+          </p>
+          {!list.hasMore && (
+            <Button variant="secondary" onClick={list.refetch}>
+              Retry
+            </Button>
+          )}
+        </div>
       )}
       {list.hasMore && (
         <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>

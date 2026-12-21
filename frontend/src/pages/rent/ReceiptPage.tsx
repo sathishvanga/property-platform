@@ -7,13 +7,15 @@ import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { METHOD_LABELS } from "./labels";
+import { RENT_KEY } from "./queries";
 
 /** A printable receipt. A reversed payment keeps its receipt, marked cancelled. */
 export function ReceiptPage() {
   const { entryId = "" } = useParams();
   const { can } = useAuth();
   const query = useQuery({
-    queryKey: ["rent-receipt", entryId],
+    // Under the rent key, so recording or reversing an entry marks a cached receipt stale.
+    queryKey: [...RENT_KEY, "receipt", entryId],
     enabled: can("rent.view"),
     queryFn: async () => unwrap(await api.GET("/api/v1/rent/receipts/{entry_id}", { params: { path: { entry_id: entryId } } })),
   });
@@ -28,7 +30,7 @@ export function ReceiptPage() {
         title={`Receipt ${r.number}`}
         subtitle={r.workspace_name}
         actions={
-          <Button variant="secondary" onClick={() => window.print()}>
+          <Button variant="secondary" className="print:hidden" onClick={() => window.print()}>
             Print
           </Button>
         }

@@ -11,7 +11,7 @@ export type RentFilter = "all" | "arrears" | "untracked";
 
 /** Under the tenancy's key, so a tenancy change (ending it) refreshes its rent too. */
 export const rentKey = (tenancyId: string) => ["tenancy", tenancyId, "rent"];
-/** The managing-side list and the Home figures. */
+/** The managing-side list, the Home figures and the receipts. */
 export const RENT_KEY = ["rent"];
 
 export function useRentAccount(tenancyId: string) {
