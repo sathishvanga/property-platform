@@ -509,3 +509,27 @@ test("a listing taken down by the platform shows the banner and can still be edi
   );
   expect(screen.getByRole("button", { name: "Save listing" })).toBeEnabled();
 });
+
+test("a publish refusal about photos goes once a photo is ready", async () => {
+  const user = userEvent.setup();
+  const state = setup("agency_admin", listingFixture({ photos: [] }));
+  vi.spyOn(s3Upload, "post").mockResolvedValue(undefined);
+  server.use(
+    http.post("*/api/v1/listings/l-alder/publish", () =>
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "Add at least one photo before publishing" }, { status: 409 }),
+    ),
+    http.post("*/api/v1/listings/l-alder/photos", () =>
+      HttpResponse.json({ photo_id: "ph-1", upload: { url: "https://bucket.test/", fields: {} } }, { status: 201 }),
+    ),
+    http.post("*/api/v1/listings/l-alder/photos/ph-1/complete", () => {
+      state.listing = listingFixture({ photos: [PHOTO_1] });
+      return HttpResponse.json(PHOTO_1);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder/listing" });
+  const status = await screen.findByRole("region", { name: "Status" });
+  await user.click(within(status).getByRole("button", { name: "Publish listing" }));
+  expect(await within(status).findByRole("alert")).toHaveTextContent("Add at least one photo before publishing");
+  await user.upload(screen.getByLabelText("Add photos"), new File(["x"], "kitchen.jpg", { type: "image/jpeg" }));
+  await vi.waitFor(() => expect(within(status).queryByRole("alert")).toBeNull());
+});

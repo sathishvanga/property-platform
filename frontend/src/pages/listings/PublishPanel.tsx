@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
@@ -28,6 +28,11 @@ export function PublishPanel({ listing }: { listing: ListingOut }) {
     },
     onError: () => void refresh(),
   });
+
+  // A refusal about photos is out of date once a photo becomes ready (or one is removed).
+  const readyPhotos = listing.photos.filter((p) => p.status === "ready").length;
+  const { reset: clearPublishError } = publish;
+  useEffect(() => clearPublishError(), [readyPhotos, clearPublishError]);
 
   const close = useMutation({
     mutationFn: async () =>
