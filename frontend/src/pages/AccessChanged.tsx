@@ -15,15 +15,13 @@ export function AccessChanged() {
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch role", "error"),
   });
   const navigate = useNavigate();
-  const openApplications = useMutation({
-    mutationFn: switchMembership,
-    onSuccess: () => navigate("/my-applications"),
-    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not open your applications", "error"),
-  });
-  const openViewings = useMutation({
-    mutationFn: switchMembership,
-    onSuccess: () => navigate("/my-viewings"),
-    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not open your viewings", "error"),
+  // The path changes before the switch: at "/" the new role would otherwise redirect to its home.
+  const openAs = useMutation({
+    mutationFn: ({ id, path }: { id: string; path: string }) => {
+      navigate(path);
+      return switchMembership(id);
+    },
+    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not open that page", "error"),
   });
   const applicant = (me?.memberships ?? []).find((m) => m.role === "applicant");
   const logout = useMutation({
@@ -51,12 +49,12 @@ export function AccessChanged() {
         <>
           <p className="text-sm text-body">{changed ? "The role you were using is no longer available. " : ""}Choose where to continue.</p>
           {applicant && (
-            <Button className="w-full" loading={openApplications.isPending} onClick={() => openApplications.mutate(applicant.id)}>
+            <Button className="w-full" loading={openAs.isPending} onClick={() => openAs.mutate({ id: applicant.id, path: "/my-applications" })}>
               My applications
             </Button>
           )}
           {applicant && (
-            <Button variant="secondary" className="w-full" loading={openViewings.isPending} onClick={() => openViewings.mutate(applicant.id)}>
+            <Button variant="secondary" className="w-full" loading={openAs.isPending} onClick={() => openAs.mutate({ id: applicant.id, path: "/my-viewings" })}>
               My viewings
             </Button>
           )}
