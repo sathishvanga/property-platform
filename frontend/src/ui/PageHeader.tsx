@@ -11,8 +11,8 @@ export function PageHeader({ title, subtitle, back, actions }: { title: string; 
         </Link>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="text-2xl font-bold text-navy">{title}</h1>
-        {subtitle && <p className="text-sm text-body">{subtitle}</p>}
+        <h1 className="text-2xl font-bold text-navy [overflow-wrap:anywhere]">{title}</h1>
+        {subtitle && <p className="text-sm text-body [overflow-wrap:anywhere]">{subtitle}</p>}
       </div>
       {actions && <div className="flex w-full flex-wrap gap-2 md:w-auto">{actions}</div>}
     </div>
