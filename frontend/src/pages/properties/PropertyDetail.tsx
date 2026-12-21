@@ -12,6 +12,7 @@ import { ListingCard } from "../listings/ListingCard";
 import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
 import { TenanciesCard } from "../tenancies/TenanciesCard";
+import { PropertyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { ViewingsCard } from "../viewings/ViewingsCard";
@@ -114,6 +115,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
             action={can("issues.manage") && !p.archived_at ? { label: "Record an issue", to: `/issues/new?property=${p.id}` } : undefined}
           />
         )}
+        {can("inspections.view") && <PropertyInspectionsCard propertyId={p.id} archived={p.archived_at !== null} />}
       </div>
     </div>
   );

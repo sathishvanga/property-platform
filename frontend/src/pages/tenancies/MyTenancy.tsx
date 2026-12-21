@@ -9,6 +9,7 @@ import { JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
 import { Badge, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
 import { YourAgreement } from "../agreements/YourAgreement";
 import { Forbidden } from "../Forbidden";
+import { MyTenancyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { termText, useTenancyQuery } from "./queries";
@@ -108,6 +109,7 @@ function MyTenancyBody() {
               action={can("issues.report") ? { label: "Report an issue", to: `/issues/new?tenancy=${t.id}` } : undefined}
             />
           )}
+          {can("inspections.view") && <MyTenancyInspectionsCard tenancyId={t.id} />}
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

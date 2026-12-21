@@ -7,6 +7,7 @@ import { END_REASON_LABELS, JURISDICTION_LABELS, label } from "@/lib/labels";
 import { Badge, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { AgreementCard } from "../agreements/AgreementCard";
 import { Forbidden } from "../Forbidden";
+import { TenancyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { ActiveManagement } from "./ActiveManagement";
@@ -87,6 +88,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
             action={can("issues.manage") && t.status === "active" ? { label: "Record an issue", to: `/issues/new?property=${t.property_id}&tenancy=${t.id}` } : undefined}
           />
         )}
+        {can("inspections.view") && <TenancyInspectionsCard tenancyId={t.id} propertyId={t.property_id} active={t.status === "active"} />}
       </div>
       {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}

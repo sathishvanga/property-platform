@@ -13,6 +13,7 @@ import { InspectionDetail } from "@/pages/inspections/InspectionDetail";
 import { InspectionNew } from "@/pages/inspections/InspectionNew";
 import { InspectionsList } from "@/pages/inspections/InspectionsList";
 import { ReportEditor } from "@/pages/inspections/ReportEditor";
+import { ReportView } from "@/pages/inspections/ReportView";
 import { IssueDetail } from "@/pages/issues/IssueDetail";
 import { IssueNew } from "@/pages/issues/IssueNew";
 import { IssuesList } from "@/pages/issues/IssuesList";
@@ -122,6 +123,7 @@ function MainRoutes() {
         <Route path="/inspections/new" element={<InspectionNew />} />
         <Route path="/inspections/:inspectionId" element={<InspectionDetail />} />
         <Route path="/inspections/:inspectionId/report" element={<ReportEditor />} />
+        <Route path="/inspections/:inspectionId/reports/:version" element={<ReportView />} />
         <Route path="/complaints" element={<ComplaintsList />} />
         <Route path="/complaints/new" element={<ComplaintNew />} />
         <Route path="/complaints/:complaintId" element={<ComplaintDetail />} />

@@ -36,6 +36,7 @@ export const handlers = [
         { category: "messages", email_enabled: true },
         { category: "issues", email_enabled: true },
         { category: "complaints", email_enabled: true },
+        { category: "inspections", email_enabled: true },
       ],
     }),
   ),
@@ -49,6 +50,12 @@ export const handlers = [
   http.get("*/api/v1/complaints/summary", () => HttpResponse.json({ open: 0, overdue: 0, escalated: 0 })),
   // Inspections (8b): the list, Home cards and the property, tenancy and My tenancy cards.
   http.get("*/api/v1/inspections", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/inspections/summary", () =>
+    HttpResponse.json({ upcoming: 0, overdue: 0, awaiting_report: 0, requests: 0, awaiting_acknowledgement: null, replies_outstanding: null }),
+  ),
+  http.get("*/api/v1/properties/:propertyId/inspection-plan", ({ params }) =>
+    HttpResponse.json({ property_id: params.propertyId, interval_months: null, starts_on: null, next_due_on: null, overdue: false }),
+  ),
   http.get("*/api/v1/inspections/due-properties", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/inspections/last-message", () => HttpResponse.json({ notice_message: "" })),
   http.get("*/api/v1/inspections/:inspectionId/reports", () => HttpResponse.json([])),

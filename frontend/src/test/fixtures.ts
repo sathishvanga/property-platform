@@ -939,3 +939,42 @@ export function draftFixture(overrides: Partial<Schemas["DraftOut"]> = {}): Sche
     ...overrides,
   };
 }
+
+export function reportFixture(overrides: Partial<Schemas["app__inspections__schemas__ReportOut"]> = {}): Schemas["app__inspections__schemas__ReportOut"] {
+  return {
+    version: 1,
+    total_versions: 1,
+    latest: true,
+    conducted_on: "2027-01-20",
+    attendees: "Emma Carter, Liam Patel",
+    tenant_present: "yes",
+    summary: "The flat is in good order.",
+    content: reportContent({
+      rooms: [
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          name: "Bathroom",
+          condition: "fair",
+          notes: "Grout needs cleaning",
+          inventory_changes: "",
+          photo_ids: ["ph-1"],
+          observations: [{ id: "00000000-0000-4000-8000-000000000011", text: "Dripping tap", severity: "attention", follow_up: true, photo_ids: [] }],
+        },
+      ],
+      meters: [{ id: "00000000-0000-4000-8000-000000000021", type: "electricity", label: "Main", serial: "E123", reading: "012345.6", unit: "kWh", photo_id: null }],
+    }),
+    files: [evidenceFixture({ id: "ph-1", display_filename: "bath.jpg", captured_at: "2027-01-20T10:15:00Z", created_at: "2027-01-20T11:00:00Z" })],
+    published_at: "2027-01-21T09:00:00Z",
+    published_by: "Emma Carter",
+    shared_with_tenants_at: null,
+    change_note: "",
+    observations_total: 1,
+    observations_new: 1,
+    acknowledgements: [],
+    my_acknowledgement: null,
+    can_acknowledge: false,
+    can_share: false,
+    purged: false,
+    ...overrides,
+  };
+}
