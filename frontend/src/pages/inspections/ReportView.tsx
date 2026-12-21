@@ -8,7 +8,7 @@ import { Badge, Button, Card, Dialog, FormError, LoadError, PageHeader, Spinner 
 import { Thumbnail } from "../cases/FileGallery";
 import { CommentBox } from "./CommentBox";
 import { METER_TYPES, type FileOut, type Meter, type Room } from "./draft";
-import { CONDITIONS, SEVERITIES, TENANT_PRESENT } from "./labels";
+import { ACKNOWLEDGE_MEANING, CONDITIONS, SEVERITIES, TENANT_PRESENT } from "./labels";
 import { photoDates } from "./PhotoField";
 import { inspectionKey, type Inspection, useRefreshInspections } from "./queries";
 
@@ -122,7 +122,7 @@ function AcknowledgeBox({ inspection, report, onDone }: { inspection: Inspection
   return (
     <Card title="I have read this report">
       {inspection.level === "tenant" && (
-        <p className="text-sm text-body">Acknowledging means you have read the report. It does not mean you agree with it.</p>
+        <p className="text-sm text-body">{ACKNOWLEDGE_MEANING}</p>
       )}
       <FormError error={acknowledge.error} fallback="Could not acknowledge the report" />
       <Button className="mt-3 print:hidden" loading={acknowledge.isPending} onClick={() => acknowledge.mutate()}>
@@ -256,7 +256,7 @@ export function ReportView() {
       )}
       {i.can_comment && !i.purged && (
         <div className="print:hidden">
-          <CommentBox inspectionId={i.id} level={i.level} version={r.version} label={i.level === "tenant" ? "Add a comment about this report" : "Add a comment"} onPosted={after} />
+          <CommentBox inspectionId={i.id} level={i.level} version={r.version} tenantsSeeVersion={r.shared_with_tenants_at !== null} label={i.level === "tenant" ? "Add a comment about this report" : "Add a comment"} onPosted={after} />
         </div>
       )}
     </div>

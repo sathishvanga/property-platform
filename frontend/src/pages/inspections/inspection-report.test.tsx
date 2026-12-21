@@ -109,6 +109,31 @@ test("a tenant acknowledges without agreeing and comments on the version", async
   await vi.waitFor(() => expect(comments).toEqual([expect.objectContaining({ body: "The tap was already reported", report_version: 1 })]));
 });
 
+test("the managing side can only write for landlords on a version not shared with the tenants", async () => {
+  signIn("agency_staff");
+  const comments: unknown[] = [];
+  reportServer(undefined, reportFixture());
+  server.use(
+    http.post("*/api/v1/inspections/:id/comments", async ({ request }) => {
+      comments.push(await request.json());
+      return HttpResponse.json({}, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/reports/1" });
+  await user.type(await screen.findByLabelText("Add a comment"), "For the landlord");
+  expect(screen.queryByLabelText("Who can see it")).toBeNull();
+  expect(screen.getByText("Only landlords can see comments on this version until it is shared with the tenants")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Post comment" }));
+  await vi.waitFor(() => expect(comments).toEqual([expect.objectContaining({ report_version: 1, audience: "landlords" })]));
+  unmount();
+
+  reportServer(undefined, reportFixture({ shared_with_tenants_at: "2027-01-22T09:00:00Z" }));
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/reports/1" });
+  const audience = await screen.findByLabelText("Who can see it");
+  expect(within(audience).getAllByRole("option").map((o) => o.textContent)).toEqual(["Landlords only", "Landlords and tenants"]);
+});
+
 test("a removed report says so instead of showing content", async () => {
   signIn("landlord");
   reportServer(inspectionFixture({ level: "landlord", status: "completed", latest_version: 1, can_comment: false }), reportFixture({ purged: true, my_acknowledgement: "2027-01-22T09:00:00Z" }));

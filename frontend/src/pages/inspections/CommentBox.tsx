@@ -11,18 +11,21 @@ const AUDIENCES = [
 ];
 
 /** A comment on the inspection or on one report version (spec D14): the managing side chooses the
- * audience, landlords' comments never reach tenants. */
+ * audience, landlords' comments never reach tenants. On a version the tenants cannot see
+ * (`tenantsSeeVersion` false) the comment is for landlords only, so it does not reveal it. */
 export function CommentBox({
   inspectionId,
   level,
   version,
   label = "Add a comment",
+  tenantsSeeVersion = true,
   onPosted,
 }: {
   inspectionId: string;
   level: "manage" | "landlord" | "tenant";
   version?: number;
   label?: string;
+  tenantsSeeVersion?: boolean;
   onPosted: () => Promise<void>;
 }) {
   const [body, setBody] = useState("");
@@ -35,7 +38,7 @@ export function CommentBox({
       unwrap(
         await api.POST("/api/v1/inspections/{inspection_id}/comments", {
           params: { path: { inspection_id: inspectionId } },
-          body: { body, report_version: version ?? null, audience },
+          body: { body, report_version: version ?? null, audience: tenantsSeeVersion ? audience : "landlords" },
         }),
       ),
     onSuccess: async () => {
@@ -72,7 +75,12 @@ export function CommentBox({
         required
         error={problem ?? server}
       />
-      {level === "manage" && (
+      {level === "manage" && !tenantsSeeVersion && (
+        <p className="text-xs text-body">
+          Only landlords can see comments on this version until it is shared with the tenants
+        </p>
+      )}
+      {level === "manage" && tenantsSeeVersion && (
         <SelectField label="Who can see it" name="audience" value={audience} onChange={(v) => setAudience(v as "landlords" | "everyone")} options={AUDIENCES} />
       )}
       {level === "landlord" && <p role="note" className="text-xs text-body">Tenants will not see your comments</p>}

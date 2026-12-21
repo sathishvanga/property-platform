@@ -188,6 +188,9 @@ test("landlords acknowledge versions, read follow-ups and are told tenants will 
   renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1" });
   expect(await screen.findByText("You acknowledged this version on 22 Jan 2027")).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Acknowledge" })).toHaveLength(1);
+  const meaning = "Acknowledging means you have read the report. It does not mean you agree with it.";
+  expect(screen.getByText(meaning)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Acknowledge" })).toHaveAccessibleDescription(meaning);
   await userEvent.click(screen.getByRole("button", { name: "Acknowledge" }));
   await vi.waitFor(() => expect(acknowledged).toBe("2"));
   const followUps = screen.getByRole("list", { name: "Follow-ups" });

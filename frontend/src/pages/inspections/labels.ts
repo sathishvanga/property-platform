@@ -62,6 +62,9 @@ export function visitText(v: { planned_on: string | null; time_from: string | nu
 }
 
 /** "{Agent}": "your agent" in an agency workspace, "the owner" in a self-managed one. */
+/** Spec D13: an acknowledgement is not agreement, and the screen says so. */
+export const ACKNOWLEDGE_MEANING = "Acknowledging means you have read the report. It does not mean you agree with it.";
+
 export function agentWord(selfManaged: boolean, start = false): string {
   const word = selfManaged ? "the owner" : "your agent";
   return start ? word[0].toUpperCase() + word.slice(1) : word;

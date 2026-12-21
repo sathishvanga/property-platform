@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
@@ -11,7 +11,7 @@ import { FollowUpList } from "./FollowUps";
 import { InspectionTimeline } from "./InspectionTimeline";
 import { InspectionStatusBadge } from "./InspectionsList";
 import { NOTICE_NOTE, VisitFields, visitProblems } from "./InspectionNew";
-import { REPLIES, agentWord, hhmm, purposeText, visitText } from "./labels";
+import { ACKNOWLEDGE_MEANING, REPLIES, agentWord, hhmm, purposeText, visitText } from "./labels";
 import { NoteDialog } from "./NoteDialog";
 import { inspectionKey, type Inspection, useRefreshInspections } from "./queries";
 
@@ -346,7 +346,10 @@ function Reports({ inspection, onChange }: { inspection: Inspection; onChange: R
       unwrap(await api.POST("/api/v1/inspections/{inspection_id}/reports/{version}/acknowledge", { params: { path: { inspection_id: inspection.id, version } } })),
     onSuccess: onChange,
   });
+  const meaningId = useId();
   const versions = reports.data ?? [];
+  const acknowledgeable = (v: (typeof versions)[number]) => inspection.level === "landlord" && !v.my_acknowledgement && !v.purged;
+  const canAcknowledge = versions.some(acknowledgeable);
   const manage = inspection.level === "manage";
   const editLabel = versions.length > 0 ? "Publish a correction" : inspection.has_draft ? "Edit draft" : "Write report";
   if (!manage && versions.length === 0) return null;
@@ -373,8 +376,8 @@ function Reports({ inspection, onChange }: { inspection: Inspection; onChange: R
                 <Link className="inline-flex min-h-11 items-center font-semibold text-primary" to={`/inspections/${inspection.id}/reports/${v.version}`}>
                   Read report
                 </Link>
-                {inspection.level === "landlord" && !v.my_acknowledgement && !v.purged && (
-                  <Button variant="secondary" loading={acknowledge.isPending && acknowledge.variables === v.version} onClick={() => acknowledge.mutate(v.version)}>
+                {acknowledgeable(v) && (
+                  <Button variant="secondary" aria-describedby={meaningId} loading={acknowledge.isPending && acknowledge.variables === v.version} onClick={() => acknowledge.mutate(v.version)}>
                     Acknowledge
                   </Button>
                 )}
@@ -382,6 +385,11 @@ function Reports({ inspection, onChange }: { inspection: Inspection; onChange: R
             </li>
           ))}
         </ul>
+      )}
+      {canAcknowledge && (
+        <p id={meaningId} className="mt-2 text-xs text-body">
+          {ACKNOWLEDGE_MEANING}
+        </p>
       )}
       <FormError error={acknowledge.error} fallback="Could not acknowledge the report" />
       {manage && inspection.can_edit_report && !inspection.purged && (
