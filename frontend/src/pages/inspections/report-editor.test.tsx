@@ -550,3 +550,93 @@ test("when the server asks what changed, the publish dialog lets the person say"
   expect(await screen.findByRole("heading", { name: "INS-00001 · Routine inspection" })).toBeInTheDocument();
   expect(sent).toHaveLength(2);
 });
+
+function browserEditor() {
+  window.history.replaceState(null, "", "/inspections/ins-1");
+  window.history.pushState(null, "", "/inspections/ins-1/report");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+}
+
+test("going back, then forward again, keeps the guard on", async () => {
+  signIn();
+  editorServer(inspectionFixture());
+  server.use(http.get("*/api/v1/inspections/:id/reports", () => HttpResponse.json([])));
+  browserEditor();
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Summary"), "Tidy");
+  window.history.back();
+  expect(await screen.findByRole("dialog", { name: "Leave without saving?" })).toBeInTheDocument();
+  window.history.forward(); // back onto the guard: the same as Stay
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).toBeNull());
+  expect(window.location.pathname).toBe("/inspections/ins-1/report");
+  window.history.back();
+  await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave" }));
+  expect(await screen.findByRole("heading", { name: "INS-00001 · Routine inspection" })).toBeInTheDocument();
+  expect(window.location.pathname).toBe("/inspections/ins-1");
+});
+
+test("the draft cannot be edited while the last report is being copied in", async () => {
+  signIn();
+  editorServer(inspectionFixture(), draftFixture({ can_start_from_previous: true }));
+  const copied = gate();
+  server.use(
+    http.post("*/api/v1/inspections/:id/draft/start-from-previous", async () => {
+      await copied.opened;
+      return HttpResponse.json(draftFixture({ revision: 1, summary: "From the last report", content: reportContent({ rooms: [], meters: [] }) }));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.click(await screen.findByRole("button", { name: "Start from the last report" }));
+  const summary = screen.getByLabelText("Summary");
+  await vi.waitFor(() => expect(summary).toBeDisabled());
+  expect(screen.getByRole("button", { name: "Add room" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  copied.open();
+  await vi.waitFor(() => expect(screen.getByLabelText("Summary")).toBeEnabled());
+  expect(screen.getByLabelText("Summary")).toHaveValue("From the last report");
+});
+
+test("Reload asks first while photos are still uploading", async () => {
+  signIn();
+  let reads = 0;
+  server.use(
+    http.get("*/api/v1/inspections/:id", () => HttpResponse.json(inspectionFixture())),
+    http.get("*/api/v1/inspections/:id/draft", () => {
+      reads += 1;
+      return HttpResponse.json(draftFixture({ revision: reads }));
+    }),
+    http.put("*/api/v1/inspections/:id/draft", () =>
+      HttpResponse.json(
+        { type: "conflict", title: "Conflict", status: 409, detail: "This draft was changed by someone else. Reload to see the latest version." },
+        { status: 409 },
+      ),
+    ),
+    http.post("*/api/v1/inspections/:id/files/presign", () =>
+      HttpResponse.json({ file_id: "f-1", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+  );
+  vi.spyOn(s3Upload, "post").mockImplementation(() => new Promise(() => undefined));
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.click(await screen.findByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("This draft was changed by someone else. Reload to see the latest version.")).toBeInTheDocument();
+  const rooms = screen.getByRole("region", { name: "Rooms" });
+  await user.upload(within(rooms).getAllByLabelText("Add photos")[0], jpg("a.jpg"));
+  await user.click(screen.getByRole("button", { name: "Reload" }));
+  const ask = screen.getByRole("dialog", { name: "Reload the draft?" });
+  expect(ask).toHaveTextContent("Photos that are still uploading will be lost.");
+  await user.click(within(ask).getByRole("button", { name: "Keep editing" }));
+  expect(reads).toBe(1);
+});

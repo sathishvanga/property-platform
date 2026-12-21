@@ -38,7 +38,8 @@ const onTrap = () => (window.history.state as Record<string, unknown> | null)?.[
  * - links and `navigate()` anywhere in the app go through the router's navigator, which is wrapped
  *   while the editor is open;
  * - browser back and swipe are caught by a copy of the current history entry pushed while there
- *   are unsaved changes: going back lands on the same page, where the question is asked;
+ *   are unsaved changes: going back lands on the same page, where the question is asked, and
+ *   going forward again onto that copy counts as "Stay";
  * - closing or reloading the tab gets the browser's own warning.
  * `free()` lets the next navigation through without asking (after publishing). */
 function useLeaveGuard(unsaved: boolean): { leaving: boolean; stay: () => void; leave: () => void; free: () => void } {
@@ -75,13 +76,20 @@ function useLeaveGuard(unsaved: boolean): { leaving: boolean; stay: () => void; 
     nav.replace = (...a) => ask(() => replace(...a));
     nav.go = (delta) => ask(() => go(onTrap() && delta < 0 ? delta - 1 : delta));
     const onPop = () => {
-      if (freed.current || onTrap()) return;
+      if (freed.current) return;
+      if (onTrap()) {
+        // Forward again onto the guard entry while the question is open: the person stayed.
+        setPending(null);
+        return;
+      }
       // Back from the guard entry lands on this same page; a jump further back cannot be stopped.
       if (`${window.location.pathname}${window.location.search}` !== hereRef.current) return;
+      // Leave from wherever the person is by then (on the guard entry, it is two steps back).
+      const back = () => window.history.go(onTrap() ? -2 : -1);
       if (!unsavedRef.current) {
         freed.current = true;
-        window.history.back();
-      } else setPending(() => () => window.history.back());
+        back();
+      } else setPending(() => back);
     };
     const onUnload = (e: BeforeUnloadEvent) => {
       if (!freed.current && unsavedRef.current) e.preventDefault();
@@ -439,7 +447,8 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
     });
   const updateMeter = (id: string, change: (m: Meter) => Meter) => setValue((v) => ({ ...v, meters: v.meters.map((x) => (x.id === id ? change(x) : x)) }));
   const onStart = () => (dirty ? setConfirming("start") : start.mutate());
-  const onReload = () => (dirty ? setConfirming("reload") : reload());
+  // Photos still uploading are lost on reload too.
+  const onReload = () => (dirty || anyBlocked ? setConfirming("reload") : reload());
   const onSave = () => {
     const found = saveProblems(value);
     setProblems(found);
@@ -483,38 +492,41 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
           <FormError error={start.error && !conflict ? start.error : null} fallback="Could not copy the last report" />
         </Card>
       )}
-      <Card>
-        <div className="space-y-3">
-          <DateField label="Date carried out" name="conducted_on" value={value.conducted_on} max={todayIso()} onChange={(conducted_on) => setValue((v) => ({ ...v, conducted_on }))} />
-          <TextField label="Who attended" name="attendees" value={value.attendees} onChange={(attendees) => setValue((v) => ({ ...v, attendees }))} maxLength={LIMITS.attendees} />
-          <SelectField
-            label="Was a tenant present?"
-            name="tenant_present"
-            value={value.tenant_present}
-            onChange={(t) => setValue((v) => ({ ...v, tenant_present: t as Draft["tenant_present"] }))}
-            options={options(TENANT_PRESENT)}
-          />
-          <TextArea label="Summary" name="summary" value={value.summary} onChange={(summary) => setValue((v) => ({ ...v, summary }))} maxLength={LIMITS.summary} rows={4} />
-        </div>
-      </Card>
-      <section aria-label="Rooms" className="space-y-3">
-        {value.rooms.map((r, i) => (
-          <RoomEditor key={r.id} room={r} index={i} count={value.rooms.length} update={(change) => updateRoom(r.id, change)} onMove={(by) => moveRoom(r.id, by)} onRemove={() => setRemoving(r.id)} editors={editors} />
-        ))}
-        <Button variant="secondary" disabled={value.rooms.length >= LIMITS.rooms} onClick={() => setValue((v) => ({ ...v, rooms: [...v.rooms, emptyRoom()] }))}>
-          Add room
-        </Button>
-      </section>
-      <Card title="Meter readings">
-        <ul aria-label="Meters" className="space-y-2">
-          {value.meters.map((m, i) => (
-            <MeterEditor key={m.id} meter={m} index={i} update={(change) => updateMeter(m.id, change)} onRemove={() => setValue((v) => ({ ...v, meters: v.meters.filter((x) => x.id !== m.id) }))} editors={editors} />
+      {/* Copying in the last report replaces the draft: edits made meanwhile would be lost. */}
+      <fieldset disabled={start.isPending} aria-busy={start.isPending || undefined} className="min-w-0 space-y-4">
+        <Card>
+          <div className="space-y-3">
+            <DateField label="Date carried out" name="conducted_on" value={value.conducted_on} max={todayIso()} onChange={(conducted_on) => setValue((v) => ({ ...v, conducted_on }))} />
+            <TextField label="Who attended" name="attendees" value={value.attendees} onChange={(attendees) => setValue((v) => ({ ...v, attendees }))} maxLength={LIMITS.attendees} />
+            <SelectField
+              label="Was a tenant present?"
+              name="tenant_present"
+              value={value.tenant_present}
+              onChange={(t) => setValue((v) => ({ ...v, tenant_present: t as Draft["tenant_present"] }))}
+              options={options(TENANT_PRESENT)}
+            />
+            <TextArea label="Summary" name="summary" value={value.summary} onChange={(summary) => setValue((v) => ({ ...v, summary }))} maxLength={LIMITS.summary} rows={4} />
+          </div>
+        </Card>
+        <section aria-label="Rooms" className="space-y-3">
+          {value.rooms.map((r, i) => (
+            <RoomEditor key={r.id} room={r} index={i} count={value.rooms.length} update={(change) => updateRoom(r.id, change)} onMove={(by) => moveRoom(r.id, by)} onRemove={() => setRemoving(r.id)} editors={editors} />
           ))}
-        </ul>
-        <Button variant="secondary" className="mt-2" disabled={value.meters.length >= LIMITS.meters} onClick={() => setValue((v) => ({ ...v, meters: [...v.meters, emptyMeter()] }))}>
-          Add meter
-        </Button>
-      </Card>
+          <Button variant="secondary" disabled={value.rooms.length >= LIMITS.rooms} onClick={() => setValue((v) => ({ ...v, rooms: [...v.rooms, emptyRoom()] }))}>
+            Add room
+          </Button>
+        </section>
+        <Card title="Meter readings">
+          <ul aria-label="Meters" className="space-y-2">
+            {value.meters.map((m, i) => (
+              <MeterEditor key={m.id} meter={m} index={i} update={(change) => updateMeter(m.id, change)} onRemove={() => setValue((v) => ({ ...v, meters: v.meters.filter((x) => x.id !== m.id) }))} editors={editors} />
+            ))}
+          </ul>
+          <Button variant="secondary" className="mt-2" disabled={value.meters.length >= LIMITS.meters} onClick={() => setValue((v) => ({ ...v, meters: [...v.meters, emptyMeter()] }))}>
+            Add meter
+          </Button>
+        </Card>
+      </fieldset>
       {problems.length > 0 && (
         <ul role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
           {problems.map((p) => (
@@ -532,7 +544,7 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
         {announcement}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" loading={save.isPending && !publishing} disabled={anyBlocked} onClick={onSave}>
+        <Button variant="secondary" loading={save.isPending && !publishing} disabled={anyBlocked || start.isPending} onClick={onSave}>
           Save draft
         </Button>
         <Button disabled={anyBlocked || save.isPending || start.isPending} onClick={onPublish}>
@@ -590,7 +602,10 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
       )}
       {confirming === "reload" && (
         <Dialog open title="Reload the draft?" onClose={() => setConfirming(null)}>
-          <p>Your unsaved changes will be replaced by the latest saved draft. Copy anything you want to keep first.</p>
+          <p>
+            Your unsaved changes will be replaced by the latest saved draft. Copy anything you want to keep first.
+            {anyBlocked ? " Photos that are still uploading will be lost." : ""}
+          </p>
           <div className="mt-4 flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setConfirming(null)}>
               Keep editing
