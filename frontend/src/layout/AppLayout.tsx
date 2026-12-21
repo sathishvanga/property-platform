@@ -10,7 +10,7 @@ export function AppLayout() {
   const { me, role, activeMembership, can } = useAuth();
   const group = roleGroup(role);
   const sidebar = SIDEBAR[group].filter((i) => !i.permission || can(i.permission));
-  const tabs = MOBILE_TABS[group];
+  const tabs = MOBILE_TABS[group].filter((i) => !i.permission || can(i.permission));
   return (
     <div className="min-h-screen md:flex">
       <aside className="hidden w-64 shrink-0 flex-col bg-navy p-4 text-white md:flex print:hidden">

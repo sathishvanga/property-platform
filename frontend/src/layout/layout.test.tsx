@@ -18,7 +18,7 @@ test("agency admin sees the full agency sidebar including Team", async () => {
     expect(within(main).getByRole("link", { name: label })).toBeInTheDocument();
   }
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
-  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Agreements", "Activity", "Profile"]);
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Agreements", "Rent", "Profile"]);
 });
 
 test("tenant navigation has tenancy items and no Team", async () => {
