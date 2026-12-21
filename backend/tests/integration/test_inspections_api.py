@@ -874,3 +874,27 @@ async def test_a_plan_is_set_once_per_property_in_another_workspace_nothing_is_v
         f"/api/v1/properties/{other['property']}/inspection-plan", headers=w["staff"]
     )
     assert r.status_code == 404
+
+
+async def test_a_preferred_date_cannot_be_in_the_past(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+
+    async def request(preferred: date) -> Any:
+        return await client.post(
+            "/api/v1/inspections",
+            headers=w["landlord_h"],
+            json={
+                "property_id": str(w["property"]),
+                "purpose": "routine",
+                "preferred_on": preferred.isoformat(),
+            },
+        )
+
+    refused = await request(TODAY - timedelta(days=1))
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["errors"] == [
+        {"loc": ["body", "preferred_on"], "msg": "Choose today or a later date"}
+    ]
+    assert (await request(TODAY)).status_code == 201

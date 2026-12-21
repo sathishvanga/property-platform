@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
@@ -450,4 +450,25 @@ test("a request that has already been scheduled opens the inspection, even from 
   await userEvent.click(link);
   expect(await screen.findByRole("button", { name: "Change date" })).toBeInTheDocument();
   expect(screen.queryByRole("heading", { name: "Schedule requested inspection" })).toBeNull();
+});
+
+test("a preferred date in the past is refused in the request form", async () => {
+  signIn("landlord");
+  let calls = 0;
+  server.use(
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.post("*/api/v1/inspections", () => {
+      calls += 1;
+      return HttpResponse.json(inspectionFixture({ status: "requested" }), { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new" });
+  await screen.findByRole("heading", { name: "Request an inspection" });
+  await user.selectOptions(await screen.findByLabelText("Property"), "p-riverside");
+  const preferred = screen.getByLabelText("Preferred date (optional)");
+  fireEvent.change(preferred, { target: { value: PAST } });
+  await user.click(screen.getByRole("button", { name: "Send request" }));
+  expect(preferred).toHaveAccessibleDescription("Choose today or a later date");
+  expect(calls).toBe(0);
 });
