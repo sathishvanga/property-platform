@@ -16,6 +16,15 @@ import {
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
+// The cards compare visit dates with today, so the date is fixed.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2027-01-10T12:00:00Z"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 function signIn(role: Role) {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture(role))));
 }
@@ -234,4 +243,103 @@ test("the profile has an email switch for inspections", async () => {
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   await user.click(await screen.findByRole("checkbox", { name: "Email me about inspections" }));
   await vi.waitFor(() => expect(saved).toEqual([{ categories: [{ category: "inspections", email_enabled: false }] }]));
+});
+
+/** Visits in the API's order (latest activity first), which is not date order. */
+const visit = (id: string, planned_on: string, time_from = "10:00:00", more: Parameters<typeof inspectionItemFixture>[0] = {}) =>
+  inspectionItemFixture({ id, reference: id.toUpperCase(), planned_on, time_from, time_to: "18:00:00", ...more });
+const UNSORTED = [
+  visit("past", "2027-01-05"),
+  visit("later", "2027-03-01"),
+  visit("same-day-pm", "2027-01-20", "14:00:00"),
+  visit("soonest", "2027-01-20", "09:00:00"),
+  visit("old-report", "2026-06-01", "10:00:00", { status: "completed", latest_version: 1, bucket_flags: [] }),
+  visit("new-report", "2026-12-01", "10:00:00", { status: "completed", latest_version: 2, bucket_flags: [] }),
+];
+
+/** Answers the list as the API does: by status and purpose. */
+function listServer(items = UNSORTED) {
+  server.use(
+    http.get("*/api/v1/inspections", ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      const found = items.filter((i) => (!q.get("status") || i.status === q.get("status")) && (!q.get("purpose") || i.purpose === q.get("purpose")));
+      return HttpResponse.json({ items: found.slice(0, Number(q.get("limit") ?? 25)), next_cursor: null });
+    }),
+  );
+}
+
+function tenancyServer() {
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ status: "active" }))),
+    http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture())),
+  );
+}
+
+async function card() {
+  return await screen.findByRole("region", { name: "Inspections" });
+}
+
+test("the property card picks the soonest visit and the latest report by date", async () => {
+  signIn("agency_staff");
+  tenancyServer();
+  listServer();
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  const region = await card();
+  expect(await within(region).findByText("Next visit: 20 Jan 2027, 09:00 to 18:00")).toBeInTheDocument();
+  expect(within(region).getByRole("link", { name: "Latest report: NEW-REPORT, version 2" })).toBeInTheDocument();
+});
+
+test("a tenant's home and My tenancy show the soonest proposed visit", async () => {
+  signIn("tenant");
+  tenancyServer();
+  listServer();
+  const home = renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await within(await card()).findByRole("link", { name: /Next proposed visit: 20 Jan 2027, 09:00/ })).toHaveAttribute("href", "/inspections/soonest");
+  home.unmount();
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  expect(await within(await card()).findByRole("link", { name: /Proposed visit: 20 Jan 2027, 09:00/ })).toHaveAttribute("href", "/inspections/soonest");
+});
+
+test("an old check-in and check-out are found beyond the first page of activity", async () => {
+  signIn("agency_staff");
+  tenancyServer();
+  listServer([
+    ...Array.from({ length: 100 }, (_, n) => visit(`r${n}`, "2027-02-01")),
+    visit("in", "2025-02-01", "10:00:00", { purpose: "check_in", status: "completed" }),
+    visit("out", "2025-09-01", "10:00:00", { purpose: "check_out", status: "completed" }),
+  ]);
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const moves = await within(await card()).findByRole("list", { name: "Check-in and check-out" });
+  expect(await within(moves).findByText("Check-in: completed 01 Feb 2025")).toBeInTheDocument();
+  expect(within(moves).getByText("Check-out: completed 01 Sep 2025")).toBeInTheDocument();
+});
+
+const FAILED = "The server is busy";
+const fail = () => HttpResponse.json({ type: "server-error", title: "Server error", status: 500, detail: FAILED }, { status: 500 });
+
+test.each([
+  ["agency_staff", "/properties/p-riverside", "*/api/v1/inspections", /Next visit|Latest report/],
+  ["agency_staff", "/properties/p-riverside", "*/api/v1/properties/:id/inspection-plan", /No regular inspections/],
+  ["agency_staff", "/tenancies/t-riverside", "*/api/v1/inspections", /not recorded/],
+  ["tenant", "/home", "*/api/v1/inspections", /No visit proposed/],
+  ["tenant", "/tenancy", "*/api/v1/inspections", /No visit proposed|No reports shared/],
+] as const)("as %s, %s says when %s fails", async (role, route, path, absent) => {
+  signIn(role);
+  tenancyServer();
+  server.use(http.get(path, fail));
+  renderWithProviders(<AppRoutes />, { route });
+  const region = await card();
+  expect(await within(region).findByText(FAILED)).toBeInTheDocument();
+  expect(within(region).queryByText(absent)).toBeNull();
+});
+
+test("the app navigation and the back link are left off printed reports", async () => {
+  signIn("agency_staff");
+  reportServer();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/reports/1" });
+  expect(await screen.findByRole("link", { name: "Back" })).toHaveClass("print:hidden");
+  expect(screen.getByRole("complementary")).toHaveClass("print:hidden");
+  expect(screen.getByRole("banner")).toHaveClass("print:hidden");
+  expect(screen.getByRole("navigation", { name: "Tabs" })).toHaveClass("print:hidden");
 });

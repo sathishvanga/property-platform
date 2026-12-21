@@ -4,21 +4,50 @@ import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { errorText, fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
-import { formatDate } from "@/lib/format";
+import { formatDate, todayIso } from "@/lib/format";
 import { Button, Card, DateField, Dialog, FormError, SelectField } from "@/ui";
 import { InspectionRow } from "./InspectionsList";
 import { REPLIES, visitText } from "./labels";
 import { INSPECTIONS_KEY, type InspectionItem } from "./queries";
+import type { components } from "@/api/schema";
 
 const MORE = "inline-flex h-11 items-center text-sm font-semibold text-primary";
 const ACTION = "inline-flex h-11 items-center rounded-xl border border-line px-4 text-sm font-semibold text-navy hover:bg-surface";
 const INTERVALS = [1, 2, 3, 4, 6, 12];
 
-function useInspections(filter: { property_id?: string; tenancy_id?: string }, key: string) {
+type Filter = {
+  property_id?: string;
+  tenancy_id?: string;
+  status?: components["schemas"]["InspectionListItem"]["status"];
+  purpose?: components["schemas"]["InspectionListItem"]["purpose"];
+};
+
+/** The API sorts by latest activity, not by date, so the cards ask for its largest page and choose. */
+function useInspections(filter: Filter, key: string, enabled = true) {
   return useQuery({
     queryKey: [...INSPECTIONS_KEY, key, filter],
-    queryFn: async () => unwrap(await api.GET("/api/v1/inspections", { params: { query: { ...filter, limit: 25 } } })).items,
+    enabled,
+    queryFn: async () => unwrap(await api.GET("/api/v1/inspections", { params: { query: { ...filter, limit: 100 } } })).items,
   });
+}
+
+const visitKey = (i: InspectionItem) => `${i.planned_on ?? ""} ${i.time_from ?? ""}`;
+
+/** The soonest scheduled visit dated today or later. */
+function nextVisit(items: InspectionItem[]): InspectionItem | undefined {
+  const today = todayIso();
+  return items
+    .filter((i) => i.status === "scheduled" && i.planned_on !== null && i.planned_on >= today)
+    .sort((a, b) => visitKey(a).localeCompare(visitKey(b)))[0];
+}
+
+/** The completed inspections, most recent visit first. */
+function completed(items: InspectionItem[]): InspectionItem[] {
+  return items.filter((i) => i.status === "completed").sort((a, b) => visitKey(b).localeCompare(visitKey(a)));
+}
+
+function ListError({ error }: { error: unknown }) {
+  return <p className="text-sm text-body">{errorText(error, "Couldn't load inspections.")}</p>;
 }
 
 function CountLink({ label, count, tab }: { label: string; count: number | null | undefined; tab: string }) {
@@ -42,18 +71,15 @@ export function HomeInspectionsCard() {
     queryKey: [...INSPECTIONS_KEY, "summary"],
     queryFn: async () => unwrap(await api.GET("/api/v1/inspections/summary")),
   });
-  const next = useQuery({
-    queryKey: [...INSPECTIONS_KEY, "next"],
-    enabled: !manage && !landlord,
-    queryFn: async () => unwrap(await api.GET("/api/v1/inspections", { params: { query: { bucket: "upcoming", limit: 1 } } })).items[0] ?? null,
-  });
+  const scheduled = useInspections({ status: "scheduled" }, "next", !manage && !landlord);
+  const next = nextVisit(scheduled.data ?? []);
   const s = summary.data;
   return (
     <Card title="Inspections">
       {summary.isPending ? (
         <p className="text-sm text-body">Loading inspections</p>
       ) : summary.isError ? (
-        <p className="text-sm text-body">{errorText(summary.error, "Couldn't load inspections.")}</p>
+        <ListError error={summary.error} />
       ) : manage || landlord ? (
         <ul aria-label="Inspection counts">
           <CountLink label="Upcoming" count={s?.upcoming} tab="" />
@@ -64,10 +90,14 @@ export function HomeInspectionsCard() {
         </ul>
       ) : (
         <div className="space-y-2 text-sm">
-          {next.data ? (
-            <Link className="block font-semibold text-navy hover:text-primary" to={`/inspections/${next.data.id}`}>
-              {`Next proposed visit: ${visitText(next.data)}`}
-              {next.data.tenant_response === "none" && <span className="ml-2 text-warning">Reply needed</span>}
+          {scheduled.isPending ? (
+            <p className="text-body">Loading inspections</p>
+          ) : scheduled.isError ? (
+            <ListError error={scheduled.error} />
+          ) : next ? (
+            <Link className="block font-semibold text-navy hover:text-primary" to={`/inspections/${next.id}`}>
+              {`Next proposed visit: ${visitText(next)}`}
+              {next.tenant_response === "none" && <span className="ml-2 text-warning">Reply needed</span>}
             </Link>
           ) : (
             <p className="text-body">No visit proposed</p>
@@ -141,8 +171,8 @@ export function PropertyInspectionsCard({ propertyId, archived }: { propertyId: 
   });
   const list = useInspections({ property_id: propertyId }, "property-card");
   const items = list.data ?? [];
-  const upcoming = items.find((i) => i.status === "scheduled");
-  const latest = items.find((i) => i.latest_version !== null);
+  const upcoming = nextVisit(items);
+  const latest = completed(items).find((i) => i.latest_version !== null);
   const p = plan.data;
   const planText = p?.interval_months
     ? `Every ${p.interval_months === 1 ? "month" : `${p.interval_months} months`}${p.next_due_on ? `, next due ${formatDate(p.next_due_on)}` : ""}`
@@ -151,13 +181,14 @@ export function PropertyInspectionsCard({ propertyId, archived }: { propertyId: 
     <Card title="Inspections">
       <div className="space-y-2 text-sm">
         <p className="flex flex-wrap items-center gap-2 text-navy">
-          {plan.isPending ? "Loading plan" : planText}
-          {manage && !archived && (
+          {plan.isPending ? "Loading plan" : plan.isError ? errorText(plan.error, "Couldn't load the inspection plan.") : planText}
+          {manage && !archived && !plan.isError && (
             <button type="button" className="min-h-11 font-semibold text-primary" aria-label="Change inspection plan" onClick={() => setEditing(true)}>
               Change
             </button>
           )}
         </p>
+        {list.isError && <ListError error={list.error} />}
         {upcoming && <p className="text-body">{`Next visit: ${visitText(upcoming)}`}</p>}
         {latest && (
           <Link className="font-semibold text-primary" to={`/inspections/${latest.id}/reports/${latest.latest_version}`}>
@@ -182,7 +213,7 @@ export function PropertyInspectionsCard({ propertyId, archived }: { propertyId: 
 }
 
 function moveLine(items: InspectionItem[], purpose: "check_in" | "check_out", label: string): string {
-  const done = items.find((i) => i.purpose === purpose && i.status === "completed");
+  const done = completed(items).find((i) => i.purpose === purpose);
   return done ? `${label}: completed ${done.planned_on ? formatDate(done.planned_on) : ""}`.trim() : `${label}: not recorded`;
 }
 
@@ -190,16 +221,21 @@ function moveLine(items: InspectionItem[], purpose: "check_in" | "check_out", la
 export function TenancyInspectionsCard({ tenancyId, propertyId, active }: { tenancyId: string; propertyId: string; active: boolean }) {
   const { can } = useAuth();
   const list = useInspections({ tenancy_id: tenancyId }, "tenancy-card");
+  const checkIn = useInspections({ tenancy_id: tenancyId, purpose: "check_in", status: "completed" }, "check-in");
+  const checkOut = useInspections({ tenancy_id: tenancyId, purpose: "check_out", status: "completed" }, "check-out");
   const items = list.data ?? [];
+  const error = list.error ?? checkIn.error ?? checkOut.error;
   return (
     <Card title="Inspections">
-      {list.isPending ? (
+      {error ? (
+        <ListError error={error} />
+      ) : list.isPending || checkIn.isPending || checkOut.isPending ? (
         <p className="text-sm text-body">Loading inspections</p>
       ) : (
         <>
           <ul aria-label="Check-in and check-out" className="text-sm text-navy">
-            <li>{moveLine(items, "check_in", "Check-in")}</li>
-            <li>{moveLine(items, "check_out", "Check-out")}</li>
+            <li>{moveLine(checkIn.data ?? [], "check_in", "Check-in")}</li>
+            <li>{moveLine(checkOut.data ?? [], "check_out", "Check-out")}</li>
           </ul>
           {items.length > 0 && (
             <ul className="mt-2 divide-y divide-surface">
@@ -225,12 +261,14 @@ export function TenancyInspectionsCard({ tenancyId, propertyId, active }: { tena
 export function MyTenancyInspectionsCard({ tenancyId }: { tenancyId: string }) {
   const list = useInspections({ tenancy_id: tenancyId }, "my-tenancy-card");
   const items = list.data ?? [];
-  const next = items.find((i) => i.bucket_flags.includes("upcoming"));
+  const next = nextVisit(items);
   const reports = items.filter((i) => i.latest_version !== null);
   return (
     <Card title="Inspections">
       {list.isPending ? (
         <p className="text-sm text-body">Loading inspections</p>
+      ) : list.isError ? (
+        <ListError error={list.error} />
       ) : (
         <div className="space-y-2 text-sm">
           {next ? (

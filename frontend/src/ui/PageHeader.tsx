@@ -6,7 +6,7 @@ export function PageHeader({ title, subtitle, back, actions }: { title: string; 
   return (
     <div className="flex flex-wrap items-start gap-3">
       {back && (
-        <Link to={back} aria-label="Back" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-navy hover:bg-surface">
+        <Link to={back} aria-label="Back" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-navy hover:bg-surface print:hidden">
           <Icon name="chevronLeft" />
         </Link>
       )}

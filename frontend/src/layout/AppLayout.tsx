@@ -13,7 +13,7 @@ export function AppLayout() {
   const tabs = MOBILE_TABS[group];
   return (
     <div className="min-h-screen md:flex">
-      <aside className="hidden w-64 shrink-0 flex-col bg-navy p-4 text-white md:flex">
+      <aside className="hidden w-64 shrink-0 flex-col bg-navy p-4 text-white md:flex print:hidden">
         <div className="mb-6 flex items-center gap-3 px-2">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary"><Icon name="home" /></div>
           <div className="min-w-0">
@@ -38,7 +38,7 @@ export function AppLayout() {
       </aside>
 
       <div className="flex min-h-screen flex-1 flex-col">
-        <header className="flex items-center justify-between px-5 pb-2 pt-6 md:px-8">
+        <header className="flex items-center justify-between px-5 pb-2 pt-6 md:px-8 print:hidden">
           <p className="truncate text-sm font-semibold text-body">{activeMembership?.agency_name}</p>
           <div className="flex items-center gap-2">
             <NotificationBell />
@@ -52,7 +52,7 @@ export function AppLayout() {
         </main>
       </div>
 
-      <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden">
+      <nav aria-label="Tabs" className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-white pb-[env(safe-area-inset-bottom)] md:hidden print:hidden">
         {tabs.map((item) => (
           <NavLink
             key={item.to + item.label}
