@@ -152,3 +152,28 @@ test("a saved pause also refreshes the record", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Pause reminders" }));
   await waitFor(() => expect(reads).toBe(2));
 });
+
+test("a note keeps its line breaks and wraps long words", async () => {
+  signIn("agency_staff");
+  server.use(
+    http.get(RENT, () =>
+      HttpResponse.json(rentAccountFixture({ tenancy_id: "t-riverside", reminders_paused: true, reminders_pause_note: "Plan agreed\nReview in May" })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside/rent" });
+  const line = await screen.findByText(/Plan agreed/);
+  expect(line).toHaveClass("whitespace-pre-line", "break-words");
+  expect(line.textContent).toContain("Plan agreed\nReview in May");
+});
+
+test.each([
+  ["an ended tenancy", { tenancy_status: "ended" as const, can_pause: true }],
+  ["a purged record", { purged: true, can_record: false, can_pause: false }],
+])("no reminder line or button on %s", async (_, overrides) => {
+  signIn("agency_staff");
+  server.use(http.get(RENT, () => HttpResponse.json(rentAccountFixture({ tenancy_id: "t-riverside", reminders_paused: true, ...overrides }))));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside/rent" });
+  await screen.findByRole("region", { name: "Summary" });
+  expect(screen.queryByText(/Reminders:/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /reminders/ })).not.toBeInTheDocument();
+});

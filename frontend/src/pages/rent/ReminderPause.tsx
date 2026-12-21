@@ -33,9 +33,11 @@ export function ReminderPause({ account }: { account: RentAccount }) {
   const resume = useSavePause(account.tenancy_id);
   const toast = useToast();
   if (account.reminders_paused === null || account.reminders_paused === undefined) return null;
+  // Reminders apply only to an active, tracked tenancy.
+  if (account.tenancy_status !== "active" || !account.tracked || account.purged) return null;
   return (
     <div className="mt-3 space-y-2 border-t border-surface pt-3 text-sm text-body">
-      <p>
+      <p className="whitespace-pre-line break-words">
         <span className="font-semibold text-navy">Reminders: </span>
         {account.reminders_paused ? `Paused${account.reminders_pause_note ? `: ${account.reminders_pause_note}` : ""}` : "Not paused"}
       </p>

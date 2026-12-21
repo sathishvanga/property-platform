@@ -205,6 +205,21 @@ async def test_a_pause_note_is_checked(
     assert (error["loc"][-1], error["msg"]) == ("note", message)
 
 
+async def test_a_pause_note_may_have_line_breaks(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await set_up(client, w["tenancy"], w["staff"])
+    note = "Payment plan agreed:\r\n\t£100 a week"
+    r = await client.put(
+        f"/api/v1/tenancies/{w['tenancy']}/rent/reminders",
+        headers=w["staff"],
+        json={"paused": True, "note": note},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["reminders_pause_note"] == note
+
+
 async def test_a_purged_rent_record_cannot_be_paused(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:

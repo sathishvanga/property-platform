@@ -39,10 +39,14 @@ function rangeProblem(field: keyof typeof LIMITS, text: string): string | undefi
   return value === null || value < low || value > high ? `Choose between ${low} and ${high} days` : undefined;
 }
 
+function dayCount(n: number): string {
+  return n === 1 ? "1 day" : `${n} days`;
+}
+
 function describe(s: Settings): string {
   return (
-    `Tenants get an email and a notification ${s.before_days} days before rent is due, then ${s.after_days} days ` +
-    `and ${s.final_days} days after it if no payment is recorded. Emails never show amounts or dates.`
+    `Tenants get an email and a notification ${dayCount(s.before_days)} before rent is due, then ${dayCount(s.after_days)} ` +
+    `and ${dayCount(s.final_days)} after it if no payment is recorded. Emails never show amounts or dates.`
   );
 }
 
@@ -68,7 +72,12 @@ export function ReminderSettingsCard() {
             {query.data.enabled ? `On since ${formatDate(query.data.enabled_on ?? "")}` : "Reminders are off"}
           </p>
           <p>{describe(query.data)}</p>
-          <p>You get one notification in the app when a payment is late. Reminders can be paused for one tenancy on its rent page.</p>
+          <p>
+            {query.data.enabled
+              ? "When a payment is late, one notification in the app goes to the person who set up rent tracking for that tenancy, or to everyone who manages rent if that person no longer does."
+              : "No late payment alerts are sent while reminders are off."}{" "}
+            Reminders can be paused for one tenancy on its rent page.
+          </p>
           {query.isError && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p role="alert" className="font-medium text-red-700">

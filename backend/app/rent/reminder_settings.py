@@ -130,7 +130,7 @@ async def set_pause(ctx: Ctx, tenancy_id: UUID, body: ReminderPauseIn) -> None:
     note = body.note.strip() if body.paused else ""
     if len(note) > MAX_PAUSE_NOTE:
         raise invalid("note", PAUSE_NOTE_LENGTH, None)
-    _no_control_characters("note", note)
+    _no_control_characters("note", note, allowed="\n\r\t")
     account = _tracked(await _lock(ctx, tenancy_id))
     if account.purged:  # pragma: no cover - _tracked refuses a purged account
         raise Conflict(PURGED)

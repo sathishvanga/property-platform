@@ -232,3 +232,28 @@ test("turning reminders off says so", async () => {
   expect(await screen.findByRole("status")).toHaveTextContent("Reminder settings saved. Reminders are off");
   expect(sent).toEqual([{ enabled: false, before_days: 3, after_days: 3, final_days: 14 }]);
 });
+
+test("a single day is written as 1 day", async () => {
+  signIn("agency_staff");
+  server.use(http.get("*/api/v1/rent/reminder-settings", () => HttpResponse.json({ ...ON, before_days: 1, after_days: 1 })));
+  renderWithProviders(<AppRoutes />, { route: "/rent" });
+  const card = await screen.findByRole("region", { name: "Rent reminders" });
+  expect(await within(card).findByText(/1 day before rent is due, then 1 day and 14 days after it/)).toBeInTheDocument();
+});
+
+test("the late payment alert is described only while reminders are on, with who receives it", async () => {
+  signIn("agency_staff");
+  server.use(http.get("*/api/v1/rent/reminder-settings", () => HttpResponse.json(ON)));
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/rent" });
+  expect(
+    await screen.findByText(
+      /one notification in the app goes to the person who set up rent tracking for that tenancy, or to everyone who manages rent if that person no longer does/,
+    ),
+  ).toBeInTheDocument();
+  unmount();
+
+  server.use(http.get("*/api/v1/rent/reminder-settings", () => HttpResponse.json(OFF)));
+  renderWithProviders(<AppRoutes />, { route: "/rent" });
+  expect(await screen.findByText(/No late payment alerts are sent while reminders are off/)).toBeInTheDocument();
+  expect(screen.queryByText(/one notification in the app/)).not.toBeInTheDocument();
+});
