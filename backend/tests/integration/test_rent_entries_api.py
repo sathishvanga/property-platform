@@ -1,14 +1,16 @@
 import asyncio
 import base64
 import json
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.rent.schedule import nth_due
 from app.viewings.rules import london_today
 from tests.factories import audit_rows
 from tests.fakes import FakeIdentityProvider
@@ -127,8 +129,6 @@ async def test_payment_and_adjustment_rules(
         (payment(request_key=None), "Reload the page and try again"),
     ):
         assert await _post(client, w["payments"], w["staff"], body) == (422, message)
-    old = (TODAY - timedelta(days=4000)).isoformat()  # no lower bound on payment dates
-    assert (await _post(client, w["payments"], w["staff"], payment(received_on=old)))[0] == 201
 
     for body, message in (
         (adjustment(kind="refund"), "Choose a credit or an extra charge"),
@@ -354,3 +354,43 @@ async def test_control_characters_are_refused_on_the_field(
     assert (status, out["note"]) == (201, text)
     status, out = await _post(client, reverse, w["staff"], {"reason": text})
     assert (status, out["reversal_reason"]) == (200, text)
+
+
+async def test_payment_and_adjustment_dates_are_bounded(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Payments and adjustments: from a year before the tenancy started; adjustments to a year
+    ahead (payments can never be in the future)."""
+    w = await _tracked(client, issuer, idp, migrator_engine)
+    account = (
+        await client.get(f"/api/v1/tenancies/{w['tenancy']}/rent", headers=w["staff"])
+    ).json()
+    earliest = date.fromisoformat(account["earliest_entry_on"])
+    latest = date.fromisoformat(account["latest_adjustment_on"])
+    async with migrator_engine.connect() as conn:
+        start = (
+            await conn.execute(
+                text("SELECT start_date FROM tenancies WHERE id = :t"), {"t": w["tenancy"]}
+            )
+        ).scalar_one()
+    assert earliest == nth_due(start, "monthly", -12)
+    assert latest == nth_due(max(start, TODAY), "monthly", 12)
+
+    too_early = f"Enter a date on or after {earliest.day} {earliest:%b %Y}"
+    too_late = f"Enter a date on or before {latest.day} {latest:%b %Y}"
+    for bad in ("0001-01-01", "1900-01-01", (earliest - timedelta(days=1)).isoformat()):
+        for url, body in (
+            (w["payments"], payment(received_on=bad)),
+            (w["adjustments"], adjustment(effective_on=bad)),
+        ):
+            assert await _post(client, url, w["staff"], body) == (422, too_early), bad
+    for bad in ("9999-12-31", (latest + timedelta(days=1)).isoformat()):
+        body = adjustment(effective_on=bad)
+        assert await _post(client, w["adjustments"], w["staff"], body) == (422, too_late), bad
+    for url, body in (
+        (w["payments"], payment(received_on=earliest.isoformat())),
+        (w["adjustments"], adjustment(effective_on=earliest.isoformat())),
+        (w["adjustments"], adjustment(effective_on=latest.isoformat())),
+    ):
+        status, out = await _post(client, url, w["staff"], body)
+        assert status == 201, out

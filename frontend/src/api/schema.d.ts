@@ -5952,8 +5952,18 @@ export interface components {
             can_record: boolean;
             /** Can Set Up */
             can_set_up: boolean;
+            /**
+             * Earliest Entry On
+             * Format: date
+             */
+            earliest_entry_on: string;
             /** First Due On */
             first_due_on: string | null;
+            /**
+             * Latest Adjustment On
+             * Format: date
+             */
+            latest_adjustment_on: string;
             /** Next Due On */
             next_due_on: string | null;
             /** Next Due Pence */

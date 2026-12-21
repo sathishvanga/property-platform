@@ -75,8 +75,8 @@ function RentPageBody({ tenancyId }: { tenancyId: string }) {
         </Card>
       )}
       {a.tracked && <Ledger tenancyId={tenancyId} />}
-      {dialog === "payment" && <PaymentDialog tenancyId={tenancyId} today={a.today} onClose={() => setDialog(null)} />}
-      {dialog === "adjustment" && <AdjustmentDialog tenancyId={tenancyId} today={a.today} onClose={() => setDialog(null)} />}
+      {dialog === "payment" && <PaymentDialog tenancyId={tenancyId} today={a.today} earliest={a.earliest_entry_on} onClose={() => setDialog(null)} />}
+      {dialog === "adjustment" && <AdjustmentDialog tenancyId={tenancyId} today={a.today} range={{ earliest: a.earliest_entry_on, latest: a.latest_adjustment_on }} onClose={() => setDialog(null)} />}
     </div>
   );
 }

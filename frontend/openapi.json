@@ -9322,6 +9322,11 @@
             "title": "Can Set Up",
             "type": "boolean"
           },
+          "earliest_entry_on": {
+            "format": "date",
+            "title": "Earliest Entry On",
+            "type": "string"
+          },
           "first_due_on": {
             "anyOf": [
               {
@@ -9333,6 +9338,11 @@
               }
             ],
             "title": "First Due On"
+          },
+          "latest_adjustment_on": {
+            "format": "date",
+            "title": "Latest Adjustment On",
+            "type": "string"
           },
           "next_due_on": {
             "anyOf": [
@@ -9444,6 +9454,8 @@
           "next_due_on",
           "next_due_pence",
           "today",
+          "earliest_entry_on",
+          "latest_adjustment_on",
           "can_set_up",
           "can_change_setup",
           "can_record",

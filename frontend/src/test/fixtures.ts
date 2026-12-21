@@ -999,6 +999,8 @@ export function rentAccountFixture(overrides: Partial<Schemas["RentAccountOut"]>
     next_due_on: "2027-04-01",
     next_due_pence: 185000,
     today: "2027-03-10",
+    earliest_entry_on: "2026-01-01",
+    latest_adjustment_on: "2028-03-10",
     can_set_up: false,
     can_change_setup: false,
     can_record: true,

@@ -84,6 +84,8 @@ class RentAccountOut(BaseModel):
     next_due_on: date | None
     next_due_pence: int | None
     today: date  # today in Europe/London, the latest date a payment may have
+    earliest_entry_on: date  # for a payment or an adjustment
+    latest_adjustment_on: date
     can_set_up: bool
     can_change_setup: bool
     can_record: bool

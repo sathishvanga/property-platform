@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
@@ -130,4 +130,38 @@ test("a missing receipt says not found", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/rent/receipts/e-9" });
   expect(await screen.findByText("Receipt not found")).toBeInTheDocument();
+});
+
+test("payment and adjustment dates are limited to the account's range", async () => {
+  signIn("agency_staff");
+  let calls = 0;
+  server.use(
+    http.get(RENT, () => HttpResponse.json(rentAccountFixture({ earliest_entry_on: "2025-12-01", latest_adjustment_on: "2028-03-10" }))),
+    http.post(`${RENT}/:what`, () => {
+      calls += 1;
+      return HttpResponse.json(rentEntryFixture(), { status: 201 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-1/rent" });
+  await userEvent.click(await screen.findByRole("button", { name: "Record a payment" }));
+  let dialog = screen.getByRole("dialog", { name: "Record a payment" });
+  const received = within(dialog).getByLabelText("Date received");
+  expect(received).toHaveAttribute("min", "2025-12-01");
+  fireEvent.change(received, { target: { value: "1900-01-01" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Record payment" }));
+  expect(received).toHaveAccessibleDescription("Enter a date on or after 01 Dec 2025");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+  await userEvent.click(screen.getByRole("button", { name: "Add an adjustment" }));
+  dialog = screen.getByRole("dialog", { name: "Add an adjustment" });
+  const date = within(dialog).getByLabelText("Date");
+  expect(date).toHaveAttribute("min", "2025-12-01");
+  expect(date).toHaveAttribute("max", "2028-03-10");
+  fireEvent.change(date, { target: { value: "9999-12-31" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add adjustment" }));
+  expect(date).toHaveAccessibleDescription("Enter a date on or before 10 Mar 2028");
+  fireEvent.change(date, { target: { value: "0001-01-01" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Add adjustment" }));
+  expect(date).toHaveAccessibleDescription("Enter a date on or after 01 Dec 2025");
+  expect(calls).toBe(0);
 });

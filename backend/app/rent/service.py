@@ -38,6 +38,7 @@ from app.rent.models import (
     SETUP_AHEAD_DAYS,
     TRACKABLE_STATUSES,
 )
+from app.rent.schedule import nth_due
 from app.rent.schemas import (
     AdjustmentIn,
     OpeningOut,
@@ -74,6 +75,8 @@ CHOOSE_METHOD = "Choose how it was paid"
 REFERENCE_LENGTH = "Enter up to 100 characters"
 CHOOSE_ADJUSTMENT = "Choose a credit or an extra charge"
 CHOOSE_DATE = "Choose a date"
+DATE_TOO_EARLY = "Enter a date on or after {}"
+DATE_TOO_LATE = "Enter a date on or before {}"
 GIVE_NOTE = "Give a reason for the adjustment"
 NOTE_LENGTH = "Enter up to 500 characters"
 GIVE_REASON = "Give a reason"
@@ -122,6 +125,25 @@ def _tracked(locked: _Locked) -> repo.AccountRow:
     if locked.account.purged:
         raise Conflict(PURGED)
     return locked.account
+
+
+def _date_bounds(tenancy: repo.TenancyFacts, today: date) -> tuple[date, date]:
+    """The dates an entry may carry: from a year before the tenancy started (rent or a holding
+    payment taken early) to a year ahead. A payment is further limited to today."""
+    return (
+        nth_due(tenancy.start_date, "monthly", -12),
+        nth_due(max(today, tenancy.start_date), "monthly", 12),
+    )
+
+
+def _check_date(field: str, value: date, tenancy: repo.TenancyFacts) -> None:
+    earliest, latest = _date_bounds(tenancy, london_today())
+    for outside, message, limit in (
+        (value < earliest, DATE_TOO_EARLY, earliest),
+        (value > latest, DATE_TOO_LATE, latest),
+    ):
+        if outside:
+            raise invalid(field, message.format(f"{limit.day} {limit:%b %Y}"), value.isoformat())
 
 
 def _amount(field: str, value: int | None) -> int:
@@ -261,6 +283,7 @@ async def record_payment(ctx: Ctx, tenancy_id: UUID, body: PaymentIn) -> UUID:
     _no_control_characters("reference", reference)
     locked = await _lock(ctx, tenancy_id)
     _tracked(locked)
+    _check_date("received_on", body.received_on, locked.tenancy)
     # Checked under the account lock: a double click or a retry waits here, then is refused.
     if await repo.key_used(ctx.db, tenancy_id, key):
         raise Conflict(PAYMENT_TWICE)
@@ -304,6 +327,7 @@ async def record_adjustment(ctx: Ctx, tenancy_id: UUID, body: AdjustmentIn) -> U
     _no_control_characters("note", note, allowed="\n\r\t")
     locked = await _lock(ctx, tenancy_id)
     _tracked(locked)
+    _check_date("effective_on", body.effective_on, locked.tenancy)
     if await repo.key_used(ctx.db, tenancy_id, key):
         raise Conflict(ADJUSTMENT_TWICE)
     entry_id = await repo.insert_entry(
@@ -381,6 +405,7 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
         raise NotFound(f"{TENANCY} not found")
     account = await repo.get_account(ctx.db, tenancy_id)
     today = london_today()
+    earliest, latest = _date_bounds(tenancy, today)
     manage = ctx.has("rent.manage")
     trackable = tenancy.status in TRACKABLE_STATUSES
     if account is None:
@@ -398,6 +423,8 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
             next_due_on=None,
             next_due_pence=None,
             today=today,
+            earliest_entry_on=earliest,
+            latest_adjustment_on=latest,
             can_set_up=manage and trackable,
             can_change_setup=False,
             can_record=False,
@@ -425,6 +452,8 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
         next_due_on=next_charge.effective_on if next_charge else None,
         next_due_pence=next_charge.amount_pence if next_charge else None,
         today=today,
+        earliest_entry_on=earliest,
+        latest_adjustment_on=latest,
         can_set_up=False,
         can_change_setup=writable and trackable and not await repo.ever_paid(ctx.db, tenancy_id),
         can_record=writable,
