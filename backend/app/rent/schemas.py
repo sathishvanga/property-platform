@@ -142,6 +142,7 @@ class RentRowOut(BaseModel):
     rent_pence: int
     rent_frequency: RentFrequency
     next_due_on: date | None
+    next_due_pence: int | None
     balance_pence: int | None
     arrears_pence: int | None
 

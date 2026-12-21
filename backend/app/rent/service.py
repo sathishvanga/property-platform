@@ -27,7 +27,7 @@ from app.properties import repository as property_repo
 from app.properties.address import one_line_address
 from app.rent import repository as repo
 from app.rent.charges import charge_limit, create_charges
-from app.rent.ledger import ChargeState, LedgerEntry, allocate, totals
+from app.rent.ledger import ChargeState, LedgerEntry, allocate, next_due, totals
 from app.rent.models import (
     ADJUSTMENT_KINDS,
     MAX_AMOUNT_PENCE,
@@ -407,9 +407,7 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
         )
     rows = await repo.entries(ctx.db, tenancy_id)
     figures = totals(_ledger(rows), today)
-    live = [r for r in rows if r.reversed_at is None]
-    upcoming = [r for r in live if r.kind == "charge" and r.effective_on >= today]
-    next_charge = min(upcoming, key=lambda r: r.effective_on) if upcoming else None
+    due_on, due_pence = next_due(_ledger(rows), today) or (None, None)
     writable = manage and not account.purged
     return RentAccountOut(
         tenancy_id=tenancy_id,
@@ -422,8 +420,8 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
         opening=_opening(rows),
         balance_pence=figures.balance_pence,
         arrears_pence=figures.arrears_pence,
-        next_due_on=next_charge.effective_on if next_charge else None,
-        next_due_pence=next_charge.amount_pence if next_charge else None,
+        next_due_on=due_on,
+        next_due_pence=due_pence,
         today=today,
         can_set_up=False,
         can_change_setup=writable and trackable and not await repo.ever_paid(ctx.db, tenancy_id),
@@ -588,6 +586,7 @@ async def list_rent(
                 rent_pence=r.rent_pence,
                 rent_frequency=r.rent_frequency,
                 next_due_on=r.next_due_on if r.tracked else None,
+                next_due_pence=r.next_due_pence if r.tracked else None,
                 balance_pence=int(r.balance_pence) if r.tracked else None,
                 arrears_pence=int(r.arrears_pence) if r.tracked else None,
             )
