@@ -16,7 +16,7 @@ export function fileState(f: FileOut): string | null {
   return null;
 }
 
-function Thumbnail({ file }: { file: FileOut }) {
+export function Thumbnail({ file }: { file: FileOut }) {
   const link = useQuery({
     queryKey: ["evidence-thumbnail", file.id],
     staleTime: 4 * 60 * 1000,

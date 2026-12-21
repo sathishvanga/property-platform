@@ -915,3 +915,27 @@ export function followUpFixture(overrides: Partial<Schemas["FollowUpOut"]> = {})
     ...overrides,
   };
 }
+
+/** Report content is free-form JSON in the API schema (`Record<string, never>` in the client
+ * types), so fixtures cast the shape the editor and the report page read. */
+export function reportContent(content: { rooms: unknown[]; meters: unknown[] }): Schemas["DraftOut"]["content"] {
+  return content as unknown as Schemas["DraftOut"]["content"];
+}
+
+export function draftFixture(overrides: Partial<Schemas["DraftOut"]> = {}): Schemas["DraftOut"] {
+  const room = (id: string, name: string) => ({ id, name, condition: null, notes: "", inventory_changes: "", photo_ids: [], observations: [] });
+  return {
+    revision: 0,
+    conducted_on: null,
+    attendees: "",
+    tenant_present: "not_recorded",
+    summary: "",
+    content: reportContent({ rooms: [room("00000000-0000-4000-8000-000000000001", "Kitchen"), room("00000000-0000-4000-8000-000000000002", "Bathroom")], meters: [] }),
+    files: [],
+    next_version: 1,
+    can_start_from_previous: false,
+    updated_at: null,
+    updated_by_name: null,
+    ...overrides,
+  };
+}

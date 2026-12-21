@@ -30,7 +30,7 @@ export function blocking(uploads: Upload[]): boolean {
   return uploads.some((u) => !u.file || (u.file !== undefined && u.file.scan_status !== "clean" && u.file.scan_status !== "pending"));
 }
 
-/** "Photos or files" (spec 8a, section 11): up to 5 photos or PDFs, each uploaded straight to storage
+/** "Photos or files" (spec 8a, section 11): up to 5 photos or PDFs (or `maxFiles`), each uploaded straight to storage
  * with progress, then confirmed (cleaned and checked) before the form is sent. Works from a phone camera. */
 export function EvidenceUploader({
   label,
@@ -39,6 +39,8 @@ export function EvidenceUploader({
   onChange,
   presign,
   disabled = false,
+  maxFiles = MAX_FILES,
+  batchMessage = "You can attach up to 5 files at a time",
 }: {
   label: string;
   hint?: string;
@@ -46,6 +48,9 @@ export function EvidenceUploader({
   onChange: (change: (current: Upload[]) => Upload[]) => void;
   presign: (file: File) => Promise<Presigned>;
   disabled?: boolean;
+  /** How many files the list may hold at once, and what to say past it (spec 8b, section 8). */
+  maxFiles?: number;
+  batchMessage?: string;
 }) {
   const [problems, setProblems] = useState<string[]>([]);
   const input = useRef<HTMLInputElement>(null);
@@ -66,8 +71,8 @@ export function EvidenceUploader({
   const choose = (list: FileList | null) => {
     const chosen = Array.from(list ?? []);
     const found: string[] = [];
-    const room = MAX_FILES - uploads.length;
-    if (chosen.length > room) found.push("You can attach up to 5 files at a time");
+    const room = maxFiles - uploads.length;
+    if (chosen.length > room) found.push(batchMessage);
     const accepted = chosen.slice(0, Math.max(room, 0)).filter((f) => {
       const problem = fileProblem(f);
       if (problem) found.push(problem);
@@ -90,7 +95,7 @@ export function EvidenceUploader({
           multiple
           accept={ACCEPT}
           className="sr-only"
-          disabled={disabled || uploads.length >= MAX_FILES}
+          disabled={disabled || uploads.length >= maxFiles}
           onChange={(e) => choose(e.target.files)}
         />
       </label>
