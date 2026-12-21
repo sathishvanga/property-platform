@@ -216,3 +216,110 @@ test("scheduling a request starts from the preferred date", async () => {
   await user.click(screen.getByRole("button", { name: "Propose visit" }));
   await vi.waitFor(() => expect(sent).toEqual({ planned_on: FUTURE, time_from: null, time_to: null, notice_message: "Ten o'clock" }));
 });
+
+test("the landlord request form offers no check-in or check-out, which need a tenancy", async () => {
+  signIn("landlord");
+  server.use(http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })));
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new" });
+  const purpose = await screen.findByLabelText("Purpose");
+  expect(within(purpose).getAllByRole("option").map((o) => o.textContent)).toEqual(["Routine inspection", "Other"]);
+});
+
+test("the chosen property stays among the options when the results do not hold it", async () => {
+  signIn("agency_staff");
+  const far = { ...PROPERTY_LIST[0], id: "p-far", address_line1: "9 Far Lane" };
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.get("*/api/v1/properties", ({ request }) =>
+      HttpResponse.json({ items: new URL(request.url).searchParams.get("q") ? [] : PROPERTY_LIST, next_cursor: null }),
+    ),
+    http.get("*/api/v1/properties/:id", () => HttpResponse.json(far)),
+    http.post("*/api/v1/inspections", async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>);
+      return HttpResponse.json({}, { status: 500 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-far" });
+  const select = await screen.findByLabelText("Property");
+  expect(await within(select).findByRole("option", { name: /9 Far Lane/ })).toBeInTheDocument();
+  expect(select).toHaveValue("p-far");
+  await user.selectOptions(select, "p-riverside");
+  await user.type(screen.getByLabelText("Search by address"), "zzz");
+  await vi.waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(2));
+  expect(select).toHaveValue("p-riverside");
+  await user.type(screen.getByLabelText("Date"), FUTURE);
+  await user.click(screen.getByRole("button", { name: "Propose visit" }));
+  await vi.waitFor(() => expect(sent[0]?.property_id).toBe("p-riverside"));
+});
+
+test("a property that cannot be read is never submitted unseen", async () => {
+  signIn("landlord");
+  server.use(http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })));
+  server.use(http.get("*/api/v1/properties/:id", () => HttpResponse.json({}, { status: 404 })));
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-gone" });
+  await userEvent.click(await screen.findByRole("button", { name: "Send request" }));
+  expect(await screen.findByText("Choose a property")).toBeInTheDocument();
+});
+
+test("a status chosen on All is not sent from other tabs", async () => {
+  signIn("agency_staff");
+  const asked: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/inspections", ({ request }) => {
+      asked.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ items: [], next_cursor: null });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/inspections?tab=all&status=missed" });
+  expect(await screen.findByText("No inspections yet")).toBeInTheDocument();
+  await vi.waitFor(() => expect(asked.at(-1)?.get("status")).toBe("missed"));
+  await userEvent.click(screen.getByRole("button", { name: "Upcoming" }));
+  await vi.waitFor(() => expect(asked.at(-1)?.get("bucket")).toBe("upcoming"));
+  expect(asked.at(-1)?.has("status")).toBe(false);
+});
+
+test("a second visit in one session is prefilled with the newer last message", async () => {
+  signIn("agency_staff");
+  let message = "First message";
+  server.use(
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/inspections/last-message", () => HttpResponse.json({ notice_message: message })),
+    http.get("*/api/v1/inspections/:id", () => HttpResponse.json(inspectionFixture({ id: "ins-new" }))),
+    http.get("*/api/v1/inspections/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.post("*/api/v1/inspections", () => {
+      message = "Second message";
+      return HttpResponse.json(inspectionFixture({ id: "ins-new" }), { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-riverside" });
+  expect(await screen.findByDisplayValue("First message")).toBeInTheDocument();
+  await screen.findByRole("option", { name: /Riverside/ });
+  await user.type(screen.getByLabelText("Date"), FUTURE);
+  await user.click(screen.getByRole("button", { name: "Propose visit" }));
+  await screen.findByRole("heading", { name: /INS-00001/ }); // the form has its own Back link
+  await user.click(screen.getByRole("link", { name: "Back" }));
+  await user.click(await screen.findByRole("link", { name: "Schedule an inspection" }));
+  expect(await screen.findByDisplayValue("Second message")).toBeInTheDocument();
+});
+
+test("a request that has already been scheduled opens the inspection, even from a cached copy", async () => {
+  signIn("agency_staff");
+  let current = inspectionFixture({
+    status: "requested",
+    planned_on: null,
+    request: { requested_by_name: "James Anderson", requested_by_me: false, preferred_on: null, note: "" },
+  });
+  server.use(
+    http.get("*/api/v1/inspections/:id", () => HttpResponse.json(current)),
+    http.get("*/api/v1/inspections/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1" });
+  const link = await screen.findByRole("link", { name: "Schedule" });
+  current = inspectionFixture();
+  await userEvent.click(link);
+  expect(await screen.findByRole("button", { name: "Change date" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Schedule requested inspection" })).toBeNull();
+});

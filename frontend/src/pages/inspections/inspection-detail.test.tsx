@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import type { components } from "@/api/schema";
@@ -260,7 +260,36 @@ test("cancelling moves focus to the status once the button has gone; a backgroun
   const box = await screen.findByLabelText(/Add a comment/);
   await userEvent.click(box);
   current = inspectionFixture({ status: "cancelled", can_cancel: false });
-  await second.queryClient.invalidateQueries({ queryKey: ["inspection", "ins-1"] });
+  await act(async () => {
+    await second.queryClient.invalidateQueries({ queryKey: ["inspection", "ins-1"] });
+    await new Promise((done) => setTimeout(done, 0)); // react-query notifies on the next tick
+  });
   await vi.waitFor(() => expect(screen.getByText("Cancelled")).toBeInTheDocument());
   expect(box).toHaveFocus();
+});
+
+test.each([
+  ["cancel", "Cancel visit", /Reason/, "Cancel visit"],
+  ["missed", "Did not go ahead", /What happened\?/, "Record"],
+  ["decline", "Decline", /Why are you declining\?/, "Decline request"],
+])("a refused %s does not keep its error when the dialog is reopened", async (path, open, label, submit) => {
+  signIn("agency_staff");
+  inspectionServer(
+    inspectionFixture({
+      can_mark_missed: true,
+      can_decline: true,
+      status: path === "decline" ? "requested" : "scheduled",
+      request: { requested_by_name: "James Anderson", requested_by_me: false, preferred_on: null, note: "" },
+    }),
+  );
+  server.use(http.post(`*/api/v1/inspections/:id/${path}`, () => HttpResponse.json({ title: "Conflict", detail: "Already changed" }, { status: 409 })));
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1" });
+  await user.click(await screen.findByRole("button", { name: open }));
+  await user.type(screen.getByLabelText(label), "Ill");
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: submit }));
+  expect(await within(screen.getByRole("dialog")).findByRole("alert")).toBeInTheDocument();
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  await user.click(screen.getByRole("button", { name: open }));
+  expect(within(screen.getByRole("dialog")).queryByRole("alert")).toBeNull();
 });

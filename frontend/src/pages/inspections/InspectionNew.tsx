@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
@@ -17,6 +17,8 @@ export const NOTICE_NOTE =
   "Check the notice and consent needed for this property before you propose a visit. The app does not check notice periods or give anyone a right of entry.";
 const WINDOW = "Enter both times, with the end after the start";
 const MOVES = new Set(["check_in", "check_out"]);
+
+const REQUEST_PURPOSES = Object.fromEntries(Object.entries(PURPOSES).filter(([key]) => !MOVES.has(key)));
 
 type Problems = Record<string, string | undefined>;
 
@@ -41,14 +43,45 @@ export function InspectionNew() {
   return <Forbidden />;
 }
 
+type PropertyParts = { id: string; address_line1: string; town: string; postcode: string };
+
+function propertyOption(p: PropertyParts) {
+  return { value: p.id, label: `${p.address_line1}, ${p.town} ${p.postcode}` };
+}
+
 function usePropertySearch(q: string) {
   return useQuery({
     queryKey: ["properties", "inspection-target", q],
     queryFn: async () => {
       const page = unwrap(await api.GET("/api/v1/properties", { params: { query: { q: q || undefined, limit: 25 } } }));
-      return page.items.map((p) => ({ value: p.id, label: `${p.address_line1}, ${p.town} ${p.postcode}` }));
+      return page.items.map(propertyOption);
     },
   });
+}
+
+/** The property select's options. The chosen property is always one of them, even when the
+ * results do not hold it; `chosen` is empty until it can be shown, so no unseen id is sent. */
+function usePropertyChoice(q: string, propertyId: string) {
+  const search = usePropertySearch(q);
+  const listed = search.data?.find((o) => o.value === propertyId);
+  const [kept, setKept] = useState(listed);
+  if (listed && listed.value !== kept?.value) setKept(listed);
+  const known = listed ?? (kept?.value === propertyId ? kept : undefined);
+  const single = useQuery({
+    queryKey: ["properties", "inspection-chosen", propertyId],
+    enabled: propertyId !== "" && !search.isPending && !known,
+    queryFn: async () =>
+      propertyOption(unwrap(await api.GET("/api/v1/properties/{property_id}", { params: { path: { property_id: propertyId } } }))),
+  });
+  const selected = known ?? single.data;
+  return {
+    chosen: selected ? propertyId : "",
+    options: [
+      { value: "", label: search.isPending ? "Loading properties" : "Select a property" },
+      ...(selected && !listed ? [selected] : []),
+      ...(search.data ?? []),
+    ],
+  };
 }
 
 function usePropertyTenancies(propertyId: string) {
@@ -118,7 +151,7 @@ function ScheduleForm() {
   const refresh = useRefreshInspections();
   const [params] = useSearchParams();
   const [search, setSearch] = useState("");
-  const [propertyId, setPropertyId] = useState(params.get("property") ?? "");
+  const [picked, setPicked] = useState(params.get("property") ?? "");
   const [tenancyId, setTenancyId] = useState(params.get("tenancy") ?? "");
   const [purpose, setPurpose] = useState("routine");
   const [label, setLabel] = useState("");
@@ -128,10 +161,11 @@ function ScheduleForm() {
   const [attempt, setAttempt] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstError(form, attempt);
-  const properties = usePropertySearch(search.trim());
+  const { chosen: propertyId, options: propertyOptions } = usePropertyChoice(search.trim(), picked);
   const tenancies = usePropertyTenancies(propertyId);
   const last = useQuery({
     queryKey: [...inspectionKey("new"), "last-message"],
+    gcTime: 0, // Each visit to the form prefills from the newest message, never a cached one.
     queryFn: async () => unwrap(await api.GET("/api/v1/inspections/last-message")),
   });
   const prefilled = useRef(false);
@@ -199,10 +233,10 @@ function ScheduleForm() {
           name="property_id"
           value={propertyId}
           onChange={(v) => {
-            setPropertyId(v);
+            setPicked(v);
             setTenancyId("");
           }}
-          options={[{ value: "", label: properties.isPending ? "Loading properties" : "Select a property" }, ...(properties.data ?? [])]}
+          options={propertyOptions}
           error={errors.property_id}
           required
         />
@@ -239,8 +273,11 @@ function ScheduleRequest({ id }: { id: string }) {
     queryKey: inspectionKey(id),
     queryFn: async () => unwrap(await api.GET("/api/v1/inspections/{inspection_id}", { params: { path: { inspection_id: id } } })),
   });
-  if (request.isPending) return <Spinner />;
+  // A cached copy may still say "requested": wait for this visit's own read.
+  if (request.isPending || !request.isFetchedAfterMount) return <Spinner />;
   if (request.error) return <LoadError error={request.error} thing="inspection" onRetry={() => void request.refetch()} />;
+  // Anything else would reschedule a visit with an empty message.
+  if (request.data.status !== "requested") return <Navigate to={`/inspections/${id}`} replace />;
   return <ScheduleRequestForm inspection={request.data} />;
 }
 
@@ -262,7 +299,7 @@ function ScheduleRequestForm({ inspection }: { inspection: Inspection }) {
       ),
     onSuccess: async () => {
       await refresh(inspection.id);
-      navigate(`/inspections/${inspection.id}`);
+      navigate(`/inspections/${inspection.id}`, { replace: true });
     },
     onError: () => setAttempt((n) => n + 1),
   });
@@ -309,7 +346,7 @@ function RequestForm() {
   const selfManaged = useSelfManaged();
   const refresh = useRefreshInspections();
   const [params] = useSearchParams();
-  const [propertyId, setPropertyId] = useState(params.get("property") ?? "");
+  const [picked, setPicked] = useState(params.get("property") ?? "");
   const [purpose, setPurpose] = useState("routine");
   const [label, setLabel] = useState("");
   const [preferred, setPreferred] = useState("");
@@ -319,7 +356,7 @@ function RequestForm() {
   const [sent, setSent] = useState<Inspection | null>(null);
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstError(form, attempt);
-  const properties = usePropertySearch("");
+  const { chosen: propertyId, options: propertyOptions } = usePropertyChoice("", picked);
   const submit = useMutation({
     mutationFn: async () =>
       unwrap(
@@ -381,12 +418,12 @@ function RequestForm() {
           label="Property"
           name="property_id"
           value={propertyId}
-          onChange={setPropertyId}
-          options={[{ value: "", label: properties.isPending ? "Loading properties" : "Select a property" }, ...(properties.data ?? [])]}
+          onChange={setPicked}
+          options={propertyOptions}
           error={errors.property_id}
           required
         />
-        <SelectField label="Purpose" name="purpose" value={purpose} onChange={setPurpose} options={options(PURPOSES)} error={errors.purpose} required />
+        <SelectField label="Purpose" name="purpose" value={purpose} onChange={setPurpose} options={options(REQUEST_PURPOSES)} error={errors.purpose} required />
         {purpose === "other" && (
           <TextField label="What is it for?" name="purpose_label" value={label} onChange={setLabel} maxLength={MAX_LABEL} error={errors.purpose_label} required />
         )}

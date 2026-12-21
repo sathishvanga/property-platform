@@ -140,7 +140,8 @@ function InspectionsListBody() {
   const tabs = manage ? MANAGE_TABS : landlord ? LANDLORD_TABS : TENANT_TABS;
   const tab = tabs.find((t) => t.key === params.get("tab")) ?? tabs[0];
   const purpose = params.get("purpose") ?? "";
-  const status = params.get("status") ?? "";
+  // The status filter belongs to the All tab; the other tabs keep their own fixed status.
+  const status = tab.key === "all" ? (params.get("status") ?? "") : "";
   const property = params.get("property") ?? "";
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params);

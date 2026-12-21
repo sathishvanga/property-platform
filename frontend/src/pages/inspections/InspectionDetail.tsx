@@ -108,6 +108,13 @@ function Header({ inspection, statusRef, onChange }: { inspection: Inspection; s
   const cancel = useAction(inspection, "cancel", close, onChange);
   const missed = useAction(inspection, "missed", close, onChange);
   const decline = useAction(inspection, "decline", close, onChange);
+  // Closing by hand also forgets a refused attempt, so its error does not come back.
+  const dismiss = () => {
+    close();
+    cancel.reset();
+    missed.reset();
+    decline.reset();
+  };
   const manage = inspection.level === "manage";
   const toggle = useMutation({
     mutationFn: async (enabled: boolean) =>
@@ -219,7 +226,7 @@ function Header({ inspection, statusRef, onChange }: { inspection: Inspection; s
       )}
       {action === "reschedule" && <RescheduleDialog inspection={inspection} onClose={close} onDone={onChange} />}
       {action === "cancel" && (
-        <NoteDialog title="Cancel visit" label="Reason (tenants will see this)" submitLabel="Cancel visit" field="reason" required saving={cancel.isPending} error={cancel.error} onSave={(r) => cancel.mutate(r)} onClose={close} />
+        <NoteDialog title="Cancel visit" label="Reason (tenants will see this)" submitLabel="Cancel visit" field="reason" required saving={cancel.isPending} error={cancel.error} onSave={(r) => cancel.mutate(r)} onClose={dismiss} />
       )}
       {action === "missed" && (
         <NoteDialog
@@ -232,11 +239,11 @@ function Header({ inspection, statusRef, onChange }: { inspection: Inspection; s
           saving={missed.isPending}
           error={missed.error}
           onSave={(r) => missed.mutate(r)}
-          onClose={close}
+          onClose={dismiss}
         />
       )}
       {action === "decline" && (
-        <NoteDialog title="Decline request" label="Why are you declining?" submitLabel="Decline request" field="reason" required saving={decline.isPending} error={decline.error} onSave={(r) => decline.mutate(r)} onClose={close} />
+        <NoteDialog title="Decline request" label="Why are you declining?" submitLabel="Decline request" field="reason" required saving={decline.isPending} error={decline.error} onSave={(r) => decline.mutate(r)} onClose={dismiss} />
       )}
     </Card>
   );
