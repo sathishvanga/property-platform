@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.access.models import Base
 
 # Preference categories (spec D9); sub-projects 6, 8 and 9 add theirs with the check constraint.
-CATEGORIES = ("agreements", "messages", "issues", "complaints", "inspections")
+CATEGORIES = ("agreements", "messages", "issues", "complaints", "inspections", "rent")
 TARGET_TYPES = (
     "agreement",
     "conversation",
@@ -16,6 +16,7 @@ TARGET_TYPES = (
     "complaint",
     "inspection",
     "inspection_summary",
+    "rent",  # a tenancy's rent: the target id is the tenancy (spec 6b)
 )
 CHANNELS = ("email",)
 # `skipped`: recipient erased or target gone; `suppressed`: the recipient's preference is off.

@@ -323,7 +323,7 @@ async def test_inspection_preferences_and_purged_targets(
     w = await _world_with_admin(issuer, idp, migrator_engine)
     prefs = await client.get("/api/v1/me/notification-preferences", headers=w["tenant_h"])
     assert prefs.status_code == 200, prefs.text
-    assert prefs.json()["categories"][-1] == {"category": "inspections", "email_enabled": True}
+    assert {"category": "inspections", "email_enabled": True} in prefs.json()["categories"]
     r = await client.put(
         "/api/v1/me/notification-preferences",
         headers=w["tenant_h"],

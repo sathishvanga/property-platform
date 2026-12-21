@@ -4,7 +4,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-NotificationCategory = Literal["agreements", "messages", "issues", "complaints", "inspections"]
+NotificationCategory = Literal[
+    "agreements", "messages", "issues", "complaints", "inspections", "rent"
+]
 DeliveryStatus = Literal["sent", "failed", "skipped", "suppressed"]
 
 
@@ -16,7 +18,13 @@ class NotificationOut(BaseModel):
     type: str
     category: NotificationCategory
     target_type: Literal[
-        "agreement", "conversation", "issue", "complaint", "inspection", "inspection_summary"
+        "agreement",
+        "conversation",
+        "issue",
+        "complaint",
+        "inspection",
+        "inspection_summary",
+        "rent",
     ]
     target_id: UUID
     title: str

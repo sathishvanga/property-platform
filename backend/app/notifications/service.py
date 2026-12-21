@@ -9,6 +9,9 @@ address, subject or body). Delivery never raises: the action has already happene
 
 Modules register a compose function per notification type (`register_composer`); it returns
 the subject and plain-text body, or None when the target no longer exists.
+
+`notify_in` and `deliver_in` do the same outside a request (the daily job): there is no actor,
+and the transaction is scoped to the workspace only.
 """
 
 import logging
@@ -68,15 +71,43 @@ async def notify(
 ) -> list[PendingEmail]:
     """Inside the action's transaction: an in-app entry for every distinct recipient except the
     actor. Returns the email jobs, for every recipient or only those in `email_to`."""
-    users = list(dict.fromkeys(u for u in recipients if u != ctx.user_id))
+    return await notify_in(
+        ctx.db,
+        ctx.agency_id,
+        recipients,
+        type_,
+        category,
+        target_type,
+        target_id,
+        actor=ctx.user_id,
+        email_to=email_to,
+        **extra,
+    )
+
+
+async def notify_in(
+    db: AsyncSession,
+    agency_id: UUID,
+    recipients: Iterable[UUID],
+    type_: str,
+    category: str,
+    target_type: str,
+    target_id: UUID,
+    *,
+    actor: UUID | None = None,
+    email_to: Collection[UUID] | None = None,
+    **extra: str | None,
+) -> list[PendingEmail]:
+    """`notify` for a session already scoped to `agency_id`; `actor` (if any) is left out."""
+    users = list(dict.fromkeys(u for u in recipients if u != actor))
     if not users:
         return []
-    rows = await ctx.db.execute(
+    rows = await db.execute(
         insert(Notification)
         .values(
             [
                 {
-                    "agency_id": ctx.agency_id,
+                    "agency_id": agency_id,
                     "recipient_user_id": u,
                     "type": type_,
                     "category": category,
@@ -120,26 +151,40 @@ async def deliver(ctx: Ctx, sender: EmailSender, app_url: str, pending: list[Pen
     """After the action's commit: send each email and log it straight away, each in a short
     transaction of its own, so one failure never loses the records of emails already sent.
     Never raises: the action has already happened."""
+    await deliver_in(ctx.db, ctx.agency_id, sender, app_url, pending, user_id=ctx.user_id)
+
+
+async def deliver_in(
+    db: AsyncSession,
+    agency_id: UUID,
+    sender: EmailSender,
+    app_url: str,
+    pending: list[PendingEmail],
+    *,
+    user_id: UUID | None = None,
+) -> None:
+    """`deliver` for a session outside a request: each email in a transaction of its own,
+    scoped to `agency_id` (and to `user_id` when there is one). Never raises."""
     for job in pending:
         try:
             # The scope is transaction-local: set it again for every row's transaction.
-            await set_db_scope(ctx.db, agency_id=ctx.agency_id, user_id=ctx.user_id)
-            row = await _deliver_one(ctx, sender, app_url, job)
-            await ctx.db.execute(insert(NotificationLog).values(row))
-            await ctx.db.commit()
+            await set_db_scope(db, agency_id=agency_id, user_id=user_id)
+            row = await _deliver_one(db, agency_id, sender, app_url, job)
+            await db.execute(insert(NotificationLog).values(row))
+            await db.commit()
         except Exception as exc:  # noqa: BLE001 - delivery is best effort after the commit
             log.error(
                 "notification delivery failed",
                 extra={"fields": {"type": job.type, "error_type": type(exc).__name__}},
             )
-            await ctx.db.rollback()
+            await db.rollback()
 
 
 async def _deliver_one(
-    ctx: Ctx, sender: EmailSender, app_url: str, job: PendingEmail
+    db: AsyncSession, agency_id: UUID, sender: EmailSender, app_url: str, job: PendingEmail
 ) -> dict[str, object]:
     base: dict[str, object] = {
-        "agency_id": ctx.agency_id,
+        "agency_id": agency_id,
         "recipient_user_id": job.user_id,
         "type": job.type,
         "notification_id": job.notification_id,
@@ -147,17 +192,17 @@ async def _deliver_one(
         "provider_message_id": None,
     }
     user = (
-        await ctx.db.execute(
+        await db.execute(
             select(User.email, User.erased_at.is_not(None)).where(User.id == job.user_id)
         )
     ).one_or_none()
     composer = _COMPOSERS.get(job.type)
     if user is None or user[1] or composer is None:
         return {**base, "status": "skipped"}
-    composed = await composer(ctx.db, job, app_url)
+    composed = await composer(db, job, app_url)
     if composed is None:
         return {**base, "status": "skipped"}
-    if not await email_enabled(ctx.db, job.user_id, job.category):
+    if not await email_enabled(db, job.user_id, job.category):
         return {**base, "status": "suppressed"}
     subject, text = composed
     try:

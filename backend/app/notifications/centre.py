@@ -35,6 +35,7 @@ from app.notifications.schemas import (
 )
 from app.properties.address import property_address_expr
 from app.properties.models import Property
+from app.rent.models import RentAccount
 from app.tenancies.models import Tenancy
 from app.viewings.rules import invalid
 
@@ -76,7 +77,12 @@ TITLES = {
     "inspection.acknowledged": (
         "An inspection report for {address} has been acknowledged ({reference})"
     ),
+    # Spec 6b, section 5: fixed wording, the address only, never an amount or a date.
+    "rent.due_soon": "Rent is due soon for {address}",
+    "rent.unpaid": "We have not recorded a rent payment for {address}",
+    "rent.arrears": "Rent for {address} is due and not recorded as received",
 }
+RENT_LINK = "/tenancies/{id}/rent"
 # Where each case target opens in the app.
 CASE_LINKS = {
     "issue": "/issues/{id}",
@@ -120,6 +126,14 @@ async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, 
                 .where(model.id.in_(ids[kind]), model.purged_at.is_(None))
             )
             found.update({c_id: (address, format_reference(kind, n)) for c_id, address, n in cases})
+    if ids["rent"]:  # the tenancy's rent; a purged rent record shows the "gone" title
+        rents = await ctx.db.execute(
+            select(Tenancy.id, property_address_expr())
+            .join(Property, Property.id == Tenancy.property_id)
+            .join(RentAccount, RentAccount.tenancy_id == Tenancy.id)
+            .where(Tenancy.id.in_(ids["rent"]), RentAccount.purged_at.is_(None))
+        )
+        found.update({t_id: (address, None) for t_id, address in rents})
     return found
 
 
@@ -137,6 +151,8 @@ def _title_and_link(
     title = TITLES.get(row.type, "You have a new notification").format(address=address)
     if row.target_type == "conversation":
         return (f"{title}: {subject}" if subject else title), f"/messages/{row.target_id}"
+    if row.target_type == "rent":
+        return title, RENT_LINK.format(id=row.target_id)
     return title, "/agreements"
 
 

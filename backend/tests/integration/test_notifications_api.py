@@ -280,6 +280,7 @@ async def test_preferences_default_on_are_per_person_audited_and_validated(
             {"category": "issues", "email_enabled": True},
             {"category": "complaints", "email_enabled": True},
             {"category": "inspections", "email_enabled": True},
+            {"category": "rent", "email_enabled": True},
         ]
     }
     r = await client.put(
@@ -311,7 +312,7 @@ async def test_preferences_default_on_are_per_person_audited_and_validated(
     r = await client.put(
         "/api/v1/me/notification-preferences",
         headers=h,
-        json={"categories": [{"category": "rent", "email_enabled": False}]},
+        json={"categories": [{"category": "deposits", "email_enabled": False}]},
     )
     assert r.status_code == 422
     assert r.json()["errors"][0]["msg"] == "Unknown notification category"
