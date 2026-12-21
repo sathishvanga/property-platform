@@ -540,3 +540,19 @@ async def test_bearer_me_has_no_notices_and_dismiss_is_noop(
     assert r.status_code == 200 and r.json()["new_memberships"] == []
     r = await client.post("/api/v1/auth/me/notices/dismiss", headers=headers)
     assert r.status_code == 204
+
+
+async def test_login_prefers_any_other_role_over_applicant(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    """Applicant sorts first by name and role id; it is chosen only when it is all there is."""
+    sub, email = _ids()
+    a1, a2 = (
+        await create_agency(migrator_engine, "Alpha"),
+        await create_agency(migrator_engine, "Zulu"),
+    )
+    user = await create_user(migrator_engine, sub=sub, email=email)
+    await create_membership(migrator_engine, a1, user, "applicant")
+    tenant = await create_membership(migrator_engine, a2, user, "tenant")
+    await login_as(client, cognito, sub=sub, email=email)
+    assert (await me(client))["active_membership_id"] == str(tenant)

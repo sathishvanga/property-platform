@@ -56,7 +56,10 @@ async def finish_login(db: AsyncSession, *, id_claims: dict[str, Any]) -> LoginO
             metadata={"user_only": True},
         )
         return LoginOutcome(result.user.id, None)
-    chosen = result.memberships[0]
+    # "Applicant" is something a person is on the side: any other role they hold comes first.
+    chosen = next(
+        (m for m in result.memberships if m.role_key != "applicant"), result.memberships[0]
+    )
     await set_db_scope(db, agency_id=chosen.agency_id)
     await audit(
         db,
