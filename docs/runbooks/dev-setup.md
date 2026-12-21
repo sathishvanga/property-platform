@@ -952,10 +952,66 @@ money, and "arrears" only means "due and not recorded as received".
   tenancy has ended: "until 6 years after the tenancy ends"). Arrears do not block erasure.
 - **Downgrade:** rolling back migration `0019` drops every rent account and entry, the receipt counters and the two
   permissions. Do not roll back after real use without a database snapshot.
-- **Known limits:** no reminders (6b), deposits, statements or exports (6c) yet. A rent change needs a new tenancy.
+- **Known limits:** reminders are section 19 (6b); no deposits, statements or exports (6c) yet. A rent change needs a new tenancy.
   Part periods are not calculated: record a credit or an extra charge with a reason. Tenants lose access to their
   receipts when the tenancy ends and they have no other active tenancy, as with the rest of the tenancy.
 - **Live check:** after the first deploy that includes this release, follow "Trying rent tracking locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
+
+## 19. Rent reminders (sub-project 6b)
+
+What changes: migration `0020` adds `rent_reminder_settings` (one row per workspace: on or off, the three day counts and
+the date reminders were last turned on) and `rent_reminders` (one row per charge and reminder kind, never changed or
+deleted by the runtime role), both with row-level security, and three columns on `rent_accounts` for the pause of one
+tenancy and its note. Notifications gain the category and target `rent`. The daily `purge-applications` job now sends
+email, so the **jobs task** gets `PP_EMAIL_SENDER=ses`, `PP_EMAIL_FROM` and the same `ses:SendEmail` permission as the
+API (restricted to the domain identity and the from address). Deploy `PpApp-dev` with the release (the normal pipeline
+does it); the migration runs in 3d and 3e. There is nothing to set by hand.
+
+- **Off by default.** Nothing is sent for a workspace until someone with `rent.manage` opens **Rent** and turns
+  reminders on under **Rent reminders**. Defaults: 3 days before the due date, 3 days after and 14 days after (limits:
+  1 to 14 days before; 1 to 29 days after; the last reminder 2 to 30 days after and later than the first one after).
+  Changes are audited as `rent.reminder_settings`. A save is refused if the settings changed since the form was
+  opened; saving the settings or a pause while offline fails at once instead of waiting.
+- **Who gets what.** Current tenants of an active, tracked tenancy (on the tenancy, an active tenant membership in the
+  workspace, not erased) get an in-app notification and an email. The emails say only "Rent is due soon for
+  <address>." or "We have not recorded a rent payment for <address>. If you have already paid, please contact the
+  agency." ("the owner" for a self-managed workspace), with a link: never an amount or a date. The managing side gets
+  an in-app alert ("Rent for <address> is due and not recorded as received"), never an email: one per tenancy in a run,
+  and only once for each due date. It goes to the person who set up tracking while they still hold `rent.manage`,
+  otherwise to everyone who holds it. Tenants switch the emails off under **Profile**, "Email me about rent". A tenancy
+  with no current tenant still has its reminder recorded (and the alert sent), so someone who joins later does not get
+  that one.
+- **What is never sent.** A reminder goes only while the charge is not fully covered (payments and credits count
+  against the oldest amount first), and this is checked again when the email is written (the delivery is then logged
+  `skipped`). Nothing for the opening balance or extra charges, for charges due before tracking was set up or before
+  reminders were last turned on (so turning them on sends nothing for old arrears), for a charge more than 30 days old,
+  for an ended tenancy or a purged rent record, or while the tenancy is paused (rent page, **Pause reminders**, with an
+  optional note seen by the managing side only; no alerts either; audited as `rent.reminders_pause` and
+  `rent.reminders_resume`, never with the note). After missed runs only the latest reminder that applies is sent.
+- **At most once.** A sent reminder counts per due date: each due date of a tenancy gets each reminder at most once,
+  even after a changed setup has reversed the charges and created them again (so a corrected amount is not reminded
+  again at the same stage). A tenant gets at most one "due soon" and one "not recorded" message per tenancy in a run,
+  however many charges it covers. A failed email is logged `failed` in `notification_log` and **not retried**: the
+  in-app notification stays. Two runs at the same time send nothing twice.
+- **Daily job** (03:00 UK time, 10.4). The new family `rent-reminders` runs after `rent` (so the day's charges exist),
+  one transaction per workspace, and sends that workspace's emails right after its commit, before the next workspace.
+  "Today" is the date in Europe/London. Audited as `rent.reminders` with counts only. Output gains
+  `rent_reminders_sent` (charge reminders recorded, not emails) and `rent_alerts`.
+- **Time limit.** `PP_PURGE_TIMEOUT_SECONDS` (900) covers the whole job, sending included, and each email is one
+  `SendEmail` call. A very large first run could run out of time: the unsent emails of the workspace being sent are
+  then lost for good (their reminders are recorded; the in-app entries stay) and no counts are printed. Workspaces not
+  yet reached are handled by the next run.
+- **SES.** The SES sandbox applies to the jobs task too: until production access is granted only verified addresses
+  receive reminders (the others are logged `failed`, not retried). In the sandbox the task's permission may also have
+  to cover the recipient's verified identity, not only the sending domain: this is not confirmed, so check in the live
+  run that the delivery is `sent`, not `failed`.
+- **Retention and erasure.** The pause note is blanked with the rest of the rent record's text. `rent_reminders` holds
+  no person, text or amount. Erased people get nothing.
+- **Downgrade:** rolling back migration `0020` deletes the settings, the pauses, the record of reminders sent, every
+  rent notification and the rent email preferences. Do not roll back after real use without a database snapshot;
+  turning reminders off is the safe switch.
+- **Live check:** after the first deploy that includes this release, follow "Trying rent reminders locally" in
   `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
 
 ## Cost control (dev)

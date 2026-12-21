@@ -340,6 +340,31 @@ emailed in 6a. The receipt numbers below assume a workspace with no earlier rece
 Running the retention purge by hand also creates the day's rent charges and blanks rent records past their retention
 (output `rent_charges_created`, `rent_accounts_purged`).
 
+## Trying rent reminders locally
+
+The agency turns reminders on, the tenant gets one, the agency pauses them. This is the live check for sub-project 6b;
+agents do not run it. Locally no email leaves your machine (`PP_EMAIL_SENDER=log`), though the delivery is still recorded
+as sent. On dev emails go through SES, and the purge is run by hand as in section 10.3 of `docs/runbooks/dev-setup.md`.
+
+1. Have an active tenancy tracked as in "Trying rent tracking locally", with a tenant who has an account, and a
+   **First due date** 3 days from today (**Change setup** can move it
+   while no payment is recorded; otherwise use another tenancy).
+2. As the agency admin, open **Rent**. **Rent reminders** reads "Reminders are off". Choose **Change reminders**,
+   tick **Send rent reminders to tenants**, keep 3, 3 and 14 days and choose **Save reminders**: it reads "On since"
+   today.
+3. Run the retention purge by hand (`docker compose run --rm api python -m app.cli purge-applications`). The output
+   shows `rent_reminders_sent` of at least 1. Run it again: nothing more is sent for that charge.
+4. As the tenant, open the bell: "Rent is due soon for <address>" links to the rent page. On dev the email has the
+   same sentence and the link, with no amount and no date. Under **Profile**, **Recent emails** shows it as
+   "Emailed" ("Email failed" if SES refused it: see **SES** in section 19 of the dev runbook), and "Email me about
+   rent" switches the emails off.
+5. As the admin, on the tenancy's rent page choose **Pause reminders**, type a note and choose **Pause reminders** in
+   the dialog: the **Summary** reads "Reminders: Paused: <note>". The tenant does not see the pause. Choose
+   **Resume reminders** to undo it.
+6. Optional, over the following days: record nothing and run the purge 3 days after the due date (on dev the daily
+   run does it): the tenant gets "We have not recorded a rent payment for <address>" and the admin who set up tracking
+   one in-app alert. Then record a payment for the whole charge: no last reminder follows on day 14.
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
