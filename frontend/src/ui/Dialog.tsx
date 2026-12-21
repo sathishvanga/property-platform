@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex]:not([tabindex="-1"])';
 
@@ -46,13 +47,15 @@ export function Dialog({ open, title, children, onClose, actions }: { open: bool
     };
   }, [open]);
   if (!open) return null;
-  return (
+  // On the body: inside a spaced parent the backdrop would take its top margin.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/40 p-4 md:items-center" onClick={onClose}>
       <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-card bg-white p-5 outline-none" onClick={(e) => e.stopPropagation()}>
         <h2 id={titleId} className="text-lg font-bold text-navy">{title}</h2>
         <div className="mt-2 text-sm text-body">{children}</div>
         {actions && <div className="mt-5 flex justify-end gap-2">{actions}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
