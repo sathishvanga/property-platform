@@ -244,6 +244,8 @@ async def test_cli_purge_applications_runs_as_app_user(
         "unused_inspection_files_purged": 0,
         "rent_charges_created": 0,
         "rent_accounts_purged": 0,
+        "rent_reminders_sent": 0,
+        "rent_alerts": 0,
         "report_ip_hashes_cleared": 0,
         "reports_deleted": 0,
     }

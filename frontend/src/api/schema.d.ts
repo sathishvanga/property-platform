@@ -2197,6 +2197,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rent/reminder-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Reminder Settings */
+        get: operations["get_reminder_settings_api_v1_rent_reminder_settings_get"];
+        /** Save Reminder Settings */
+        put: operations["save_reminder_settings_api_v1_rent_reminder_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rent/summary": {
         parameters: {
             query?: never;
@@ -2365,6 +2383,23 @@ export interface paths {
         put?: never;
         /** Record Payment */
         post: operations["record_payment_api_v1_tenancies__tenancy_id__rent_payments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/rent/reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Pause Reminders */
+        put: operations["pause_reminders_api_v1_tenancies__tenancy_id__rent_reminders_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4988,7 +5023,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints" | "inspections";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent";
             /**
              * Created At
              * Format: date-time
@@ -5012,7 +5047,7 @@ export interface components {
              * Target Type
              * @enum {string}
              */
-            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary";
+            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary" | "rent";
             /** Title */
             title: string;
             /** Type */
@@ -5473,7 +5508,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints" | "inspections";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent";
             /** Email Enabled */
             email_enabled: boolean;
         };
@@ -5862,6 +5897,49 @@ export interface components {
             /** Other Parties */
             other_parties?: string[];
         };
+        /** ReminderPauseIn */
+        ReminderPauseIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
+        };
+        /** ReminderSettingsIn */
+        ReminderSettingsIn: {
+            /** After Days */
+            after_days?: number | null;
+            /** Before Days */
+            before_days?: number | null;
+            /**
+             * Enabled
+             * @default false
+             */
+            enabled: boolean;
+            /** Final Days */
+            final_days?: number | null;
+        };
+        /**
+         * ReminderSettingsOut
+         * @description The workspace's reminder settings (spec 6b): off with the default timings until saved.
+         */
+        ReminderSettingsOut: {
+            /** After Days */
+            after_days: number;
+            /** Before Days */
+            before_days: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Enabled On */
+            enabled_on: string | null;
+            /** Final Days */
+            final_days: number;
+        };
         /**
          * RentAccountOut
          * @description A tenancy's rent. Every figure is None until tracking is set up ("Rent not tracked",
@@ -5874,6 +5952,8 @@ export interface components {
             balance_pence: number | null;
             /** Can Change Setup */
             can_change_setup: boolean;
+            /** Can Pause */
+            can_pause: boolean;
             /** Can Record */
             can_record: boolean;
             /** Can Set Up */
@@ -5887,6 +5967,10 @@ export interface components {
             opening: components["schemas"]["OpeningOut"] | null;
             /** Purged */
             purged: boolean;
+            /** Reminders Pause Note */
+            reminders_pause_note: string | null;
+            /** Reminders Paused */
+            reminders_paused: boolean | null;
             /**
              * Rent Frequency
              * @enum {string}
@@ -11427,6 +11511,59 @@ export interface operations {
             };
         };
     };
+    get_reminder_settings_api_v1_rent_reminder_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsOut"];
+                };
+            };
+        };
+    };
+    save_reminder_settings_api_v1_rent_reminder_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReminderSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rent_summary_api_v1_rent_summary_get: {
         parameters: {
             query?: never;
@@ -11863,6 +12000,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RentEntryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_reminders_api_v1_tenancies__tenancy_id__rent_reminders_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReminderPauseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentAccountOut"];
                 };
             };
             /** @description Validation Error */

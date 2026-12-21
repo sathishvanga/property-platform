@@ -1002,6 +1002,9 @@ export function rentAccountFixture(overrides: Partial<Schemas["RentAccountOut"]>
     can_set_up: false,
     can_change_setup: false,
     can_record: true,
+    reminders_paused: false,
+    reminders_pause_note: "",
+    can_pause: true,
     ...overrides,
   };
 }

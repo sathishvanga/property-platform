@@ -23,6 +23,7 @@ from app.cases.retention import CasePurge, purge_cases
 from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore, S3DocumentStore
+from app.core.email import EmailSender, build_email_sender
 from app.core.maintenance import PurgeIncomplete
 from app.inspections.retention import InspectionPurge, purge_inspections
 from app.marketplace.operators import (
@@ -38,6 +39,7 @@ from app.messages.retention import MessagePurge, purge_messages
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications, purge_viewings
 from app.rent.daily import RentJob, run_rent
+from app.rent.reminder_job import ReminderJob, run_reminders
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -151,7 +153,12 @@ async def _family(job: str, empty: T, failed: list[str], run: Awaitable[T]) -> T
         return empty
 
 
-async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentStore | None) -> None:
+async def _purge(
+    settings: Settings,
+    engine: AsyncEngine,
+    documents: DocumentStore | None,
+    email: EmailSender | None = None,
+) -> None:
     failed: list[str] = []
     days = settings.application_retention_days
     # A hung purge must exit non-zero: the scheduler only alarms on stopped tasks.
@@ -209,6 +216,13 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
         rent = await _family(
             "rent", RentJob(), failed, run_rent(engine, years=settings.rent_retention_years)
         )
+        # Rent reminders (spec 6b): after the day's charges exist.
+        reminders = await _family(
+            "rent-reminders",
+            ReminderJob(),
+            failed,
+            run_reminders(engine, email or build_email_sender(settings), settings.app_base_url),
+        )
     print(
         json.dumps(
             {
@@ -226,6 +240,8 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
                 "unused_inspection_files_purged": inspections.unused_files,
                 "rent_charges_created": rent.charges_created,
                 "rent_accounts_purged": rent.accounts_purged,
+                "rent_reminders_sent": reminders.reminders_sent,
+                "rent_alerts": reminders.alerts,
                 "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                 "reports_deleted": reports.reports_deleted,
             }
@@ -240,6 +256,7 @@ async def _run(
     settings: Settings,
     idp: IdentityProvider | None = None,
     documents: DocumentStore | None = None,
+    email: EmailSender | None = None,
 ) -> None:
     url = (
         settings.database_url
@@ -270,7 +287,7 @@ async def _run(
                 )
             print(json.dumps({"user_id": str(args.user_id), "disabled": True}))
         elif args.command == "purge-applications":
-            await _purge(settings, engine, documents)
+            await _purge(settings, engine, documents, email)
         elif args.command == "rebuild-marketplace":
             print(json.dumps((await rebuild_marketplace(engine)).as_dict()))
         elif args.command == "import-postcodes":

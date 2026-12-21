@@ -6578,7 +6578,8 @@
               "messages",
               "issues",
               "complaints",
-              "inspections"
+              "inspections",
+              "rent"
             ],
             "title": "Category",
             "type": "string"
@@ -6628,7 +6629,8 @@
               "issue",
               "complaint",
               "inspection",
-              "inspection_summary"
+              "inspection_summary",
+              "rent"
             ],
             "title": "Target Type",
             "type": "string"
@@ -8111,7 +8113,8 @@
               "messages",
               "issues",
               "complaints",
-              "inspections"
+              "inspections",
+              "rent"
             ],
             "title": "Category",
             "type": "string"
@@ -9171,6 +9174,109 @@
         "title": "ReleaseIn",
         "type": "object"
       },
+      "ReminderPauseIn": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Note",
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "title": "ReminderPauseIn",
+        "type": "object"
+      },
+      "ReminderSettingsIn": {
+        "properties": {
+          "after_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Days"
+          },
+          "before_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before Days"
+          },
+          "enabled": {
+            "default": false,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "final_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Days"
+          }
+        },
+        "title": "ReminderSettingsIn",
+        "type": "object"
+      },
+      "ReminderSettingsOut": {
+        "description": "The workspace's reminder settings (spec 6b): off with the default timings until saved.",
+        "properties": {
+          "after_days": {
+            "title": "After Days",
+            "type": "integer"
+          },
+          "before_days": {
+            "title": "Before Days",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "enabled_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled On"
+          },
+          "final_days": {
+            "title": "Final Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "before_days",
+          "after_days",
+          "final_days",
+          "enabled_on"
+        ],
+        "title": "ReminderSettingsOut",
+        "type": "object"
+      },
       "RentAccountOut": {
         "description": "A tenancy's rent. Every figure is None until tracking is set up (\"Rent not tracked\",\nnever zero or arrears).",
         "properties": {
@@ -9198,6 +9304,10 @@
           },
           "can_change_setup": {
             "title": "Can Change Setup",
+            "type": "boolean"
+          },
+          "can_pause": {
+            "title": "Can Pause",
             "type": "boolean"
           },
           "can_record": {
@@ -9257,6 +9367,28 @@
             "title": "Purged",
             "type": "boolean"
           },
+          "reminders_pause_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminders Pause Note"
+          },
+          "reminders_paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reminders Paused"
+          },
           "rent_frequency": {
             "enum": [
               "monthly",
@@ -9310,7 +9442,10 @@
           "today",
           "can_set_up",
           "can_change_setup",
-          "can_record"
+          "can_record",
+          "reminders_paused",
+          "reminders_pause_note",
+          "can_pause"
         ],
         "title": "RentAccountOut",
         "type": "object"
@@ -19536,6 +19671,66 @@
         ]
       }
     },
+    "/api/v1/rent/reminder-settings": {
+      "get": {
+        "operationId": "get_reminder_settings_api_v1_rent_reminder_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Reminder Settings",
+        "tags": [
+          "rent"
+        ]
+      },
+      "put": {
+        "operationId": "save_reminder_settings_api_v1_rent_reminder_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReminderSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReminderSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Reminder Settings",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
     "/api/v1/rent/summary": {
       "get": {
         "operationId": "rent_summary_api_v1_rent_summary_get",
@@ -20225,6 +20420,59 @@
           }
         },
         "summary": "Record Payment",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/rent/reminders": {
+      "put": {
+        "operationId": "pause_reminders_api_v1_tenancies__tenancy_id__rent_reminders_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReminderPauseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Pause Reminders",
         "tags": [
           "rent"
         ]
