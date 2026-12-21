@@ -12,9 +12,19 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app import cli
+from app.access import resources
+from app.auth.deps import AuthState, Ctx
+from app.core import maintenance
 from app.core.config import Settings
+from app.core.db import set_db_scope
+from app.core.maintenance import PurgeIncomplete
 from app.notifications.service import deliver_in
-from app.rent.reminder_job import ReminderJob, remind_agency
+from app.rent import reminder_job
+from app.rent import service as rent_service
+from app.rent.reminder_job import ReminderJob, remind_agency, run_reminders
+from app.rent.reminders import Timings
+from app.rent.schemas import RentSetupIn
+from app.tenancies.resolver import TenancyResolver
 from app.viewings.rules import LONDON, london_today
 from tests.factories import (
     add_tenancy_tenant,
@@ -65,6 +75,8 @@ async def _tenancy(
     *,
     tracked_since: datetime | None = None,
     tenant: bool = True,
+    frequency: str = "monthly",
+    first_due_on: date | None = None,
 ) -> dict[str, Any]:
     """An active tenancy tracked since `tracked_since` (90 days ago by default) with one live
     charge per due date and, by default, one current tenant."""
@@ -74,9 +86,14 @@ async def _tenancy(
         await create_property(engine, w["agency"]),
         status="active",
         start_date=TODAY - timedelta(days=400),
+        rent_frequency=frequency,
     )
     await create_rent_account(
-        engine, w["agency"], tenancy, w["staff"], first_due_on=TODAY - timedelta(days=400)
+        engine,
+        w["agency"],
+        tenancy,
+        w["staff"],
+        first_due_on=first_due_on or TODAY - timedelta(days=400),
     )
     since = tracked_since or datetime.now(UTC) - timedelta(days=90)
     await _one(
@@ -458,32 +475,51 @@ async def test_the_daily_command_sends_reminders_after_creating_the_charges(
 
 
 async def test_a_changed_setup_does_not_remind_the_same_due_date_again(
-    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A setup change (before any payment) reverses the charges and creates new ones for the
     same due dates, with new ids: what was already sent for a due date still counts."""
     w = await _world(migrator_engine)
-    soon, late = TODAY + timedelta(days=2), TODAY - timedelta(days=4)
-    t = await _tenancy(migrator_engine, w, [soon, late])
+    late = TODAY - timedelta(days=4)
+    soon = late + timedelta(days=7)  # a weekly tenancy: the setup charges both dates again
+    t = await _tenancy(migrator_engine, w, [soon, late], frequency="weekly", first_due_on=late)
     first = await _run(app_engine, w, datetime.now(UTC))
     assert (first.reminders_sent, first.alerts) == (2, 1)
 
-    # What the setup change does: reverse the live charges, then charge the same dates again.
-    await _one(
+    # The setup changed through the service (an opening balance added, same first due date).
+    monkeypatch.setitem(resources._RESOLVERS, "tenancy", TenancyResolver())
+    async with AsyncSession(app_engine) as db:
+        await set_db_scope(db, agency_id=w["agency"], user_id=w["staff"])
+        ctx = Ctx(
+            user_id=w["staff"],
+            agency_id=w["agency"],
+            agency_name="A",
+            agency_kind="agency",
+            membership_id=uuid4(),
+            role_key="agency_staff",
+            permissions=frozenset({"tenancies.manage"}),
+            db=db,
+            auth=AuthState(w["staff"], "sub", "token", None, None, None),
+        )
+        await rent_service.set_up(
+            ctx,
+            t["tenancy"],
+            RentSetupIn(first_due_on=late, opening="owed", opening_pence=10_00),
+        )
+        await db.commit()
+    rows = await _one(
         migrator_engine,
         w["agency"],
-        "UPDATE rent_entries SET reversed_at = now(), reversed_by = :s, "
-        "reversal_reason = 'Tracking setup changed' "
-        "WHERE tenancy_id = :t AND kind = 'charge' AND reversed_at IS NULL RETURNING id",
-        s=w["staff"],
+        "SELECT id, effective_on, reversed_at IS NOT NULL, reversal_reason FROM rent_entries "
+        "WHERE tenancy_id = :t AND kind = 'charge' AND effective_on IN (:a, :b)",
         t=t["tenancy"],
+        a=late,
+        b=soon,
     )
-    new = {
-        due: await create_rent_entry(
-            migrator_engine, w["agency"], t["tenancy"], None, kind="charge", effective_on=due
-        )
-        for due in (soon, late)
-    }
+    assert {r[0] for r in rows if r[2]} == set(t["charges"].values())
+    assert {r[3] for r in rows if r[2]} == {rent_service.SETUP_CHANGED}
+    new = {r[1]: r[0] for r in rows if not r[2]}
+    assert set(new) == {soon, late}
     again = await _run(app_engine, w, datetime.now(UTC))
     assert again == ReminderJob()
     assert [await _kinds(migrator_engine, w, c) for c in new.values()] == [set(), set()]
@@ -500,6 +536,97 @@ async def test_a_changed_setup_does_not_remind_the_same_due_date_again(
         "rent.unpaid",
     ]
     assert await _types(migrator_engine, w, w["staff"]) == ["rent.arrears", "rent.arrears"]
+
+
+async def _email_of(engine: AsyncEngine, w: dict[str, Any], user: UUID) -> str:
+    [(email,)] = await _one(engine, w["agency"], "SELECT email FROM users WHERE id = :u", u=user)
+    return str(email)
+
+
+def _only(monkeypatch: pytest.MonkeyPatch, agencies: list[UUID], crash: dict[UUID, Any]) -> None:
+    """The run sees only these workspaces (the test database is shared), and the work of a
+    workspace in `crash` raises that exception after its reminders were made."""
+
+    async def agencies_for_run(engine: AsyncEngine) -> list[UUID]:
+        return agencies
+
+    real = reminder_job.remind_agency
+
+    async def remind(db: AsyncSession, agency_id: UUID, *, now: datetime) -> Any:
+        done = await real(db, agency_id, now=now)
+        if agency_id in crash:
+            raise crash[agency_id]
+        return done
+
+    monkeypatch.setattr(maintenance, "maintenance_agencies", agencies_for_run)
+    monkeypatch.setattr(reminder_job, "remind_agency", remind)
+
+
+async def test_each_workspace_s_emails_go_right_after_its_own_commit(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through `run_reminders`: a workspace that fails does not stop the other one, and a run
+    cut short (a timeout) after one workspace committed has already sent that one's emails."""
+    late = TODAY - timedelta(days=3)
+    bad, good = await _world(migrator_engine), await _world(migrator_engine)
+    bad_t, good_t = (
+        await _tenancy(migrator_engine, bad, [late]),
+        await _tenancy(migrator_engine, good, [late]),
+    )
+    outbox = FakeEmailSender()
+    _only(monkeypatch, [bad["agency"], good["agency"]], {bad["agency"]: RuntimeError("boom")})
+    with pytest.raises(PurgeIncomplete) as failed:
+        await run_reminders(app_engine, outbox, "http://test")
+    assert failed.value.failed == [bad["agency"]]
+    assert failed.value.partial == ReminderJob(reminders_sent=1, alerts=1)
+    assert await _kinds(migrator_engine, bad, bad_t["charges"][late]) == set()
+    assert await _types(migrator_engine, bad, bad_t["tenant"]) == []
+    assert [e.to for e in outbox.sent] == [await _email_of(migrator_engine, good, good_t["tenant"])]
+    assert await _log(migrator_engine, good, good_t["tenant"]) == ["sent"]
+
+    # The first workspace commits and gets its emails; the run then stops in the second one.
+    first, cut = await _world(migrator_engine), await _world(migrator_engine)
+    first_t = await _tenancy(migrator_engine, first, [late])
+    await _tenancy(migrator_engine, cut, [late])
+    outbox = FakeEmailSender()
+    _only(monkeypatch, [first["agency"], cut["agency"]], {cut["agency"]: asyncio.CancelledError()})
+    with pytest.raises(asyncio.CancelledError):
+        await run_reminders(app_engine, outbox, "http://test")
+    assert [e.to for e in outbox.sent] == [
+        await _email_of(migrator_engine, first, first_t["tenant"])
+    ]
+    assert await _log(migrator_engine, first, first_t["tenant"]) == ["sent"]
+
+
+async def test_candidates_are_only_the_workspace_s_own(
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Not left to row-level security alone: the owner role, which it does not bind, still
+    gets only the workspace's own tenancies."""
+    late = TODAY - timedelta(days=3)
+    mine, other = await _world(migrator_engine), await _world(migrator_engine)
+    t = await _tenancy(migrator_engine, mine, [late])
+    await _tenancy(migrator_engine, other, [late])
+    settings = reminder_job.JobSettings(Timings(3, 3, 14), TODAY - timedelta(days=400), "")
+    async with AsyncSession(migrator_engine) as db:
+        found = await reminder_job._candidates(db, mine["agency"], TODAY, settings)
+    assert found == [t["tenancy"]]
+
+
+async def test_an_email_sender_that_cannot_be_built_fails_only_the_reminders(
+    migrator_engine: AsyncEngine,
+    settings: Settings,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def broken(settings: Settings) -> Any:
+        raise RuntimeError("no email configuration")
+
+    monkeypatch.setattr(cli, "build_email_sender", broken)
+    with pytest.raises(cli.PurgeFailed, match="rent-reminders"):
+        await cli._run(argparse.Namespace(command="purge-applications"), settings)
+    out = json.loads(capsys.readouterr().out)
+    assert (out["rent_reminders_sent"], out["rent_alerts"]) == (0, 0)
 
 
 def test_the_daily_command_registers_the_rent_email_composers() -> None:

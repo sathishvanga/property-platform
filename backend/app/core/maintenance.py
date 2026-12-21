@@ -35,10 +35,29 @@ async def maintenance_agencies(engine: AsyncEngine) -> list[UUID]:
             return list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
 
 
+def _log_failure(job: str, agency_id: UUID, exc: Exception) -> None:
+    log.error(
+        "retention purge failed for an agency",
+        extra={
+            "fields": {
+                "job": job,
+                "agency_id": str(agency_id),
+                "error_type": type(exc).__name__,
+            }
+        },
+    )
+
+
 async def each_agency(
-    engine: AsyncEngine, job: str, work: Callable[[AsyncSession, UUID], Awaitable[T]]
+    engine: AsyncEngine,
+    job: str,
+    work: Callable[[AsyncSession, UUID], Awaitable[T]],
+    *,
+    after_commit: Callable[[UUID, T], Awaitable[None]] | None = None,
 ) -> tuple[list[tuple[UUID, T]], list[UUID]]:
-    """Run `work` for every agency in its own transaction; returns (results, failed ids)."""
+    """Run `work` for every agency in its own transaction; returns (results, failed ids).
+    `after_commit` runs for each agency right after its transaction commits, before the next
+    agency starts; if it fails, the agency counts as failed but its committed result stays."""
     done: list[tuple[UUID, T]] = []
     failed: list[UUID] = []
     for agency_id in await maintenance_agencies(engine):
@@ -48,18 +67,15 @@ async def each_agency(
                     result = await work(db, agency_id)
         except Exception as exc:  # noqa: BLE001 - one agency must not stop the others
             failed.append(agency_id)
-            log.error(
-                "retention purge failed for an agency",
-                extra={
-                    "fields": {
-                        "job": job,
-                        "agency_id": str(agency_id),
-                        "error_type": type(exc).__name__,
-                    }
-                },
-            )
+            _log_failure(job, agency_id, exc)
             continue
         done.append((agency_id, result))
+        if after_commit is not None:
+            try:
+                await after_commit(agency_id, result)
+            except Exception as exc:  # noqa: BLE001 - one agency must not stop the others
+                failed.append(agency_id)
+                _log_failure(job, agency_id, exc)
     return done, failed
 
 

@@ -9216,7 +9216,6 @@
             "title": "Before Days"
           },
           "enabled": {
-            "default": false,
             "title": "Enabled",
             "type": "boolean"
           },
@@ -9232,6 +9231,9 @@
             "title": "Final Days"
           }
         },
+        "required": [
+          "enabled"
+        ],
         "title": "ReminderSettingsIn",
         "type": "object"
       },

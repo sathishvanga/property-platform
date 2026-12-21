@@ -216,13 +216,14 @@ async def _purge(
         rent = await _family(
             "rent", RentJob(), failed, run_rent(engine, years=settings.rent_retention_years)
         )
-        # Rent reminders (spec 6b): after the day's charges exist.
-        reminders = await _family(
-            "rent-reminders",
-            ReminderJob(),
-            failed,
-            run_reminders(engine, email or build_email_sender(settings), settings.app_base_url),
-        )
+
+        # Rent reminders (spec 6b): after the day's charges exist. The email sender is built
+        # inside the family, so a failure to build it fails this family only.
+        async def reminders_run() -> ReminderJob:
+            sender = email or build_email_sender(settings)
+            return await run_reminders(engine, sender, settings.app_base_url)
+
+        reminders = await _family("rent-reminders", ReminderJob(), failed, reminders_run())
     print(
         json.dumps(
             {

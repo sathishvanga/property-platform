@@ -5916,10 +5916,7 @@ export interface components {
             after_days?: number | null;
             /** Before Days */
             before_days?: number | null;
-            /**
-             * Enabled
-             * @default false
-             */
+            /** Enabled */
             enabled: boolean;
             /** Final Days */
             final_days?: number | null;

@@ -40,7 +40,7 @@ class ReverseIn(BaseModel):
 
 
 class ReminderSettingsIn(BaseModel):
-    enabled: bool = False
+    enabled: bool  # required: a save that leaves it out must not turn reminders off
     before_days: int | None = None
     after_days: int | None = None
     final_days: int | None = None

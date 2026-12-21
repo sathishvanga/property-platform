@@ -12,7 +12,8 @@ dates again under new ids) does not remind about a due date twice. The tenancy's
 tenants get one in-app entry and one email per kind per run, however many charges it covers;
 the managing side gets one in-app alert per due date the first time it is reminded after it.
 
-The emails go after the workspace's transaction commits, each logged in `notification_log`
+The emails go right after the workspace's transaction commits (before the next workspace
+runs, so a run cut short later loses none of them), each logged in `notification_log`
 (`sent`, `failed`, `suppressed` or `skipped`). A failed email is not tried again: the
 reminder is recorded and the in-app entry stays, so nobody gets the same email twice.
 "Today" is the date in Europe/London. Audit rows hold counts only."""
@@ -91,8 +92,11 @@ async def _settings(db: AsyncSession, agency_id: UUID) -> JobSettings | None:
     )
 
 
-async def _candidates(db: AsyncSession, today: date, settings: JobSettings) -> list[UUID]:
-    """Tenancies that may have a charge to remind about (checked again under the locks)."""
+async def _candidates(
+    db: AsyncSession, agency_id: UUID, today: date, settings: JobSettings
+) -> list[UUID]:
+    """The workspace's tenancies that may have a charge to remind about (checked again under
+    the locks). Filtered by workspace here too, not by row-level security alone."""
     earliest = max(today - timedelta(days=MAX_REMINDER_AGE_DAYS), settings.enabled_on)
     latest = today + timedelta(days=settings.timings.before_days)
     in_reach = exists().where(
@@ -106,6 +110,7 @@ async def _candidates(db: AsyncSession, today: date, settings: JobSettings) -> l
         select(RentAccount.tenancy_id)
         .join(Tenancy, Tenancy.id == RentAccount.tenancy_id)
         .where(
+            RentAccount.agency_id == agency_id,
             RentAccount.purged_at.is_(None),
             RentAccount.reminders_paused_at.is_(None),
             Tenancy.status == "active",
@@ -241,7 +246,7 @@ async def remind_agency(db: AsyncSession, agency_id: UUID, *, now: datetime) -> 
         return out
     today = london_today(now)
     tenancies = 0
-    for tenancy_id in await _candidates(db, today, settings):
+    for tenancy_id in await _candidates(db, agency_id, today, settings):
         done = await remind_tenancy(db, agency_id, tenancy_id, today=today, settings=settings)
         out.job.add(done.job)
         out.pending += done.pending
@@ -268,12 +273,16 @@ async def run_reminders(
     async def work(db: AsyncSession, agency_id: UUID) -> AgencyReminders:
         return await remind_agency(db, agency_id, now=moment)
 
-    done, failed = await each_agency(engine, "rent-reminders", work)
-    total = ReminderJob()
-    for agency_id, result in done:
-        total.add(result.job)
+    async def deliver(agency_id: UUID, result: AgencyReminders) -> None:
+        # Right after this workspace's commit, before the next one runs: a run cut short later
+        # (a timeout) must not lose emails whose reminders are already recorded.
         if result.pending:
             async with AsyncSession(engine) as db:
                 await deliver_in(db, agency_id, sender, app_url, result.pending)
+
+    done, failed = await each_agency(engine, "rent-reminders", work, after_commit=deliver)
+    total = ReminderJob()
+    for _, result in done:
+        total.add(result.job)
     raise_if_failed("rent-reminders", total, failed)
     return total

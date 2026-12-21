@@ -115,6 +115,19 @@ async def test_settings_are_checked(
     assert await _settings(client, staff["headers"]) == DEFAULTS | {"enabled_on": None}
 
 
+async def test_a_save_without_enabled_is_refused_and_leaves_reminders_on(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """A body that leaves `enabled` out must not turn reminders off by default."""
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_staff")
+    on = await _save(client, staff["headers"], enabled=True)
+    body = {k: v for k, v in DEFAULTS.items() if k != "enabled"} | {"before_days": 5}
+    r = await client.put(SETTINGS, headers=staff["headers"], json=body)
+    assert r.status_code == 422, r.text
+    assert [e["loc"][-1] for e in r.json()["errors"]] == ["enabled"]
+    assert await _settings(client, staff["headers"]) == on
+
+
 async def test_only_the_managing_side_reads_or_changes_the_settings(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
