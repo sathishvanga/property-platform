@@ -259,6 +259,41 @@ async def test_report_notifications_follow_the_audiences(
     assert await recipients(w["staff"], audience="everyone") == {w["landlord"], w["tenant"]}
 
 
+async def test_comments_on_an_unplanned_inspection_never_reach_tenants(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    outbox: FakeEmailSender,
+) -> None:
+    w = await _world_with_admin(issuer, idp, migrator_engine)
+    for decline in (False, True):
+        r = await client.post(
+            "/api/v1/inspections",
+            headers=w["landlord_h"],
+            json={
+                "property_id": str(w["property"]),
+                "tenancy_id": str(w["tenancy"]),
+                "purpose": "routine",
+            },
+        )
+        assert r.status_code == 201, r.text
+        inspection = UUID(r.json()["id"])
+        url = f"/api/v1/inspections/{inspection}"
+        if decline:
+            r = await client.post(f"{url}/decline", headers=w["staff"], json={"reason": "Recent"})
+            assert r.status_code == 200, r.text
+        before = len(outbox.of_type("inspection.comment"))
+        r = await client.post(
+            f"{url}/comments", headers=w["staff"], json={"body": "Hi", "audience": "everyone"}
+        )
+        assert r.status_code == 201, r.text
+        entries = await _entries(migrator_engine, inspection)
+        assert entries["inspection.comment"] == {w["landlord"]}
+        assert await _emailed(migrator_engine, inspection, "inspection.comment") == [w["landlord"]]
+        assert len(outbox.of_type("inspection.comment")) == before + 1
+
+
 async def test_comment_emails_follow_the_read_to_unread_rule(
     client: AsyncClient,
     issuer: FakeIssuer,

@@ -68,7 +68,9 @@ async def responsible(ctx: Ctx, row: repo.InspectionRow) -> list[UUID]:
 
 
 async def tenants(ctx: Ctx, row: repo.InspectionRow) -> list[UUID]:
-    if row.tenancy_id is None:
+    """None until a visit has a planned date: the tenants cannot see the inspection before
+    then, including a request that was declined."""
+    if row.tenancy_id is None or row.planned_on is None:
         return []
     rows = await ctx.db.execute(
         select(TenancyTenant.user_id)
