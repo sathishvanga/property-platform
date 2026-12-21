@@ -81,6 +81,7 @@ Lock order: property (share), tenancy, rent account.
 
 - **Off** for a workspace until the managing side turns it on. A single tenancy can be paused, with an optional note.
 - Only tracked, active tenancies.
+- Stored in `rent_reminder_settings` (one per workspace: enabled and the three day counts) and on `rent_accounts` (`reminders_paused_at`, `reminders_pause_note`).
 - Default timings, adjustable per workspace: 3 days before the due date, 3 days after, and 14 days after. Nothing further.
 - A reminder goes only if that charge is not fully covered when it is sent.
 - Never for the opening balance, or for charges due before tracking was set up.
