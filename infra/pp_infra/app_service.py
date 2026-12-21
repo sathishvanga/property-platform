@@ -233,8 +233,10 @@ class AppStack(cdk.Stack):
                 resources=[data.documents_bucket.arn_for_objects(f"{p}*") for p in SCANNED_PREFIXES],
             )
         )
-        api_task.task_role.add_to_principal_policy(
-            iam.PolicyStatement(
+
+        # Notification email: from the API, and from the jobs task for rent reminders (rent spec 6b).
+        def send_email() -> iam.PolicyStatement:
+            return iam.PolicyStatement(
                 sid="SendEmail",
                 actions=["ses:SendEmail"],
                 resources=[
@@ -242,7 +244,8 @@ class AppStack(cdk.Stack):
                 ],
                 conditions={"StringEquals": {"ses:FromAddress": email_from}},
             )
-        )
+
+        api_task.task_role.add_to_principal_policy(send_email())
         api_task.task_role.add_to_principal_policy(
             iam.PolicyStatement(
                 sid="EraseDisablesUser",
@@ -497,7 +500,8 @@ class AppStack(cdk.Stack):
         # Daily retention purge (spec 5.6; agreements spec section 8): a task definition of its own,
         # because its role is the only one that may delete agreement documents and message attachments
         # (messages spec 10.3). Same image, settings
-        # and secrets as the API, no web server and no health check.
+        # and secrets as the API, no web server and no health check. It also sends rent reminders, so
+        # it has the email settings and the same SES permission as the API (rent spec 6b).
         jobs_task = ecs.FargateTaskDefinition(
             self,
             "JobsTask",
@@ -515,6 +519,9 @@ class AppStack(cdk.Stack):
                 **common_env,
                 "PP_APPLICATION_RETENTION_DAYS": str(APPLICATION_RETENTION_DAYS),
                 "PP_DOCUMENTS_BUCKET": data.documents_bucket.bucket_name,
+                # Rent reminders (rent spec 6b) are emailed by the daily job.
+                "PP_EMAIL_SENDER": "ses",
+                "PP_EMAIL_FROM": email_from,
             },
             secrets={
                 "PP_DATABASE_SECRET": ecs.Secret.from_secrets_manager(data.db_app_secret),
@@ -529,6 +536,7 @@ class AppStack(cdk.Stack):
                 resources=[data.documents_bucket.arn_for_objects(f"{p}*") for p in SCANNED_PREFIXES],
             )
         )
+        jobs_task.task_role.add_to_principal_policy(send_email())
         self.jobs_schedule_group_name = f"{cfg.prefix}-jobs"
         jobs_group = scheduler.CfnScheduleGroup(self, "JobsGroup", name=self.jobs_schedule_group_name)
         schedule_role = iam.Role(

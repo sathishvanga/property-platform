@@ -552,17 +552,21 @@ def test_only_the_jobs_role_deletes_documents_attachments_and_evidence(cfg: EnvC
     (container,) = jobs["Properties"]["ContainerDefinitions"]
     assert container["Name"] == "jobs" and container["Command"] == PURGE_COMMAND
     assert "HealthCheck" not in container
-    names = {e["Name"] for e in container["Environment"]}
-    assert {"PP_DOCUMENTS_BUCKET", "PP_APPLICATION_RETENTION_DAYS"} <= names
+    env = {e["Name"]: e.get("Value") for e in container["Environment"]}
+    assert {"PP_DOCUMENTS_BUCKET", "PP_APPLICATION_RETENTION_DAYS"} <= set(env)
+    # Rent reminders are emailed by the daily job (rent spec 6b).
+    assert env["PP_EMAIL_SENDER"] == "ses" and env["PP_EMAIL_FROM"] == "no-reply@example.com"
     assert {s["Name"] for s in container["Secrets"]} == {"PP_DATABASE_SECRET", "PP_REPORT_IP_SALT"}
 
 
 def test_ses_domain_identity_and_send_permission(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     t.has_resource_properties("AWS::SES::EmailIdentity", {"EmailIdentity": "example.com"})
-    (send,) = [s for s in _role_statements(t, "ApiTaskTaskRole") if s.get("Sid") == "SendEmail"]
-    assert send["Action"] == "ses:SendEmail"
-    assert send["Condition"] == {"StringEquals": {"ses:FromAddress": "no-reply@example.com"}}
-    assert "SendEmail" not in json.dumps(_role_statements(t, "JobsTaskTaskRole"))
+    for role in ("ApiTaskTaskRole", "JobsTaskTaskRole"):  # the jobs task sends rent reminders
+        (send,) = [s for s in _role_statements(t, role) if s.get("Sid") == "SendEmail"]
+        assert send["Action"] == "ses:SendEmail"
+        assert send["Condition"] == {"StringEquals": {"ses:FromAddress": "no-reply@example.com"}}
+        assert "EmailIdentity" in json.dumps(send["Resource"])
+    assert "SendEmail" not in json.dumps(_role_statements(t, "MigrateTaskTaskRole"))
     # DKIM records for the identity are written to the hosted zone
     assert len(t.find_resources("AWS::Route53::RecordSet", {"Properties": {"Type": "CNAME"}})) >= 3
