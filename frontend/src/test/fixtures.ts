@@ -11,6 +11,7 @@ const AGENCY_PERMS = [
   "viewings.manage", "viewings.view", "messages.manage", "messages.use",
   "issues.view", "issues.update", "issues.manage", "complaints.view", "complaints.manage",
   "inspections.view", "inspections.manage",
+  "rent.view", "rent.manage",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -28,11 +29,13 @@ const PERMS: Record<Role, string[]> = {
     "properties.set_approval", "properties.view", "tenancies.view", "viewings.view", "messages.use",
     "issues.view", "issues.update", "complaints.view",
     "inspections.view", "inspections.request", "inspections.respond",
+    "rent.view",
   ],
   tenant: [
     "agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use",
     "issues.view", "issues.report", "complaints.view", "complaints.raise",
     "inspections.view", "inspections.respond",
+    "rent.view",
   ],
   applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view", "messages.use"],
 };
@@ -975,6 +978,91 @@ export function reportFixture(overrides: Partial<Schemas["app__inspections__sche
     can_acknowledge: false,
     can_share: false,
     purged: false,
+    ...overrides,
+  };
+}
+
+// ---- Rent (6a) ----
+
+export function rentAccountFixture(overrides: Partial<Schemas["RentAccountOut"]> = {}): Schemas["RentAccountOut"] {
+  return {
+    tenancy_id: "t-1",
+    tenancy_status: "active",
+    tracked: true,
+    purged: false,
+    rent_pence: 185000,
+    rent_frequency: "monthly",
+    first_due_on: "2027-01-01",
+    opening: null,
+    balance_pence: 92500,
+    arrears_pence: 92500,
+    next_due_on: "2027-04-01",
+    next_due_pence: 185000,
+    today: "2027-03-10",
+    can_set_up: false,
+    can_change_setup: false,
+    can_record: true,
+    ...overrides,
+  };
+}
+
+export function rentEntryFixture(overrides: Partial<Schemas["RentEntryOut"]> = {}): Schemas["RentEntryOut"] {
+  return {
+    id: "e-1",
+    tenancy_id: "t-1",
+    kind: "payment",
+    amount_pence: 92500,
+    effective_on: "2027-03-02",
+    method: "bank_transfer",
+    reference: "BACS 0042",
+    note: "",
+    receipt_number: "RCT-00012",
+    recorded_by: "Sam Staff",
+    recorded_at: "2027-03-02T10:00:00Z",
+    reversed: false,
+    reversed_at: null,
+    reversed_by: null,
+    reversal_reason: "",
+    status: null,
+    outstanding_pence: null,
+    can_reverse: true,
+    ...overrides,
+  };
+}
+
+export function rentRowFixture(overrides: Partial<Schemas["RentRowOut"]> = {}): Schemas["RentRowOut"] {
+  return {
+    id: "t-1",
+    property_id: "p-1",
+    address: "12 Elm Street, London E1 6AN",
+    lead_tenant_name: "Tom Tenant",
+    tenancy_status: "active",
+    tracked: true,
+    rent_pence: 185000,
+    rent_frequency: "monthly",
+    next_due_on: "2027-04-01",
+    balance_pence: 92500,
+    arrears_pence: 92500,
+    ...overrides,
+  };
+}
+
+export function receiptFixture(overrides: Partial<Schemas["ReceiptOut"]> = {}): Schemas["ReceiptOut"] {
+  return {
+    id: "e-1",
+    tenancy_id: "t-1",
+    number: "RCT-00012",
+    received_on: "2027-03-02",
+    amount_pence: 92500,
+    method: "bank_transfer",
+    reference: "BACS 0042",
+    property_address: "12 Elm Street, London E1 6AN",
+    tenant_names: ["Tom Tenant"],
+    workspace_name: "Prime Lettings",
+    recorded_by: "Agent",
+    recorded_at: "2027-03-02T10:00:00Z",
+    cancelled: false,
+    cancelled_at: null,
     ...overrides,
   };
 }

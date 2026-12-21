@@ -61,6 +61,19 @@ export const handlers = [
   http.get("*/api/v1/inspections/:inspectionId/reports", () => HttpResponse.json([])),
   http.get("*/api/v1/inspections/:inspectionId/follow-ups", () => HttpResponse.json([])),
   http.get("*/api/v1/inspection-follow-ups", () => HttpResponse.json({ items: [], next_cursor: null })),
+  // Rent (6a): Home, the tenancy and My tenancy cards, the rent page and the /rent list.
+  http.get("*/api/v1/tenancies/:tenancyId/rent", ({ params }) =>
+    HttpResponse.json({
+      tenancy_id: params.tenancyId, tenancy_status: "active", tracked: false, purged: false, rent_pence: 185000,
+      rent_frequency: "monthly", first_due_on: null, opening: null, balance_pence: null, arrears_pence: null,
+      next_due_on: null, next_due_pence: null, today: "2027-03-10", can_set_up: false, can_change_setup: false, can_record: false,
+    }),
+  ),
+  http.get("*/api/v1/tenancies/:tenancyId/rent/entries", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/rent", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/rent/summary", () =>
+    HttpResponse.json({ month_start: "2027-03-01", expected_pence: 0, received_pence: 0, outstanding_pence: 0, tracked: 0, untracked: 0 }),
+  ),
   // S-F3: landlords' property pages ask who can access the property; 404 means the card stays hidden.
   http.get("*/api/v1/properties/:propertyId/access", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),

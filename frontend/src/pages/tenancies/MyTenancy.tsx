@@ -12,6 +12,7 @@ import { Forbidden } from "../Forbidden";
 import { MyTenancyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
+import { TenancyRentCard } from "../rent/RentCards";
 import { termText, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
@@ -110,6 +111,7 @@ function MyTenancyBody() {
             />
           )}
           {can("inspections.view") && <MyTenancyInspectionsCard tenancyId={t.id} />}
+          {can("rent.view") && <TenancyRentCard tenancyId={t.id} />}
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">
