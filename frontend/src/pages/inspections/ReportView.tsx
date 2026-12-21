@@ -121,9 +121,7 @@ function AcknowledgeBox({ inspection, report, onDone }: { inspection: Inspection
   if (!report.can_acknowledge) return null;
   return (
     <Card title="I have read this report">
-      {inspection.level === "tenant" && (
-        <p className="text-sm text-body">{ACKNOWLEDGE_MEANING}</p>
-      )}
+      <p className="text-sm text-body">{ACKNOWLEDGE_MEANING}</p>
       <FormError error={acknowledge.error} fallback="Could not acknowledge the report" />
       <Button className="mt-3 print:hidden" loading={acknowledge.isPending} onClick={() => acknowledge.mutate()}>
         Acknowledge

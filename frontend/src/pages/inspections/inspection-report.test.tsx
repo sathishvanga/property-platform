@@ -109,6 +109,14 @@ test("a tenant acknowledges without agreeing and comments on the version", async
   await vi.waitFor(() => expect(comments).toEqual([expect.objectContaining({ body: "The tap was already reported", report_version: 1 })]));
 });
 
+test("a landlord who can acknowledge is told what acknowledging means", async () => {
+  signIn("landlord");
+  reportServer(inspectionFixture({ level: "landlord", status: "completed", latest_version: 1 }), reportFixture({ can_acknowledge: true }));
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/reports/1" });
+  const box = await screen.findByRole("region", { name: "I have read this report" });
+  expect(box).toHaveTextContent("Acknowledging means you have read the report. It does not mean you agree with it.");
+});
+
 test("the managing side can only write for landlords on a version not shared with the tenants", async () => {
   signIn("agency_staff");
   const comments: unknown[] = [];

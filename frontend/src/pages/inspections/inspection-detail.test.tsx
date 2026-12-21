@@ -99,6 +99,28 @@ test("changing the date, cancelling and recording a visit that did not go ahead"
   await vi.waitFor(() => expect(sent.missed).toEqual({ reason: "Nobody answered" }));
 });
 
+test("changing the date with no tenancy says tenants will not be told and clears the message", async () => {
+  signIn("agency_admin");
+  let sent: unknown = null;
+  inspectionServer(inspectionFixture({ tenancy_id: null }));
+  server.use(
+    http.post("*/api/v1/inspections/:id/schedule", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json(inspectionFixture({ tenancy_id: null }));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1" });
+  await user.click(await screen.findByRole("button", { name: "Change date" }));
+  const dialog = screen.getByRole("dialog", { name: "Change date" });
+  expect(within(dialog).getByText("Tenants will not be told about this visit")).toBeInTheDocument();
+  expect(within(dialog).queryByLabelText("Message to the tenants")).toBeNull();
+  await user.clear(within(dialog).getByLabelText("Date"));
+  await user.type(within(dialog).getByLabelText("Date"), "2099-02-01");
+  await user.click(within(dialog).getByRole("button", { name: "Save new date" }));
+  await vi.waitFor(() => expect(sent).toEqual({ planned_on: "2099-02-01", time_from: "10:00", time_to: "12:00", notice_message: "" }));
+});
+
 test("a request shows who asked, with Schedule and Decline", async () => {
   signIn("agency_staff");
   let declined: unknown = null;

@@ -278,6 +278,35 @@ test("scheduling a request starts from the preferred date", async () => {
   await vi.waitFor(() => expect(sent).toEqual({ planned_on: FUTURE, time_from: null, time_to: null, notice_message: "Ten o'clock" }));
 });
 
+test("scheduling a request with no tenancy says tenants will not be told and sends no message", async () => {
+  signIn("agency_staff");
+  let sent: unknown = null;
+  const requested = inspectionFixture({
+    id: "ins-req",
+    tenancy_id: null,
+    status: "requested",
+    planned_on: null,
+    time_from: null,
+    time_to: null,
+    notice_message: "",
+    request: { requested_by_name: "James Anderson", requested_by_me: false, preferred_on: FUTURE, note: "" },
+  });
+  server.use(
+    http.get("*/api/v1/inspections/:id", () => HttpResponse.json(requested)),
+    http.get("*/api/v1/inspections/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
+    http.post("*/api/v1/inspections/:id/schedule", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json(inspectionFixture({ id: "ins-req" }));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?request=ins-req" });
+  expect(await screen.findByText("Tenants will not be told about this visit")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Message to the tenants")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Propose visit" }));
+  await vi.waitFor(() => expect(sent).toEqual({ planned_on: FUTURE, time_from: null, time_to: null, notice_message: "" }));
+});
+
 test("the landlord request form offers no check-in or check-out, which need a tenancy", async () => {
   signIn("landlord");
   server.use(http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })));

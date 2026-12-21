@@ -41,12 +41,15 @@ function RescheduleDialog({ inspection, onClose, onDone }: { inspection: Inspect
     message: inspection.notice_message,
   });
   const [problems, setProblems] = useState<Record<string, string | undefined>>({});
+  // The tenants hear of the visit only through a tenancy.
+  const untold = !inspection.tenancy_id;
+  const message = untold ? "" : visit.message;
   const save = useMutation({
     mutationFn: async () =>
       unwrap(
         await api.POST("/api/v1/inspections/{inspection_id}/schedule", {
           params: { path: { inspection_id: inspection.id } },
-          body: { planned_on: visit.date, time_from: visit.from || null, time_to: visit.to || null, notice_message: visit.message },
+          body: { planned_on: visit.date, time_from: visit.from || null, time_to: visit.to || null, notice_message: message },
         }),
       ),
     onSuccess: async () => {
@@ -62,13 +65,13 @@ function RescheduleDialog({ inspection, onClose, onDone }: { inspection: Inspect
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          const found = visitProblems(visit);
+          const found = visitProblems({ ...visit, message });
           if (visit.date && visit.date < todayIso()) found.planned_on = "This visit date has passed";
           setProblems(found);
           if (Object.values(found).every((v) => !v)) save.mutate();
         }}
       >
-        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={false} />
+        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={false} untold={untold} />
         <p role="note" className="text-xs text-body">{NOTICE_NOTE}</p>
         <FormError error={Object.keys(fieldErrors(save.error)).length ? null : save.error} fallback="Could not change the date" />
         <div className="flex justify-end gap-2">

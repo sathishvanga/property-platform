@@ -313,12 +313,15 @@ function ScheduleRequestForm({ inspection }: { inspection: Inspection }) {
   const [attempt, setAttempt] = useState(0);
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstError(form, attempt);
+  // The tenants hear of the visit only through a tenancy.
+  const untold = !inspection.tenancy_id;
+  const message = untold ? "" : visit.message;
   const schedule = useMutation({
     mutationFn: async () =>
       unwrap(
         await api.POST("/api/v1/inspections/{inspection_id}/schedule", {
           params: { path: { inspection_id: inspection.id } },
-          body: { planned_on: visit.date, time_from: visit.from || null, time_to: visit.to || null, notice_message: visit.message },
+          body: { planned_on: visit.date, time_from: visit.from || null, time_to: visit.to || null, notice_message: message },
         }),
       ),
     onSuccess: async () => {
@@ -347,13 +350,14 @@ function ScheduleRequestForm({ inspection }: { inspection: Inspection }) {
         className="space-y-4 rounded-card border border-line bg-white p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          const found = { ...visitProblems(visit), planned_on: visit.date && visit.date < todayIso() ? "This visit date has passed" : visitProblems(visit).planned_on };
+          const found = visitProblems({ ...visit, message });
+          if (visit.date && visit.date < todayIso()) found.planned_on = "This visit date has passed";
           setProblems(found);
           if (Object.values(found).every((v) => !v)) schedule.mutate();
           else setAttempt((n) => n + 1);
         }}
       >
-        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={false} />
+        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={false} untold={untold} />
         <p role="note" className="rounded-xl bg-surface p-3 text-sm text-body">
           {NOTICE_NOTE}
         </p>
