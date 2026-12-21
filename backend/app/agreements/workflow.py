@@ -17,6 +17,7 @@ from app.agreements.service import (
     create_for_tenancy,
     current_unsigned,
     locked_row,
+    rejected,
     view_for,
     waiting_for_landlord,
 )
@@ -28,6 +29,9 @@ from app.viewings.rules import invalid
 
 REVIEW_STATUSES = ("under_agency_review", "awaiting_other_signature")
 CLOSED = "This agreement is closed"
+REJECTED = (
+    "The agreement file was rejected by the security check. A new version needs to be uploaded."
+)
 
 
 async def _audit(ctx: Ctx, action: str, agreement_id: UUID, **metadata: object) -> None:
@@ -69,6 +73,14 @@ async def _set_status(ctx: Ctx, row: repo.AgreementRow, status: str, **values: o
     await repo.update_agreement(ctx.db, row.id, {"status": status, **values})
 
 
+def _require_clean(current: repo.FileRow | None) -> repo.FileRow:
+    if current is not None and rejected(current):
+        raise Conflict(REJECTED)
+    if current is None or current.scan_status != "clean":
+        raise Conflict("The agreement file is still being checked")
+    return current
+
+
 async def approve(ctx: Ctx, agreement_id: UUID) -> list[Notice]:
     """The landlord of the property approves the uploaded version (where required)."""
     row = await locked_row(ctx, agreement_id)
@@ -78,8 +90,7 @@ async def approve(ctx: Ctx, agreement_id: UUID) -> list[Notice]:
     if not waiting_for_landlord(row):
         raise Conflict("This agreement is not waiting for your approval")
     current = current_unsigned(await repo.list_files(ctx.db, agreement_id))
-    if current is None or current.scan_status != "clean":
-        raise Conflict("The agreement file is still being checked")
+    current = _require_clean(current)
     await repo.update_agreement(
         ctx.db,
         agreement_id,
@@ -99,8 +110,7 @@ async def release(ctx: Ctx, agreement_id: UUID, body: ReleaseIn) -> list[Notice]
     if waiting_for_landlord(row):
         raise Conflict("The landlord must approve this agreement before it is released")
     current = current_unsigned(await repo.list_files(ctx.db, agreement_id))
-    if current is None or current.scan_status != "clean":
-        raise Conflict("The agreement file is still being checked")
+    current = _require_clean(current)
     tenants = await tenancy_repo.list_tenants(ctx.db, row.tenancy_id)
     if not tenants:
         raise Conflict("Add the tenants to the tenancy before releasing the agreement")

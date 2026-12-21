@@ -227,3 +227,22 @@ test("a landlord approves when their approval is required", async () => {
   expect(await screen.findByRole("status")).toHaveTextContent("Agreement approved");
   expect(approved).toBe(true);
 });
+
+test("a rejected file says so instead of waiting for the landlord", async () => {
+  signIn("agency_staff");
+  onTenancy(
+    agreementFixture({
+      status: "agency_draft_uploaded",
+      landlord_approval_required: true,
+      waiting_for_landlord: true,
+      file_rejected: true,
+      files: [agreementFileFixture({ scan_status: "infected", can_download: false })],
+      can_upload_unsigned: true,
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await screen.findByRole("region", { name: "Agreement" });
+  expect(await within(card).findByText("File rejected")).toBeInTheDocument();
+  expect(within(card).getByText("The security check rejected this file. Upload a new version of the agreement.")).toBeInTheDocument();
+  expect(within(card).queryByText("Waiting for landlord approval")).toBeNull();
+});

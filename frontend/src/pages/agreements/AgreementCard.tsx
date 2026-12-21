@@ -167,7 +167,7 @@ function Body({ agreement }: { agreement: AgreementOut }) {
       await saved();
     },
   });
-  const [text, tone] = agreementStatus(agreement.status, "staff", agreement.waiting_for_landlord);
+  const [text, tone] = agreementStatus(agreement.status, "staff", agreement.waiting_for_landlord, agreement.file_rejected);
   const canExecuted = agreement.can_complete && !agreement.files.some((f) => f.kind === "executed");
   return (
     <div className="space-y-4">
@@ -180,6 +180,11 @@ function Body({ agreement }: { agreement: AgreementOut }) {
       {agreement.status === "cancelled" && agreement.cancel_reason && <p className="text-sm text-body">Cancelled: {agreement.cancel_reason}</p>}
       {agreement.status === "awaiting_agency_upload" && agreement.can_upload_unsigned && (
         <p className="text-sm text-body">Upload the agreement you have chosen for this tenancy. The platform stores and routes it; it does not check it against local law.</p>
+      )}
+      {agreement.file_rejected && (
+        <p className="text-sm font-semibold text-red-700">
+          The security check rejected this file. {agreement.can_upload_unsigned ? "Upload a new version of the agreement." : "A new version needs to be uploaded."}
+        </p>
       )}
       {agreement.can_approve && <p className="text-sm text-body">The agency needs your approval before the agreement goes to the tenants. Download and read it first.</p>}
       <div className="flex flex-wrap gap-2">

@@ -163,6 +163,7 @@ class AgreementOut(BaseModel):
     landlord_approval_required: bool
     landlord_approved_at: datetime | None
     waiting_for_landlord: bool
+    file_rejected: bool  # the version waiting to be sent failed the security check
     released_at: datetime | None
     completed_at: datetime | None
     executed_file_id: UUID | None
@@ -191,6 +192,7 @@ class AgreementListItem(BaseModel):
     title: str | None
     signing_deadline: date | None
     waiting_for_landlord: bool
+    file_rejected: bool
     action_needed: bool
     updated_at: datetime
 

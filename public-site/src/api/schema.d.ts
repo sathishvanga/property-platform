@@ -2722,6 +2722,8 @@ export interface components {
         AgreementListItem: {
             /** Action Needed */
             action_needed: boolean;
+            /** File Rejected */
+            file_rejected: boolean;
             /**
              * Id
              * Format: uuid
@@ -2785,6 +2787,8 @@ export interface components {
             document_type: ("tenancy_agreement" | "addendum" | "other") | null;
             /** Executed File Id */
             executed_file_id: string | null;
+            /** File Rejected */
+            file_rejected: boolean;
             /** Files */
             files: components["schemas"]["AgreementFileOut"][];
             /** Files Purged */

@@ -82,7 +82,7 @@ function StaffList() {
         <Card>
           <div className="divide-y divide-surface">
             {list.items.map((a) => {
-              const [text, tone] = agreementStatus(a.status, "staff", a.waiting_for_landlord);
+              const [text, tone] = agreementStatus(a.status, "staff", a.waiting_for_landlord, a.file_rejected);
               return (
                 <LinkRow
                   key={a.id}
@@ -183,6 +183,6 @@ function homeLink(a: AgreementListItem, can: (p: string) => boolean): string {
 
 function actionText(a: AgreementListItem, can: (p: string) => boolean): string {
   if (a.waiting_for_landlord && can("agreements.approve")) return "Approve the agreement";
-  if (can("agreements.manage")) return agreementStatus(a.status, "staff", a.waiting_for_landlord)[0];
+  if (can("agreements.manage")) return agreementStatus(a.status, "staff", a.waiting_for_landlord, a.file_rejected)[0];
   return a.status === "correction_requested" ? "Your signed copy needs a correction" : "Sign and upload your agreement";
 }

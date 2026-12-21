@@ -75,6 +75,10 @@ def current_unsigned(files: list[repo.FileRow]) -> repo.FileRow | None:
     return max(unsigned, key=lambda f: f.version_no) if unsigned else None
 
 
+def rejected(f: repo.FileRow) -> bool:
+    return f.scan_status in ("infected", "failed")
+
+
 def signer_name(s: repo.SignerRow) -> str:
     if s.party == "other":
         return s.label or ""
@@ -196,6 +200,7 @@ async def build_out(ctx: Ctx, row: repo.AgreementRow) -> AgreementOut:
         landlord_approval_required=row.landlord_approval_required,
         landlord_approved_at=row.landlord_approved_at,
         waiting_for_landlord=waiting_for_landlord(row),
+        file_rejected=not released(row) and current is not None and rejected(current),
         released_at=row.released_at,
         completed_at=row.completed_at,
         executed_file_id=row.executed_file_id if released(row) or view.full else None,
@@ -310,6 +315,9 @@ def _action_needed(
         and r.landlord_approval_required
         and r.landlord_approved_at is None
     )
+    file_rejected = r.current_scan_status in ("infected", "failed")
+    if waiting and file_rejected:  # nothing to approve: the agency uploads a new version
+        return ctx.has("agreements.manage")
     if ctx.has("agreements.manage") and (
         r.status in ("awaiting_agency_upload", "signed_document_received", "under_agency_review")
         or (r.status == "agency_draft_uploaded" and not waiting)
@@ -376,6 +384,8 @@ async def list_agreements(
             waiting_for_landlord=r.status == "agency_draft_uploaded"
             and r.landlord_approval_required
             and r.landlord_approved_at is None,
+            file_rejected=r.status == "agency_draft_uploaded"
+            and r.current_scan_status in ("infected", "failed"),
             action_needed=needed,
             updated_at=r.updated_at,
         )

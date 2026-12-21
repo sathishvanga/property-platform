@@ -328,6 +328,10 @@
             "title": "Action Needed",
             "type": "boolean"
           },
+          "file_rejected": {
+            "title": "File Rejected",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -404,6 +408,7 @@
           "title",
           "signing_deadline",
           "waiting_for_landlord",
+          "file_rejected",
           "action_needed",
           "updated_at"
         ],
@@ -503,6 +508,10 @@
               }
             ],
             "title": "Executed File Id"
+          },
+          "file_rejected": {
+            "title": "File Rejected",
+            "type": "boolean"
           },
           "files": {
             "items": {
@@ -653,6 +662,7 @@
           "landlord_approval_required",
           "landlord_approved_at",
           "waiting_for_landlord",
+          "file_rejected",
           "released_at",
           "completed_at",
           "executed_file_id",

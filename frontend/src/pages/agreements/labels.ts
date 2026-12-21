@@ -28,7 +28,8 @@ const TENANT: Partial<Record<AgreementStatus, [string, BadgeTone]>> = {
   awaiting_other_signature: ["Waiting for other signatures", "blue"],
 };
 
-export function agreementStatus(status: AgreementStatus, audience: Audience, waitingForLandlord = false): [string, BadgeTone] {
+export function agreementStatus(status: AgreementStatus, audience: Audience, waitingForLandlord = false, fileRejected = false): [string, BadgeTone] {
+  if (audience === "staff" && fileRejected) return ["File rejected", "red"];
   if (audience === "staff" && waitingForLandlord) return ["Waiting for landlord approval", "amber"];
   return (audience === "tenant" ? TENANT[status] : undefined) ?? STAFF[status];
 }
