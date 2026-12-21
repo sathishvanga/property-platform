@@ -73,7 +73,7 @@ export function Home() {
       )}
       {can("rent.manage") && <HomeRentCard />}
       {can("inspections.view") && <HomeInspectionsCard />}
-      <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
+      <Hero title="Your dashboard is on its way" subtitle="Properties, agreements and issues arrive in the next releases." />
       <Card title="What you can do now">
         <p className="text-sm text-body">
           {activeMembership?.role === "tenant"

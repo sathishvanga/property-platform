@@ -329,7 +329,8 @@ emailed in 6a. The receipt numbers below assume a workspace with no earlier rece
    **Add adjustment**: the balance goes down.
 6. Open **Rent** in the menu: the tenancy is listed with its balance, and a badge with any arrears; the **In arrears**
    and **Not tracked** tabs filter the list. Home shows **Rent this month** with the **Expected**, **Received** and
-   **In arrears** totals, how many tenancies they cover and, if any, how many active tenancies are not tracked.
+   **In arrears** totals (these include tracked tenancies that have ended), how many active tenancies are tracked and,
+   if any, how many are not.
 7. As the tenant, open **My tenancy**: the **Rent** card shows the balance, arrears and next due date. Choose
    **Open the rent ledger**, then a receipt, and **Print** it. The tenant sees "Agent" (or "Owner") as who recorded or
    reversed entries, and "System" on the charges.

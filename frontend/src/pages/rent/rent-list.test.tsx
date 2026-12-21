@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
@@ -42,7 +42,7 @@ test("the managing side sees every page of rows, the filters and the month's fig
 
   const figures = screen.getByRole("region", { name: "Rent this month" });
   expect(within(figures).getByText("£55,500")).toBeInTheDocument();
-  expect(within(figures).getByText(/Across 30 tracked tenancies\. 2 active tenancies are not tracked\./)).toBeInTheDocument();
+  expect(within(figures).getByText("30 active tenancies are tracked. 2 active tenancies are not tracked. The figures include tenancies that have ended.")).toBeInTheDocument();
 
   const tabs = screen.getByRole("navigation", { name: "Rent lists" });
   await userEvent.click(within(tabs).getByRole("button", { name: "In arrears" }));
@@ -90,10 +90,51 @@ test("Home shows the rent figures to the managing side only", async () => {
 
 test("landlords and tenants have no rent list", async () => {
   signIn("landlord");
+  let asked = 0;
+  server.use(
+    http.get("*/api/v1/rent", () => {
+      asked += 1;
+      return HttpResponse.json({ items: [], next_cursor: null });
+    }),
+  );
   renderWithProviders(<AppRoutes />, { route: "/rent" });
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Rent" })).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Rent this month" })).not.toBeInTheDocument();
+  expect(asked).toBe(0);
+});
+
+test("with no active tenancy tracked, the figures are still explained", async () => {
+  signIn("agency_staff");
+  server.use(http.get("*/api/v1/rent/summary", () => HttpResponse.json({ ...SUMMARY, tracked: 0, untracked: 1 })));
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  const card = await screen.findByRole("region", { name: "Rent this month" });
+  expect(
+    await within(card).findByText("0 active tenancies are tracked. 1 active tenancy is not tracked. The figures include tenancies that have ended."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/rent[^.]*next releases/i)).not.toBeInTheDocument();
+});
+
+test("a failed background refetch keeps the figures and shows the error beside them", async () => {
+  signIn("agency_staff");
+  let fail = false;
+  server.use(
+    http.get("*/api/v1/rent/summary", () =>
+      fail
+        ? HttpResponse.json({ type: "about:blank", title: "Error", status: 500, detail: "Server error" }, { status: 500 })
+        : HttpResponse.json(SUMMARY),
+    ),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/home" });
+  const card = await screen.findByRole("region", { name: "Rent this month" });
+  expect(await within(card).findByText("£37,000")).toBeInTheDocument();
+  fail = true;
+  await act(() => queryClient.invalidateQueries({ queryKey: ["rent", "summary"] }));
+  expect(await within(card).findByRole("alert")).toHaveTextContent("Server error");
+  expect(within(card).getByText("£37,000")).toBeInTheDocument();
+  fail = false;
+  await userEvent.click(within(card).getByRole("button", { name: "Retry" }));
+  await vi.waitFor(() => expect(within(card).queryByRole("alert")).not.toBeInTheDocument());
 });
 
 test("a failed Load more keeps the rows already shown and can be tried again", async () => {

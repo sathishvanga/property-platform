@@ -24,6 +24,10 @@ function figures(a: RentAccount) {
   ];
 }
 
+function activeTenancies(count: number): string {
+  return `${count} active ${count === 1 ? "tenancy is" : "tenancies are"}`;
+}
+
 /** The rent card on a tenancy page and on My tenancy. A failed load says so; it never reads as
  * "Rent not tracked" or as zero arrears. */
 export function TenancyRentCard({ tenancyId }: { tenancyId: string }) {
@@ -61,45 +65,53 @@ export function TenancyRentCard({ tenancyId }: { tenancyId: string }) {
   );
 }
 
-/** Home for the managing side: this month's figures over every tracked tenancy (server totals,
- * never added up from one page), and how many active tenancies are not tracked. */
+/** Home for the managing side: this month's figures over every tracked tenancy, ended ones
+ * included (server totals, never added up from one page), and how many active tenancies are and
+ * are not tracked. A failed refetch keeps the figures already loaded. */
 export function HomeRentCard() {
   const query = useRentSummary();
   return (
     <Card title="Rent this month">
       {query.isPending ? (
         <Spinner />
-      ) : query.isError ? (
-        <div className="space-y-2">
-          <p className="text-sm text-body">{errorText(query.error, "Couldn't load the rent figures.")}</p>
-          <Button variant="secondary" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </div>
       ) : (
         <div className="space-y-2">
-          <KeyValue
-            rows={[
-              { label: "Expected", value: formatMoney(query.data.expected_pence) },
-              { label: "Received", value: formatMoney(query.data.received_pence) },
-              { label: "In arrears", value: formatMoney(query.data.outstanding_pence) },
-            ]}
-          />
-          <p className="text-xs text-body">
-            Across {query.data.tracked} tracked {query.data.tracked === 1 ? "tenancy" : "tenancies"}.
-            {query.data.untracked > 0 &&
-              ` ${query.data.untracked} active ${query.data.untracked === 1 ? "tenancy is" : "tenancies are"} not tracked.`}
-          </p>
-          <div className="flex flex-wrap gap-4">
-            <Link className={LINK} to="/rent?filter=arrears">
-              See arrears
-            </Link>
-            {query.data.untracked > 0 && (
-              <Link className={LINK} to="/rent?filter=untracked">
-                Set up tracking
-              </Link>
-            )}
-          </div>
+          {query.data && (
+            <>
+              <KeyValue
+                rows={[
+                  { label: "Expected", value: formatMoney(query.data.expected_pence) },
+                  { label: "Received", value: formatMoney(query.data.received_pence) },
+                  { label: "In arrears", value: formatMoney(query.data.outstanding_pence) },
+                ]}
+              />
+              <p className="text-xs text-body">
+                {activeTenancies(query.data.tracked)} tracked.
+                {query.data.untracked > 0 && ` ${activeTenancies(query.data.untracked)} not tracked.`}
+                {" The figures include tenancies that have ended."}
+              </p>
+              <div className="flex flex-wrap gap-4">
+                <Link className={LINK} to="/rent?filter=arrears">
+                  See arrears
+                </Link>
+                {query.data.untracked > 0 && (
+                  <Link className={LINK} to="/rent?filter=untracked">
+                    Set up tracking
+                  </Link>
+                )}
+              </div>
+            </>
+          )}
+          {query.isError && (
+            <>
+              <p role="alert" className="text-sm font-medium text-red-700">
+                {errorText(query.error, "Couldn't load the rent figures.")}
+              </p>
+              <Button variant="secondary" onClick={() => void query.refetch()}>
+                Retry
+              </Button>
+            </>
+          )}
         </div>
       )}
     </Card>

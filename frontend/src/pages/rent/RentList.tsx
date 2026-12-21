@@ -25,11 +25,15 @@ function lines(r: RentRow): string[] {
  * row's next due date and arrears, and "Load more" reaches every row. */
 export function RentList() {
   const { can } = useAuth();
+  // Checked before the list mounts, so a user without the permission never requests it.
+  return can("rent.manage") ? <RentListPage /> : <Forbidden />;
+}
+
+function RentListPage() {
   const [params, setParams] = useSearchParams();
   const filter = (TABS.find((t) => t.key === params.get("filter"))?.key ?? "all") as RentFilter;
   const propertyId = params.get("property_id");
-  const list = useRentList(filter, can("rent.manage") ? propertyId : null);
-  if (!can("rent.manage")) return <Forbidden />;
+  const list = useRentList(filter, propertyId);
   const tab = TABS.find((t) => t.key === filter) ?? TABS[0];
   const choose = (key: RentFilter) => {
     const next = new URLSearchParams(params);
