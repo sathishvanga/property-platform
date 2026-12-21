@@ -44,6 +44,7 @@ from app.cases.retention import years_after
 from app.core.config import Settings
 from app.core.db import set_db_scope
 from app.core.errors import BadRequest, Conflict, NotFound
+from app.inspections.models import CLOSED_STATUSES
 from app.messages.models import ConversationRead
 from app.messages.retention import conversation_kept_until
 from app.notifications.models import Notification, NotificationPreference
@@ -168,13 +169,14 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
 
 async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
     """Why some of the person's data stays after erasure, in plain words (agreements spec
-    section 8, messages spec 10.2, issues and complaints spec 10.2)."""
+    section 8, messages spec 10.2, issues and complaints spec 10.2, inspections spec 10.2)."""
     parts = [
         p
         for p in (
             await _agreement_notice(db, user_id, settings),
             await _message_notice(db, user_id, settings),
             await _case_notice(db, user_id, settings),
+            await _inspection_notice(db, user_id, settings),
         )
         if p
     ]
@@ -249,6 +251,38 @@ async def _case_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> s
     if not dates:
         return None
     return f"Issues and complaints they reported are kept until {_day(max(dates))}, then removed"
+
+
+def inspection_kept_until(kept: repo.KeptInspection, settings: Settings) -> date | None:
+    """The last day an inspection is kept (spec 8b 10.3), or None while it can still change:
+    on a tenancy that has not ended, or requested or scheduled."""
+    years = settings.inspection_retention_years
+    if kept.status not in CLOSED_STATUSES:
+        return None
+    if kept.tenancy_status is None:
+        return years_after(kept.last_activity_at.date(), years)
+    if kept.tenancy_status != "ended" or kept.ended_on is None:
+        return None
+    return years_after(max(kept.ended_on, kept.last_activity_at.date()), years)
+
+
+async def _inspection_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
+    dates = []
+    for kept in await repo.kept_inspections(db, user_id):
+        until = inspection_kept_until(kept, settings)
+        if until is None:
+            event = "the tenancy ends" if kept.tenancy_status else "the inspection is closed"
+            return (
+                "Inspection replies and comments they wrote are kept until "
+                f"{settings.inspection_retention_years} years after {event}, then removed"
+            )
+        dates.append(until)
+    if not dates:
+        return None
+    return (
+        f"Inspection replies and comments they wrote are kept until {_day(max(dates))}, "
+        "then removed"
+    )
 
 
 async def _agreement_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:

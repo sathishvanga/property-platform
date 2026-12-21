@@ -667,6 +667,8 @@ export function evidenceFixture(overrides: Partial<Schemas["FileOut"]> = {}): Sc
     height: 1200,
     scan_status: "clean",
     has_thumbnail: true,
+    captured_at: null,
+    created_at: "2027-01-10T09:00:00Z",
     ...overrides,
   };
 }

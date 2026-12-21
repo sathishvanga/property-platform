@@ -13,6 +13,7 @@ from app.access.models import Agency, Membership, Permission, Role, User, role_p
 from app.agreements.models import CLOSED_STATUSES, Agreement, AgreementSigner
 from app.applications.models import OPEN_APPLICATION_STATUSES, Application, ApplicationPerson
 from app.complaints.models import Complaint
+from app.inspections.models import Inspection, InspectionUpdate
 from app.issues.models import Issue
 from app.messages.models import Conversation, Message
 from app.properties.address import property_address_expr
@@ -184,6 +185,33 @@ async def kept_cases(db: AsyncSession, user_id: UUID) -> list[KeptCase]:
     return [KeptCase("issue", t, e, s, at, None) for t, e, s, at in issues] + [
         KeptCase("complaint", None, None, s, at, closed) for s, at, closed in complaints
     ]
+
+
+@dataclass(frozen=True)
+class KeptInspection:
+    """An inspection the person replied to or commented on, not yet purged (spec 8b 10.2)."""
+
+    tenancy_status: str | None
+    ended_on: date | None
+    status: str
+    last_activity_at: datetime
+
+
+async def kept_inspections(db: AsyncSession, user_id: UUID) -> list[KeptInspection]:
+    rows = await db.execute(
+        select(Tenancy.status, Tenancy.ended_on, Inspection.status, Inspection.last_activity_at)
+        .outerjoin(Tenancy, Tenancy.id == Inspection.tenancy_id)
+        .where(
+            Inspection.purged_at.is_(None),
+            Inspection.id.in_(
+                select(InspectionUpdate.inspection_id).where(
+                    InspectionUpdate.author_user_id == user_id,
+                    InspectionUpdate.kind.in_(("response", "comment")),
+                )
+            ),
+        )
+    )
+    return [KeptInspection(t, e, s, at) for t, e, s, at in rows]
 
 
 @dataclass(frozen=True)

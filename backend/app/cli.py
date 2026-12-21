@@ -24,6 +24,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore, S3DocumentStore
 from app.core.maintenance import PurgeIncomplete
+from app.inspections.retention import InspectionPurge, purge_inspections
 from app.marketplace.operators import (
     OperatorRefused,
     grant_operator,
@@ -197,6 +198,12 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
                 complaint_years=settings.complaint_retention_years,
             ),
         )
+        inspections = await _family(
+            "inspections",
+            InspectionPurge(),
+            failed,
+            purge_inspections(engine, store, years=settings.inspection_retention_years),
+        )
     print(
         json.dumps(
             {
@@ -210,6 +217,8 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
                 "cases_purged": cases.issues,
                 "complaints_purged": cases.complaints,
                 "staged_evidence_purged": cases.staged_evidence,
+                "inspections_purged": inspections.inspections,
+                "unused_inspection_files_purged": inspections.unused_files,
                 "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                 "reports_deleted": reports.reports_deleted,
             }

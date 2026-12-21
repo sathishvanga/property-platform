@@ -890,6 +890,401 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/inspection-follow-ups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Follow Ups */
+        get: operations["list_follow_ups_api_v1_inspection_follow_ups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspection-follow-ups/{follow_up_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Follow Up Done */
+        post: operations["follow_up_done_api_v1_inspection_follow_ups__follow_up_id__done_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Inspections */
+        get: operations["list_inspections_api_v1_inspections_get"];
+        put?: never;
+        /** Create Inspection */
+        post: operations["create_inspection_api_v1_inspections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/due-properties": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Due Properties */
+        get: operations["due_properties_api_v1_inspections_due_properties_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/last-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Last Message */
+        get: operations["last_message_api_v1_inspections_last_message_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspection Summary */
+        get: operations["inspection_summary_api_v1_inspections_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Inspection */
+        get: operations["get_inspection_api_v1_inspections__inspection_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Inspection */
+        patch: operations["patch_inspection_api_v1_inspections__inspection_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Inspection */
+        post: operations["cancel_inspection_api_v1_inspections__inspection_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Comment On Inspection */
+        post: operations["comment_on_inspection_api_v1_inspections__inspection_id__comments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline Inspection */
+        post: operations["decline_inspection_api_v1_inspections__inspection_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Draft */
+        get: operations["get_draft_api_v1_inspections__inspection_id__draft_get"];
+        /** Save Draft */
+        put: operations["save_draft_api_v1_inspections__inspection_id__draft_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/draft/start-from-previous": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start From Previous */
+        post: operations["start_from_previous_api_v1_inspections__inspection_id__draft_start_from_previous_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach Inspection Files */
+        post: operations["attach_inspection_files_api_v1_inspections__inspection_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/files/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Presign Inspection File */
+        post: operations["presign_inspection_file_api_v1_inspections__inspection_id__files_presign_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/follow-ups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspection Follow Ups */
+        get: operations["inspection_follow_ups_api_v1_inspections__inspection_id__follow_ups_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/missed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspection Missed */
+        post: operations["inspection_missed_api_v1_inspections__inspection_id__missed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reports */
+        get: operations["list_reports_api_v1_inspections__inspection_id__reports_get"];
+        put?: never;
+        /** Publish Report */
+        post: operations["publish_report_api_v1_inspections__inspection_id__reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/reports/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report */
+        get: operations["get_report_api_v1_inspections__inspection_id__reports__version__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/reports/{version}/acknowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge Report */
+        post: operations["acknowledge_report_api_v1_inspections__inspection_id__reports__version__acknowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/reports/{version}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Share Report */
+        post: operations["share_report_api_v1_inspections__inspection_id__reports__version__share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/response": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Respond To Inspection */
+        post: operations["respond_to_inspection_api_v1_inspections__inspection_id__response_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Schedule Inspection */
+        post: operations["schedule_inspection_api_v1_inspections__inspection_id__schedule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inspections/{inspection_id}/updates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Inspection Updates */
+        get: operations["list_inspection_updates_api_v1_inspections__inspection_id__updates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/issues": {
         parameters: {
             query?: never;
@@ -1546,6 +1941,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/inspection-plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Plan */
+        get: operations["get_plan_api_v1_properties__property_id__inspection_plan_get"];
+        /** Set Plan */
+        put: operations["set_plan_api_v1_properties__property_id__inspection_plan_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/properties/{property_id}/landlords": {
         parameters: {
             query?: never;
@@ -2017,6 +2430,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcknowledgedOut */
+        AcknowledgedOut: {
+            /**
+             * Acknowledged At
+             * Format: date-time
+             */
+            acknowledged_at: string;
+        };
+        /** AcknowledgementOut */
+        AcknowledgementOut: {
+            /**
+             * Acknowledged At
+             * Format: date-time
+             */
+            acknowledged_at: string;
+            /** Is Me */
+            is_me: boolean;
+            /** Name */
+            name: string;
+            /** Role Label */
+            role_label: string;
+        };
         /** AgreementEventOut */
         AgreementEventOut: {
             /**
@@ -2569,6 +3004,19 @@ export interface components {
             /** Required In */
             required_in: string[];
         };
+        /** CommentIn */
+        CommentIn: {
+            /**
+             * Audience
+             * @default landlords
+             * @enum {string}
+             */
+            audience: "landlords" | "everyone";
+            /** Body */
+            body: string;
+            /** Report Version */
+            report_version?: number | null;
+        };
         /** ComplainantOut */
         ComplainantOut: {
             /** Is Me */
@@ -2936,6 +3384,13 @@ export interface components {
             /** Version Label */
             version_label?: string | null;
         };
+        /** ContentIn */
+        ContentIn: {
+            /** Meters */
+            meters?: components["schemas"]["MeterIn"][];
+            /** Rooms */
+            rooms?: components["schemas"]["RoomIn"][];
+        };
         /**
          * ConversationIn
          * @description Lengths are checked by the service so the messages match the spec word for word. No
@@ -3126,10 +3581,97 @@ export interface components {
             /** Url */
             url: string;
         };
+        /**
+         * DraftIn
+         * @description `revision` is 0 for the first save, then the revision last read (spec 5.4).
+         */
+        DraftIn: {
+            /**
+             * Attendees
+             * @default
+             */
+            attendees: string;
+            /** Conducted On */
+            conducted_on?: string | null;
+            content?: components["schemas"]["ContentIn"];
+            /** Revision */
+            revision: number;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Tenant Present
+             * @default not_recorded
+             * @enum {string}
+             */
+            tenant_present: "yes" | "no" | "not_recorded";
+        };
+        /**
+         * DraftOut
+         * @description The draft (or, before the first save, the starter rooms with `revision` 0). `files` are
+         *     every photo and file linked to the inspection, for the editor's gallery.
+         */
+        DraftOut: {
+            /** Attendees */
+            attendees: string;
+            /** Can Start From Previous */
+            can_start_from_previous: boolean;
+            /** Conducted On */
+            conducted_on: string | null;
+            /** Content */
+            content: Record<string, never>;
+            /** Files */
+            files: components["schemas"]["FileOut"][];
+            /** Next Version */
+            next_version: number;
+            /** Revision */
+            revision: number;
+            /** Summary */
+            summary: string;
+            /**
+             * Tenant Present
+             * @enum {string}
+             */
+            tenant_present: "yes" | "no" | "not_recorded";
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By Name */
+            updated_by_name: string | null;
+        };
+        /**
+         * DuePropertyOut
+         * @description A property whose plan made it due before today with nothing arranged (spec 7.6 (a)).
+         */
+        DuePropertyOut: {
+            /** Address */
+            address: string;
+            /**
+             * Next Due On
+             * Format: date
+             */
+            next_due_on: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+        };
         /** EraseIn */
         EraseIn: {
             /** Confirm Name */
             confirm_name: string;
+        };
+        /**
+         * EvidencePresignIn
+         * @description For a file on an existing issue or complaint (the record is in the path).
+         */
+        EvidencePresignIn: {
+            /** Filename */
+            filename: string;
+            /** Size Bytes */
+            size_bytes: number;
         };
         /** EvidencePresignOut */
         EvidencePresignOut: {
@@ -3154,12 +3696,21 @@ export interface components {
         };
         /**
          * FileOut
-         * @description An evidence file as every audience sees it (spec 7.1). `content_type` is the stored,
-         *     cleaned type: WebP photos are stored as JPEG.
+         * @description An evidence file as every audience sees it (spec 8a 7.1, 8b 7.3). `content_type` is the
+         *     stored, cleaned type: WebP photos are stored as JPEG. `captured_at` is the device time an
+         *     inspection photo was taken (not verified), null for other files; `created_at` is when the
+         *     server received it.
          */
         FileOut: {
+            /** Captured At */
+            captured_at: string | null;
             /** Content Type */
             content_type: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
             /** Display Filename */
             display_filename: string;
             /** Has Thumbnail */
@@ -3181,6 +3732,75 @@ export interface components {
             /** Width */
             width: number | null;
         };
+        /** FollowUpDoneIn */
+        FollowUpDoneIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** FollowUpIssueOut */
+        FollowUpIssueOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reference */
+            reference: string;
+            /** Status */
+            status: string;
+        };
+        /** FollowUpOut */
+        FollowUpOut: {
+            /** Address */
+            address: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Done At */
+            done_at: string | null;
+            /** Done By Name */
+            done_by_name: string | null;
+            /** Done Note */
+            done_note: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** In Latest Version */
+            in_latest_version: boolean;
+            /**
+             * Inspection Id
+             * Format: uuid
+             */
+            inspection_id: string;
+            /** Inspection Reference */
+            inspection_reference: string;
+            issue: components["schemas"]["FollowUpIssueOut"] | null;
+            /** Observation Text */
+            observation_text: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Raised In Version */
+            raised_in_version: number;
+            /** Room Name */
+            room_name: string;
+            /** Severity */
+            severity: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "open" | "done";
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3198,6 +3818,263 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** InspectionFilesIn */
+        InspectionFilesIn: {
+            /** File Ids */
+            file_ids: string[];
+        };
+        /**
+         * InspectionIn
+         * @description The managing side schedules (or records a past visit) with the date fields; a landlord
+         *     requests with `preferred_on` and `request_note`. Fields for the other path are ignored.
+         */
+        InspectionIn: {
+            /**
+             * Notice Message
+             * @default
+             */
+            notice_message: string;
+            /** Planned On */
+            planned_on?: string | null;
+            /** Preferred On */
+            preferred_on?: string | null;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Purpose */
+            purpose: string;
+            /**
+             * Purpose Label
+             * @default
+             */
+            purpose_label: string;
+            /**
+             * Request Note
+             * @default
+             */
+            request_note: string;
+            /** Tenancy Id */
+            tenancy_id?: string | null;
+            /** Tenant Comments Enabled */
+            tenant_comments_enabled?: boolean | null;
+            /** Time From */
+            time_from?: string | null;
+            /** Time To */
+            time_to?: string | null;
+        };
+        /** InspectionListItem */
+        InspectionListItem: {
+            /** Address */
+            address: string;
+            /** Bucket Flags */
+            bucket_flags: ("upcoming" | "overdue" | "awaiting_report" | "requests" | "awaiting_acknowledgement")[];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Activity At
+             * Format: date-time
+             */
+            last_activity_at: string;
+            /** Latest Version */
+            latest_version: number | null;
+            /** Planned On */
+            planned_on: string | null;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Purged */
+            purged: boolean;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "routine" | "check_in" | "check_out" | "other";
+            /** Purpose Label */
+            purpose_label: string;
+            /** Reference */
+            reference: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "scheduled" | "completed" | "cancelled" | "missed";
+            /** Tenancy Id */
+            tenancy_id: string | null;
+            /** Tenant Response */
+            tenant_response: ("suits" | "another_time" | "none") | null;
+            /** Time From */
+            time_from: string | null;
+            /** Time To */
+            time_to: string | null;
+        };
+        /** InspectionOut */
+        InspectionOut: {
+            /** Address */
+            address: string;
+            /** Bucket Flags */
+            bucket_flags: ("upcoming" | "overdue" | "awaiting_report" | "requests" | "awaiting_acknowledgement")[];
+            /** Can Cancel */
+            can_cancel: boolean;
+            /** Can Comment */
+            can_comment: boolean;
+            /** Can Decline */
+            can_decline: boolean;
+            /** Can Edit Report */
+            can_edit_report: boolean;
+            /** Can Mark Missed */
+            can_mark_missed: boolean;
+            /** Can Reply */
+            can_reply: boolean;
+            /** Can Schedule */
+            can_schedule: boolean;
+            /** Can Share */
+            can_share: boolean;
+            /** Closed Reason */
+            closed_reason: string;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Has Draft */
+            has_draft: boolean | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Activity At
+             * Format: date-time
+             */
+            last_activity_at: string;
+            /** Latest Version */
+            latest_version: number | null;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "manage" | "landlord" | "tenant";
+            /** Notice Message */
+            notice_message: string;
+            /** Planned On */
+            planned_on: string | null;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Purged */
+            purged: boolean;
+            /** Purged At */
+            purged_at: string | null;
+            /**
+             * Purpose
+             * @enum {string}
+             */
+            purpose: "routine" | "check_in" | "check_out" | "other";
+            /** Purpose Label */
+            purpose_label: string;
+            /** Reference */
+            reference: string;
+            request: components["schemas"]["RequestOut"] | null;
+            /** Scheduled By Label */
+            scheduled_by_label: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "requested" | "scheduled" | "completed" | "cancelled" | "missed";
+            /** Tenancy Id */
+            tenancy_id: string | null;
+            /** Tenancy Status */
+            tenancy_status: string | null;
+            /** Tenant Comments Enabled */
+            tenant_comments_enabled: boolean;
+            /** Tenant Response */
+            tenant_response: ("suits" | "another_time" | "none") | null;
+            /** Tenant Response At */
+            tenant_response_at: string | null;
+            /** Tenant Response Note */
+            tenant_response_note: string;
+            /** Time From */
+            time_from: string | null;
+            /** Time To */
+            time_to: string | null;
+        };
+        /** InspectionPatchIn */
+        InspectionPatchIn: {
+            /** Tenant Comments Enabled */
+            tenant_comments_enabled: boolean;
+        };
+        /**
+         * InspectionSummaryOut
+         * @description Dashboard counts for the caller (spec 7.6); None where a count does not apply to them.
+         */
+        InspectionSummaryOut: {
+            /** Awaiting Acknowledgement */
+            awaiting_acknowledgement: number | null;
+            /** Awaiting Report */
+            awaiting_report: number | null;
+            /** Overdue */
+            overdue: number | null;
+            /** Replies Outstanding */
+            replies_outstanding: number | null;
+            /** Requests */
+            requests: number | null;
+            /** Upcoming */
+            upcoming: number;
+        };
+        /** InspectionUpdateOut */
+        InspectionUpdateOut: {
+            author: components["schemas"]["CasePersonOut"];
+            /** Blanked */
+            blanked: boolean;
+            /** Body */
+            body: string;
+            /** Comments Enabled */
+            comments_enabled: boolean | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Follow Up Id */
+            follow_up_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Issue Reference */
+            issue_reference: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "requested" | "scheduled" | "rescheduled" | "response" | "declined" | "cancelled" | "missed" | "published" | "shared" | "comment" | "comments_setting" | "follow_up_done" | "issue_created";
+            /** Planned On */
+            planned_on: string | null;
+            /** Report Version */
+            report_version: number | null;
+            /** Response */
+            response: ("suits" | "another_time") | null;
+            /** Time From */
+            time_from: string | null;
+            /** Time To */
+            time_to: string | null;
+            /** Visibility */
+            visibility: ("everyone" | "landlords") | null;
         };
         /** InviteIn */
         InviteIn: {
@@ -3505,6 +4382,14 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /**
+         * LastMessageOut
+         * @description The message to the tenants used last in the workspace (prefills the form, spec D7).
+         */
+        LastMessageOut: {
+            /** Notice Message */
+            notice_message: string;
         };
         /**
          * LeadApplicantIn
@@ -3844,6 +4729,41 @@ export interface components {
             id: string;
             sender: components["schemas"]["SenderOut"];
         };
+        /** MeterIn */
+        MeterIn: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+            /** Photo Id */
+            photo_id?: string | null;
+            /**
+             * Reading
+             * @default
+             */
+            reading: string;
+            /**
+             * Serial
+             * @default
+             */
+            serial: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "electricity" | "gas" | "water" | "heat" | "other";
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+        };
         /** ModerationOut */
         ModerationOut: {
             /**
@@ -3912,7 +4832,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections";
             /**
              * Created At
              * Format: date-time
@@ -3936,7 +4856,7 @@ export interface components {
              * Target Type
              * @enum {string}
              */
-            target_type: "agreement" | "conversation" | "issue" | "complaint";
+            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary";
             /** Title */
             title: string;
             /** Type */
@@ -3948,6 +4868,28 @@ export interface components {
             unread: number;
             /** Unread Messages */
             unread_messages: number;
+        };
+        /** ObservationIn */
+        ObservationIn: {
+            /**
+             * Follow Up
+             * @default false
+             */
+            follow_up: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Photo Ids */
+            photo_ids?: string[];
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "info" | "minor" | "attention" | "urgent";
+            /** Text */
+            text: string;
         };
         /**
          * OccupierIn
@@ -3964,7 +4906,7 @@ export interface components {
             listing: components["schemas"]["OperatorListingOut"] | null;
             moderation: components["schemas"]["ModerationOut"] | null;
             /** Open Reports */
-            open_reports: components["schemas"]["ReportOut"][];
+            open_reports: components["schemas"]["app__marketplace__schemas__ReportOut"][];
             /** Slug */
             slug: string;
         };
@@ -4086,6 +5028,34 @@ export interface components {
         Page_DeliveryOut_: {
             /** Items */
             items: components["schemas"]["DeliveryOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[DuePropertyOut] */
+        Page_DuePropertyOut_: {
+            /** Items */
+            items: components["schemas"]["DuePropertyOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[FollowUpOut] */
+        Page_FollowUpOut_: {
+            /** Items */
+            items: components["schemas"]["FollowUpOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[InspectionListItem] */
+        Page_InspectionListItem_: {
+            /** Items */
+            items: components["schemas"]["InspectionListItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[InspectionUpdateOut] */
+        Page_InspectionUpdateOut_: {
+            /** Items */
+            items: components["schemas"]["InspectionUpdateOut"][];
             /** Next Cursor */
             next_cursor: string | null;
         };
@@ -4265,6 +5235,32 @@ export interface components {
             photo_id: string;
             upload: components["schemas"]["PresignedPostOut"];
         };
+        /**
+         * PlanIn
+         * @description Lengths and values are checked by the service so the messages match the spec (7.8).
+         */
+        PlanIn: {
+            /** Interval Months */
+            interval_months?: number | null;
+            /** Starts On */
+            starts_on?: string | null;
+        };
+        /** PlanOut */
+        PlanOut: {
+            /** Interval Months */
+            interval_months: number | null;
+            /** Next Due On */
+            next_due_on: string | null;
+            /** Overdue */
+            overdue: boolean;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Starts On */
+            starts_on: string | null;
+        };
         /** PreferenceIn */
         PreferenceIn: {
             /** Category */
@@ -4278,7 +5274,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections";
             /** Email Enabled */
             email_enabled: boolean;
         };
@@ -4580,6 +5576,29 @@ export interface components {
             /** Width */
             width: number;
         };
+        /** PublishIn */
+        PublishIn: {
+            /**
+             * Change Note
+             * @default
+             */
+            change_note: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Share With Tenants
+             * @default false
+             */
+            share_with_tenants: boolean;
+        };
+        /** ReasonIn */
+        ReasonIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /**
          * RejectIn
          * @description Internal reason (never shown to the applicant, never put in audit metadata).
@@ -4652,27 +5671,32 @@ export interface components {
             /** Website */
             website?: string | null;
         };
-        /** ReportOut */
-        ReportOut: {
-            /** Contact Email */
-            contact_email: string | null;
+        /** ReportListItem */
+        ReportListItem: {
+            /** Change Note */
+            change_note: string;
             /**
-             * Created At
+             * Conducted On
+             * Format: date
+             */
+            conducted_on: string;
+            /** My Acknowledgement */
+            my_acknowledgement: string | null;
+            /** Observations Total */
+            observations_total: number;
+            /**
+             * Published At
              * Format: date-time
              */
-            created_at: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Note */
-            note: string | null;
-            /**
-             * Reason
-             * @enum {string}
-             */
-            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+            published_at: string;
+            /** Published By */
+            published_by: string;
+            /** Purged */
+            purged: boolean;
+            /** Shared With Tenants At */
+            shared_with_tenants_at: string | null;
+            /** Version */
+            version: number;
         };
         /** ReportReceivedOut */
         ReportReceivedOut: {
@@ -4682,29 +5706,63 @@ export interface components {
              */
             received: boolean;
         };
+        /**
+         * RequestOut
+         * @description A landlord's request (never shown to tenants).
+         */
+        RequestOut: {
+            /** Note */
+            note: string;
+            /** Preferred On */
+            preferred_on: string | null;
+            /** Requested By Me */
+            requested_by_me: boolean;
+            /** Requested By Name */
+            requested_by_name: string;
+        };
+        /** ResponseIn */
+        ResponseIn: {
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Response
+             * @enum {string}
+             */
+            response: "suits" | "another_time";
+        };
         /** RestoreIn */
         RestoreIn: {
             /** Note */
             note: string;
         };
-        /**
-         * ScheduleIn
-         * @description Book (or move) a time. The start carries its offset; the UI sends Europe/London.
-         */
-        ScheduleIn: {
-            /** Arrival Instructions */
-            arrival_instructions?: string | null;
+        /** RoomIn */
+        RoomIn: {
+            /** Condition */
+            condition?: ("good" | "fair" | "poor" | "not_inspected") | null;
             /**
-             * Duration Minutes
-             * @default 30
-             * @enum {integer}
+             * Id
+             * Format: uuid
              */
-            duration_minutes: 15 | 30 | 45 | 60;
+            id: string;
             /**
-             * Starts At
-             * Format: date-time
+             * Inventory Changes
+             * @default
              */
-            starts_at: string;
+            inventory_changes: string;
+            /** Name */
+            name: string;
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Observations */
+            observations?: components["schemas"]["ObservationIn"][];
+            /** Photo Ids */
+            photo_ids?: string[];
         };
         /** SearchOut */
         SearchOut: {
@@ -4748,6 +5806,16 @@ export interface components {
         SitemapOut: {
             /** Listings */
             listings: components["schemas"]["SitemapEntryOut"][];
+        };
+        /** StartFromPreviousIn */
+        StartFromPreviousIn: {
+            /**
+             * Include
+             * @enum {string}
+             */
+            include: "rooms" | "rooms_and_notes";
+            /** Revision */
+            revision: number;
         };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
@@ -5228,6 +6296,98 @@ export interface components {
             reason: string;
         };
         /**
+         * ReportOut
+         * @description A published version. Photos are listed once in `files` and referred to by id in
+         *     `content`.
+         */
+        app__inspections__schemas__ReportOut: {
+            /** Acknowledgements */
+            acknowledgements: components["schemas"]["AcknowledgementOut"][];
+            /** Attendees */
+            attendees: string;
+            /** Can Acknowledge */
+            can_acknowledge: boolean;
+            /** Can Share */
+            can_share: boolean;
+            /** Change Note */
+            change_note: string;
+            /**
+             * Conducted On
+             * Format: date
+             */
+            conducted_on: string;
+            /** Content */
+            content: Record<string, never>;
+            /** Files */
+            files: components["schemas"]["FileOut"][];
+            /** Latest */
+            latest: boolean;
+            /** My Acknowledgement */
+            my_acknowledgement: string | null;
+            /** Observations New */
+            observations_new: number;
+            /** Observations Total */
+            observations_total: number;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Published By */
+            published_by: string;
+            /** Purged */
+            purged: boolean;
+            /** Shared With Tenants At */
+            shared_with_tenants_at: string | null;
+            /** Summary */
+            summary: string;
+            /**
+             * Tenant Present
+             * @enum {string}
+             */
+            tenant_present: "yes" | "no" | "not_recorded";
+            /** Total Versions */
+            total_versions: number;
+            /** Version */
+            version: number;
+        };
+        /** ScheduleIn */
+        app__inspections__schemas__ScheduleIn: {
+            /**
+             * Notice Message
+             * @default
+             */
+            notice_message: string;
+            /** Planned On */
+            planned_on?: string | null;
+            /** Time From */
+            time_from?: string | null;
+            /** Time To */
+            time_to?: string | null;
+        };
+        /** ReportOut */
+        app__marketplace__schemas__ReportOut: {
+            /** Contact Email */
+            contact_email: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+        };
+        /**
          * CancelIn
          * @description `note` is internal and kept only when staff cancel; the requester's is ignored.
          */
@@ -5239,6 +6399,25 @@ export interface components {
              * @enum {string}
              */
             reason: "applicant_cancelled" | "no_longer_available" | "no_suitable_time" | "listing_closed" | "other";
+        };
+        /**
+         * ScheduleIn
+         * @description Book (or move) a time. The start carries its offset; the UI sends Europe/London.
+         */
+        app__viewings__schemas__ScheduleIn: {
+            /** Arrival Instructions */
+            arrival_instructions?: string | null;
+            /**
+             * Duration Minutes
+             * @default 30
+             * @enum {integer}
+             */
+            duration_minutes: 15 | 30 | 45 | 60;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
         };
     };
     responses: never;
@@ -6999,6 +8178,892 @@ export interface operations {
             };
         };
     };
+    list_follow_ups_api_v1_inspection_follow_ups_get: {
+        parameters: {
+            query?: {
+                status?: ("open" | "done") | null;
+                property_id?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_FollowUpOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    follow_up_done_api_v1_inspection_follow_ups__follow_up_id__done_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                follow_up_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUpDoneIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowUpOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_inspections_api_v1_inspections_get: {
+        parameters: {
+            query?: {
+                status?: ("requested" | "scheduled" | "completed" | "cancelled" | "missed") | null;
+                purpose?: ("routine" | "check_in" | "check_out" | "other") | null;
+                property_id?: string | null;
+                tenancy_id?: string | null;
+                bucket?: ("upcoming" | "overdue" | "awaiting_report" | "requests" | "awaiting_acknowledgement") | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_InspectionListItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_inspection_api_v1_inspections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    due_properties_api_v1_inspections_due_properties_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DuePropertyOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    last_message_api_v1_inspections_last_message_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LastMessageOut"];
+                };
+            };
+        };
+    };
+    inspection_summary_api_v1_inspections_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionSummaryOut"];
+                };
+            };
+        };
+    };
+    get_inspection_api_v1_inspections__inspection_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_inspection_api_v1_inspections__inspection_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_inspection_api_v1_inspections__inspection_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    comment_on_inspection_api_v1_inspections__inspection_id__comments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionUpdateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_inspection_api_v1_inspections__inspection_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_draft_api_v1_inspections__inspection_id__draft_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_draft_api_v1_inspections__inspection_id__draft_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_from_previous_api_v1_inspections__inspection_id__draft_start_from_previous_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartFromPreviousIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_inspection_files_api_v1_inspections__inspection_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionFilesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    presign_inspection_file_api_v1_inspections__inspection_id__files_presign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidencePresignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidencePresignOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspection_follow_ups_api_v1_inspections__inspection_id__follow_ups_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FollowUpOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspection_missed_api_v1_inspections__inspection_id__missed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reports_api_v1_inspections__inspection_id__reports_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportListItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_report_api_v1_inspections__inspection_id__reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__inspections__schemas__ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_api_v1_inspections__inspection_id__reports__version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__inspections__schemas__ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_report_api_v1_inspections__inspection_id__reports__version__acknowledge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcknowledgedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    share_report_api_v1_inspections__inspection_id__reports__version__share_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__inspections__schemas__ReportOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    respond_to_inspection_api_v1_inspections__inspection_id__response_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResponseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionUpdateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    schedule_inspection_api_v1_inspections__inspection_id__schedule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__inspections__schemas__ScheduleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InspectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_inspection_updates_api_v1_inspections__inspection_id__updates_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                inspection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_InspectionUpdateOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_issues_api_v1_issues_get: {
         parameters: {
             query?: {
@@ -8418,6 +10483,72 @@ export interface operations {
             };
         };
     };
+    get_plan_api_v1_properties__property_id__inspection_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_plan_api_v1_properties__property_id__inspection_plan_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     add_landlord_api_v1_properties__property_id__landlords_post: {
         parameters: {
             query?: never;
@@ -9296,7 +11427,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ScheduleIn"];
+                "application/json": components["schemas"]["app__viewings__schemas__ScheduleIn"];
             };
         };
         responses: {

@@ -1,6 +1,49 @@
 {
   "components": {
     "schemas": {
+      "AcknowledgedOut": {
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "title": "Acknowledged At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "acknowledged_at"
+        ],
+        "title": "AcknowledgedOut",
+        "type": "object"
+      },
+      "AcknowledgementOut": {
+        "properties": {
+          "acknowledged_at": {
+            "format": "date-time",
+            "title": "Acknowledged At",
+            "type": "string"
+          },
+          "is_me": {
+            "title": "Is Me",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role_label": {
+            "title": "Role Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "role_label",
+          "is_me",
+          "acknowledged_at"
+        ],
+        "title": "AcknowledgementOut",
+        "type": "object"
+      },
       "AgreementEventOut": {
         "properties": {
           "action": {
@@ -1534,6 +1577,40 @@
         "title": "CheckTypeOut",
         "type": "object"
       },
+      "CommentIn": {
+        "properties": {
+          "audience": {
+            "default": "landlords",
+            "enum": [
+              "landlords",
+              "everyone"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "body": {
+            "maxLength": 20000,
+            "title": "Body",
+            "type": "string"
+          },
+          "report_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Version"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "CommentIn",
+        "type": "object"
+      },
       "ComplainantOut": {
         "properties": {
           "is_me": {
@@ -2572,6 +2649,28 @@
         "title": "ConfirmIn",
         "type": "object"
       },
+      "ContentIn": {
+        "properties": {
+          "meters": {
+            "items": {
+              "$ref": "#/components/schemas/MeterIn"
+            },
+            "maxItems": 1000,
+            "title": "Meters",
+            "type": "array"
+          },
+          "rooms": {
+            "items": {
+              "$ref": "#/components/schemas/RoomIn"
+            },
+            "maxItems": 1000,
+            "title": "Rooms",
+            "type": "array"
+          }
+        },
+        "title": "ContentIn",
+        "type": "object"
+      },
       "ConversationIn": {
         "description": "Lengths are checked by the service so the messages match the spec word for word. No\nattachments here: an upload needs the conversation's id, so files are added in the thread.",
         "properties": {
@@ -3015,6 +3114,179 @@
         "title": "DownloadOut",
         "type": "object"
       },
+      "DraftIn": {
+        "description": "`revision` is 0 for the first save, then the revision last read (spec 5.4).",
+        "properties": {
+          "attendees": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Attendees",
+            "type": "string"
+          },
+          "conducted_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conducted On"
+          },
+          "content": {
+            "$ref": "#/components/schemas/ContentIn"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "summary": {
+            "default": "",
+            "maxLength": 50000,
+            "title": "Summary",
+            "type": "string"
+          },
+          "tenant_present": {
+            "default": "not_recorded",
+            "enum": [
+              "yes",
+              "no",
+              "not_recorded"
+            ],
+            "title": "Tenant Present",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "DraftIn",
+        "type": "object"
+      },
+      "DraftOut": {
+        "description": "The draft (or, before the first save, the starter rooms with `revision` 0). `files` are\nevery photo and file linked to the inspection, for the editor's gallery.",
+        "properties": {
+          "attendees": {
+            "title": "Attendees",
+            "type": "string"
+          },
+          "can_start_from_previous": {
+            "title": "Can Start From Previous",
+            "type": "boolean"
+          },
+          "conducted_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conducted On"
+          },
+          "content": {
+            "title": "Content",
+            "type": "object"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "next_version": {
+            "title": "Next Version",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tenant_present": {
+            "enum": [
+              "yes",
+              "no",
+              "not_recorded"
+            ],
+            "title": "Tenant Present",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          }
+        },
+        "required": [
+          "revision",
+          "conducted_on",
+          "attendees",
+          "tenant_present",
+          "summary",
+          "content",
+          "files",
+          "next_version",
+          "can_start_from_previous",
+          "updated_at",
+          "updated_by_name"
+        ],
+        "title": "DraftOut",
+        "type": "object"
+      },
+      "DuePropertyOut": {
+        "description": "A property whose plan made it due before today with nothing arranged (spec 7.6 (a)).",
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "next_due_on": {
+            "format": "date",
+            "title": "Next Due On",
+            "type": "string"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "property_id",
+          "address",
+          "next_due_on"
+        ],
+        "title": "DuePropertyOut",
+        "type": "object"
+      },
       "EraseIn": {
         "properties": {
           "confirm_name": {
@@ -3028,6 +3300,28 @@
           "confirm_name"
         ],
         "title": "EraseIn",
+        "type": "object"
+      },
+      "EvidencePresignIn": {
+        "description": "For a file on an existing issue or complaint (the record is in the path).",
+        "properties": {
+          "filename": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Filename",
+            "type": "string"
+          },
+          "size_bytes": {
+            "minimum": 1.0,
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "filename",
+          "size_bytes"
+        ],
+        "title": "EvidencePresignIn",
         "type": "object"
       },
       "EvidencePresignOut": {
@@ -3073,10 +3367,27 @@
         "type": "object"
       },
       "FileOut": {
-        "description": "An evidence file as every audience sees it (spec 7.1). `content_type` is the stored,\ncleaned type: WebP photos are stored as JPEG.",
+        "description": "An evidence file as every audience sees it (spec 8a 7.1, 8b 7.3). `content_type` is the\nstored, cleaned type: WebP photos are stored as JPEG. `captured_at` is the device time an\ninspection photo was taken (not verified), null for other files; `created_at` is when the\nserver received it.",
         "properties": {
+          "captured_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Captured At"
+          },
           "content_type": {
             "title": "Content Type",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
             "type": "string"
           },
           "display_filename": {
@@ -3137,9 +3448,171 @@
           "width",
           "height",
           "scan_status",
-          "has_thumbnail"
+          "has_thumbnail",
+          "captured_at",
+          "created_at"
         ],
         "title": "FileOut",
+        "type": "object"
+      },
+      "FollowUpDoneIn": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "FollowUpDoneIn",
+        "type": "object"
+      },
+      "FollowUpIssueOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "status"
+        ],
+        "title": "FollowUpIssueOut",
+        "type": "object"
+      },
+      "FollowUpOut": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "done_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done At"
+          },
+          "done_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done By Name"
+          },
+          "done_note": {
+            "title": "Done Note",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_latest_version": {
+            "title": "In Latest Version",
+            "type": "boolean"
+          },
+          "inspection_id": {
+            "format": "uuid",
+            "title": "Inspection Id",
+            "type": "string"
+          },
+          "inspection_reference": {
+            "title": "Inspection Reference",
+            "type": "string"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUpIssueOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "observation_text": {
+            "title": "Observation Text",
+            "type": "string"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "raised_in_version": {
+            "title": "Raised In Version",
+            "type": "integer"
+          },
+          "room_name": {
+            "title": "Room Name",
+            "type": "string"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "inspection_id",
+          "inspection_reference",
+          "property_id",
+          "address",
+          "room_name",
+          "observation_text",
+          "severity",
+          "raised_in_version",
+          "in_latest_version",
+          "status",
+          "done_note",
+          "done_by_name",
+          "done_at",
+          "issue",
+          "created_at"
+        ],
+        "title": "FollowUpOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3173,6 +3646,888 @@
           "name"
         ],
         "title": "HandlerOut",
+        "type": "object"
+      },
+      "InspectionFilesIn": {
+        "properties": {
+          "file_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "File Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "file_ids"
+        ],
+        "title": "InspectionFilesIn",
+        "type": "object"
+      },
+      "InspectionIn": {
+        "description": "The managing side schedules (or records a past visit) with the date fields; a landlord\nrequests with `preferred_on` and `request_note`. Fields for the other path are ignored.",
+        "properties": {
+          "notice_message": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Notice Message",
+            "type": "string"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned On"
+          },
+          "preferred_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred On"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "purpose": {
+            "maxLength": 40,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "purpose_label": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Purpose Label",
+            "type": "string"
+          },
+          "request_note": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Request Note",
+            "type": "string"
+          },
+          "tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenancy Id"
+          },
+          "tenant_comments_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Comments Enabled"
+          },
+          "time_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time From"
+          },
+          "time_to": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time To"
+          }
+        },
+        "required": [
+          "property_id",
+          "purpose"
+        ],
+        "title": "InspectionIn",
+        "type": "object"
+      },
+      "InspectionListItem": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "bucket_flags": {
+            "items": {
+              "enum": [
+                "upcoming",
+                "overdue",
+                "awaiting_report",
+                "requests",
+                "awaiting_acknowledgement"
+              ],
+              "type": "string"
+            },
+            "title": "Bucket Flags",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned On"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "purpose": {
+            "enum": [
+              "routine",
+              "check_in",
+              "check_out",
+              "other"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "purpose_label": {
+            "title": "Purpose Label",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "scheduled",
+              "completed",
+              "cancelled",
+              "missed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenancy Id"
+          },
+          "tenant_response": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suits",
+                  "another_time",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Response"
+          },
+          "time_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time From"
+          },
+          "time_to": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time To"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "purpose",
+          "purpose_label",
+          "status",
+          "property_id",
+          "address",
+          "tenancy_id",
+          "planned_on",
+          "time_from",
+          "time_to",
+          "latest_version",
+          "tenant_response",
+          "bucket_flags",
+          "last_activity_at",
+          "purged"
+        ],
+        "title": "InspectionListItem",
+        "type": "object"
+      },
+      "InspectionOut": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "bucket_flags": {
+            "items": {
+              "enum": [
+                "upcoming",
+                "overdue",
+                "awaiting_report",
+                "requests",
+                "awaiting_acknowledgement"
+              ],
+              "type": "string"
+            },
+            "title": "Bucket Flags",
+            "type": "array"
+          },
+          "can_cancel": {
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_comment": {
+            "title": "Can Comment",
+            "type": "boolean"
+          },
+          "can_decline": {
+            "title": "Can Decline",
+            "type": "boolean"
+          },
+          "can_edit_report": {
+            "title": "Can Edit Report",
+            "type": "boolean"
+          },
+          "can_mark_missed": {
+            "title": "Can Mark Missed",
+            "type": "boolean"
+          },
+          "can_reply": {
+            "title": "Can Reply",
+            "type": "boolean"
+          },
+          "can_schedule": {
+            "title": "Can Schedule",
+            "type": "boolean"
+          },
+          "can_share": {
+            "title": "Can Share",
+            "type": "boolean"
+          },
+          "closed_reason": {
+            "title": "Closed Reason",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "has_draft": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Draft"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_activity_at": {
+            "format": "date-time",
+            "title": "Last Activity At",
+            "type": "string"
+          },
+          "latest_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest Version"
+          },
+          "level": {
+            "enum": [
+              "manage",
+              "landlord",
+              "tenant"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "notice_message": {
+            "title": "Notice Message",
+            "type": "string"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned On"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "purged_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purged At"
+          },
+          "purpose": {
+            "enum": [
+              "routine",
+              "check_in",
+              "check_out",
+              "other"
+            ],
+            "title": "Purpose",
+            "type": "string"
+          },
+          "purpose_label": {
+            "title": "Purpose Label",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RequestOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scheduled_by_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduled By Label"
+          },
+          "status": {
+            "enum": [
+              "requested",
+              "scheduled",
+              "completed",
+              "cancelled",
+              "missed"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenancy Id"
+          },
+          "tenancy_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenancy Status"
+          },
+          "tenant_comments_enabled": {
+            "title": "Tenant Comments Enabled",
+            "type": "boolean"
+          },
+          "tenant_response": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suits",
+                  "another_time",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Response"
+          },
+          "tenant_response_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tenant Response At"
+          },
+          "tenant_response_note": {
+            "title": "Tenant Response Note",
+            "type": "string"
+          },
+          "time_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time From"
+          },
+          "time_to": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time To"
+          }
+        },
+        "required": [
+          "id",
+          "reference",
+          "purpose",
+          "purpose_label",
+          "status",
+          "property_id",
+          "address",
+          "tenancy_id",
+          "planned_on",
+          "time_from",
+          "time_to",
+          "latest_version",
+          "tenant_response",
+          "bucket_flags",
+          "last_activity_at",
+          "purged",
+          "level",
+          "tenancy_status",
+          "notice_message",
+          "request",
+          "tenant_response_at",
+          "tenant_response_note",
+          "scheduled_by_label",
+          "tenant_comments_enabled",
+          "completed_at",
+          "closed_reason",
+          "has_draft",
+          "can_schedule",
+          "can_cancel",
+          "can_decline",
+          "can_mark_missed",
+          "can_reply",
+          "can_edit_report",
+          "can_comment",
+          "can_share",
+          "purged_at",
+          "created_at"
+        ],
+        "title": "InspectionOut",
+        "type": "object"
+      },
+      "InspectionPatchIn": {
+        "properties": {
+          "tenant_comments_enabled": {
+            "title": "Tenant Comments Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tenant_comments_enabled"
+        ],
+        "title": "InspectionPatchIn",
+        "type": "object"
+      },
+      "InspectionSummaryOut": {
+        "description": "Dashboard counts for the caller (spec 7.6); None where a count does not apply to them.",
+        "properties": {
+          "awaiting_acknowledgement": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awaiting Acknowledgement"
+          },
+          "awaiting_report": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awaiting Report"
+          },
+          "overdue": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overdue"
+          },
+          "replies_outstanding": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replies Outstanding"
+          },
+          "requests": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requests"
+          },
+          "upcoming": {
+            "title": "Upcoming",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "upcoming",
+          "overdue",
+          "awaiting_report",
+          "requests",
+          "awaiting_acknowledgement",
+          "replies_outstanding"
+        ],
+        "title": "InspectionSummaryOut",
+        "type": "object"
+      },
+      "InspectionUpdateOut": {
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/CasePersonOut"
+          },
+          "blanked": {
+            "title": "Blanked",
+            "type": "boolean"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "comments_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comments Enabled"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "follow_up_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "issue_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue Reference"
+          },
+          "kind": {
+            "enum": [
+              "requested",
+              "scheduled",
+              "rescheduled",
+              "response",
+              "declined",
+              "cancelled",
+              "missed",
+              "published",
+              "shared",
+              "comment",
+              "comments_setting",
+              "follow_up_done",
+              "issue_created"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned On"
+          },
+          "report_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Version"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suits",
+                  "another_time"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "time_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time From"
+          },
+          "time_to": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time To"
+          },
+          "visibility": {
+            "anyOf": [
+              {
+                "enum": [
+                  "everyone",
+                  "landlords"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visibility"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "visibility",
+          "author",
+          "planned_on",
+          "time_from",
+          "time_to",
+          "response",
+          "report_version",
+          "comments_enabled",
+          "follow_up_id",
+          "issue_reference",
+          "body",
+          "blanked",
+          "created_at"
+        ],
+        "title": "InspectionUpdateOut",
         "type": "object"
       },
       "InviteIn": {
@@ -4058,6 +5413,20 @@
           "membership_status"
         ],
         "title": "LandlordOut",
+        "type": "object"
+      },
+      "LastMessageOut": {
+        "description": "The message to the tenants used last in the workspace (prefills the form, spec D7).",
+        "properties": {
+          "notice_message": {
+            "title": "Notice Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "notice_message"
+        ],
+        "title": "LastMessageOut",
         "type": "object"
       },
       "LeadApplicantIn": {
@@ -4947,6 +6316,68 @@
         "title": "MessageOut",
         "type": "object"
       },
+      "MeterIn": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Label",
+            "type": "string"
+          },
+          "photo_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Id"
+          },
+          "reading": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Reading",
+            "type": "string"
+          },
+          "serial": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Serial",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "electricity",
+              "gas",
+              "water",
+              "heat",
+              "other"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 10,
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "title": "MeterIn",
+        "type": "object"
+      },
       "ModerationOut": {
         "properties": {
           "hidden_at": {
@@ -5093,7 +6524,8 @@
               "agreements",
               "messages",
               "issues",
-              "complaints"
+              "complaints",
+              "inspections"
             ],
             "title": "Category",
             "type": "string"
@@ -5141,7 +6573,9 @@
               "agreement",
               "conversation",
               "issue",
-              "complaint"
+              "complaint",
+              "inspection",
+              "inspection_summary"
             ],
             "title": "Target Type",
             "type": "string"
@@ -5185,6 +6619,51 @@
           "unread_messages"
         ],
         "title": "NotificationSummaryOut",
+        "type": "object"
+      },
+      "ObservationIn": {
+        "properties": {
+          "follow_up": {
+            "default": false,
+            "title": "Follow Up",
+            "type": "boolean"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "photo_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Photo Ids",
+            "type": "array"
+          },
+          "severity": {
+            "enum": [
+              "info",
+              "minor",
+              "attention",
+              "urgent"
+            ],
+            "title": "Severity",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 20000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "severity"
+        ],
+        "title": "ObservationIn",
         "type": "object"
       },
       "OccupierIn": {
@@ -5239,7 +6718,7 @@
           },
           "open_reports": {
             "items": {
-              "$ref": "#/components/schemas/ReportOut"
+              "$ref": "#/components/schemas/app__marketplace__schemas__ReportOut"
             },
             "title": "Open Reports",
             "type": "array"
@@ -5653,6 +7132,118 @@
           "next_cursor"
         ],
         "title": "Page[DeliveryOut]",
+        "type": "object"
+      },
+      "Page_DuePropertyOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DuePropertyOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[DuePropertyOut]",
+        "type": "object"
+      },
+      "Page_FollowUpOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FollowUpOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[FollowUpOut]",
+        "type": "object"
+      },
+      "Page_InspectionListItem_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[InspectionListItem]",
+        "type": "object"
+      },
+      "Page_InspectionUpdateOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionUpdateOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[InspectionUpdateOut]",
         "type": "object"
       },
       "Page_IssueListItem_": {
@@ -6222,6 +7813,93 @@
         "title": "PhotoUploadOut",
         "type": "object"
       },
+      "PlanIn": {
+        "description": "Lengths and values are checked by the service so the messages match the spec (7.8).",
+        "properties": {
+          "interval_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Months"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          }
+        },
+        "title": "PlanIn",
+        "type": "object"
+      },
+      "PlanOut": {
+        "properties": {
+          "interval_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Months"
+          },
+          "next_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due On"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "starts_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts On"
+          }
+        },
+        "required": [
+          "property_id",
+          "interval_months",
+          "starts_on",
+          "next_due_on",
+          "overdue"
+        ],
+        "title": "PlanOut",
+        "type": "object"
+      },
       "PreferenceIn": {
         "properties": {
           "category": {
@@ -6248,7 +7926,8 @@
               "agreements",
               "messages",
               "issues",
-              "complaints"
+              "complaints",
+              "inspections"
             ],
             "title": "Category",
             "type": "string"
@@ -7130,6 +8809,43 @@
         "title": "PublicPhoto",
         "type": "object"
       },
+      "PublishIn": {
+        "properties": {
+          "change_note": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Change Note",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "share_with_tenants": {
+            "default": false,
+            "title": "Share With Tenants",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision"
+        ],
+        "title": "PublishIn",
+        "type": "object"
+      },
+      "ReasonIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReasonIn",
+        "type": "object"
+      },
       "RejectIn": {
         "description": "Internal reason (never shown to the applicant, never put in audit metadata).",
         "properties": {
@@ -7332,61 +9048,75 @@
         "title": "ReportIn",
         "type": "object"
       },
-      "ReportOut": {
+      "ReportListItem": {
         "properties": {
-          "contact_email": {
+          "change_note": {
+            "title": "Change Note",
+            "type": "string"
+          },
+          "conducted_on": {
+            "format": "date",
+            "title": "Conducted On",
+            "type": "string"
+          },
+          "my_acknowledgement": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Contact Email"
+            "title": "My Acknowledgement"
           },
-          "created_at": {
+          "observations_total": {
+            "title": "Observations Total",
+            "type": "integer"
+          },
+          "published_at": {
             "format": "date-time",
-            "title": "Created At",
+            "title": "Published At",
             "type": "string"
           },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
+          "published_by": {
+            "title": "Published By",
             "type": "string"
           },
-          "note": {
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "shared_with_tenants_at": {
             "anyOf": [
               {
+                "format": "date-time",
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Note"
+            "title": "Shared With Tenants At"
           },
-          "reason": {
-            "enum": [
-              "scam",
-              "discriminatory",
-              "misleading",
-              "already_let",
-              "offensive",
-              "other"
-            ],
-            "title": "Reason",
-            "type": "string"
+          "version": {
+            "title": "Version",
+            "type": "integer"
           }
         },
         "required": [
-          "id",
-          "reason",
-          "note",
-          "contact_email",
-          "created_at"
+          "version",
+          "conducted_on",
+          "published_at",
+          "published_by",
+          "shared_with_tenants_at",
+          "change_note",
+          "observations_total",
+          "my_acknowledgement",
+          "purged"
         ],
-        "title": "ReportOut",
+        "title": "ReportListItem",
         "type": "object"
       },
       "ReportReceivedOut": {
@@ -7398,6 +9128,66 @@
           }
         },
         "title": "ReportReceivedOut",
+        "type": "object"
+      },
+      "RequestOut": {
+        "description": "A landlord's request (never shown to tenants).",
+        "properties": {
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "preferred_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred On"
+          },
+          "requested_by_me": {
+            "title": "Requested By Me",
+            "type": "boolean"
+          },
+          "requested_by_name": {
+            "title": "Requested By Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requested_by_name",
+          "requested_by_me",
+          "preferred_on",
+          "note"
+        ],
+        "title": "RequestOut",
+        "type": "object"
+      },
+      "ResponseIn": {
+        "properties": {
+          "note": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Note",
+            "type": "string"
+          },
+          "response": {
+            "enum": [
+              "suits",
+              "another_time"
+            ],
+            "title": "Response",
+            "type": "string"
+          }
+        },
+        "required": [
+          "response"
+        ],
+        "title": "ResponseIn",
         "type": "object"
       },
       "RestoreIn": {
@@ -7416,42 +9206,70 @@
         "title": "RestoreIn",
         "type": "object"
       },
-      "ScheduleIn": {
-        "description": "Book (or move) a time. The start carries its offset; the UI sends Europe/London.",
+      "RoomIn": {
         "properties": {
-          "arrival_instructions": {
+          "condition": {
             "anyOf": [
               {
-                "maxLength": 500,
+                "enum": [
+                  "good",
+                  "fair",
+                  "poor",
+                  "not_inspected"
+                ],
                 "type": "string"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Arrival Instructions"
+            "title": "Condition"
           },
-          "duration_minutes": {
-            "default": 30,
-            "enum": [
-              15,
-              30,
-              45,
-              60
-            ],
-            "title": "Duration Minutes",
-            "type": "integer"
-          },
-          "starts_at": {
-            "format": "date-time",
-            "title": "Starts At",
+          "id": {
+            "format": "uuid",
+            "title": "Id",
             "type": "string"
+          },
+          "inventory_changes": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Inventory Changes",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 20000,
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "observations": {
+            "items": {
+              "$ref": "#/components/schemas/ObservationIn"
+            },
+            "maxItems": 1000,
+            "title": "Observations",
+            "type": "array"
+          },
+          "photo_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "title": "Photo Ids",
+            "type": "array"
           }
         },
         "required": [
-          "starts_at"
+          "id",
+          "name"
         ],
-        "title": "ScheduleIn",
+        "title": "RoomIn",
         "type": "object"
       },
       "SearchOut": {
@@ -7553,6 +9371,29 @@
           "listings"
         ],
         "title": "SitemapOut",
+        "type": "object"
+      },
+      "StartFromPreviousIn": {
+        "properties": {
+          "include": {
+            "enum": [
+              "rooms",
+              "rooms_and_notes"
+            ],
+            "title": "Include",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "include"
+        ],
+        "title": "StartFromPreviousIn",
         "type": "object"
       },
       "SwitchMembershipIn": {
@@ -8926,6 +10767,249 @@
         "title": "CancelIn",
         "type": "object"
       },
+      "app__inspections__schemas__ReportOut": {
+        "description": "A published version. Photos are listed once in `files` and referred to by id in\n`content`.",
+        "properties": {
+          "acknowledgements": {
+            "items": {
+              "$ref": "#/components/schemas/AcknowledgementOut"
+            },
+            "title": "Acknowledgements",
+            "type": "array"
+          },
+          "attendees": {
+            "title": "Attendees",
+            "type": "string"
+          },
+          "can_acknowledge": {
+            "title": "Can Acknowledge",
+            "type": "boolean"
+          },
+          "can_share": {
+            "title": "Can Share",
+            "type": "boolean"
+          },
+          "change_note": {
+            "title": "Change Note",
+            "type": "string"
+          },
+          "conducted_on": {
+            "format": "date",
+            "title": "Conducted On",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "object"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileOut"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "latest": {
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "my_acknowledgement": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "My Acknowledgement"
+          },
+          "observations_new": {
+            "title": "Observations New",
+            "type": "integer"
+          },
+          "observations_total": {
+            "title": "Observations Total",
+            "type": "integer"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "published_by": {
+            "title": "Published By",
+            "type": "string"
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "shared_with_tenants_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared With Tenants At"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "tenant_present": {
+            "enum": [
+              "yes",
+              "no",
+              "not_recorded"
+            ],
+            "title": "Tenant Present",
+            "type": "string"
+          },
+          "total_versions": {
+            "title": "Total Versions",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "conducted_on",
+          "published_at",
+          "published_by",
+          "shared_with_tenants_at",
+          "change_note",
+          "observations_total",
+          "my_acknowledgement",
+          "purged",
+          "attendees",
+          "tenant_present",
+          "summary",
+          "content",
+          "files",
+          "observations_new",
+          "acknowledgements",
+          "total_versions",
+          "latest",
+          "can_acknowledge",
+          "can_share"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
+      "app__inspections__schemas__ScheduleIn": {
+        "properties": {
+          "notice_message": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Notice Message",
+            "type": "string"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned On"
+          },
+          "time_from": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time From"
+          },
+          "time_to": {
+            "anyOf": [
+              {
+                "format": "time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time To"
+          }
+        },
+        "title": "ScheduleIn",
+        "type": "object"
+      },
+      "app__marketplace__schemas__ReportOut": {
+        "properties": {
+          "contact_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "reason": {
+            "enum": [
+              "scam",
+              "discriminatory",
+              "misleading",
+              "already_let",
+              "offensive",
+              "other"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "note",
+          "contact_email",
+          "created_at"
+        ],
+        "title": "ReportOut",
+        "type": "object"
+      },
       "app__viewings__schemas__CancelIn": {
         "description": "`note` is internal and kept only when staff cancel; the requester's is ignored.",
         "properties": {
@@ -8957,6 +11041,44 @@
           "reason"
         ],
         "title": "CancelIn",
+        "type": "object"
+      },
+      "app__viewings__schemas__ScheduleIn": {
+        "description": "Book (or move) a time. The start carries its offset; the UI sends Europe/London.",
+        "properties": {
+          "arrival_instructions": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Instructions"
+          },
+          "duration_minutes": {
+            "default": 30,
+            "enum": [
+              15,
+              30,
+              45,
+              60
+            ],
+            "title": "Duration Minutes",
+            "type": "integer"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at"
+        ],
+        "title": "ScheduleIn",
         "type": "object"
       }
     }
@@ -11848,6 +13970,1512 @@
         ]
       }
     },
+    "/api/v1/inspection-follow-ups": {
+      "get": {
+        "operationId": "list_follow_ups_api_v1_inspection_follow_ups_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "done"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "property_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Property Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FollowUpOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Follow Ups",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspection-follow-ups/{follow_up_id}/done": {
+      "post": {
+        "operationId": "follow_up_done_api_v1_inspection_follow_ups__follow_up_id__done_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "follow_up_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Follow Up Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUpDoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FollowUpOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Follow Up Done",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections": {
+      "get": {
+        "operationId": "list_inspections_api_v1_inspections_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "requested",
+                    "scheduled",
+                    "completed",
+                    "cancelled",
+                    "missed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "purpose",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "routine",
+                    "check_in",
+                    "check_out",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Purpose"
+            }
+          },
+          {
+            "in": "query",
+            "name": "property_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Property Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenancy_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenancy Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bucket",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "upcoming",
+                    "overdue",
+                    "awaiting_report",
+                    "requests",
+                    "awaiting_acknowledgement"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bucket"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_InspectionListItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Inspections",
+        "tags": [
+          "inspections"
+        ]
+      },
+      "post": {
+        "operationId": "create_inspection_api_v1_inspections_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/due-properties": {
+      "get": {
+        "operationId": "due_properties_api_v1_inspections_due_properties_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "property_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Property Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DuePropertyOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Due Properties",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/last-message": {
+      "get": {
+        "operationId": "last_message_api_v1_inspections_last_message_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LastMessageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Last Message",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/summary": {
+      "get": {
+        "operationId": "inspection_summary_api_v1_inspections_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Inspection Summary",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}": {
+      "get": {
+        "operationId": "get_inspection_api_v1_inspections__inspection_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Inspection",
+        "tags": [
+          "inspections"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_inspection_api_v1_inspections__inspection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionPatchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/cancel": {
+      "post": {
+        "operationId": "cancel_inspection_api_v1_inspections__inspection_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/comments": {
+      "post": {
+        "operationId": "comment_on_inspection_api_v1_inspections__inspection_id__comments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionUpdateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Comment On Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/decline": {
+      "post": {
+        "operationId": "decline_inspection_api_v1_inspections__inspection_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/draft": {
+      "get": {
+        "operationId": "get_draft_api_v1_inspections__inspection_id__draft_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Draft",
+        "tags": [
+          "inspections"
+        ]
+      },
+      "put": {
+        "operationId": "save_draft_api_v1_inspections__inspection_id__draft_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Draft",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/draft/start-from-previous": {
+      "post": {
+        "operationId": "start_from_previous_api_v1_inspections__inspection_id__draft_start_from_previous_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartFromPreviousIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start From Previous",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/files": {
+      "post": {
+        "operationId": "attach_inspection_files_api_v1_inspections__inspection_id__files_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionFilesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FileOut"
+                  },
+                  "title": "Response Attach Inspection Files Api V1 Inspections  Inspection Id  Files Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Attach Inspection Files",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/files/presign": {
+      "post": {
+        "operationId": "presign_inspection_file_api_v1_inspections__inspection_id__files_presign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvidencePresignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidencePresignOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Presign Inspection File",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/follow-ups": {
+      "get": {
+        "operationId": "inspection_follow_ups_api_v1_inspections__inspection_id__follow_ups_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FollowUpOut"
+                  },
+                  "title": "Response Inspection Follow Ups Api V1 Inspections  Inspection Id  Follow Ups Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspection Follow Ups",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/missed": {
+      "post": {
+        "operationId": "inspection_missed_api_v1_inspections__inspection_id__missed_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspection Missed",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/reports": {
+      "get": {
+        "operationId": "list_reports_api_v1_inspections__inspection_id__reports_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportListItem"
+                  },
+                  "title": "Response List Reports Api V1 Inspections  Inspection Id  Reports Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Reports",
+        "tags": [
+          "inspections"
+        ]
+      },
+      "post": {
+        "operationId": "publish_report_api_v1_inspections__inspection_id__reports_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__inspections__schemas__ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Report",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/reports/{version}": {
+      "get": {
+        "operationId": "get_report_api_v1_inspections__inspection_id__reports__version__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__inspections__schemas__ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Report",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/reports/{version}/acknowledge": {
+      "post": {
+        "operationId": "acknowledge_report_api_v1_inspections__inspection_id__reports__version__acknowledge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcknowledgedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Acknowledge Report",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/reports/{version}/share": {
+      "post": {
+        "operationId": "share_report_api_v1_inspections__inspection_id__reports__version__share_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/app__inspections__schemas__ReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Share Report",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/response": {
+      "post": {
+        "operationId": "respond_to_inspection_api_v1_inspections__inspection_id__response_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResponseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionUpdateOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Respond To Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/schedule": {
+      "post": {
+        "operationId": "schedule_inspection_api_v1_inspections__inspection_id__schedule_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__inspections__schemas__ScheduleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schedule Inspection",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
+    "/api/v1/inspections/{inspection_id}/updates": {
+      "get": {
+        "operationId": "list_inspection_updates_api_v1_inspections__inspection_id__updates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inspection_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Inspection Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_InspectionUpdateOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Inspection Updates",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
     "/api/v1/issues": {
       "get": {
         "operationId": "list_issues_api_v1_issues_get",
@@ -14123,6 +17751,100 @@
         ]
       }
     },
+    "/api/v1/properties/{property_id}/inspection-plan": {
+      "get": {
+        "operationId": "get_plan_api_v1_properties__property_id__inspection_plan_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Plan",
+        "tags": [
+          "inspections"
+        ]
+      },
+      "put": {
+        "operationId": "set_plan_api_v1_properties__property_id__inspection_plan_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "property_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Property Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Plan",
+        "tags": [
+          "inspections"
+        ]
+      }
+    },
     "/api/v1/properties/{property_id}/landlords": {
       "post": {
         "operationId": "add_landlord_api_v1_properties__property_id__landlords_post",
@@ -15708,7 +19430,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ScheduleIn"
+                "$ref": "#/components/schemas/app__viewings__schemas__ScheduleIn"
               }
             }
           },
