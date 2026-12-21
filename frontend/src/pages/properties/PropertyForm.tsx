@@ -10,7 +10,7 @@ import {
   APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, toOptions,
 } from "@/lib/labels";
 import { isUkPostcode, normalisePostcode } from "@/lib/validation";
-import { Button, Card, FormError, LoadError, PageHeader, SelectField, Spinner, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Button, Card, EmptyState, FormError, LoadError, PageHeader, SelectField, Spinner, TextField, useFocusFirstError, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { EMPTY_LANDLORD, LandlordPicker, landlordBody, validateLandlord, type LandlordChoice } from "./LandlordPicker";
 import { usePropertyQuery } from "./queries";
@@ -104,6 +104,14 @@ function PropertyEditBody({ propertyId }: { propertyId: string }) {
   const query = usePropertyQuery(propertyId);
   if (query.isPending) return <Spinner />;
   if (query.isError) return <LoadError error={query.error} thing="property" />;
+  if (query.data.archived_at) {
+    return (
+      <div className="space-y-4">
+        <PageHeader back={`/properties/${propertyId}`} title="Edit property" subtitle={query.data.address_line1} />
+        <EmptyState title="This property is archived" text="An archived property can't be edited." />
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <PageHeader back={`/properties/${propertyId}`} title="Edit property" subtitle={query.data.address_line1} />
