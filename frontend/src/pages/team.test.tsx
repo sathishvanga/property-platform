@@ -118,3 +118,32 @@ test("load more fetches the next page", async () => {
   expect(await screen.findByText("Sam Patel")).toBeInTheDocument();
   expect(seen).toEqual([null, "c2"]);
 });
+
+test("a refused invitation names the field and the reason", async () => {
+  asRole("agency_admin");
+  let calls = 0;
+  server.use(
+    http.post("*/api/v1/members/invite", () => {
+      calls += 1;
+      return HttpResponse.json(
+        { type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["body", "email"], msg: "value is not a valid email address: The part after the @-sign is a reserved name." }] },
+        { status: 422 },
+      );
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/team" });
+  await userEvent.click(await screen.findByRole("button", { name: "Invite" }));
+  const dialog = screen.getByRole("dialog", { name: "Invite someone" });
+  await userEvent.type(within(dialog).getByLabelText("Full name"), "   ");
+  await userEvent.type(within(dialog).getByLabelText("Email"), "x@example.test");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  expect(within(dialog).getByLabelText("Full name")).toHaveAccessibleDescription("Enter their full name");
+  expect(calls).toBe(0);
+
+  await userEvent.type(within(dialog).getByLabelText("Full name"), "New Person");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
+  await vi.waitFor(() =>
+    expect(within(dialog).getByLabelText("Email")).toHaveAccessibleDescription("Enter a valid email address. The part after the @-sign is a reserved name."),
+  );
+  expect(within(dialog).queryByText("Invalid request")).toBeNull();
+});
