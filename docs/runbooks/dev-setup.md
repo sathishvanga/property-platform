@@ -918,6 +918,46 @@ whether a visit may go ahead.
 - **Live check:** after the first deploy that includes this release, follow "Trying inspections locally" in
   `docs/runbooks/local-dev.md` on `https://dev.<domain>` with real inboxes and a phone.
 
+## 18. Rent tracking (sub-project 6a)
+
+What changes: migration `0019` adds `rent_accounts` (one per tenancy) and `rent_entries` (the ledger: charges, opening
+balances, payments, extra charges and credits), both with row-level security; neither can be deleted by the runtime
+role, and an entry's amount and dates are never edited: it can only be reversed once, with a reason (only the retention
+blanking clears its text). The reference counters gain receipt numbers (`RCT-00001`), and the permissions `rent.view`
+and `rent.manage` are added (ids 44 and 45; `rent.view` for agency admins, staff, workspace owners, landlords and
+tenants, `rent.manage` for the managing side only; applicants get none). The normal deploy runs the migration (3d and
+3e). No infrastructure change: the daily charges and the retention blanking run inside the existing
+`purge-applications` job, and nothing is emailed. The app records rent due and received; it never takes, holds or sends
+money, and "arrears" only means "due and not recorded as received".
+
+- **Settings** (optional, default shown): `PP_RENT_RETENTION_YEARS` (6, from 1 to 50). Rent writes are limited per IP
+  at the sign-in rate (`PP_RATE_LIMIT_AUTH_PER_MINUTE`, own bucket `rent-write`). The retention period is subject to
+  legal advice.
+- **Charges:** created up to 35 days ahead when tracking is set up and by the daily job, never twice for one due date.
+  Monthly charges keep the first due date's day (the 31st becomes the last day of a shorter month); weekly ones fall
+  every 7 days. When a tenancy ends, charges due after its end date are reversed ("The tenancy ended", audited as
+  `rent.end_reversal`). A charge reversed by hand is not created again, unless the setup is then changed.
+- **Changes and repeats:** the setup can be changed only until the first payment is recorded (a reversed payment
+  counts); the old charges and opening balance are reversed ("Tracking setup changed") and created again. Saving the
+  setup unchanged changes nothing. A payment or adjustment sent twice from one form is recorded once: the dialog then
+  offers only **Close**, as for any refusal of this kind (409). References, notes and reasons with control characters
+  are refused.
+- **Daily job** (spec section 7 of `docs/superpowers/specs/2026-12-21-rent-and-money-design.md`): the new family
+  `rent` runs after `inspections`, one transaction per workspace. It creates the day's charges (audited as
+  `rent.charges` with counts), then blanks the references, notes and reversal reasons of rent records 6 years after the
+  later of the tenancy's end and the last entry recorded or reversed, keeping amounts, dates and rows (audited as
+  `rent.purge`). A purged rent record is read-only. Output gains `rent_charges_created` and `rent_accounts_purged`.
+- **Erasure:** rent records stay until retention ends and the person shows as "Erased person"; the person page says
+  "Rent records of their tenancy are kept until <date>, then their references and notes are removed" (before the
+  tenancy has ended: "until 6 years after the tenancy ends"). Arrears do not block erasure.
+- **Downgrade:** rolling back migration `0019` drops every rent account and entry, the receipt counters and the two
+  permissions. Do not roll back after real use without a database snapshot.
+- **Known limits:** no reminders (6b), deposits, statements or exports (6c) yet. A rent change needs a new tenancy.
+  Part periods are not calculated: record a credit or an extra charge with a reason. Tenants lose access to their
+  receipts when the tenancy ends and they have no other active tenancy, as with the rest of the tenancy.
+- **Live check:** after the first deploy that includes this release, follow "Trying rent tracking locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
+
 ## Cost control (dev)
 
 Roughly USD 90-130 per month, mostly NAT gateway, ALB and RDS. Out of hours:

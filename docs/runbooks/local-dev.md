@@ -305,6 +305,40 @@ scheduled. The later tenant steps use a second inspection, scheduled from the te
 Running the retention purge by hand also blanks inspections past their retention and removes inspection photos not used in
 any draft or version 7 days after upload (output `inspections_purged`, `unused_inspection_files_purged`).
 
+## Trying rent tracking locally
+
+The agency sets up rent tracking on a tenancy, records a part payment, reverses a payment recorded in error, and the
+tenant reads the ledger and a receipt. This is the live check for sub-project 6a; agents do not run it. Nothing is
+emailed in 6a. The receipt numbers below assume a workspace with no earlier receipts.
+
+1. Have an active tenancy with monthly rent, a start date at least a month ago, no end date passed, and a tenant who
+   has an account (see "Trying agreements locally"). As the agency admin, open the tenancy: the **Rent** card reads
+   "Rent not tracked". Choose **Set up rent tracking**.
+2. Pick a **First due date** a month ago, choose "An amount is owed" under **Before tracking starts**, enter `250` and
+   choose **Start tracking**. The **Summary** shows the arrears (£250 plus last month's rent) and the next due date; the
+   **Ledger**, newest first, lists "Owed before tracking" and the "Rent due" charges up to 35 days ahead, the charges
+   recorded by "System". Choose **Change setup**, then **Save changes** without changing anything: the ledger stays the
+   same.
+3. Choose **Record a payment**, enter half a month's rent, keep today's date, choose "Bank transfer", type a reference
+   and choose **Record payment**. The message names receipt `RCT-00001`. The payment clears the oldest amount first
+   ("Owed before tracking", then the first charge): each shows **Paid**, or **Overdue** with what is left.
+   **Change setup** is no longer offered.
+4. Record a second payment of `1`, then choose **Reverse** on it, give a reason and confirm. It stays in the ledger,
+   struck through, and its receipt (`RCT-00002`) reads "Cancelled".
+5. Choose **Add an adjustment**, pick "Credit (reduces what is owed)", enter an amount and a reason and choose
+   **Add adjustment**: the balance goes down.
+6. Open **Rent** in the menu: the tenancy is listed with its balance, and a badge with any arrears; the **In arrears**
+   and **Not tracked** tabs filter the list. Home shows **Rent this month** with the **Expected**, **Received** and
+   **In arrears** totals, how many tenancies they cover and, if any, how many active tenancies are not tracked.
+7. As the tenant, open **My tenancy**: the **Rent** card shows the balance, arrears and next due date. Choose
+   **Open the rent ledger**, then a receipt, and **Print** it. The tenant sees "Agent" (or "Owner") as who recorded or
+   reversed entries, and "System" on the charges.
+8. As the admin, on the tenancy page choose **End tenancy**, with today as **Last day of the tenancy** and a reason:
+   charges due after today are reversed with "The tenancy ended".
+
+Running the retention purge by hand also creates the day's rent charges and blanks rent records past their retention
+(output `rent_charges_created`, `rent_accounts_purged`).
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
