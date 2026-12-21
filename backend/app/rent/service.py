@@ -10,6 +10,7 @@ audit metadata (ids, kinds and amounts only)."""
 
 import base64
 import json
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from uuid import UUID
@@ -77,6 +78,7 @@ GIVE_NOTE = "Give a reason for the adjustment"
 NOTE_LENGTH = "Enter up to 500 characters"
 GIVE_REASON = "Give a reason"
 RELOAD = "Reload the page and try again"
+CONTROL_CHARACTERS = "Remove any control characters"
 SETUP_CHANGED = "Tracking setup changed"
 SYSTEM = "System"
 
@@ -128,6 +130,12 @@ def _amount(field: str, value: int | None) -> int:
     return value
 
 
+def _no_control_characters(field: str, value: str, *, allowed: str = "") -> None:
+    """NUL cannot be stored, and no other control character belongs in typed text."""
+    if any(unicodedata.category(c) == "Cc" and c not in allowed for c in value):
+        raise invalid(field, CONTROL_CHARACTERS, None)
+
+
 def _request_key(value: UUID | None) -> UUID:
     if value is None:
         raise invalid("request_key", RELOAD, None)
@@ -156,9 +164,19 @@ def _check_setup(body: RentSetupIn, tenancy: repo.TenancyFacts, today: date) -> 
     return first, _amount("opening_pence", body.opening_pence)
 
 
+def _opening(rows: list[repo.EntryRow]) -> OpeningOut | None:
+    row = next((r for r in rows if r.reversed_at is None and r.kind in OPENING_KINDS), None)
+    if row is None:
+        return None
+    return OpeningOut(
+        kind="owed" if row.kind == "opening_owed" else "credit", amount_pence=row.amount_pence
+    )
+
+
 async def set_up(ctx: Ctx, tenancy_id: UUID, body: RentSetupIn) -> None:
     """Start tracking, or change the setup while no payment has ever been recorded: the old
-    charges and opening balance are reversed and charges start again from the new date."""
+    charges and opening balance are reversed and charges start again from the new date.
+    Saving the setup as it already is changes nothing."""
     await require_resource(ctx, TENANCY, tenancy_id)
     locked = await _lock(ctx, tenancy_id, exclusive=True)
     tenancy, account = locked.tenancy, locked.account
@@ -178,6 +196,10 @@ async def set_up(ctx: Ctx, tenancy_id: UUID, body: RentSetupIn) -> None:
     else:
         if account.purged:
             raise Conflict(PURGED)
+        current = _opening(await repo.entries(ctx.db, tenancy_id))
+        kept = (current.kind, current.amount_pence) if current else ("none", 0)
+        if (account.first_due_on, *kept) == (first, body.opening, opening_pence):
+            return
         if await repo.ever_paid(ctx.db, tenancy_id):
             raise Conflict(SETUP_LOCKED)
         reversed_count = await repo.reverse_setup(
@@ -236,6 +258,7 @@ async def record_payment(ctx: Ctx, tenancy_id: UUID, body: PaymentIn) -> UUID:
     reference = body.reference.strip()
     if len(reference) > MAX_REFERENCE:
         raise invalid("reference", REFERENCE_LENGTH, None)
+    _no_control_characters("reference", reference)
     locked = await _lock(ctx, tenancy_id)
     _tracked(locked)
     # Checked under the account lock: a double click or a retry waits here, then is refused.
@@ -278,6 +301,7 @@ async def record_adjustment(ctx: Ctx, tenancy_id: UUID, body: AdjustmentIn) -> U
         raise invalid("note", GIVE_NOTE, None)
     if len(note) > MAX_NOTE:
         raise invalid("note", NOTE_LENGTH, None)
+    _no_control_characters("note", note, allowed="\n\r\t")
     locked = await _lock(ctx, tenancy_id)
     _tracked(locked)
     if await repo.key_used(ctx.db, tenancy_id, key):
@@ -320,6 +344,7 @@ async def reverse(ctx: Ctx, entry_id: UUID, body: ReverseIn) -> None:
         raise invalid("reason", GIVE_REASON, None)
     if len(reason) > MAX_NOTE:
         raise invalid("reason", NOTE_LENGTH, None)
+    _no_control_characters("reason", reason, allowed="\n\r\t")
     _tracked(await _lock(ctx, found.tenancy_id))
     entry = await repo.get_entry(ctx.db, entry_id)  # re-read under the account lock
     if entry is None:  # pragma: no cover - entries are never deleted
@@ -380,7 +405,6 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
     rows = await repo.entries(ctx.db, tenancy_id)
     figures = totals(_ledger(rows), today)
     live = [r for r in rows if r.reversed_at is None]
-    opening = next((r for r in live if r.kind in OPENING_KINDS), None)
     upcoming = [r for r in live if r.kind == "charge" and r.effective_on >= today]
     next_charge = min(upcoming, key=lambda r: r.effective_on) if upcoming else None
     writable = manage and not account.purged
@@ -392,14 +416,7 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
         rent_pence=tenancy.rent_pence,
         rent_frequency=tenancy.rent_frequency,
         first_due_on=account.first_due_on,
-        opening=(
-            OpeningOut(
-                kind="owed" if opening.kind == "opening_owed" else "credit",
-                amount_pence=opening.amount_pence,
-            )
-            if opening
-            else None
-        ),
+        opening=_opening(rows),
         balance_pence=figures.balance_pence,
         arrears_pence=figures.arrears_pence,
         next_due_on=next_charge.effective_on if next_charge else None,
@@ -471,8 +488,11 @@ def _encode(row: repo.EntryRow) -> str:
 def _decode(cursor: str) -> tuple[date, datetime, UUID]:
     try:
         day, at, id_ = json.loads(base64.urlsafe_b64decode(cursor.encode()))
-        return date.fromisoformat(day), datetime.fromisoformat(at), UUID(id_)
-    except (ValueError, TypeError) as exc:
+        when = datetime.fromisoformat(at)
+        if when.tzinfo is None:  # cannot be compared with the entries' times
+            raise ValueError("no offset")
+        return date.fromisoformat(day), when, UUID(id_)
+    except (ValueError, TypeError, AttributeError, RecursionError) as exc:
         raise BadRequest("invalid cursor") from exc
 
 

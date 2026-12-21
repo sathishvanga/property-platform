@@ -1,4 +1,6 @@
 import asyncio
+import base64
+import json
 from datetime import timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -304,3 +306,51 @@ async def test_ending_the_tenancy_while_a_payment_is_recorded(
     ).json()["items"]
     live = [(i["kind"], i["effective_on"]) for i in items if not i["reversed"]]
     assert sorted(live) == [("charge", TODAY.isoformat()), ("payment", TODAY.isoformat())]
+
+
+async def test_a_crafted_ledger_cursor_is_refused(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _tracked(client, issuer, idp, migrator_engine)
+    url = f"/api/v1/tenancies/{w['tenancy']}/rent/entries"
+    day, aware, entry = TODAY.isoformat(), f"{TODAY.isoformat()}T00:00:00+00:00", str(uuid4())
+    for parts in (
+        [day, aware, 5],
+        [day, aware, None],
+        [day, aware, {}],
+        [day, f"{TODAY.isoformat()}T00:00:00", entry],  # no offset
+    ):
+        cursor = base64.urlsafe_b64encode(json.dumps(parts).encode()).decode()
+        r = await client.get(url, headers=w["staff"], params={"cursor": cursor})
+        assert (r.status_code, r.json()["detail"]) == (400, "invalid cursor"), parts
+    nested = base64.urlsafe_b64encode(b"[" * 12_000).decode()
+    r = await client.get(url, headers=w["staff"], params={"cursor": nested})
+    assert (r.status_code, r.json()["detail"]) == (400, "invalid cursor")
+
+
+async def test_control_characters_are_refused_on_the_field(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _tracked(client, issuer, idp, migrator_engine)
+    _, paid = await _post(client, w["payments"], w["staff"], payment())
+    reverse = f"/api/v1/rent/entries/{paid['id']}/reverse"
+    cases: list[tuple[str, str, dict[str, Any]]] = []
+    for bad in ("\x00", "\x07", "\x1b", "\x7f"):
+        cases += [
+            (w["payments"], "reference", payment(reference=f"BACS{bad}42")),
+            (w["adjustments"], "note", adjustment(note=f"Boiler{bad}fix")),
+            (reverse, "reason", {"reason": f"Bounced{bad}twice"}),
+        ]
+    # A reference is one line.
+    cases += [(w["payments"], "reference", payment(reference=f"A{c}B")) for c in "\n\r\t"]
+    for url, field, body in cases:
+        r = await client.post(url, headers=w["staff"], json=body)
+        assert r.status_code == 422, (body, r.text)
+        [error] = r.json()["errors"]
+        assert (error["loc"][-1], error["msg"]) == (field, "Remove any control characters")
+
+    text = "Line one\r\nLine two\n\tindented"
+    status, out = await _post(client, w["adjustments"], w["staff"], adjustment(note=text))
+    assert (status, out["note"]) == (201, text)
+    status, out = await _post(client, reverse, w["staff"], {"reason": text})
+    assert (status, out["reversal_reason"]) == (200, text)

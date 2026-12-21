@@ -247,3 +247,34 @@ async def test_ending_a_tenancy_reverses_charges_after_the_end_date(
     out = await _rent(client, w["tenancy"], w["staff"])
     assert out["tenancy_status"] == "ended" and out["can_record"] is True
     assert out["next_due_on"] == TODAY.isoformat()
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        {"opening": "none"},
+        {"opening": "owed", "opening_pence": 250_00},
+        {"opening": "credit", "opening_pence": 100_00},
+    ],
+)
+async def test_saving_an_unchanged_setup_does_nothing(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    opening: dict[str, Any],
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    first = await set_up(client, w["tenancy"], w["staff"], **opening)
+    before = await _entries(client, w["tenancy"], w["staff"])
+    assert await set_up(client, w["tenancy"], w["staff"], **opening) == first
+    assert await _entries(client, w["tenancy"], w["staff"]) == before
+    assert await audit_rows(migrator_engine, w["agency"], "rent.setup_change") == []
+    assert len(await audit_rows(migrator_engine, w["agency"], "rent.setup")) == 1
+    # A different amount or kind is still a change.
+    other = {"opening": "owed", "opening_pence": 300_00}
+    out = await set_up(client, w["tenancy"], w["staff"], **other)
+    assert out["opening"] == {"kind": "owed", "amount_pence": 300_00}
+    out = await set_up(client, w["tenancy"], w["staff"], opening="credit", opening_pence=300_00)
+    assert out["opening"] == {"kind": "credit", "amount_pence": 300_00}
+    assert len(await audit_rows(migrator_engine, w["agency"], "rent.setup_change")) == 2
