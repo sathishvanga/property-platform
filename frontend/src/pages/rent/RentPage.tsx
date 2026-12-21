@@ -11,6 +11,7 @@ import { Forbidden } from "../Forbidden";
 import { AdjustmentDialog, PaymentDialog, ReverseDialog } from "./EntryDialogs";
 import { AMOUNT_MESSAGE, KIND_LABELS, MAX_AMOUNT_PENCE, METHOD_LABELS, STATUS, isCredit } from "./labels";
 import { RENT_KEY, rentKey, useRentAccount, useRentEntries, type RentAccount, type RentEntry } from "./queries";
+import { ReminderPause } from "./ReminderPause";
 
 export function RentPage() {
   const { tenancyId = "" } = useParams();
@@ -70,6 +71,7 @@ function RentPageBody({ tenancyId }: { tenancyId: string }) {
               )}
             </div>
           )}
+          <ReminderPause account={a} />
         </Card>
       )}
       {a.tracked && <Ledger tenancyId={tenancyId} />}
