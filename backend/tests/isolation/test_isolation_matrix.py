@@ -515,6 +515,7 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"ended_on": FUTURE, "end_reason": "other"},
         "tenancies.manage",
     ),
+    ("DELETE", "/api/v1/tenancies/{tenancy}/end", None, "tenancies.manage"),
     ("GET", "/api/v1/listings/{listing}", None, "listings.manage"),
     ("PATCH", "/api/v1/listings/{listing}", {"headline": "Changed"}, "listings.manage"),
     ("POST", "/api/v1/listings/{listing}/publish", None, "listings.manage"),
@@ -1793,6 +1794,7 @@ async def test_resolvers_refuse_writes_on_other_peoples_records(
             ("PUT", "/tenants", {"tenants": []}),
             ("POST", "/activate", None),
             ("POST", "/end", {"ended_on": FUTURE, "end_reason": "other"}),
+            ("DELETE", "/end", None),
         ]:
             r = await client.request(
                 method, f"/api/v1/tenancies/{tenancy}{suffix}", headers=h, json=body

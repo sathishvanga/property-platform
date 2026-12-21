@@ -10530,6 +10530,18 @@
             ],
             "title": "End Date"
           },
+          "ended_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10593,7 +10605,8 @@
           "rent_pence",
           "rent_frequency",
           "lead_tenant_name",
-          "agreement_status"
+          "agreement_status",
+          "ended_on"
         ],
         "title": "TenancyListItem",
         "type": "object"
@@ -10824,6 +10837,18 @@
             ],
             "title": "End Date"
           },
+          "ended_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended On"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -10875,7 +10900,8 @@
           "end_date",
           "rent_pence",
           "rent_frequency",
-          "lead_tenant_name"
+          "lead_tenant_name",
+          "ended_on"
         ],
         "title": "TenancySummary",
         "type": "object"
@@ -20147,6 +20173,47 @@
       }
     },
     "/api/v1/tenancies/{tenancy_id}/end": {
+      "delete": {
+        "operationId": "cancel_tenancy_end_api_v1_tenancies__tenancy_id__end_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenancyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Tenancy End",
+        "tags": [
+          "tenancies"
+        ]
+      },
       "post": {
         "operationId": "end_tenancy_api_v1_tenancies__tenancy_id__end_post",
         "parameters": [

@@ -115,13 +115,49 @@ function LeadCard({ tenancy }: { tenancy: TenancyOut }) {
 
 function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   const words = useWorkspaceWords();
-  const toast = useToast();
+  const scheduled = tenancy.ended_on;
+  const [open, setOpen] = useState<"end" | "cancel" | null>(null);
+  const close = () => setOpen(null);
+  return (
+    <Card title={scheduled ? "Scheduled end" : "End the tenancy"}>
+      {scheduled ? (
+        <>
+          <p className="text-sm text-body">
+            <strong className="text-navy">Ends on {formatDate(scheduled)}.</strong> Until that day has passed the tenancy stays active:
+            tenants keep access and rent is charged up to and including it.
+          </p>
+          <div className="mt-3 flex flex-col gap-2 md:flex-row">
+            <Button variant="secondary" className="w-full md:w-auto" onClick={() => setOpen("end")}>Change the last day</Button>
+            <Button variant="secondary" className="w-full md:w-auto" onClick={() => setOpen("cancel")}>Cancel the scheduled end</Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-sm text-body">Tenants lose access after the last day when they have no other active tenancy {words.withUs}.</p>
+          <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setOpen("end")}>End tenancy</Button>
+        </>
+      )}
+      {open === "end" && <EndDialog tenancy={tenancy} onClose={close} />}
+      {open === "cancel" && <CancelEndDialog tenancy={tenancy} onClose={close} />}
+    </Card>
+  );
+}
+
+/** After ending, scheduling or cancelling: the tenancy, and the rent charges with it. */
+function useRefreshWithRent(tenancy: TenancyOut) {
   const refresh = useRefresh(tenancy);
   const queryClient = useQueryClient();
+  return () => Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: RENT_KEY })]);
+}
+
+function EndDialog({ tenancy, onClose }: { tenancy: TenancyOut; onClose: () => void }) {
+  const words = useWorkspaceWords();
+  const toast = useToast();
+  const refresh = useRefreshWithRent(tenancy);
   const formRef = useRef<HTMLFormElement>(null);
-  const [open, setOpen] = useState(false);
-  const [endedOn, setEndedOn] = useState("");
-  const [reason, setReason] = useState("");
+  const scheduled = tenancy.ended_on;
+  const [endedOn, setEndedOn] = useState(scheduled ?? "");
+  const [reason, setReason] = useState<string>(tenancy.end_reason ?? "");
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const [attempt, setAttempt] = useState(0);
   useFocusFirstError(formRef, attempt);
@@ -130,19 +166,13 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
       const body: TenancyEndIn = { ended_on: endedOn, end_reason: reason as TenancyEndIn["end_reason"] };
       return unwrap(await api.POST("/api/v1/tenancies/{tenancy_id}/end", { params: { path: { tenancy_id: tenancy.id } }, body }));
     },
-    onSuccess: async () => {
-      setOpen(false);
-      // Ending stops the rent charges: the /rent list and the Home figures change too.
-      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: RENT_KEY })]);
-      toast.show("Tenancy ended");
+    onSuccess: async (saved) => {
+      onClose();
+      await refresh();
+      toast.show(saved.status === "ended" || !saved.ended_on ? "Tenancy ended" : `Tenancy will end on ${formatDate(saved.ended_on)}`);
     },
     onError: () => setAttempt((a) => a + 1),
   });
-  const close = () => {
-    end.reset();
-    setClientErrors({});
-    setOpen(false);
-  };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const found: FieldErrors = {};
@@ -158,23 +188,52 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   };
   const errors = { ...fieldErrors(end.error), ...clientErrors };
   return (
-    <Card title="End the tenancy">
-      <p className="text-sm text-body">Tenants lose access when they have no other active tenancy {words.withUs}.</p>
-      <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setOpen(true)}>End tenancy</Button>
-      <Dialog open={open} title="End this tenancy?" onClose={close}>
-        <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
-          <p className="font-semibold text-navy">
-            This can't be undone. Tenants who have no other active tenancy {words.withUs} lose access straight away.
-          </p>
-          <DateField label="Last day of the tenancy" name="ended_on" value={endedOn} onChange={setEndedOn} min={tenancy.start_date} error={errors.ended_on} required />
-          <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={[{ value: "", label: "Choose a reason" }, ...toOptions(END_REASON_LABELS)]} error={errors.end_reason} required />
-          <FormError error={end.error} fallback="Could not end the tenancy" />
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={close}>Cancel</Button>
-            <Button type="submit" variant="destructive" loading={end.isPending}>End tenancy</Button>
-          </div>
-        </form>
-      </Dialog>
-    </Card>
+    <Dialog open title={scheduled ? "Change the last day" : "End this tenancy?"} onClose={onClose}>
+      <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
+        <p className="font-semibold text-navy">
+          A last day after today can be changed or cancelled until it has passed. Today or an earlier day ends the tenancy now: that
+          can't be undone, and tenants who have no other active tenancy {words.withUs} lose access straight away.
+        </p>
+        <DateField label="Last day of the tenancy" name="ended_on" value={endedOn} onChange={setEndedOn} min={tenancy.start_date} error={errors.ended_on} required />
+        <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={[{ value: "", label: "Choose a reason" }, ...toOptions(END_REASON_LABELS)]} error={errors.end_reason} required />
+        <FormError error={end.error} fallback="Could not end the tenancy" />
+        <div className="flex justify-end gap-2 pt-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant={scheduled ? "primary" : "destructive"} loading={end.isPending}>{scheduled ? "Save" : "End tenancy"}</Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function CancelEndDialog({ tenancy, onClose }: { tenancy: TenancyOut; onClose: () => void }) {
+  const toast = useToast();
+  const refresh = useRefreshWithRent(tenancy);
+  const cancel = useMutation({
+    mutationFn: async () =>
+      unwrap(await api.DELETE("/api/v1/tenancies/{tenancy_id}/end", { params: { path: { tenancy_id: tenancy.id } } })),
+    onSuccess: async () => {
+      onClose();
+      await refresh();
+      toast.show("Scheduled end cancelled");
+    },
+  });
+  return (
+    <Dialog
+      open
+      title="Cancel the scheduled end?"
+      onClose={onClose}
+      actions={
+        <>
+          <Button type="button" variant="secondary" onClick={onClose}>Keep it</Button>
+          <Button loading={cancel.isPending} onClick={() => cancel.mutate()}>Cancel the end</Button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <p>The tenancy carries on, and the rent charges this end removed come back.</p>
+        <FormError error={cancel.error} fallback="Could not cancel the scheduled end" />
+      </div>
+    </Dialog>
   );
 }

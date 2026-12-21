@@ -412,7 +412,7 @@ async def test_end_removes_tenant_membership_only_without_other_active_tenancy(
         agency,
         await create_property(migrator_engine, agency),
         status="active",
-        start_date=START,
+        start_date=date(2026, 1, 1),
     )
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=only, is_lead=True)
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=both)
@@ -424,18 +424,18 @@ async def test_end_removes_tenant_membership_only_without_other_active_tenancy(
     early = await client.post(
         f"/api/v1/tenancies/{tenancy}/end",
         headers=staff["h"],
-        json={"ended_on": "2026-12-31", "end_reason": "surrender"},
+        json={"ended_on": "2025-12-31", "end_reason": "surrender"},
     )
     assert early.status_code == 400
     r = await client.post(
         f"/api/v1/tenancies/{tenancy}/end",
         headers=staff["h"],
-        json={"ended_on": "2027-03-31", "end_reason": "notice_given"},
+        json={"ended_on": "2026-03-31", "end_reason": "notice_given"},
     )
     assert r.status_code == 200, r.text
     assert (r.json()["status"], r.json()["ended_on"], r.json()["end_reason"]) == (
         "ended",
-        "2027-03-31",
+        "2026-03-31",
         "notice_given",
     )
     assert await _membership_status(migrator_engine, agency, only, "tenant") == "removed"

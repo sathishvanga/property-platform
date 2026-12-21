@@ -101,6 +101,16 @@ async def end_tenancy(
     return out
 
 
+@router.delete("/{tenancy_id}/end", response_model=TenancyOut)
+async def cancel_tenancy_end(
+    tenancy_id: UUID, ctx: Ctx = Depends(require("tenancies.manage"))
+) -> TenancyOut:
+    await service.cancel_end(ctx, tenancy_id)
+    out = await service.get_tenancy_detail(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
 @router.delete("/{tenancy_id}", status_code=204)
 async def delete_tenancy(
     tenancy_id: UUID, ctx: Ctx = Depends(require("tenancies.manage"))

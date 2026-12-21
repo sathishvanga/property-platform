@@ -98,7 +98,9 @@ const applicant = testEmail("applicant");
 function isoInDays(days: number): string {
   return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 }
-const availableFrom = isoInDays(14);
+// Today: the last test ends the tenancy on its first day, and only a day that is not in the
+// future ends it at once (a later one is only scheduled, and the property cannot be archived).
+const availableFrom = isoInDays(0);
 
 let admin: Page;
 let applicantPage: Page;

@@ -23,7 +23,7 @@ from app.listings.models import Listing, ListingPhoto
 from app.properties.address import property_address_expr
 from app.properties.models import Property
 from app.properties.repository import lead_tenant_name_expr
-from app.tenancies.models import Tenancy, TenancyTenant
+from app.tenancies.models import Tenancy, TenancyTenant, last_day
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,7 @@ class TenancyListRow:
     rent_frequency: str
     lead_tenant_name: str | None
     created_at: datetime
+    ended_on: date | None
 
 
 @dataclass(frozen=True)
@@ -222,12 +223,13 @@ async def erased_user_ids(db: AsyncSession, user_ids: list[UUID]) -> set[UUID]:
 async def active_overlap_exists(
     db: AsyncSession, *, property_id: UUID, start: date, end: date | None, exclude_id: UUID
 ) -> bool:
-    """Same rule as the `tenancies_no_overlap` constraint (inclusive ranges, NULL end = open)."""
+    """Same rule as the `tenancies_no_overlap` constraint (inclusive ranges, NULL end = open).
+    `end` is the last day of the tenancy being checked."""
     conditions = [
         Tenancy.property_id == property_id,
         Tenancy.status == "active",
         Tenancy.id != exclude_id,
-        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= start),
+        or_(last_day().is_(None), last_day() >= start),
     ]
     if end is not None:
         conditions.append(Tenancy.start_date <= end)
@@ -244,6 +246,13 @@ async def mark_ended(db: AsyncSession, tenancy_id: UUID, ended_on: date, reason:
     await update_tenancy(
         db, tenancy_id, {"status": "ended", "ended_on": ended_on, "end_reason": reason}
     )
+
+
+async def set_scheduled_end(
+    db: AsyncSession, tenancy_id: UUID, ended_on: date | None, reason: str | None
+) -> None:
+    """An active tenancy's scheduled last day and reason; None, None cancels it."""
+    await update_tenancy(db, tenancy_id, {"ended_on": ended_on, "end_reason": reason})
 
 
 async def mark_cancelled(db: AsyncSession, tenancy_id: UUID, actor: UUID) -> None:
@@ -321,6 +330,7 @@ async def list_tenancies(
             Tenancy.rent_frequency,
             lead_tenant_name_expr(Tenancy.id),
             Tenancy.created_at,
+            Tenancy.ended_on,
         )
         .join(Property, Property.id == Tenancy.property_id)
         .order_by(Tenancy.created_at.desc(), Tenancy.id.desc())

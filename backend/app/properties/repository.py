@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.models import Agency, Membership, Permission, Role, User, role_permissions
 from app.core.display import ERASED_PERSON
 from app.properties.models import Property, PropertyLandlord
-from app.tenancies.models import Tenancy, TenancyTenant
+from app.tenancies.models import Tenancy, TenancyTenant, last_day
 
 # Roles that make a person a landlord member: owner_landlord is the owner of a self-managed
 # workspace, who is the primary landlord of every property they create there.
@@ -108,6 +108,7 @@ class TenancySummaryRow:
     rent_pence: int
     rent_frequency: str
     lead_tenant_name: str | None
+    ended_on: date | None
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,7 @@ class LandlordRow:
 def _covers_today() -> ColumnElement[bool]:
     return and_(
         Tenancy.start_date <= func.current_date(),
-        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= func.current_date()),
+        or_(last_day().is_(None), last_day() >= func.current_date()),
     )
 
 
@@ -234,6 +235,7 @@ async def get_current_tenancy(db: AsyncSession, property_id: UUID) -> TenancySum
             Tenancy.rent_pence,
             Tenancy.rent_frequency,
             lead_tenant_name_expr(Tenancy.id),
+            Tenancy.ended_on,
         )
         .where(Tenancy.property_id == property_id, Tenancy.status == "active")
         .order_by(_covers_today().desc(), Tenancy.start_date.desc())

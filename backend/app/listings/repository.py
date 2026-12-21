@@ -23,7 +23,7 @@ from app.listings.models import Listing, ListingPhoto
 from app.marketplace.models import ListingModeration
 from app.properties.address import property_address_expr
 from app.properties.models import Property
-from app.tenancies.models import Tenancy
+from app.tenancies.models import Tenancy, last_day
 
 
 @dataclass(frozen=True)
@@ -148,7 +148,7 @@ async def vacant_on(db: AsyncSession, property_id: UUID, day: date) -> bool:
         Tenancy.property_id == property_id,
         Tenancy.status == "active",
         Tenancy.start_date <= day,
-        or_(Tenancy.end_date.is_(None), Tenancy.end_date >= day),
+        or_(last_day().is_(None), last_day() >= day),
     )
     return not bool((await db.execute(select(covering))).scalar_one())
 

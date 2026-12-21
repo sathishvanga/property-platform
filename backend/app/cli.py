@@ -41,6 +41,7 @@ from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications, purge_viewings
 from app.rent.daily import RentJob, run_rent
 from app.rent.reminder_job import ReminderJob, run_reminders
+from app.tenancies.scheduled import run_scheduled_ends
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -213,6 +214,8 @@ async def _purge(
             failed,
             purge_inspections(engine, store, years=settings.inspection_retention_years),
         )
+        # Scheduled tenancy ends whose last day has passed: before rent and its reminders.
+        ended = await _family("tenancies", 0, failed, run_scheduled_ends(engine))
         # Rent (spec 6a): the day's charges, then the retention blanking.
         rent = await _family(
             "rent", RentJob(), failed, run_rent(engine, years=settings.rent_retention_years)
@@ -240,6 +243,7 @@ async def _purge(
                 "staged_evidence_purged": cases.staged_evidence,
                 "inspections_purged": inspections.inspections,
                 "unused_inspection_files_purged": inspections.unused_files,
+                "tenancies_ended": ended,
                 "rent_charges_created": rent.charges_created,
                 "rent_accounts_purged": rent.accounts_purged,
                 "rent_reminders_sent": reminders.reminders_sent,

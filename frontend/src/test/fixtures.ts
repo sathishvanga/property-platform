@@ -141,6 +141,7 @@ export function propertyFixture(overrides: Partial<Schemas["PropertyOut"]> = {})
       rent_pence: 185000,
       rent_frequency: "monthly",
       lead_tenant_name: "Sarah Williams",
+      ended_on: null,
     },
     landlords: [LANDLORD_JAMES],
     can_manage: true,
@@ -207,6 +208,7 @@ export const TENANCY_LIST: Schemas["TenancyListItem"][] = [
     rent_frequency: "monthly",
     lead_tenant_name: "Sarah Williams",
     agreement_status: "completed",
+    ended_on: null,
   },
 ];
 

@@ -4,6 +4,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership, invite_member, remove_role_membership
@@ -22,7 +23,7 @@ from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.address import one_line_address
 from app.properties.service import get_property_for_update
-from app.rent.charges import reverse_after_end
+from app.rent.charges import restore_after_end, reverse_after_end
 from app.tenancies import repository as repo
 from app.tenancies.schemas import (
     TenancyEndIn,
@@ -33,6 +34,7 @@ from app.tenancies.schemas import (
     TenantIn,
 )
 from app.viewings.cascade import cancel_open_viewings
+from app.viewings.rules import london_today
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +49,9 @@ TENANTS_LOCKED = (
     "and create a new one."
 )
 DRAFT_CANCEL_REASON = "The draft tenancy was cancelled"
+END_OVERLAPS = "Another tenancy on this property starts by then. Choose an earlier last day."
+CANCEL_OVERLAPS = "The end cannot be cancelled: another tenancy on this property starts after it"
+NOT_SCHEDULED = "This tenancy has no scheduled end"
 
 
 @dataclass(frozen=True)
@@ -364,48 +369,132 @@ async def remove_public_objects(media: MediaStore, keys: list[str]) -> None:
             )
 
 
+async def _rent_audit(
+    db: AsyncSession, row: repo.TenancyRow, actor: UUID | None, action: str, **counts: int
+) -> None:
+    await audit(
+        db,
+        agency_id=row.agency_id,
+        actor_user_id=actor,
+        action=action,
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(row.id),
+        metadata=dict(counts),
+    )
+
+
+async def _apply_last_day(
+    db: AsyncSession, row: repo.TenancyRow, ended_on: date | None, actor: UUID | None
+) -> None:
+    """Make the rent charges match a new last day (None: no end any more), with the property and
+    the tenancy locked (lock order: property, tenancy, rent account). Spec 6a, 4.1: charges due
+    after it are reversed; when an earlier scheduled end moves later or goes, the charges that
+    end reversed are created again."""
+    if ended_on is not None:
+        reversed_charges = await reverse_after_end(
+            db, tenancy_id=row.id, ended_on=ended_on, actor=actor
+        )
+        if reversed_charges:
+            await _rent_audit(
+                db, row, actor, "rent.end_reversal", charges_reversed=reversed_charges
+            )
+    if row.ended_on is not None:  # only an earlier scheduled end can have reversed any
+        restored = await restore_after_end(
+            db,
+            agency_id=row.agency_id,
+            tenancy_id=row.id,
+            frequency=row.rent_frequency,
+            amount_pence=row.rent_pence,
+            ended_on=ended_on,
+            today=london_today(),
+        )
+        if restored:
+            await _rent_audit(db, row, actor, "rent.end_restore", charges_restored=restored)
+
+
+async def finish(
+    db: AsyncSession,
+    row: repo.TenancyRow,
+    *,
+    ended_on: date,
+    end_reason: str,
+    actor: UUID | None,
+) -> None:
+    """End an active tenancy now, with the property and the tenancy locked. `actor` is None
+    when the daily job does it."""
+    await repo.mark_ended(db, row.id, ended_on, end_reason)
+    await _apply_last_day(db, row, ended_on, actor)
+    removed: list[str] = []
+    for t in await repo.list_tenants(db, row.id):
+        if t.user_id is None:  # pragma: no cover - activation links every invite row
+            continue
+        if await repo.has_other_active_tenancy(db, user_id=t.user_id, exclude_tenancy_id=row.id):
+            continue
+        if await remove_role_membership(
+            db, agency_id=row.agency_id, user_id=t.user_id, role_key="tenant"
+        ):
+            removed.append(str(t.user_id))
+    await audit(
+        db,
+        agency_id=row.agency_id,
+        actor_user_id=actor,
+        action="tenancy.end",
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(row.id),
+        metadata={"end_reason": end_reason, "removed_tenant_memberships": removed},
+    )
+
+
+async def _runs_into_another(ctx: Ctx, row: repo.TenancyRow, last: date | None) -> bool:
+    return await repo.active_overlap_exists(
+        ctx.db, property_id=row.property_id, start=row.start_date, end=last, exclude_id=row.id
+    )
+
+
 async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
+    """A last day after today (UK) is scheduled: the tenancy stays active until the daily job
+    ends it. Today or earlier ends it now. An active tenancy's scheduled day can be changed."""
     row = await _locked(ctx, tenancy_id)
     if row.status != "active":
         raise Conflict("Only an active tenancy can be ended")
     if body.ended_on < row.start_date:
         raise BadRequest("The end date cannot be before the tenancy started")
-    await repo.mark_ended(ctx.db, tenancy_id, body.ended_on, body.end_reason)
-    # Rent (spec 6a, 4.1): charges due after the end date are reversed, with the property and
-    # the tenancy still locked (lock order: property, tenancy, rent account).
-    reversed_charges = await reverse_after_end(
-        ctx.db, tenancy_id=tenancy_id, ended_on=body.ended_on, actor=ctx.user_id
-    )
-    if reversed_charges:
-        await audit(
-            ctx.db,
-            agency_id=ctx.agency_id,
-            actor_user_id=ctx.user_id,
-            action="rent.end_reversal",
-            outcome="allowed",
-            target_type=KIND,
-            target_id=str(tenancy_id),
-            metadata={"charges_reversed": reversed_charges},
+    later = body.ended_on > london_today()
+    # A scheduled end frees the days after it for a new tenancy, so a later day (even a past
+    # one, before the job has run) must not reach into one.
+    moved_later = row.ended_on is not None and body.ended_on > row.ended_on
+    if (later or moved_later) and await _runs_into_another(ctx, row, body.ended_on):
+        raise Conflict(END_OVERLAPS)
+    if not later:
+        await finish(
+            ctx.db, row, ended_on=body.ended_on, end_reason=body.end_reason, actor=ctx.user_id
         )
-    removed: list[str] = []
-    for t in await repo.list_tenants(ctx.db, tenancy_id):
-        if t.user_id is None:  # pragma: no cover - activation links every invite row
-            continue
-        if await repo.has_other_active_tenancy(
-            ctx.db, user_id=t.user_id, exclude_tenancy_id=tenancy_id
-        ):
-            continue
-        if await remove_role_membership(
-            ctx.db, agency_id=ctx.agency_id, user_id=t.user_id, role_key="tenant"
-        ):
-            removed.append(str(t.user_id))
+        return
+    if (row.ended_on, row.end_reason) == (body.ended_on, body.end_reason):
+        return
+    await repo.set_scheduled_end(ctx.db, tenancy_id, body.ended_on, body.end_reason)
+    await _apply_last_day(ctx.db, row, body.ended_on, ctx.user_id)
     await _audit(
         ctx,
-        "tenancy.end",
+        "tenancy.schedule_end",
         tenancy_id,
         end_reason=body.end_reason,
-        removed_tenant_memberships=removed,
+        ended_on=body.ended_on.isoformat(),
     )
+
+
+async def cancel_end(ctx: Ctx, tenancy_id: UUID) -> None:
+    """Drop an active tenancy's scheduled end; the rent charges it reversed come back."""
+    row = await _locked(ctx, tenancy_id)
+    if row.status != "active" or row.ended_on is None:
+        raise Conflict(NOT_SCHEDULED)
+    if await _runs_into_another(ctx, row, row.end_date):
+        raise Conflict(CANCEL_OVERLAPS)
+    await repo.set_scheduled_end(ctx.db, tenancy_id, None, None)
+    await _apply_last_day(ctx.db, row, None, ctx.user_id)
+    await _audit(ctx, "tenancy.cancel_end", tenancy_id, ended_on=row.ended_on.isoformat())
 
 
 async def _delete_cancels(ctx: Ctx, tenancy_id: UUID, agreement_status: str | None) -> bool:
@@ -554,6 +643,7 @@ async def list_tenancies(
             rent_frequency=r.rent_frequency,
             lead_tenant_name=r.lead_tenant_name,
             agreement_status=agreement_statuses.get(r.id),
+            ended_on=r.ended_on,
         )
         for r in rows
     ]

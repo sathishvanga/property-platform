@@ -1,11 +1,11 @@
 """The `rent` family of the daily `purge-applications` job (spec 6a, 4.1 and 7), one
 transaction per agency:
 
-1. Charges: for every tracked tenancy that is active, or ended with charges still to create up
-   to its end date, create the charges due up to 35 days ahead. Each tenancy is locked in the
-   house order (property share, tenancy share, rent account update) and its state re-read
-   under the locks, so the job and a payment or a tenancy ending at the same moment never
-   clash and a charge is never created twice.
+1. Charges: for every tracked tenancy that is active, or has a last day (ended, or ending)
+   with charges still to create up to it, create the charges due up to 35 days ahead. Each
+   tenancy is locked in the house order (property share, tenancy share, rent account update)
+   and its state re-read under the locks, so the job and a payment or a tenancy ending at the
+   same moment never clash and a charge is never created twice.
 2. Retention: rent records are kept until `rent_retention_years` after the later of the
    tenancy's end and the last entry (recorded or reversed). A purge locks the rent account,
    re-checks the rule, blanks every entry's reference, note and reversal reason and the note
@@ -67,7 +67,7 @@ async def charge_tenancy(
         charged_through=account.charged_through,
         frequency=tenancy.rent_frequency,
         amount_pence=tenancy.rent_pence,
-        through=charge_limit(today, tenancy.status, tenancy.ended_on),
+        through=charge_limit(today, tenancy.ended_on),
     )
 
 
@@ -75,12 +75,12 @@ async def _chargeable(db: AsyncSession, today: date) -> list[UUID]:
     """Tracked tenancies that may have charges to create (re-checked under the locks)."""
     behind = or_(
         RentAccount.charged_through.is_(None),
-        RentAccount.charged_through < charge_limit(today, "active", None),
+        RentAccount.charged_through < charge_limit(today, None),
     )
+    # Only active and ended tenancies have accounts; a last day caps both.
     open_end = or_(
-        Tenancy.status == "active",
+        and_(Tenancy.status == "active", Tenancy.ended_on.is_(None)),
         and_(
-            Tenancy.status == "ended",
             Tenancy.ended_on >= RentAccount.first_due_on,
             or_(
                 RentAccount.charged_through.is_(None),

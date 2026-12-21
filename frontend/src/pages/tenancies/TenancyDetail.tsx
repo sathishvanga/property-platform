@@ -70,7 +70,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
               { label: "Notice period", value: `${t.notice_period_days} days` },
               { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
               { label: "Landlord", value: t.landlord_names.join(", ") || "-" },
-              ...(t.ended_on ? [{ label: "Ended on", value: formatDate(t.ended_on) }] : []),
+              ...(t.ended_on ? [{ label: t.status === "ended" ? "Ended on" : "Ends on", value: formatDate(t.ended_on) }] : []),
               ...(t.end_reason ? [{ label: "End reason", value: label(END_REASON_LABELS, t.end_reason) }] : []),
             ]}
           />

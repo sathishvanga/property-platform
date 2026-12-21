@@ -218,6 +218,7 @@ async def test_detail_shows_current_tenancy_and_erased_lead(
         "rent_pence": 185000,
         "rent_frequency": "monthly",
         "lead_tenant_name": "Erased person",
+        "ended_on": None,
     }
     assert body["landlords"][0]["full_name"] == "Erased person"
     assert body["landlords"][0]["email"] is None
