@@ -19,7 +19,9 @@ function lines(r: RentRow): string[] {
   if (!r.tracked) return [who, "Rent not tracked"];
   const balance = r.balance_pence ?? 0;
   const owed = balance < 0 ? `${formatMoney(-balance)} paid ahead` : `Balance ${formatMoney(balance)}`;
-  return [who, [owed, r.next_due_on ? `next due ${formatDate(r.next_due_on)}` : null, r.tenancy_status === "ended" ? "ended" : null].filter(Boolean).join(" · ")];
+  // Separate lines: rows truncate, and these figures must stay readable on a narrow screen.
+  const due = r.next_due_on ? `Next due ${formatDate(r.next_due_on)}` : null;
+  return [who, owed, due, r.tenancy_status === "ended" ? "Ended" : null].filter((line): line is string => Boolean(line));
 }
 
 /** Ordered by tenancy (newest first), never by recent activity; the server works out each

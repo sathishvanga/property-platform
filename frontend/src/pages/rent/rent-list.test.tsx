@@ -32,9 +32,11 @@ test("the managing side sees every page of rows, the filters and the month's fig
   renderWithProviders(<AppRoutes />, { route: "/rent" });
   const first = await screen.findByRole("link", { name: /12 Elm Street/ });
   expect(within(first).getByText("Tom Tenant · £1,850 / month")).toBeInTheDocument();
-  expect(within(first).getByText("Balance £925 · next due 01 Apr 2027")).toBeInTheDocument();
+  // Balance and next due are separate lines, so neither is cut off on a narrow screen.
+  expect(within(first).getByText("Balance £925")).toBeInTheDocument();
+  expect(within(first).getByText("Next due 01 Apr 2027")).toBeInTheDocument();
   expect(within(first).getByText("£925 in arrears")).toBeInTheDocument();
-  expect(within(screen.getByRole("link", { name: /9 Birch Road/ })).getByText("£50 paid ahead · next due 01 Apr 2027")).toBeInTheDocument();
+  expect(within(screen.getByRole("link", { name: /9 Birch Road/ })).getByText("£50 paid ahead")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Load more" }));
   const third = await screen.findByRole("link", { name: /3 Oak Lane/ });
   expect(within(third).getByText("Rent not tracked")).toBeInTheDocument();
