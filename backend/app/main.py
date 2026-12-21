@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.telemetry import TelemetryConfig
 
 from app.access.resources import register_resolver
@@ -31,6 +31,7 @@ from app.core.logging import configure_logging
 from app.core.media import MediaStore, S3MediaStore
 from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
+from app.core.request_text import refuse_nul
 from app.core.scanning import build_scanner
 from app.evidence.router import router as evidence_router
 from app.inspections.resolver import InspectionResolver
@@ -127,6 +128,7 @@ def create_app(
         openapi_url="/api/openapi.json" if docs_enabled else None,
         lifespan=lifespan,
         telemetry=TELEMETRY_CONFIG,
+        dependencies=[Depends(refuse_nul)],
     )
     app.state.settings = settings
     app.add_middleware(RequestContextMiddleware)
