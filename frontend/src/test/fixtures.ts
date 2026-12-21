@@ -857,3 +857,61 @@ export function inspectionFixture(overrides: Partial<Schemas["InspectionOut"]> =
     ...overrides,
   };
 }
+
+export function inspectionUpdateFixture(overrides: Partial<Schemas["InspectionUpdateOut"]> = {}): Schemas["InspectionUpdateOut"] {
+  return {
+    id: "iu-1",
+    kind: "comment",
+    visibility: "everyone",
+    author: { name: "Emma Carter", role_label: "Agent", is_me: false },
+    planned_on: null,
+    time_from: null,
+    time_to: null,
+    response: null,
+    report_version: null,
+    comments_enabled: null,
+    follow_up_id: null,
+    issue_reference: null,
+    body: "",
+    blanked: false,
+    created_at: "2027-01-14T10:30:00Z",
+    ...overrides,
+  };
+}
+
+export function reportItemFixture(overrides: Partial<Schemas["ReportListItem"]> = {}): Schemas["ReportListItem"] {
+  return {
+    version: 1,
+    conducted_on: "2027-01-20",
+    published_at: "2027-01-21T09:00:00Z",
+    published_by: "Emma Carter",
+    shared_with_tenants_at: null,
+    change_note: "",
+    observations_total: 1,
+    my_acknowledgement: null,
+    purged: false,
+    ...overrides,
+  };
+}
+
+export function followUpFixture(overrides: Partial<Schemas["FollowUpOut"]> = {}): Schemas["FollowUpOut"] {
+  return {
+    id: "fu-1",
+    inspection_id: "ins-1",
+    inspection_reference: "INS-00001",
+    property_id: "p-riverside",
+    address: "24 Riverside Apartments, London E14 2AB",
+    room_name: "Bathroom",
+    observation_text: "Dripping tap",
+    severity: "attention",
+    raised_in_version: 1,
+    in_latest_version: true,
+    status: "open",
+    done_note: "",
+    done_by_name: null,
+    done_at: null,
+    issue: null,
+    created_at: "2027-01-21T09:00:00Z",
+    ...overrides,
+  };
+}

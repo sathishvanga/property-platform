@@ -32,7 +32,7 @@ test("the managing side sees its tabs, rows, filters and the properties due an i
   expect(within(row).getByText("20 Jan 2027, 10:00 to 12:00 · Report v2 · Tenant: This time suits me")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Schedule an inspection" })).toHaveAttribute("href", "/inspections/new");
   const tabs = screen.getByRole("navigation", { name: "Inspection lists" });
-  expect(within(tabs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Upcoming", "Overdue", "Awaiting report", "Requests", "All"]);
+  expect(within(tabs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Upcoming", "Overdue", "Awaiting report", "Requests", "All", "Follow-ups"]);
   expect(asked[0].get("bucket")).toBe("upcoming");
   await userEvent.click(within(tabs).getByRole("button", { name: "Overdue" }));
   await vi.waitFor(() => expect(asked.at(-1)?.get("bucket")).toBe("overdue"));
@@ -52,7 +52,7 @@ test("landlords request and tenants see their two lists without filters or repli
   expect(await screen.findByText("No inspections yet")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Request an inspection" })).toBeInTheDocument();
   const tabs = screen.getByRole("navigation", { name: "Inspection lists" });
-  expect(within(tabs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Upcoming", "Overdue", "To acknowledge", "Requests", "All"]);
+  expect(within(tabs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Upcoming", "Overdue", "To acknowledge", "Requests", "All", "Follow-ups"]);
   unmount();
 
   signIn("tenant");

@@ -9,7 +9,8 @@ import { Badge, Button, Card, EmptyState, LinkRow, PageHeader, SelectField, Spin
 import { Forbidden } from "../Forbidden";
 import { options } from "../cases/labels";
 import { PURPOSES, REPLIES, STATUSES, purposeText, visitText } from "./labels";
-import { INSPECTIONS_KEY, type InspectionBucket, type InspectionItem } from "./queries";
+import { FollowUpList, type FollowUp } from "./FollowUps";
+import { INSPECTIONS_KEY, type InspectionBucket, type InspectionItem, useRefreshInspections } from "./queries";
 
 const LINK = "inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto";
 
@@ -21,6 +22,7 @@ const MANAGE_TABS: Tab[] = [
   { key: "awaiting_report", label: "Awaiting report", bucket: "awaiting_report" },
   { key: "requests", label: "Requests", bucket: "requests" },
   { key: "all", label: "All" },
+  { key: "follow_ups", label: "Follow-ups" },
 ];
 const LANDLORD_TABS: Tab[] = [
   { key: "upcoming", label: "Upcoming", bucket: "upcoming" },
@@ -28,6 +30,7 @@ const LANDLORD_TABS: Tab[] = [
   { key: "to_acknowledge", label: "To acknowledge", bucket: "awaiting_acknowledgement" },
   { key: "requests", label: "Requests", bucket: "requests" },
   { key: "all", label: "All" },
+  { key: "follow_ups", label: "Follow-ups" },
 ];
 const TENANT_TABS: Tab[] = [
   { key: "upcoming", label: "Upcoming", bucket: "upcoming" },
@@ -92,6 +95,31 @@ function DueProperties({ manage }: { manage: boolean }) {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/** Open follow-ups across inspections (the "Follow-ups" filter, spec 8b, section 11). */
+function FollowUpsTab({ manage, property }: { manage: boolean; property: string }) {
+  const refresh = useRefreshInspections();
+  const list = useCursorList<FollowUp>([...INSPECTIONS_KEY, "follow-ups", property], async (cursor) =>
+    unwrap(
+      await api.GET("/api/v1/inspection-follow-ups", {
+        params: { query: { status: "open", property_id: property || undefined, cursor: cursor ?? undefined, limit: 25 } },
+      }),
+    ),
+  );
+  if (list.isLoading) return <Spinner />;
+  if (list.error && list.items.length === 0) return <EmptyState title="Couldn't load follow-ups" text={errorText(list.error, "Please try again.")} />;
+  if (list.items.length === 0) return <EmptyState title="No open follow-ups" text="Observations flagged for follow-up in a published report appear here." />;
+  return (
+    <Card className="p-2 md:p-3">
+      <FollowUpList items={list.items} manage={manage} showInspection onDone={async () => refresh()} />
+      {list.hasMore && (
+        <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
+          Load more
+        </Button>
+      )}
     </Card>
   );
 }
@@ -177,7 +205,9 @@ function InspectionsListBody() {
         </Card>
       )}
       {tab.key === "overdue" && <DueProperties manage={manage} />}
-      {list.isLoading ? (
+      {tab.key === "follow_ups" ? (
+        <FollowUpsTab manage={manage} property={property} />
+      ) : list.isLoading ? (
         <Spinner />
       ) : list.error && list.items.length === 0 ? (
         <EmptyState title="Couldn't load inspections" text={errorText(list.error, "Please try again.")} />
