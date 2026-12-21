@@ -106,6 +106,7 @@ test("an empty centre says so", async () => {
   server.use(http.get("*/api/v1/notifications", () => HttpResponse.json({ items: [], next_cursor: null })));
   renderWithProviders(<AppRoutes />, { route: "/notifications" });
   expect(await screen.findByText("No notifications yet")).toBeInTheDocument();
+  expect(screen.getByText("Updates about agreements, rent, messages, issues, complaints and inspections appear here.")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Notifications" })).toBeInTheDocument();
 });
 

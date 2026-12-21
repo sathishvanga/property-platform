@@ -86,3 +86,10 @@ test("with no memberships left the user is told and can log out", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Log out" }));
   await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout?x=1"));
 });
+
+test("the tenant's home describes what is there, with no placeholder", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByText("See your tenancy and rent, report issues, raise complaints and message your agent from the menu.")).toBeInTheDocument();
+  expect(screen.queryByText(/on its way|next releases/)).toBeNull();
+});
