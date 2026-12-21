@@ -17,6 +17,7 @@ import { ReportView } from "@/pages/inspections/ReportView";
 import { ReceiptPage } from "@/pages/rent/ReceiptPage";
 import { RentList } from "@/pages/rent/RentList";
 import { RentPage } from "@/pages/rent/RentPage";
+import { TenantPayments } from "@/pages/rent/TenantPayments";
 import { IssueDetail } from "@/pages/issues/IssueDetail";
 import { IssueNew } from "@/pages/issues/IssueNew";
 import { IssuesList } from "@/pages/issues/IssuesList";
@@ -130,6 +131,7 @@ function MainRoutes() {
         <Route path="/rent" element={<RentList />} />
         <Route path="/rent/receipts/:entryId" element={<ReceiptPage />} />
         <Route path="/tenancies/:tenancyId/rent" element={<RentPage />} />
+        <Route path="/payments" element={<TenantPayments />} />
         <Route path="/complaints" element={<ComplaintsList />} />
         <Route path="/complaints/new" element={<ComplaintNew />} />
         <Route path="/complaints/:complaintId" element={<ComplaintDetail />} />
