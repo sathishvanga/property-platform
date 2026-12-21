@@ -1,4 +1,4 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -7,6 +7,7 @@ import { useWorkspaceWords } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
 import { END_REASON_LABELS, toOptions } from "@/lib/labels";
 import { Button, Card, DateField, Dialog, FormError, SelectField, TextField, useFocusFirstError, useToast } from "@/ui";
+import { RENT_KEY } from "../rent/queries";
 import { useRefresh } from "./queries";
 import { validateNotice } from "./TermsFields";
 
@@ -116,6 +117,7 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   const words = useWorkspaceWords();
   const toast = useToast();
   const refresh = useRefresh(tenancy);
+  const queryClient = useQueryClient();
   const formRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(false);
   const [endedOn, setEndedOn] = useState("");
@@ -130,7 +132,8 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
     },
     onSuccess: async () => {
       setOpen(false);
-      await refresh();
+      // Ending stops the rent charges: the /rent list and the Home figures change too.
+      await Promise.all([refresh(), queryClient.invalidateQueries({ queryKey: RENT_KEY })]);
       toast.show("Tenancy ended");
     },
     onError: () => setAttempt((a) => a + 1),

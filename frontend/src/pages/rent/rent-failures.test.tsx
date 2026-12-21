@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
@@ -83,6 +84,32 @@ describe.each(FORMS)("$button", ({ button, path, submit, twice, fill }) => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  test("offline, a save fails at once and keeps what was typed and the request key", async () => {
+    const keys: string[] = [];
+    server.use(
+      http.post(`${RENT}/${path}`, async ({ request }) => {
+        keys.push(((await request.json()) as { request_key: string }).request_key);
+        return keys.length === 1 ? HttpResponse.error() : conflict(twice);
+      }),
+    );
+    const { dialog } = await open(button);
+    await fill(dialog);
+    onlineManager.setOnline(false);
+    try {
+      await userEvent.click(within(dialog).getByRole("button", { name: submit }));
+      expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: submit })).toBeEnabled();
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
+      expect(within(dialog).getByLabelText("Amount (£)")).not.toHaveValue("");
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    await userEvent.click(within(dialog).getByRole("button", { name: submit }));
+    expect(await within(dialog).findByText(twice)).toBeInTheDocument();
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
   test("cannot be closed while saving", async () => {
     server.use(http.post(`${RENT}/${path}`, async () => delay("infinite")));
     const { dialog } = await open(button);
@@ -102,6 +129,21 @@ test("a refused reversal refreshes the ledger and the balance", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Reverse" }));
   expect(await within(dialog).findByText("This entry is already reversed")).toBeInTheDocument();
   await waitFor(() => expect([accountLoads, entryLoads]).toEqual([2, 2]));
+});
+
+test("offline, a reversal fails at once and keeps the reason", async () => {
+  server.use(http.post("*/api/v1/rent/entries/e-1/reverse", () => HttpResponse.error()));
+  const { dialog } = await open("Reverse");
+  await userEvent.type(within(dialog).getByLabelText("Reason"), "Bounced");
+  onlineManager.setOnline(false);
+  try {
+    await userEvent.click(within(dialog).getByRole("button", { name: "Reverse" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(within(dialog).getByLabelText("Reason")).toHaveValue("Bounced");
+  } finally {
+    onlineManager.setOnline(true);
+  }
 });
 
 test("a reversal invalidates the cached receipt", async () => {

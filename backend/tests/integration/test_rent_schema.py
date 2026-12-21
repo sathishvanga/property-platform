@@ -298,6 +298,73 @@ async def test_the_purge_blanks_text_and_then_nothing_changes(
         )
 
 
+async def test_a_reversal_and_the_purge_never_happen_in_one_update(
+    migrator_engine: AsyncEngine, two: dict[str, dict[str, UUID]]
+) -> None:
+    """Otherwise the purge's blank reason would let a reversal through without one."""
+    a = two["a"]
+    with pytest.raises(DBAPIError, match="a rent entry is not reversed and purged at once"):
+        await _exec(
+            migrator_engine,
+            a["agency"],
+            "UPDATE rent_entries SET reversed_at = now(), reversed_by = :s, reference = '', "
+            "note = '', purged_at = now() WHERE id = :p",
+            s=a["staff"],
+            p=a["payment"],
+        )
+
+
+async def test_a_purged_account_takes_no_new_entries(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, two: dict[str, dict[str, UUID]]
+) -> None:
+    a = two["a"]
+    await _exec(
+        migrator_engine,
+        a["agency"],
+        "UPDATE rent_accounts SET purged_at = now() WHERE tenancy_id = :t",
+        t=a["tenancy"],
+    )
+    with pytest.raises(DBAPIError, match="a purged rent account takes no new entries"):
+        await create_rent_entry(
+            migrator_engine,
+            a["agency"],
+            a["tenancy"],
+            None,
+            kind="charge",
+            effective_on=START + timedelta(days=31),
+        )
+    await assert_write_rejected(
+        app_engine,
+        scope=a["agency"],
+        sql="INSERT INTO rent_entries (agency_id, tenancy_id, kind, amount_pence, effective_on) "
+        "VALUES (:a, :t, 'charge', 100, DATE '2027-03-01')",
+        params={"a": a["agency"], "t": a["tenancy"]},
+        expect="a purged rent account takes no new entries",
+    )
+
+
+@pytest.mark.parametrize("blank", [" ", "  \t\n "])
+async def test_a_note_or_reversal_reason_of_only_whitespace_is_rejected(
+    migrator_engine: AsyncEngine, two: dict[str, dict[str, UUID]], blank: str
+) -> None:
+    a = two["a"]
+    for kind in ("credit", "payment"):
+        with pytest.raises(IntegrityError, match="rent_entries_note"):
+            await create_rent_entry(
+                migrator_engine, a["agency"], a["tenancy"], a["staff"], kind=kind, note=blank
+            )
+    with pytest.raises(IntegrityError, match="rent_entries_reversal"):
+        await _exec(
+            migrator_engine,
+            a["agency"],
+            "UPDATE rent_entries SET reversed_at = now(), reversed_by = :s, "
+            "reversal_reason = :r WHERE id = :p",
+            s=a["staff"],
+            r=blank,
+            p=a["payment"],
+        )
+
+
 async def test_an_account_needs_a_tenancy_of_the_same_agency(
     migrator_engine: AsyncEngine, two: dict[str, dict[str, UUID]]
 ) -> None:

@@ -215,7 +215,12 @@ test("active tenancy: only notice period and lead can change, and it can be ende
       return HttpResponse.json(state.t);
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  // Cached as if /rent and Home had been visited: ending the tenancy changes both.
+  const rentList = ["rent", "list", "all", null];
+  const rentSummary = ["rent", "summary"];
+  queryClient.setQueryData(rentList, { pages: [], pageParams: [] });
+  queryClient.setQueryData(rentSummary, {});
   const notice = await screen.findByLabelText("Notice period (days)");
   expect(screen.queryByLabelText("Start date")).toBeNull();
   expect(screen.queryByLabelText("Rent (£)")).toBeNull();
@@ -247,6 +252,7 @@ test("active tenancy: only notice period and lead can change, and it can be ende
   await userEvent.click(within(dialog).getByRole("button", { name: "End tenancy" }));
   await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Tenancy ended"));
   expect(ended).toEqual({ ended_on: "2027-06-30", end_reason: "notice_given" });
+  await vi.waitFor(() => expect([rentList, rentSummary].map((key) => queryClient.getQueryState(key)?.isInvalidated)).toEqual([true, true]));
   const details = await screen.findByRole("region", { name: "Tenancy details" });
   expect(await within(details).findByText("30 Jun 2027")).toBeInTheDocument();
   expect(within(details).getByText("Notice given")).toBeInTheDocument();

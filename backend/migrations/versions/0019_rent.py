@@ -93,13 +93,16 @@ UPGRADE = [
         kind IN ('charge', 'opening_owed', 'opening_credit')
         OR (request_key IS NOT NULL AND created_by IS NOT NULL)
       ),
+      -- A note, when given, holds more than whitespace; debits and credits need one.
       CONSTRAINT rent_entries_note CHECK (
-        kind NOT IN ('debit', 'credit') OR char_length(note) >= 1 OR purged_at IS NOT NULL
+        (note = '' OR note ~ '[^[:space:]]')
+        AND (kind NOT IN ('debit', 'credit') OR note <> '' OR purged_at IS NOT NULL)
       ),
       CONSTRAINT rent_entries_reversal CHECK (
         (reversed_at IS NULL AND reversed_by IS NULL AND reversal_reason = '')
         OR (reversed_at IS NOT NULL AND reversed_by IS NOT NULL
-            AND (char_length(reversal_reason) >= 1 OR purged_at IS NOT NULL))
+            AND (reversal_reason ~ '[^[:space:]]'
+                 OR (reversal_reason = '' AND purged_at IS NOT NULL)))
       ),
       CONSTRAINT rent_entries_text_purge CHECK (
         purged_at IS NULL OR (reference = '' AND note = '' AND reversal_reason = '')
@@ -146,6 +149,11 @@ UPGRADE = [
          OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
         RAISE EXCEPTION 'a rent entry is never edited' USING ERRCODE = 'check_violation';
       END IF;
+      -- The purge blanks the reason, so a reversal in the same update would have none.
+      IF OLD.reversed_at IS NULL AND NEW.reversed_at IS NOT NULL AND NEW.purged_at IS NOT NULL THEN
+        RAISE EXCEPTION 'a rent entry is not reversed and purged at once'
+          USING ERRCODE = 'check_violation';
+      END IF;
       IF OLD.reversed_at IS NOT NULL
          AND (NEW.reversed_at IS DISTINCT FROM OLD.reversed_at
               OR NEW.reversed_by IS DISTINCT FROM OLD.reversed_by) THEN
@@ -167,6 +175,24 @@ UPGRADE = [
     """
     CREATE TRIGGER rent_entries_guard BEFORE UPDATE ON rent_entries
       FOR EACH ROW EXECUTE FUNCTION rent_entries_guard()
+    """,
+    # A purged account is frozen (spec 4.2): it takes no new entries either.
+    """
+    CREATE FUNCTION rent_entries_insert_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
+    BEGIN
+      IF EXISTS (
+           SELECT 1 FROM rent_accounts a
+           WHERE a.tenancy_id = NEW.tenancy_id AND a.purged_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'a purged rent account takes no new entries'
+          USING ERRCODE = 'check_violation';
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+    """,
+    """
+    CREATE TRIGGER rent_entries_insert_guard BEFORE INSERT ON rent_entries
+      FOR EACH ROW EXECUTE FUNCTION rent_entries_insert_guard()
     """,
     # The setup changes only while no payment was ever recorded (spec 4.1); a purged account
     # never changes.
@@ -241,6 +267,7 @@ DOWNGRADE = [
     "DROP TABLE rent_entries",
     "DROP TABLE rent_accounts",
     "DROP FUNCTION rent_entries_guard()",
+    "DROP FUNCTION rent_entries_insert_guard()",
     "DROP FUNCTION rent_accounts_guard()",
 ]
 

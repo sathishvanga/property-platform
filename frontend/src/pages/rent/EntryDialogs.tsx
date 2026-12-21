@@ -25,6 +25,11 @@ function isRefused(error: unknown): boolean {
  * lost and the same money could be entered again. */
 const stayOpen = () => {};
 
+/** React Query pauses a mutation while the browser reports itself offline, which would leave the
+ * dialog locked with no outcome. A save is sent at once instead, so offline it fails with a
+ * message and keeps what was typed and its request key for the retry. */
+const SEND_NOW = "always" as const;
+
 function Actions({ saving, refused = false, submitLabel, onClose }: { saving: boolean; refused?: boolean; submitLabel: string; onClose: () => void }) {
   return (
     <div className="flex justify-end gap-2">
@@ -54,6 +59,7 @@ export function PaymentDialog({ tenancyId, today, onClose }: { tenancyId: string
   const refresh = useRefreshRent(tenancyId);
   const toast = useToast();
   const save = useMutation({
+    networkMode: SEND_NOW,
     mutationFn: async () =>
       unwrap(
         await api.POST("/api/v1/tenancies/{tenancy_id}/rent/payments", {
@@ -117,6 +123,7 @@ export function AdjustmentDialog({ tenancyId, today, onClose }: { tenancyId: str
   const refresh = useRefreshRent(tenancyId);
   const toast = useToast();
   const save = useMutation({
+    networkMode: SEND_NOW,
     mutationFn: async () =>
       unwrap(
         await api.POST("/api/v1/tenancies/{tenancy_id}/rent/adjustments", {
@@ -183,6 +190,7 @@ export function ReverseDialog({ entry, onClose }: { entry: RentEntry; onClose: (
   const refresh = useRefreshRent(entry.tenancy_id);
   const toast = useToast();
   const save = useMutation({
+    networkMode: SEND_NOW,
     mutationFn: async () =>
       unwrap(
         await api.POST("/api/v1/rent/entries/{entry_id}/reverse", {
