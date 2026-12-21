@@ -872,6 +872,52 @@ the managing side's updates.
   Otherwise check that the plan lists `evidence/` in the GuardDuty console and run
   `aws s3api get-object-tagging --bucket "$DOCS" --key evidence/<agency>/issue/<file>` (14.2).
 
+## 17. Inspections (sub-project 8b-1)
+
+What changes: migration `0018` adds `inspection_plans`, `inspections`, `inspection_updates`, `inspection_drafts`,
+`inspection_reports`, `inspection_acknowledgements`, `inspection_follow_ups` and `inspection_summary_runs` (unused
+until 8b-2; row-level security on all of them;
+none can be deleted by the runtime role, published versions never change except the one-time share and the retention
+blanking), adds `inspection_id` and `captured_at` to `evidence_files`, widens the reference counters (`INS-00001`), the
+evidence and notification checks, and adds the permissions `inspections.view`, `inspections.manage`,
+`inspections.request` and `inspections.respond` (ids 40 to 43; applicants get none). The normal deploy runs the
+migration (3d and 3e). No infrastructure change: inspection photos are stored under the `evidence/` prefix that 8a
+already scans and grants, and nothing new is scheduled or emailed from the jobs task (the monthly summary and its
+emails come with 8b-2). The app records proposed visits, the tenants' replies and the reports; it does not decide
+whether a visit may go ahead.
+
+- **Settings** (all optional, defaults shown): `PP_INSPECTION_RETENTION_YEARS` (6); `PP_INSPECTION_MAX_FILES` (200)
+  photos and files per inspection; `PP_INSPECTION_FILES_PER_BATCH` (10) per upload. New requests and inspections count
+  against `PP_CASE_RATE_PER_HOUR`, and replies and comments against `PP_CASE_UPDATE_RATE_PER_HOUR`, each under its own
+  counter. Retention periods are still subject to legal advice before go-live.
+- **Emails:** the shared notification service of 15 sends the ten inspection types under the category `inspections`,
+  which people can switch off on their profile. An email names the reference and the address, never a date, a time, a
+  message, a note, an observation, a comment or a name. Missed visits and acknowledgements are in-app only.
+- **Photos:** stored as 8a evidence under `evidence/<agency>/inspection/<file>`. Before the metadata is dropped, the
+  photo's own capture time (EXIF `DateTimeOriginal`) is kept and shown as "device time, not verified"; nothing else
+  from EXIF is kept. Landlords see the photos of published versions, tenants only those of versions shared with them;
+  photos only in the draft are visible to the managing side alone.
+- **Daily purge** (section 10.3 of `docs/superpowers/specs/2026-12-17-inspections-design.md`): the new family
+  `inspections` runs after `cases`. It blanks inspections 6 years after the later of the tenancy's end and the last
+  activity (inspections without a tenancy once completed, cancelled or did not go ahead; inspections on an active
+  tenancy, requested or scheduled ones never). A purge locks the inspection row, deletes its evidence objects and
+  thumbnails, blanks file names, the draft, every version's text and content, update bodies, follow-up notes and the
+  inspection's messages, and keeps the rows (audited as `inspection.purge` with counts). A photo not used in any draft
+  or version 7 days after upload is deleted by the daily job. Output gains `inspections_purged` and `unused_inspection_files_purged`.
+  A purged inspection is read-only and its notifications show the "no longer available" title (now also for purged
+  issues and complaints). Storage errors behave as in 16.
+- **Erasure:** replies and comments a person wrote on inspections stay until retention ends and show "Erased person";
+  the person page says "Inspection replies and comments they wrote are kept until <date>, then removed".
+- **Downgrade:** rolling back migration `0018` drops every inspection, plan, draft, version, acknowledgement and
+  follow-up, the inspection notifications and the inspection columns of `evidence_files` (rows of inspection photos go
+  with them); the objects stay in the documents bucket. Do not roll back after real use without a database snapshot.
+- **Known limits:** a landlord's request is not linked to a tenancy (the request form has no tenancy field and
+  scheduling the request does not add one), so tenants never see or hear about that inspection; to involve them, the
+  managing side schedules an inspection with the tenancy chosen. Inspection photos show as thumbnails only: there is no
+  download button.
+- **Live check:** after the first deploy that includes this release, follow "Trying inspections locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>` with real inboxes and a phone.
+
 ## Cost control (dev)
 
 Roughly USD 90-130 per month, mostly NAT gateway, ALB and RDS. Out of hours:

@@ -234,6 +234,74 @@ emails are only written to the API log as `email not sent (log sender)` with the
 Running the retention purge by hand also blanks issues and complaints past their retention and removes evidence that
 was never linked after 24 hours (output `cases_purged`, `complaints_purged`, `staged_evidence_purged`).
 
+## Trying inspections locally
+
+A landlord asks for an inspection and the agent schedules it; the agent then proposes a visit on the tenancy, the
+tenant asks for another time, and the agent moves the visit, records the report from a phone, and the tenant and
+landlord read and acknowledge it. This is the live check for sub-project 8b-1 (spec section 15); agents do not run it.
+Locally, photos go to the moto bucket `pp-local-documents`, the fake scanner marks every file clean straight away, and
+emails are only written to the API log as `email not sent (log sender)` with their type. The references below assume a
+workspace with no earlier inspections.
+
+A landlord's request is not linked to a tenancy, so tenants never see it. That is why the tenant steps use a second
+inspection, scheduled from the tenancy.
+
+1. Have an active tenancy whose tenant has an account (see "Trying agreements locally"), on a property with a landlord
+   who has an account. On the property page, find the **Inspections** card as the agency admin, choose **Change**,
+   pick "Every 6 months" and a first due date in the past, and save: the card shows the next due date. Open
+   **Inspections**, **Overdue**: the property is listed under "Properties due an inspection".
+2. As the landlord, open **Inspections** and choose **Request an inspection**. Pick the property, a purpose and an
+   optional preferred date and choose **Send request**: the page reads "Request INS-00001 sent".
+3. As the admin, the bell shows the request. Open it, choose **Schedule**, pick a date and choose **Propose visit**. The
+   API log shows an `inspection.proposed` email for the landlord only; the tenant sees nothing.
+4. As the admin, open the tenancy and choose **Schedule an inspection** on its **Inspections** card. Pick a date after
+   today, an optional time window and a message to the tenants, tick **Allow tenants to comment on reports** and choose
+   **Propose visit** (INS-00002). The API log shows `inspection.proposed` emails for the tenant and the landlord. As the
+   tenant on a phone, open the inspection: it reads "Your agent has proposed an inspection visit on ..." ("The owner
+   has ..." in a self-managed workspace) with the message, and the note that the app does not decide whether a visit can
+   go ahead. Choose **Ask for another time**, say which times suit you better and choose **Send reply**.
+5. As the admin, the reply appears under **Tenant replies**. Choose **Change date**, pick today (so that you can carry
+   on) and choose **Save new date**: the tenant is told the visit moved and is asked to reply again.
+6. As the admin on a phone, open INS-00002 and choose **Write report**. Six starter rooms are there (from "Entrance and
+   hallway" to "Outside areas"); add a room with **Add room**, set a condition for every room ("Not inspected" counts),
+   take photos with the camera, add an observation with severity "Needs attention" and tick **Needs follow-up**, add an
+   electricity meter with its reading and choose **Save draft**. Each photo shows "Added <date and time>", and "Taken
+   <date and time> (device time, not verified)" if the camera recorded it.
+7. Check that a stored photo has no location data. There is no download button, so copy one out of moto (from the
+   repository root) and inspect it:
+
+   ```bash
+   docker compose exec -T api python - > photo.jpg <<'PY'
+   import sys
+
+   import boto3
+
+   s3 = boto3.client("s3", endpoint_url="http://moto:5050", region_name="us-east-1",
+                     aws_access_key_id="test", aws_secret_access_key="test")
+   found = s3.list_objects_v2(Bucket="pp-local-documents", Prefix="evidence/")["Contents"]
+   keys = [o["Key"] for o in found if "/inspection/" in o["Key"] and not o["Key"].endswith(".thumb")]
+   sys.stdout.buffer.write(s3.get_object(Bucket="pp-local-documents", Key=keys[0])["Body"].read())
+   PY
+   exiftool photo.jpg
+   ```
+
+   On the dev environment use `aws s3 cp "s3://$DOCS/evidence/<agency>/inspection/<file>" photo.jpg` instead.
+   `exiftool` lists no GPS or Make/Model tags. Delete `photo.jpg` afterwards.
+8. Choose **Publish**: the dialog reads "Publish version 1?" with **Share with the tenants** (ticked already for
+   check-in and check-out only); tick it and choose **Publish version 1**. The inspection is now Completed, the
+   follow-up appears under **Follow-ups**, and the landlord and tenant are notified.
+9. As the tenant, open the report with **Read report**: it shows the rooms, photos, observations and meter readings.
+   Choose **Acknowledge** (the page explains that this does not mean agreeing) and add a comment. As the landlord,
+   acknowledge too; the landlord's comments are never shown to tenants.
+10. As the admin, choose **Publish a correction**, change something, choose **Publish**, say what changed, tick **Share
+    with the tenants** and publish version 2: version 1 now reads "A newer version of this report exists", and the
+    landlord is asked to acknowledge again. Mark the follow-up as done with a note.
+11. Optional: on **Profile**, untick **Email me about inspections**; the next inspection email to that person is not
+    sent (recorded as `suppressed`). On INS-00001 use **Cancel visit**, or **Did not go ahead** from its visit day.
+
+Running the retention purge by hand also blanks inspections past their retention and removes inspection photos not used in
+any draft or version 7 days after upload (output `inspections_purged`, `unused_inspection_files_purged`).
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
