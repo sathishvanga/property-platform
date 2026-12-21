@@ -47,6 +47,10 @@ export const handlers = [
   http.get("*/api/v1/issues/summary", () => HttpResponse.json({ open_by_status: {}, open_by_priority: {}, unassigned: 0 })),
   http.get("*/api/v1/complaints", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/complaints/summary", () => HttpResponse.json({ open: 0, overdue: 0, escalated: 0 })),
+  // Inspections (8b): the list, Home cards and the property, tenancy and My tenancy cards.
+  http.get("*/api/v1/inspections", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/inspections/due-properties", () => HttpResponse.json({ items: [], next_cursor: null })),
+  http.get("*/api/v1/inspections/last-message", () => HttpResponse.json({ notice_message: "" })),
   // S-F3: landlords' property pages ask who can access the property; 404 means the card stays hidden.
   http.get("*/api/v1/properties/:propertyId/access", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),

@@ -10,6 +10,7 @@ const AGENCY_PERMS = [
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
   "viewings.manage", "viewings.view", "messages.manage", "messages.use",
   "issues.view", "issues.update", "issues.manage", "complaints.view", "complaints.manage",
+  "inspections.view", "inspections.manage",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -26,10 +27,12 @@ const PERMS: Record<Role, string[]> = {
     "applications.decide", "applications.view", "listings.manage_own", "profile.view", "properties.manage_own",
     "properties.set_approval", "properties.view", "tenancies.view", "viewings.view", "messages.use",
     "issues.view", "issues.update", "complaints.view",
+    "inspections.view", "inspections.request", "inspections.respond",
   ],
   tenant: [
     "agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use",
     "issues.view", "issues.report", "complaints.view", "complaints.raise",
+    "inspections.view", "inspections.respond",
   ],
   applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view", "messages.use"],
 };
@@ -800,6 +803,57 @@ export function complaintUpdateFixture(overrides: Partial<Schemas["ComplaintUpda
     blanked: false,
     files: [],
     created_at: "2027-01-15T09:00:00Z",
+    ...overrides,
+  };
+}
+
+// ---- Inspections (8b) ----
+export function inspectionItemFixture(overrides: Partial<Schemas["InspectionListItem"]> = {}): Schemas["InspectionListItem"] {
+  return {
+    id: "ins-1",
+    reference: "INS-00001",
+    purpose: "routine",
+    purpose_label: "",
+    status: "scheduled",
+    property_id: "p-riverside",
+    address: "24 Riverside Apartments, London E14 2AB",
+    tenancy_id: "t-riverside",
+    planned_on: "2027-01-20",
+    time_from: "10:00:00",
+    time_to: "12:00:00",
+    latest_version: null,
+    tenant_response: "none",
+    bucket_flags: ["upcoming"],
+    last_activity_at: "2027-01-14T10:30:00Z",
+    purged: false,
+    ...overrides,
+  };
+}
+
+export function inspectionFixture(overrides: Partial<Schemas["InspectionOut"]> = {}): Schemas["InspectionOut"] {
+  return {
+    ...inspectionItemFixture(),
+    level: "manage",
+    tenancy_status: "active",
+    notice_message: "Please leave the hall clear.",
+    request: null,
+    tenant_response_at: null,
+    tenant_response_note: "",
+    scheduled_by_label: "Emma Carter",
+    tenant_comments_enabled: false,
+    completed_at: null,
+    closed_reason: "",
+    has_draft: false,
+    can_schedule: true,
+    can_cancel: true,
+    can_decline: false,
+    can_mark_missed: false,
+    can_reply: false,
+    can_edit_report: true,
+    can_comment: true,
+    can_share: false,
+    purged_at: null,
+    created_at: "2027-01-10T09:00:00Z",
     ...overrides,
   };
 }

@@ -9,6 +9,8 @@ import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { Home } from "@/pages/Home";
+import { InspectionNew } from "@/pages/inspections/InspectionNew";
+import { InspectionsList } from "@/pages/inspections/InspectionsList";
 import { IssueDetail } from "@/pages/issues/IssueDetail";
 import { IssueNew } from "@/pages/issues/IssueNew";
 import { IssuesList } from "@/pages/issues/IssuesList";
@@ -114,6 +116,8 @@ function MainRoutes() {
         <Route path="/support" element={<Navigate to="/issues" replace />} />
         <Route path="/issues/new" element={<IssueNew />} />
         <Route path="/issues/:issueId" element={<IssueDetail />} />
+        <Route path="/inspections" element={<InspectionsList />} />
+        <Route path="/inspections/new" element={<InspectionNew />} />
         <Route path="/complaints" element={<ComplaintsList />} />
         <Route path="/complaints/new" element={<ComplaintNew />} />
         <Route path="/complaints/:complaintId" element={<ComplaintDetail />} />
