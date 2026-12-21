@@ -35,6 +35,7 @@ from tests.factories import (
     create_reminder_settings,
     create_rent_account,
     create_rent_entry,
+    create_self_managed_workspace,
     create_tenancy,
     create_user,
     set_user_erased,
@@ -467,6 +468,7 @@ async def test_the_daily_command_sends_reminders_after_creating_the_charges(
     await cli._run(argparse.Namespace(command="purge-applications"), settings, email=w["outbox"])
     out = json.loads(capsys.readouterr().out)
     assert out["rent_reminders_sent"] >= 1
+    assert out["rent_reminder_emails_failed"] >= 0
     assert await _types(migrator_engine, w, tenant) == ["rent.due_soon"]
     [(email,)] = await _one(
         migrator_engine, w["agency"], "SELECT email FROM users WHERE id = :u", u=tenant
@@ -598,6 +600,41 @@ async def test_each_workspace_s_emails_go_right_after_its_own_commit(
     assert await _log(migrator_engine, first, first_t["tenant"]) == ["sent"]
 
 
+async def test_failed_emails_are_counted_and_not_retried(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    late = TODAY - timedelta(days=3)
+    w = await _world(migrator_engine)
+    await _tenancy(migrator_engine, w, [late])
+    await _tenancy(migrator_engine, w, [late])
+    outbox = FakeEmailSender()
+    outbox.fail_next = 1
+    _only(monkeypatch, [w["agency"]], {})
+    done = await run_reminders(app_engine, outbox, "http://test")
+    assert done == ReminderJob(reminders_sent=2, alerts=2, emails_failed=1)
+    assert len(outbox.sent) == 1
+    again = await run_reminders(app_engine, outbox, "http://test")
+    assert again == ReminderJob()
+    assert len(outbox.sent) == 1
+
+
+async def test_the_email_names_the_owner_in_a_self_managed_workspace(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    late = TODAY - timedelta(days=3)
+    owner = await create_user(migrator_engine, sub=f"sub-{uuid4()}")
+    agency, _ = await create_self_managed_workspace(migrator_engine, owner)
+    await create_reminder_settings(migrator_engine, agency, owner)
+    own = {"agency": agency, "staff": owner, "outbox": FakeEmailSender()}
+    managed = await _world(migrator_engine)
+    for w, contact in ((own, "the owner"), (managed, "the agency")):
+        await _tenancy(migrator_engine, w, [late])
+        await _run(app_engine, w, datetime.now(UTC))
+        [email] = w["outbox"].sent
+        assert email.type == "rent.unpaid"
+        assert f"If you have already paid, please contact {contact}.\n" in email.text
+
+
 async def test_candidates_are_only_the_workspace_s_own(
     migrator_engine: AsyncEngine,
 ) -> None:
@@ -627,6 +664,7 @@ async def test_an_email_sender_that_cannot_be_built_fails_only_the_reminders(
         await cli._run(argparse.Namespace(command="purge-applications"), settings)
     out = json.loads(capsys.readouterr().out)
     assert (out["rent_reminders_sent"], out["rent_alerts"]) == (0, 0)
+    assert out["rent_reminder_emails_failed"] == 0
 
 
 def test_the_daily_command_registers_the_rent_email_composers() -> None:

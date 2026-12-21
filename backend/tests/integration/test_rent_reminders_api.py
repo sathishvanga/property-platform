@@ -181,6 +181,23 @@ async def test_the_managing_side_pauses_and_resumes_one_tenancy(
     ]
 
 
+async def test_a_pause_request_without_paused_is_refused_and_leaves_the_pause(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """A body that leaves `paused` out must not resume reminders by default."""
+    w = await _world(issuer, idp, migrator_engine)
+    await set_up(client, w["tenancy"], w["staff"])
+    url = f"/api/v1/tenancies/{w['tenancy']}/rent/reminders"
+    r = await client.put(url, headers=w["staff"], json={"paused": True, "note": "Plan agreed"})
+    assert r.status_code == 200, r.text
+    for body in ({}, {"note": "Plan agreed"}):
+        r = await client.put(url, headers=w["staff"], json=body)
+        assert r.status_code == 422, r.text
+        assert [e["loc"][-1] for e in r.json()["errors"]] == ["paused"]
+    seen = await _rent(client, w["tenancy"], w["staff"])
+    assert (seen["reminders_paused"], seen["reminders_pause_note"]) == (True, "Plan agreed")
+
+
 @pytest.mark.parametrize(
     ("note", "message"),
     [("x" * 201, "Enter up to 200 characters"), ("Plan\x00", "Remove any control characters")],

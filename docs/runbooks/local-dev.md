@@ -353,7 +353,8 @@ as sent. On dev emails go through SES, and the purge is run by hand as in sectio
    tick **Send rent reminders to tenants**, keep 3, 3 and 14 days and choose **Save reminders**: it reads "On since"
    today.
 3. Run the retention purge by hand (`docker compose run --rm api python -m app.cli purge-applications`). The output
-   shows `rent_reminders_sent` of at least 1. Run it again: nothing more is sent for that charge.
+   (the JSON object on stdout; log lines go to stderr) shows `rent_reminders_sent` of at least 1 and
+   `rent_reminder_emails_failed` of 0. Run it again: nothing more is sent for that charge.
 4. As the tenant, open the bell: "Rent is due soon for <address>" links to the rent page. On dev the email has the
    same sentence and the link, with no amount and no date. Under **Profile**, **Recent emails** shows it as
    "Emailed" ("Email failed" if SES refused it: see **SES** in section 19 of the dev runbook), and "Email me about

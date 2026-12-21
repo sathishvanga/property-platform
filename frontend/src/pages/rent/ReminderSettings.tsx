@@ -44,10 +44,12 @@ function dayCount(n: number): string {
 }
 
 function describe(s: Settings): string {
-  return (
-    `Tenants get an email and a notification ${dayCount(s.before_days)} before rent is due, then ${dayCount(s.after_days)} ` +
-    `and ${dayCount(s.final_days)} after it if no payment is recorded. Emails never show amounts or dates.`
-  );
+  const timings =
+    `${dayCount(s.before_days)} before rent is due, then ${dayCount(s.after_days)} ` +
+    `and ${dayCount(s.final_days)} after it if it is not fully paid.`;
+  return s.enabled
+    ? `Tenants get an email and a notification ${timings} Emails never show amounts or dates.`
+    : `Nothing is sent while reminders are off. Once they are on, tenants are reminded ${timings}`;
 }
 
 /** The workspace's rent reminders (spec 6b): off until the managing side turns them on. A failed

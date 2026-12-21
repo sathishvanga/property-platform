@@ -58,7 +58,7 @@ class ReminderSettingsOut(BaseModel):
 
 
 class ReminderPauseIn(BaseModel):
-    paused: bool = False
+    paused: bool  # required: a body without it must not resume reminders
     note: str = Field(default="", max_length=10_000)
 
 

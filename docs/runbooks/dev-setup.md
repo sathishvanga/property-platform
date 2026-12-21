@@ -497,6 +497,10 @@ aws logs get-log-events --log-group-name /pp-dev/api \
   --query 'events[].message' --output text
 ```
 
+The commands print their result (for `purge-applications`, the counts) as one JSON object on stdout, and log JSON lines
+to stderr at `PP_LOG_LEVEL` (`INFO`), with ids, types and counts only. Both reach the log stream; the result is the
+line without a `level` field. Locally, `2>/dev/null` leaves only the result.
+
 `--group manual-job` keeps hand-run tasks out of the `purge-applications` failure rule, so a failed manual run does not
 email the alarm topic; read its exit code instead. The API task definition's health check expects the web server and
 reports a retry container as unhealthy after about two minutes; ECS ignores that for one-off tasks and the job carries
@@ -997,7 +1001,9 @@ does it); the migration runs in 3d and 3e. There is nothing to set by hand.
 - **Daily job** (03:00 UK time, 10.4). The new family `rent-reminders` runs after `rent` (so the day's charges exist),
   one transaction per workspace, and sends that workspace's emails right after its commit, before the next workspace.
   "Today" is the date in Europe/London. Audited as `rent.reminders` with counts only. Output gains
-  `rent_reminders_sent` (charge reminders recorded, not emails) and `rent_alerts`.
+  `rent_reminders_sent` (charge reminders recorded, not emails), `rent_alerts` and `rent_reminder_emails_failed`
+  (reminder emails that failed, or whose delivery could not be recorded; they are not retried and the job still exits
+  0). Each failed email is also logged as a warning `notification email failed` with its type and error type only.
 - **Time limit.** `PP_PURGE_TIMEOUT_SECONDS` (900) covers the whole job, sending included, and each email is one
   `SendEmail` call. A very large first run could run out of time: the unsent emails of the workspace being sent are
   then lost for good (their reminders are recorded; the in-app entries stay) and no counts are printed. Workspaces not

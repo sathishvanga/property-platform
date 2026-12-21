@@ -239,6 +239,7 @@ async def test_the_daily_purge_command_also_purges_reports(
         "rent_accounts_purged",
         "rent_reminders_sent",
         "rent_alerts",
+        "rent_reminder_emails_failed",
         "report_ip_hashes_cleared",
         "reports_deleted",
     }

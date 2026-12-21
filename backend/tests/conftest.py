@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
@@ -35,6 +36,15 @@ APP_USER_PASSWORD = "app_user_test"
 def _pg_url(pg: PostgresContainer, user: str, password: str, scheme: str) -> str:
     host, port = pg.get_container_host_ip(), pg.get_exposed_port(5432)
     return f"{scheme}://{user}:{password}@{host}:{port}/pp"
+
+
+@pytest.fixture
+def root_logging() -> Iterator[None]:
+    """For tests that run `app.cli.main`, which configures the root logger: put it back."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    yield
+    root.handlers, root.level = handlers, level
 
 
 @pytest.fixture(scope="session")

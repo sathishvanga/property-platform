@@ -33,8 +33,13 @@ test("reminders are off until the managing side turns them on with its own timin
   renderWithProviders(<AppRoutes />, { route: "/rent" });
   const card = await screen.findByRole("region", { name: "Rent reminders" });
   expect(await within(card).findByText("Reminders are off")).toBeInTheDocument();
-  expect(within(card).getByText(/3 days before rent is due, then 3 days and 14 days after it/)).toBeInTheDocument();
-  expect(within(card).getByText(/Emails never show amounts or dates/)).toBeInTheDocument();
+  // While off, nothing is described as being sent.
+  expect(
+    within(card).getByText(
+      "Nothing is sent while reminders are off. Once they are on, tenants are reminded 3 days before rent is due, then 3 days and 14 days after it if it is not fully paid.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(card).queryByText(/Tenants get an email/)).not.toBeInTheDocument();
 
   await userEvent.click(within(card).getByRole("button", { name: "Change reminders" }));
   await userEvent.click(within(card).getByRole("checkbox", { name: "Send rent reminders to tenants" }));
@@ -49,7 +54,11 @@ test("reminders are off until the managing side turns them on with its own timin
   expect(await screen.findByRole("status")).toHaveTextContent("Reminder settings saved");
   expect(saved).toEqual({ enabled: true, before_days: 5, after_days: 3, final_days: 21 });
   expect(await within(card).findByText("On since 10 Mar 2027")).toBeInTheDocument();
-  expect(within(card).getByText(/5 days before rent is due, then 3 days and 21 days after it/)).toBeInTheDocument();
+  expect(
+    within(card).getByText(
+      "Tenants get an email and a notification 5 days before rent is due, then 3 days and 21 days after it if it is not fully paid. Emails never show amounts or dates.",
+    ),
+  ).toBeInTheDocument();
 });
 
 test("timings are checked before anything is sent", async () => {
@@ -123,6 +132,9 @@ test("rent has its own email switch and names its notifications", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   expect(await screen.findByRole("checkbox", { name: "Email me about rent" })).toBeChecked();
+  // The late rent alerts are in the app only: the email switch does not mention them.
+  expect(screen.getByText("Reminders before and after rent is due")).toBeInTheDocument();
+  expect(screen.queryByText(/late rent alerts/)).not.toBeInTheDocument();
   const recent = screen.getByRole("region", { name: "Recent emails" });
   expect(await within(recent).findByText("Rent payment not recorded")).toBeInTheDocument();
 });

@@ -5904,10 +5904,7 @@ export interface components {
              * @default
              */
             note: string;
-            /**
-             * Paused
-             * @default false
-             */
+            /** Paused */
             paused: boolean;
         };
         /** ReminderSettingsIn */

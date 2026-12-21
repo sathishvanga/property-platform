@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import logging
 import sys
 from datetime import date, timedelta
 from typing import Any
@@ -45,7 +44,7 @@ async def test_cli_purge_keeps_going_after_one_agency_fails_in_every_loop(
     settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
-    caplog: pytest.LogCaptureFixture,
+    root_logging: None,
 ) -> None:
     first, middle, last = await _three_agencies(migrator_engine)
     seen: dict[str, list[UUID]] = {
@@ -85,7 +84,6 @@ async def test_cli_purge_keeps_going_after_one_agency_fails_in_every_loop(
     monkeypatch.setattr(cli, "S3DocumentStore", lambda _s: FakeDocumentStore())
     monkeypatch.setattr(cli, "get_settings", lambda: settings)
     monkeypatch.setattr(sys, "argv", ["app.cli", "purge-applications"])
-    caplog.set_level(logging.ERROR)
 
     with pytest.raises(SystemExit) as exc:
         await asyncio.to_thread(cli.main)
@@ -100,12 +98,14 @@ async def test_cli_purge_keeps_going_after_one_agency_fails_in_every_loop(
     assert counters["cases_purged"] >= 1
     assert exc.value.code == 1
     assert "purge incomplete" in out.err
-    failures = [r for r in caplog.records if getattr(r, "fields", {}).get("agency_id")]
-    assert {r.fields["job"] for r in failures} == set(seen)
-    assert {r.fields["agency_id"] for r in failures} == {str(middle)}
-    assert {r.fields["error_type"] for r in failures} == {"RuntimeError"}
-    assert all(r.levelno == logging.ERROR for r in failures)
-    assert "tenant@example.com" not in caplog.text and "SELECT" not in caplog.text
+    # The command logs JSON lines to stderr (its counters stay alone on stdout).
+    logged = [json.loads(line) for line in out.err.splitlines() if line.startswith("{")]
+    failures = [r for r in logged if r.get("agency_id")]
+    assert {r["job"] for r in failures} == set(seen)
+    assert {r["agency_id"] for r in failures} == {str(middle)}
+    assert {r["error_type"] for r in failures} == {"RuntimeError"}
+    assert all(r["level"] == "ERROR" for r in failures)
+    assert "tenant@example.com" not in out.err and "SELECT" not in out.err
 
 
 async def _stale_conversation(engine: AsyncEngine, agency: UUID) -> UUID:

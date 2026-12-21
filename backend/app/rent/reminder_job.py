@@ -15,7 +15,8 @@ the managing side gets one in-app alert per due date the first time it is remind
 The emails go right after the workspace's transaction commits (before the next workspace
 runs, so a run cut short later loses none of them), each logged in `notification_log`
 (`sent`, `failed`, `suppressed` or `skipped`). A failed email is not tried again: the
-reminder is recorded and the in-app entry stays, so nobody gets the same email twice.
+reminder is recorded and the in-app entry stays, so nobody gets the same email twice. The run
+counts the failed emails (`emails_failed`).
 "Today" is the date in Europe/London. Audit rows hold counts only."""
 
 from collections import defaultdict
@@ -53,10 +54,12 @@ from app.viewings.rules import london_today
 class ReminderJob:
     reminders_sent: int = 0  # charge reminders recorded (each to every current tenant)
     alerts: int = 0  # managing-side alerts recorded
+    emails_failed: int = 0  # reminder emails that failed (not retried)
 
     def add(self, other: "ReminderJob") -> None:
         self.reminders_sent += other.reminders_sent
         self.alerts += other.alerts
+        self.emails_failed += other.emails_failed
 
 
 @dataclass
@@ -278,7 +281,8 @@ async def run_reminders(
         # (a timeout) must not lose emails whose reminders are already recorded.
         if result.pending:
             async with AsyncSession(engine) as db:
-                await deliver_in(db, agency_id, sender, app_url, result.pending)
+                lost = await deliver_in(db, agency_id, sender, app_url, result.pending)
+            result.job.emails_failed += lost
 
     done, failed = await each_agency(engine, "rent-reminders", work, after_commit=deliver)
     total = ReminderJob()

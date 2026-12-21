@@ -138,7 +138,7 @@ async def test_seed_agency_accepts_matching_verified_existing_identity(
 
 
 def test_cli_main_exits_nonzero_with_stderr_message_on_refusal(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], root_logging: None
 ) -> None:
     import sys
 

@@ -162,9 +162,11 @@ async def deliver_in(
     pending: list[PendingEmail],
     *,
     user_id: UUID | None = None,
-) -> None:
+) -> int:
     """`deliver` for a session outside a request: each email in a transaction of its own,
-    scoped to `agency_id` (and to `user_id` when there is one). Never raises."""
+    scoped to `agency_id` (and to `user_id` when there is one). Never raises. Returns how many
+    emails failed: logged `failed`, or not delivered and logged because of an error."""
+    failed = 0
     for job in pending:
         try:
             # The scope is transaction-local: set it again for every row's transaction.
@@ -172,12 +174,15 @@ async def deliver_in(
             row = await _deliver_one(db, agency_id, sender, app_url, job)
             await db.execute(insert(NotificationLog).values(row))
             await db.commit()
+            failed += row["status"] == "failed"
         except Exception as exc:  # noqa: BLE001 - delivery is best effort after the commit
+            failed += 1
             log.error(
                 "notification delivery failed",
                 extra={"fields": {"type": job.type, "error_type": type(exc).__name__}},
             )
             await db.rollback()
+    return failed
 
 
 async def _deliver_one(

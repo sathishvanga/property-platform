@@ -8,8 +8,8 @@ transaction per agency:
    clash and a charge is never created twice.
 2. Retention: rent records are kept until `rent_retention_years` after the later of the
    tenancy's end and the last entry (recorded or reversed). A purge locks the rent account,
-   re-checks the rule, blanks every entry's reference, note and reversal reason, and keeps
-   the rows, amounts and dates, and the note of a reminder pause (6b). Purged accounts are
+   re-checks the rule, blanks every entry's reference, note and reversal reason and the note
+   of a reminder pause (6b), and keeps the rows, amounts and dates. Purged accounts are
    read-only.
 
 Idempotent. Audit rows hold counts only."""

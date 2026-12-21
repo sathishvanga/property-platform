@@ -24,6 +24,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import set_db_scope
 from app.core.documents import DocumentStore, S3DocumentStore
 from app.core.email import EmailSender, build_email_sender
+from app.core.logging import configure_logging
 from app.core.maintenance import PurgeIncomplete
 from app.inspections.retention import InspectionPurge, purge_inspections
 from app.marketplace.operators import (
@@ -243,6 +244,7 @@ async def _purge(
                 "rent_accounts_purged": rent.accounts_purged,
                 "rent_reminders_sent": reminders.reminders_sent,
                 "rent_alerts": reminders.alerts,
+                "rent_reminder_emails_failed": reminders.emails_failed,
                 "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                 "reports_deleted": reports.reports_deleted,
             }
@@ -334,8 +336,11 @@ def main() -> None:
     if args.command == "export-openapi":
         export_openapi(args.out)
         return
+    settings = get_settings()
+    # JSON log lines (ids and types only) go to stderr: stdout carries the command's result.
+    configure_logging(settings.log_level, sys.stderr)
     try:
-        asyncio.run(_run(args, get_settings()))
+        asyncio.run(_run(args, settings))
     except (
         SeedRefused,
         RetryRefused,

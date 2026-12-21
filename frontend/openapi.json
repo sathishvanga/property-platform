@@ -9183,11 +9183,13 @@
             "type": "string"
           },
           "paused": {
-            "default": false,
             "title": "Paused",
             "type": "boolean"
           }
         },
+        "required": [
+          "paused"
+        ],
         "title": "ReminderPauseIn",
         "type": "object"
       },
