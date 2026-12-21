@@ -1,10 +1,14 @@
 """Operator actions (spec 7.3): reports queue, listing lookup, take down, restore, dismiss.
 
 Reads the public copy, `listing_moderation` and `listing_reports` only; never an agency table
-and never an agency scope. Each action is one transaction and writes one audit row (no agency,
-target the listing, metadata the reason code only; notes are never audited).
+and never an agency scope. A take-down removes the listing's public photo objects (the private
+ones stay) and a restore copies them back; the keys come from the public copy row.
+
+Each action is one transaction and writes one audit row (no agency, target the listing,
+metadata the reason code only; notes are never audited).
 """
 
+import logging
 import math
 from collections import defaultdict
 from datetime import datetime
@@ -16,6 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.service import audit
 from app.core.errors import Conflict, NotFound
+from app.core.media import MediaNotFound, MediaStore
+from app.listings.media_keys import SIZES, private_key, public_key
+from app.listings.service import PUBLIC_CACHE_CONTROL
 from app.marketplace.models import ListingModeration, ListingReport, MarketplaceListing
 from app.marketplace.operators import OperatorCtx
 from app.marketplace.schemas import (
@@ -29,15 +36,47 @@ from app.marketplace.schemas import (
 from app.marketplace.search import listing_out
 from app.marketplace.sync import lock_copy_row
 
+log = logging.getLogger(__name__)
+
 M = MarketplaceListing
 GROUPS_PER_PAGE = 50
 LOOKUP_LIMIT = 20
 
 
-def _operator_listing(row: MarketplaceListing, base_url: str) -> OperatorListingOut:
-    return OperatorListingOut(
-        **listing_out(row, base_url), hidden_at=row.hidden_at, hidden_reason=row.hidden_reason
-    )
+def _operator_listing(
+    row: MarketplaceListing, media: MediaStore, base_url: str
+) -> OperatorListingOut:
+    fields = listing_out(row, base_url)
+    if row.hidden_at is not None:
+        # The public objects are gone: show the operator the private ones, briefly signed.
+        for shown, photo in zip(fields["photos"], row.photos, strict=True):
+            keys = {
+                size: private_key(row.agency_id, row.listing_id, UUID(photo["id"]), size)
+                for size in SIZES
+            }
+            shown.large_url = media.presign_get(keys["large"])
+            shown.thumb_url = media.presign_get(keys["thumb"])
+    return OperatorListingOut(**fields, hidden_at=row.hidden_at, hidden_reason=row.hidden_reason)
+
+
+def _public_keys(row: MarketplaceListing) -> list[str]:
+    return [public_key(row.slug, UUID(p["id"]), size) for p in row.photos for size in SIZES]
+
+
+async def _publish_photos(media: MediaStore, row: MarketplaceListing) -> None:
+    for photo in row.photos:
+        photo_id = UUID(photo["id"])
+        for size in SIZES:
+            try:
+                await media.copy(
+                    private_key(row.agency_id, row.listing_id, photo_id, size),
+                    public_key(row.slug, photo_id, size),
+                    cache_control=PUBLIC_CACHE_CONTROL,
+                )
+            except MediaNotFound:
+                # A lost object must not block the restore; the agency can upload it again.
+                fields = {"listing_id": str(row.listing_id), "photo_id": str(photo_id)}
+                log.error("photo missing on restore", extra={"fields": fields})
 
 
 async def _copy(db: AsyncSession, slug: str, *, lock: bool = False) -> MarketplaceListing | None:
@@ -106,7 +145,9 @@ async def report_groups(db: AsyncSession, page: int) -> ReportGroupsOut:
     )
 
 
-async def lookup(db: AsyncSession, q: str, base_url: str) -> list[OperatorListingOut]:
+async def lookup(
+    db: AsyncSession, q: str, media: MediaStore, base_url: str
+) -> list[OperatorListingOut]:
     """Published or hidden listings by exact slug or headline text."""
     text = q.strip()
     pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -116,11 +157,11 @@ async def lookup(db: AsyncSession, q: str, base_url: str) -> list[OperatorListin
         .order_by(M.published_at.desc(), M.listing_id)
         .limit(LOOKUP_LIMIT)
     )
-    return [_operator_listing(r, base_url) for r in rows.scalars()]
+    return [_operator_listing(r, media, base_url) for r in rows.scalars()]
 
 
 async def detail(
-    db: AsyncSession, slug: str, base_url: str, *, strict: bool = True
+    db: AsyncSession, slug: str, media: MediaStore, base_url: str, *, strict: bool = True
 ) -> OperatorListingDetailOut:
     """The operator view of a slug. `strict` answers 404 when nothing at all is known; the
     write routes pass False so an action on a listing that has left the copy still commits."""
@@ -131,7 +172,7 @@ async def detail(
         raise NotFound("listing not found")
     return OperatorListingDetailOut(
         slug=slug,
-        listing=_operator_listing(copy, base_url) if copy else None,
+        listing=_operator_listing(copy, media, base_url) if copy else None,
         moderation=ModerationOut(
             reason=moderation.reason, note=moderation.note, hidden_at=moderation.hidden_at
         )
@@ -173,9 +214,10 @@ async def _audit(ctx: OperatorCtx, action: str, listing_id: UUID, **metadata: An
     )
 
 
-async def take_down(ctx: OperatorCtx, slug: str, *, reason: str, note: str) -> None:
+async def take_down(ctx: OperatorCtx, slug: str, *, reason: str, note: str) -> list[str]:
     """Hide the listing at once: out of search, its page 410, its apply link refused (the
     database function behind apply skips open take-downs). Existing applications stay.
+    Returns the public photo keys to delete after the commit.
 
     Locks the copy row first, the order `sync_marketplace_listing` uses (see `sync.py`)."""
     copy = await _copy(ctx.db, slug, lock=True)
@@ -201,9 +243,10 @@ async def take_down(ctx: OperatorCtx, slug: str, *, reason: str, note: str) -> N
     )
     await _resolve_reports(ctx.db, slug, "taken_down")
     await _audit(ctx, "marketplace.take_down", copy.listing_id, reason=reason)
+    return _public_keys(copy)
 
 
-async def restore(ctx: OperatorCtx, slug: str, *, note: str) -> None:
+async def restore(ctx: OperatorCtx, media: MediaStore, slug: str, *, note: str) -> None:
     """Close the take-down; the listing returns to search if it is still published.
 
     Same lock order as `sync_marketplace_listing` (see `sync.py`): the copy row, then the open
@@ -224,6 +267,10 @@ async def restore(ctx: OperatorCtx, slug: str, *, note: str) -> None:
         .where(M.listing_id == moderation.listing_id)
         .values(hidden_at=None, hidden_reason=None, updated_at=func.now())
     )
+    # No copy row means the listing was closed meanwhile: there is nothing to publish.
+    copy = await _copy(ctx.db, slug, lock=True)
+    if copy is not None:
+        await _publish_photos(media, copy)
     await _audit(ctx, "marketplace.restore", moderation.listing_id)
 
 

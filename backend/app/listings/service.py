@@ -33,7 +33,7 @@ from app.listings.schemas import (
     PublicPhoto,
 )
 from app.marketplace.rules import deposit_cap_message, england_deposit_cap
-from app.marketplace.sync import sync_marketplace_listing
+from app.marketplace.sync import lock_copy_row, sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
 from app.viewings.cascade import cancel_open_viewings
@@ -306,7 +306,11 @@ async def complete_photo(
         raise InvalidPhoto(failure)
     await repo.set_photo_ready(ctx.db, photo_id, processed.width, processed.height)
     if row.status == "published":
-        await _copy_public(media, row, photo_id)
+        # A taken-down listing has no public photos until it is restored. The copy row lock
+        # makes a concurrent take-down wait, so it also removes what is copied here.
+        await lock_copy_row(ctx.db, listing_id)
+        if not await repo.open_moderations(ctx.db, [listing_id]):
+            await _copy_public(media, row, photo_id)
         await sync_marketplace_listing(ctx.db, listing_id)
     await _audit(ctx, "listing.photo_add", listing_id, photo_id=str(photo_id))
     await delete_objects(media, [source])

@@ -427,7 +427,7 @@ async def test_an_agency_edit_racing_a_moderation_action_never_undoes_it(
         if action == "take_down":
             await moderation.take_down(ctx, slug, reason="scam", note="Fake")
         else:
-            await moderation.restore(ctx, slug, note="Fine")
+            await moderation.restore(ctx, FakeMediaStore(), slug, note="Fine")
 
         async def agency_edit() -> None:
             async with AsyncSession(app_engine) as db:

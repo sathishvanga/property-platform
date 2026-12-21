@@ -156,8 +156,8 @@ Unknown `near` value: 422 "We couldn't find that postcode or place". Bad filter 
 |---|---|
 | Reports queue | Open reports grouped by listing: reason counts, latest report time, newest first. |
 | Report detail | The listing as the public sees it, every open report with reason, note and contact email. |
-| Take down | Required reason (`scam`, `discriminatory`, `misleading`, `already_let`, `offensive`, `other`) and an operator note. Writes `listing_moderation` (listing id, hidden at, reason, note, operator id) and sets `hidden_at` on the copy in the same transaction. The listing leaves search at once, its page answers 410, and its apply link stops accepting new applications (existing applications are untouched). Open reports on the listing are resolved as `taken_down`. |
-| Restore | Required note. Clears the moderation record and the copy's hidden fields; the listing returns to search if it is still published. |
+| Take down | Required reason (`scam`, `discriminatory`, `misleading`, `already_let`, `offensive`, `other`) and an operator note. Writes `listing_moderation` (listing id, hidden at, reason, note, operator id) and sets `hidden_at` on the copy in the same transaction. The listing leaves search at once, its page answers 410, and its apply link stops accepting new applications (existing applications are untouched). Open reports on the listing are resolved as `taken_down`. The public photo objects are deleted (the private ones are kept; the operator sees them through signed URLs); copies already cached by the CDN or a browser expire within an hour. |
+| Restore | Required note. Clears the moderation record and the copy's hidden fields; the listing returns to search if it is still published, and its photos are published again from the private copies. |
 | Dismiss | Resolves the listing's open reports as `dismissed` without changing the listing. |
 | Listing lookup | Find a published or hidden listing by slug or headline text, public fields only. |
 
