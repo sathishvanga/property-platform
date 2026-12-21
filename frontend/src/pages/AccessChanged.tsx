@@ -15,14 +15,15 @@ export function AccessChanged() {
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch role", "error"),
   });
   const navigate = useNavigate();
-  // The path changes before the switch: at "/" the new role would otherwise redirect to its home.
   const openAs = useMutation({
-    mutationFn: ({ id, path }: { id: string; path: string }) => {
-      navigate(path);
-      return switchMembership(id);
-    },
+    mutationFn: switchMembership,
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not open that page", "error"),
   });
+  // The path changes before the switch: at "/" the new role would otherwise redirect to its home.
+  const open = (id: string, path: string) => {
+    navigate(path);
+    openAs.mutate(id);
+  };
   const applicant = (me?.memberships ?? []).find((m) => m.role === "applicant");
   const logout = useMutation({
     mutationFn: signOut,
@@ -49,12 +50,12 @@ export function AccessChanged() {
         <>
           <p className="text-sm text-body">{changed ? "The role you were using is no longer available. " : ""}Choose where to continue.</p>
           {applicant && (
-            <Button className="w-full" loading={openAs.isPending} onClick={() => openAs.mutate({ id: applicant.id, path: "/my-applications" })}>
+            <Button className="w-full" loading={openAs.isPending} onClick={() => open(applicant.id, "/my-applications")}>
               My applications
             </Button>
           )}
           {applicant && (
-            <Button variant="secondary" className="w-full" loading={openAs.isPending} onClick={() => openAs.mutate({ id: applicant.id, path: "/my-viewings" })}>
+            <Button variant="secondary" className="w-full" loading={openAs.isPending} onClick={() => open(applicant.id, "/my-viewings")}>
               My viewings
             </Button>
           )}
