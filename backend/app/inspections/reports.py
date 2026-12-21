@@ -80,6 +80,7 @@ NO_PREVIOUS = "There is no earlier report for this property to start from"
 FILE_NOT_USABLE = "One of the photos cannot be used. Remove it and try again."
 CHANGE_NOTE = "Say what changed in this version"
 COMMENT_MESSAGE = "Enter a comment of up to 2,000 characters"
+NOT_SHARED_AUDIENCE = "This report version is not shared with the tenants, so choose landlords only"
 EDITABLE = ("scheduled", "completed")
 
 
@@ -239,7 +240,7 @@ async def _write_draft(
 
 
 async def _editable(ctx: Ctx, row: repo.InspectionRow) -> str:
-    status, _, _ = await _lock(ctx, row)
+    status = (await _lock(ctx, row)).status
     if status not in EDITABLE:
         raise status_conflict(status)
     return status
@@ -653,7 +654,7 @@ async def acknowledge(ctx: Ctx, inspection_id: UUID, version: int) -> tuple[date
     row, level, report, _ = await _version(ctx, inspection_id, version)
     if level == "manage":
         await refuse(ctx, "inspection.acknowledge", KIND, row.id, CANNOT_RESPOND)
-    _, tenancy_status, _ = await _lock(ctx, row)
+    tenancy_status = (await _lock(ctx, row)).tenancy_status
     if level == "tenant" and tenancy_status != "active":
         raise Conflict(NOT_ACTIVE)
     inserted = (
@@ -689,15 +690,21 @@ async def comment(ctx: Ctx, inspection_id: UUID, body: CommentIn) -> tuple[UUID,
     if not 1 <= len(text) <= MAX_MESSAGE:
         raise invalid("body", COMMENT_MESSAGE, None)
     reports = await _reports(ctx, row.id, level)
-    if body.report_version is not None and all(r[1] != body.report_version for r in reports):
+    version = next((r for r in reports if r[1] == body.report_version), None)
+    if body.report_version is not None and version is None:
         raise NotFound(REPORT_NOT_FOUND)
+    if level == "manage" and body.audience == "everyone" and version and version[5] is None:
+        # The tenants would learn of a version that is not shared with them (D12, D14).
+        raise invalid("audience", NOT_SHARED_AUDIENCE, None)
     if level == "tenant":
         if not row.tenant_comments_enabled:
             await refuse(ctx, "inspection.comment", KIND, row.id, COMMENTS_OFF)
         if not reports:
             await refuse(ctx, "inspection.comment", KIND, row.id, CANNOT_RESPOND)
-    _, tenancy_status, _ = await _lock(ctx, row)
-    if level == "tenant" and tenancy_status != "active":
+    locked = await _lock(ctx, row)
+    if level == "tenant" and not locked.tenant_comments_enabled:  # re-read under the lock
+        await refuse(ctx, "inspection.comment", KIND, row.id, COMMENTS_OFF)
+    if level == "tenant" and locked.tenancy_status != "active":
         raise Conflict(NOT_ACTIVE)
     if level == "manage":
         visibility = body.audience

@@ -7,6 +7,7 @@ current relationships on every request. Audit rows hold ids and codes only, neve
 notes, reasons or addresses.
 """
 
+from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import Any
 from uuid import UUID
@@ -713,17 +714,31 @@ async def create_inspection(ctx: Ctx, body: InspectionIn) -> tuple[UUID, bool]:
     return inspection_id, manage and not past
 
 
-async def _lock(ctx: Ctx, row: repo.InspectionRow) -> tuple[str, str | None, date | None]:
-    """Lock property, tenancy, inspection (in that order) and re-read the inspection's status,
-    its tenancy's status and the planned date. Refuses a purged inspection."""
-    await repo.lock_property(ctx.db, row.property_id)
+@dataclass(frozen=True)
+class Locked:
+    """What `_lock` re-read under the locks."""
+
+    status: str
+    tenancy_status: str | None
+    planned_on: date | None
+    archived: bool  # the property's
+    tenant_comments_enabled: bool
+
+
+async def _lock(ctx: Ctx, row: repo.InspectionRow) -> Locked:
+    """Lock property, tenancy, inspection (in that order) and re-read the property's archived
+    state, the inspection's status, its tenancy's status, the planned date and the comments
+    switch. Refuses a purged inspection."""
+    archived = await repo.lock_property(ctx.db, row.property_id)
     tenancy_status = (
         await repo.lock_tenancy(ctx.db, row.tenancy_id) if row.tenancy_id is not None else None
     )
-    status, purged, planned_on = await repo.lock_inspection(ctx.db, row.id)
-    if purged:  # a purged inspection is a frozen record
+    found = await repo.lock_inspection(ctx.db, row.id)
+    if found.purged:  # a purged inspection is a frozen record
         raise Conflict(GONE)
-    return status, tenancy_status, planned_on
+    return Locked(
+        found.status, tenancy_status, found.planned_on, archived, found.tenant_comments_enabled
+    )
 
 
 async def schedule(ctx: Ctx, inspection_id: UUID, body: ScheduleIn) -> tuple[str, bool]:
@@ -733,10 +748,11 @@ async def schedule(ctx: Ctx, inspection_id: UUID, body: ScheduleIn) -> tuple[str
     planned_on, message = _check_visit(
         body.planned_on, body.time_from, body.time_to, body.notice_message
     )
-    status, tenancy_status, _ = await _lock(ctx, row)
+    locked = await _lock(ctx, row)
+    status, tenancy_status = locked.status, locked.tenancy_status
     if status not in ("requested", "scheduled"):
         raise status_conflict(status)
-    if row.property_archived:
+    if locked.archived:
         raise Conflict(ARCHIVED)
     if row.tenancy_id is not None and tenancy_status != "active":
         raise Conflict(NEEDS_ACTIVE)
@@ -793,7 +809,8 @@ async def _close(
     planned_check: bool = False,
 ) -> str:
     row, _ = await visible_row(ctx, inspection_id)
-    status, _, planned_on = await _lock(ctx, row)
+    locked = await _lock(ctx, row)
+    status, planned_on = locked.status, locked.planned_on
     if status != allowed_from:
         raise status_conflict(status)
     if planned_check and (planned_on is None or planned_on > london_today()):
@@ -871,7 +888,8 @@ async def respond(ctx: Ctx, inspection_id: UUID, body: ResponseIn) -> UUID:
             raise invalid("note", MESSAGE_TOO_LONG, None)
     else:
         note = ""
-    status, tenancy_status, planned_on = await _lock(ctx, row)
+    locked = await _lock(ctx, row)
+    status, tenancy_status, planned_on = locked.status, locked.tenancy_status, locked.planned_on
     if tenancy_status != "active":
         raise Conflict(NOT_ACTIVE)
     if status != "scheduled":
@@ -898,7 +916,7 @@ async def respond(ctx: Ctx, inspection_id: UUID, body: ResponseIn) -> UUID:
 async def patch(ctx: Ctx, inspection_id: UUID, body: InspectionPatchIn) -> None:
     """The tenant comments switch (D14). An unchanged value writes nothing."""
     row, _ = await visible_row(ctx, inspection_id)
-    status, _, _ = await _lock(ctx, row)
+    status = (await _lock(ctx, row)).status
     if status in ("cancelled", "missed"):
         raise status_conflict(status)
     current = (

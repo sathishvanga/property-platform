@@ -273,6 +273,41 @@ async def test_an_inspection_purged_meanwhile_is_skipped_under_the_lock(
     assert await audit_rows(migrator_engine, a, "inspection.purge") == []
 
 
+async def test_an_inspection_no_longer_expired_is_skipped_under_the_lock(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the candidate list and the lock a visit can be reopened or touched: the lock
+    query checks the expiry rule again."""
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    reopened = await create_inspection(
+        migrator_engine, a, p["property"], p["staff"], status="scheduled", last_activity_at=LONG_AGO
+    )
+    touched = await create_inspection(
+        migrator_engine,
+        a,
+        p["property"],
+        p["staff"],
+        status="completed",
+        last_activity_at=NOW - timedelta(days=1),
+    )
+
+    async def stale(db: Any, cutoff: datetime) -> list[UUID]:
+        return sorted([reopened, touched])
+
+    monkeypatch.setattr(retention, "_expired", stale)
+    await purge_inspections(app_engine, FakeDocumentStore(), years=6, now=NOW)
+    rows = await _one(
+        migrator_engine,
+        a,
+        "SELECT purged_at IS NULL FROM inspections WHERE id IN (:r, :t)",
+        r=reopened,
+        t=touched,
+    )
+    assert rows == [(True,), (True,)]
+    assert await audit_rows(migrator_engine, a, "inspection.purge") == []
+
+
 async def test_unused_files_go_after_seven_days_and_used_ones_stay(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine
 ) -> None:

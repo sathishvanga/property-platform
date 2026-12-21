@@ -793,6 +793,68 @@ async def test_the_last_message_prefills_the_form(
     assert r.status_code == 403
 
 
+async def test_the_last_message_follows_the_latest_proposal_not_other_changes(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    first = await _inspection(client, w, notice_message="First wording")
+    await _inspection(client, w, notice_message="Second wording")
+    url = f"/api/v1/inspections/{first['id']}"
+    r = await client.patch(url, headers=w["staff"], json={"tenant_comments_enabled": True})
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"{url}/comments", headers=w["staff"], json={"body": "A note", "audience": "landlords"}
+    )
+    assert r.status_code == 201, r.text
+    r = await client.get("/api/v1/inspections/last-message", headers=w["staff"])
+    assert r.json() == {"notice_message": "Second wording"}
+    r = await client.post(
+        f"{url}/schedule",
+        headers=w["staff"],
+        json={
+            "planned_on": (TODAY + timedelta(days=9)).isoformat(),
+            "notice_message": "Third wording",
+        },
+    )
+    assert r.status_code == 200, r.text
+    r = await client.get("/api/v1/inspections/last-message", headers=w["staff"])
+    assert r.json() == {"notice_message": "Third wording"}
+
+
+async def test_rescheduling_reads_the_archived_state_under_the_lock(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from app.inspections import service
+
+    w = await _world(issuer, idp, migrator_engine)
+    created = await _inspection(client, w)
+    await _exec(
+        migrator_engine,
+        w["agency"],
+        "UPDATE properties SET archived_at = now() WHERE id = :p",
+        p=w["property"],
+    )
+    original = service.visible_row
+
+    async def stale(*args: Any, **kwargs: Any) -> Any:  # read before the property was archived
+        row, level = await original(*args, **kwargs)
+        return replace(row, property_archived=False), level
+
+    monkeypatch.setattr(service, "visible_row", stale)
+    r = await client.post(
+        f"/api/v1/inspections/{created['id']}/schedule",
+        headers=w["staff"],
+        json={"planned_on": (TODAY + timedelta(days=9)).isoformat()},
+    )
+    assert r.status_code == 409 and r.json()["detail"] == "This property is archived"
+
+
 async def test_a_plan_is_set_once_per_property_in_another_workspace_nothing_is_visible(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:

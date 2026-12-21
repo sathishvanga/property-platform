@@ -582,6 +582,58 @@ async def test_comments_follow_the_audience_rules(
     assert r.status_code == 409
 
 
+async def test_a_comment_for_everyone_on_a_version_not_shared_is_refused(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _setup(issuer, idp, migrator_engine, status="completed")
+    await create_inspection_report(migrator_engine, w["agency"], w["inspection"], w["staff_user"])
+    url = f"{w['url']}/comments"
+    r = await client.post(
+        url, headers=w["staff"], json={"body": "Hi", "audience": "everyone", "report_version": 1}
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["msg"] == (
+        "This report version is not shared with the tenants, so choose landlords only"
+    )
+    tenant = (await client.get(f"{w['url']}/updates", headers=w["tenant_h"])).json()["items"]
+    assert [e for e in tenant if e["kind"] == "comment"] == []
+    r = await client.post(
+        url, headers=w["staff"], json={"body": "Hi", "audience": "landlords", "report_version": 1}
+    )
+    assert r.status_code == 201, r.text
+    r = await client.post(url, headers=w["staff"], json={"body": "Hi all", "audience": "everyone"})
+    assert r.status_code == 201, r.text
+
+
+async def test_the_comments_switch_is_read_again_under_the_lock(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from app.inspections import reports
+
+    w = await _setup(issuer, idp, migrator_engine, status="completed")
+    await create_inspection_report(
+        migrator_engine, w["agency"], w["inspection"], w["staff_user"], shared=True
+    )
+    original = reports.visible_row
+
+    async def stale(*args: Any, **kwargs: Any) -> Any:  # read before the switch went off
+        row, level = await original(*args, **kwargs)
+        return replace(row, tenant_comments_enabled=True), level
+
+    monkeypatch.setattr(reports, "visible_row", stale)
+    r = await client.post(
+        f"{w['url']}/comments", headers=w["tenant_h"], json={"body": "Hi", "report_version": 1}
+    )
+    assert r.status_code == 403, r.text
+    assert r.json()["detail"] == "Comments are turned off for this inspection"
+
+
 async def test_follow_ups_are_for_the_managing_side_and_landlords(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:

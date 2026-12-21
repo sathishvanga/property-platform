@@ -229,6 +229,11 @@ UPGRADE = [
     "CREATE INDEX inspections_agency_status_idx ON inspections (agency_id, status, planned_on)",
     "CREATE INDEX inspections_property_idx ON inspections (property_id, planned_on DESC)",
     "CREATE INDEX inspections_tenancy_idx ON inspections (tenancy_id)",
+    # The lists and the dashboard, newest activity first, paged by (last_activity_at, id).
+    """
+    CREATE INDEX inspections_activity_idx
+      ON inspections (agency_id, last_activity_at DESC, id DESC)
+    """,
     """
     CREATE INDEX inspections_completed_idx ON inspections (completed_at)
       WHERE completed_at IS NOT NULL
@@ -343,6 +348,8 @@ UPGRADE = [
     )
     """,
     "CREATE INDEX inspection_follow_ups_status_idx ON inspection_follow_ups (agency_id, status)",
+    "CREATE INDEX inspection_follow_ups_report_idx ON inspection_follow_ups (report_id)",
+    "CREATE INDEX inspection_follow_ups_issue_idx ON inspection_follow_ups (issue_id)",
     # --- The timeline (spec 5.3) --------------------------------------------------------------
     f"""
     CREATE TABLE inspection_updates (
@@ -417,6 +424,7 @@ UPGRADE = [
     CREATE INDEX inspection_updates_inspection_idx
       ON inspection_updates (inspection_id, created_at)
     """,
+    "CREATE INDEX inspection_updates_follow_up_idx ON inspection_updates (follow_up_id)",
     # --- Monthly summary runs (spec 5.9; sent by sub-project 8b-2) -----------------------------
     """
     CREATE TABLE inspection_summary_runs (
@@ -431,13 +439,15 @@ UPGRADE = [
     """,
     # --- Guards -------------------------------------------------------------------------------
     # Inspections (spec 5.2): purged rows frozen; the status moves only as D3; the visit date,
-    # window and message change only while scheduled (or when a request is scheduled); the
-    # cancel or missed reason is written once with that move; the identity never changes.
+    # window and message change only while scheduled (or when a request is scheduled), never in
+    # a purge update; the cancel or missed reason is written once with that move; the identity
+    # never changes.
     """
     CREATE FUNCTION inspections_guard() RETURNS trigger LANGUAGE plpgsql AS $fn$
     DECLARE
-      visit_change boolean := (OLD.status = 'scheduled' AND NEW.status = 'scheduled')
-        OR (OLD.status = 'requested' AND NEW.status = 'scheduled');
+      visit_change boolean := NEW.purged_at IS NULL AND (
+        (OLD.status = 'scheduled' AND NEW.status = 'scheduled')
+        OR (OLD.status = 'requested' AND NEW.status = 'scheduled'));
     BEGIN
       IF OLD.purged_at IS NOT NULL THEN
         RAISE EXCEPTION 'a purged inspection never changes' USING ERRCODE = 'check_violation';

@@ -7,7 +7,8 @@
   missed inspections are purged: never a requested or scheduled one, never one on a tenancy
   that has not ended.
 - Each purge first locks the inspection row (`FOR UPDATE ... WHERE purged_at IS NULL`, the 8a
-  follow-up N-1), then deletes every linked evidence object and thumbnail, and blanks the
+  follow-up N-1, and the retention rule checked again, as the row may have changed since the
+  candidates were listed), then deletes every linked evidence object and thumbnail, and blanks the
   file names, the draft, every version's text and content, the timeline bodies, the
   follow-up notes and the inspection's own text. Rows stay, so references, purposes,
   statuses, dates, version numbers, observation counts and acknowledgement times remain. A
@@ -63,38 +64,54 @@ class _Counts:
     unused_files: int = 0
 
 
-async def _expired(db: AsyncSession, cutoff: datetime) -> list[UUID]:
-    stmt = (
-        select(Inspection.id)
-        .outerjoin(Tenancy, Tenancy.id == Inspection.tenancy_id)
-        .where(
-            Inspection.purged_at.is_(None),
-            Inspection.status.in_(CLOSED_STATUSES),
-            Inspection.last_activity_at < cutoff,
-            or_(
-                Inspection.tenancy_id.is_(None),
-                and_(Tenancy.status == "ended", Tenancy.ended_on < cutoff.date()),
-            ),
-        )
-        .order_by(Inspection.id)
+def _is_expired(cutoff: datetime) -> ColumnElement[bool]:
+    """The retention rule for one inspection row (no join, so it can sit in a locking query)."""
+    tenancy_ended = exists().where(
+        Tenancy.id == Inspection.tenancy_id,
+        Tenancy.status == "ended",
+        Tenancy.ended_on < cutoff.date(),
     )
+    return and_(
+        Inspection.purged_at.is_(None),
+        Inspection.status.in_(CLOSED_STATUSES),
+        Inspection.last_activity_at < cutoff,
+        or_(Inspection.tenancy_id.is_(None), tenancy_ended),
+    )
+
+
+async def _expired(db: AsyncSession, cutoff: datetime) -> list[UUID]:
+    stmt = select(Inspection.id).where(_is_expired(cutoff)).order_by(Inspection.id)
     return list((await db.execute(stmt)).scalars())
 
 
-async def _lock(db: AsyncSession, inspection_id: UUID, *, skip_locked: bool = False) -> bool:
-    """Lock the inspection row; False when it is purged meanwhile (or held, when skipping)."""
+async def _lock(
+    db: AsyncSession,
+    inspection_id: UUID,
+    *,
+    skip_locked: bool = False,
+    expired_before: datetime | None = None,
+) -> bool:
+    """Lock the inspection row; False when it is purged meanwhile (or held, when skipping),
+    or, with `expired_before`, when it no longer meets the retention rule."""
+    condition = (
+        Inspection.purged_at.is_(None) if expired_before is None else _is_expired(expired_before)
+    )
     found = await db.execute(
         select(Inspection.id)
-        .where(Inspection.id == inspection_id, Inspection.purged_at.is_(None))
+        .where(Inspection.id == inspection_id, condition)
         .with_for_update(skip_locked=skip_locked)
     )
     return found.scalar_one_or_none() is not None
 
 
 async def _purge_inspection(
-    db: AsyncSession, store: DocumentStore | None, inspection_id: UUID, counts: _Counts
+    db: AsyncSession,
+    store: DocumentStore | None,
+    inspection_id: UUID,
+    cutoff: datetime,
+    counts: _Counts,
 ) -> None:
-    if not await _lock(db, inspection_id):
+    if not await _lock(db, inspection_id, expired_before=cutoff):
         return
     files = await _purge_files(
         db, store, EvidenceFile.inspection_id == inspection_id, "inspections"
@@ -199,8 +216,9 @@ async def purge_agency_inspections(
 ) -> InspectionPurge:
     await set_db_scope(db, agency_id=agency_id)
     counts = _Counts()
-    for inspection_id in await _expired(db, _cutoff(now, years)):
-        await _purge_inspection(db, store, inspection_id, counts)
+    cutoff = _cutoff(now, years)
+    for inspection_id in await _expired(db, cutoff):
+        await _purge_inspection(db, store, inspection_id, cutoff, counts)
     await _purge_unused(db, store, now - timedelta(days=UNUSED_DAYS), counts)
     if counts.inspections or counts.unused_files:
         await _audit_counts(

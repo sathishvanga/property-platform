@@ -311,16 +311,30 @@ async def lock_tenancy(db: AsyncSession, tenancy_id: UUID, *, exclusive: bool = 
     return status
 
 
-async def lock_inspection(db: AsyncSession, inspection_id: UUID) -> tuple[str, bool, date | None]:
-    """Status, whether purged, and the planned date, re-read with the row locked."""
-    status, purged_at, planned_on = (
+@dataclass(frozen=True)
+class LockedInspection:
+    status: str
+    purged: bool
+    planned_on: date | None
+    tenant_comments_enabled: bool
+
+
+async def lock_inspection(db: AsyncSession, inspection_id: UUID) -> LockedInspection:
+    """Status, whether purged, the planned date and the comments switch, re-read with the row
+    locked."""
+    status, purged_at, planned_on, comments = (
         await db.execute(
-            select(Inspection.status, Inspection.purged_at, Inspection.planned_on)
+            select(
+                Inspection.status,
+                Inspection.purged_at,
+                Inspection.planned_on,
+                Inspection.tenant_comments_enabled,
+            )
             .where(Inspection.id == inspection_id)
             .with_for_update()
         )
     ).one()
-    return status, purged_at is not None, planned_on
+    return LockedInspection(status, purged_at is not None, planned_on, comments)
 
 
 async def open_move(db: AsyncSession, tenancy_id: UUID, purpose: str) -> bool:
@@ -340,7 +354,7 @@ async def last_notice_message(db: AsyncSession) -> str:
         await db.execute(
             select(Inspection.notice_message)
             .where(Inspection.notice_message != "", Inspection.purged_at.is_(None))
-            .order_by(Inspection.updated_at.desc())
+            .order_by(last_proposed().desc().nulls_last(), Inspection.id.desc())
             .limit(1)
         )
     ).scalar_one_or_none()

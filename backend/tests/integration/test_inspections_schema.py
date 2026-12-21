@@ -577,6 +577,25 @@ async def test_staged_index_leaves_out_inspection_files(migrator_engine: AsyncEn
     assert "inspection_id IS NULL" in definition and "complaint_id IS NULL" in definition
 
 
+async def test_the_lists_and_links_have_indexes(migrator_engine: AsyncEngine) -> None:
+    async with migrator_engine.connect() as conn:
+        rows = (
+            await conn.execute(
+                text(
+                    "SELECT tablename, indexdef FROM pg_indexes WHERE tablename IN "
+                    "('inspections', 'inspection_follow_ups', 'inspection_updates')"
+                )
+            )
+        ).all()
+    columns = {(t, d.split(" USING btree ")[-1]) for t, d in rows if " USING btree " in d}
+    assert {
+        ("inspections", "(agency_id, last_activity_at DESC, id DESC)"),
+        ("inspection_follow_ups", "(report_id)"),
+        ("inspection_follow_ups", "(issue_id)"),
+        ("inspection_updates", "(follow_up_id)"),
+    } <= columns
+
+
 @pytest.mark.parametrize(
     ("sql", "expect"),
     [
@@ -600,6 +619,16 @@ async def test_staged_index_leaves_out_inspection_files(migrator_engine: AsyncEn
         ("UPDATE inspections SET status = 'scheduled' WHERE id = :i", "cannot move from"),
         ("UPDATE inspections SET status = 'requested' WHERE id = :ci", "cannot move from"),
         ("UPDATE inspections SET planned_on = current_date + 1 WHERE id = :i", "visit date"),
+        (
+            "UPDATE inspections SET planned_on = current_date + 3, notice_message = '', "
+            "purged_at = now() WHERE id = :ci",
+            "visit date",
+        ),
+        (
+            "UPDATE inspections SET time_from = '09:00', notice_message = '', "
+            "purged_at = now() WHERE id = :ci",
+            "visit date",
+        ),
         ("UPDATE inspections SET notice_message = 'Edited' WHERE id = :i", "the message"),
         ("UPDATE inspections SET request_note = 'Edited' WHERE id = :ci", "only to blank"),
         ("UPDATE inspections SET closed_reason = 'Why' WHERE id = :ci", "written once"),

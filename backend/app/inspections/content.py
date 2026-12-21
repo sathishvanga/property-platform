@@ -19,7 +19,7 @@ MAX_OBSERVATION_PHOTOS = 10
 MAX_ROOM_NAME = 80
 MAX_TEXT = 2000
 MAX_OBSERVATION = 1000
-READING = re.compile(r"^\d+(\.\d+)?$")
+READING = re.compile(r"[0-9]+(\.[0-9]+)?")  # ASCII digits only (`\d` takes any script)
 STARTER_ROOMS = (
     "Entrance and hallway",
     "Living room",
@@ -136,7 +136,7 @@ def clean(content: ContentIn) -> dict[str, Any]:
     meters = []
     for m in content.meters:
         reading = m.reading.strip()
-        if reading and not READING.match(reading):
+        if reading and not READING.fullmatch(reading):
             raise invalid("content", READING_MESSAGE, None)
         meters.append(
             {
