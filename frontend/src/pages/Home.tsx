@@ -8,6 +8,7 @@ import { ROLE_LABELS } from "@/layout/nav";
 import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
+import { HomeRentCard } from "@/pages/rent/RentCards";
 import { Button, Card, Hero, useToast } from "@/ui";
 
 function greeting(date = new Date()): string {
@@ -70,6 +71,7 @@ export function Home() {
           {can("complaints.raise") && <YourComplaintsCard />}
         </div>
       )}
+      {can("rent.manage") && <HomeRentCard />}
       {can("inspections.view") && <HomeInspectionsCard />}
       <Hero title="Your dashboard is on its way" subtitle="Properties, agreements, rent and issues arrive in the next releases." />
       <Card title="What you can do now">
