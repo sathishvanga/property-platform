@@ -236,6 +236,61 @@ async def test_an_account_no_longer_expired_is_skipped_under_the_lock(
     assert await audit_rows(migrator_engine, a, "rent.purge") == []
 
 
+async def test_an_entry_committed_while_the_purge_waits_keeps_the_account(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """The purge waits on the rent account lock a write holds; the entry that write commits
+    makes the account recent again, so nothing is blanked. Under READ COMMITTED (the app's
+    level) only a statement started after the wait sees that entry."""
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    old = LONG_AGO.date()
+    tenancy = await _tracked(
+        migrator_engine, p, status="ended", start=old, first=old, charged_through=old
+    )
+    await create_rent_entry(
+        migrator_engine, a, tenancy, p["staff"], effective_on=old, created_at=LONG_AGO
+    )
+    async with app_engine.connect() as conn:
+        level = (await conn.execute(text("SHOW transaction_isolation"))).scalar_one()
+        assert level == "read committed"
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, false)"), {"a": str(a)})
+        await conn.execute(
+            text("SELECT tenancy_id FROM rent_accounts WHERE tenancy_id = :t FOR UPDATE"),
+            {"t": tenancy},
+        )
+        job = asyncio.create_task(run_rent(app_engine, years=2, now=NOW))
+        await asyncio.sleep(0.5)
+        assert not job.done()  # waiting for the account
+        # The write holding the lock records an entry (created now: the account is recent).
+        await conn.execute(
+            text(
+                "INSERT INTO rent_entries (agency_id, tenancy_id, kind, amount_pence, "
+                "effective_on, note, request_key, created_by) "
+                "VALUES (:a, :t, 'credit', 1000, :on, 'NEW NOTE', :key, :by)"
+            ),
+            {"a": a, "t": tenancy, "on": TODAY, "key": uuid4(), "by": p["staff"]},
+        )
+        await conn.commit()
+    await job
+    rows = await _one(
+        migrator_engine,
+        a,
+        "SELECT kind, reference, note, purged_at IS NOT NULL FROM rent_entries "
+        "WHERE tenancy_id = :t ORDER BY kind",
+        t=tenancy,
+    )
+    assert rows == [("credit", "", "NEW NOTE", False), ("payment", "", "", False)]
+    account = await _one(
+        migrator_engine,
+        a,
+        "SELECT purged_at IS NULL FROM rent_accounts WHERE tenancy_id = :t",
+        t=tenancy,
+    )
+    assert account == [(True,)]
+    assert await audit_rows(migrator_engine, a, "rent.purge") == []
+
+
 async def test_the_erase_notice_names_when_rent_references_go(
     migrator_engine: AsyncEngine, settings: Settings
 ) -> None:

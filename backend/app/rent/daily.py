@@ -97,7 +97,7 @@ async def _chargeable(db: AsyncSession, today: date) -> list[UUID]:
 
 
 def _is_expired(cutoff: datetime) -> ColumnElement[bool]:
-    """The retention rule for one rent account (no join, so it can sit in a locking query)."""
+    """The retention rule for one rent account (no join)."""
     ended = exists().where(
         Tenancy.id == RentAccount.tenancy_id,
         Tenancy.status == "ended",
@@ -122,13 +122,20 @@ async def _expired(db: AsyncSession, cutoff: datetime) -> list[UUID]:
 
 
 async def _purge_account(db: AsyncSession, tenancy_id: UUID, cutoff: datetime) -> int | None:
-    """Blank one account's entries; None when it no longer meets the rule under the lock."""
-    locked = await db.execute(
-        select(RentAccount.tenancy_id)
-        .where(RentAccount.tenancy_id == tenancy_id, _is_expired(cutoff))
-        .with_for_update(of=RentAccount)
+    """Blank one account's entries; None when it no longer meets the rule under the lock.
+
+    Lock first, then check in a second statement: under READ COMMITTED a locking query's
+    subqueries keep the snapshot taken before it waited, so an entry committed by the write
+    that held the lock would be missed (rent writes lock the account but do not update it)."""
+    await db.execute(
+        select(RentAccount.tenancy_id).where(RentAccount.tenancy_id == tenancy_id).with_for_update()
     )
-    if locked.scalar_one_or_none() is None:
+    still = await db.execute(
+        select(RentAccount.tenancy_id).where(
+            RentAccount.tenancy_id == tenancy_id, _is_expired(cutoff)
+        )
+    )
+    if still.scalar_one_or_none() is None:
         return None
     blanked = await db.execute(
         update(RentEntry)
