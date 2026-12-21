@@ -44,6 +44,59 @@
         "title": "AcknowledgementOut",
         "type": "object"
       },
+      "AdjustmentIn": {
+        "properties": {
+          "amount_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pence"
+          },
+          "effective_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Effective On"
+          },
+          "kind": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Note",
+            "type": "string"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Key"
+          }
+        },
+        "title": "AdjustmentIn",
+        "type": "object"
+      },
       "AgreementEventOut": {
         "properties": {
           "action": {
@@ -6694,6 +6747,28 @@
         "title": "OccupierIn",
         "type": "object"
       },
+      "OpeningOut": {
+        "properties": {
+          "amount_pence": {
+            "title": "Amount Pence",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "owed",
+              "credit"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "amount_pence"
+        ],
+        "title": "OpeningOut",
+        "type": "object"
+      },
       "OperatorListingDetailOut": {
         "properties": {
           "listing": {
@@ -7442,6 +7517,62 @@
         "title": "Page[PropertyListItem]",
         "type": "object"
       },
+      "Page_RentEntryOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RentEntryOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[RentEntryOut]",
+        "type": "object"
+      },
+      "Page_RentRowOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RentRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "Page[RentRowOut]",
+        "type": "object"
+      },
       "Page_TenancyListItem_": {
         "properties": {
           "items": {
@@ -7496,6 +7627,59 @@
           "next_cursor"
         ],
         "title": "Page[ViewingListItem]",
+        "type": "object"
+      },
+      "PaymentIn": {
+        "properties": {
+          "amount_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pence"
+          },
+          "method": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Method",
+            "type": "string"
+          },
+          "received_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received On"
+          },
+          "reference": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Reference",
+            "type": "string"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Key"
+          }
+        },
+        "title": "PaymentIn",
         "type": "object"
       },
       "PersonApplicationOut": {
@@ -8846,6 +9030,107 @@
         "title": "ReasonIn",
         "type": "object"
       },
+      "ReceiptOut": {
+        "properties": {
+          "amount_pence": {
+            "title": "Amount Pence",
+            "type": "integer"
+          },
+          "cancelled": {
+            "title": "Cancelled",
+            "type": "boolean"
+          },
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "bank_transfer",
+              "standing_order",
+              "cash",
+              "cheque",
+              "card",
+              "other"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "string"
+          },
+          "property_address": {
+            "title": "Property Address",
+            "type": "string"
+          },
+          "received_on": {
+            "format": "date",
+            "title": "Received On",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          },
+          "tenant_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tenant Names",
+            "type": "array"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenancy_id",
+          "number",
+          "received_on",
+          "amount_pence",
+          "method",
+          "reference",
+          "property_address",
+          "tenant_names",
+          "workspace_name",
+          "recorded_by",
+          "recorded_at",
+          "cancelled",
+          "cancelled_at"
+        ],
+        "title": "ReceiptOut",
+        "type": "object"
+      },
       "RejectIn": {
         "description": "Internal reason (never shown to the applicant, never put in audit metadata).",
         "properties": {
@@ -8884,6 +9169,496 @@
           }
         },
         "title": "ReleaseIn",
+        "type": "object"
+      },
+      "RentAccountOut": {
+        "description": "A tenancy's rent. Every figure is None until tracking is set up (\"Rent not tracked\",\nnever zero or arrears).",
+        "properties": {
+          "arrears_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrears Pence"
+          },
+          "balance_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Pence"
+          },
+          "can_change_setup": {
+            "title": "Can Change Setup",
+            "type": "boolean"
+          },
+          "can_record": {
+            "title": "Can Record",
+            "type": "boolean"
+          },
+          "can_set_up": {
+            "title": "Can Set Up",
+            "type": "boolean"
+          },
+          "first_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Due On"
+          },
+          "next_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due On"
+          },
+          "next_due_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Pence"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpeningOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "boolean"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pence": {
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          },
+          "tenancy_status": {
+            "enum": [
+              "draft",
+              "active",
+              "ended",
+              "cancelled"
+            ],
+            "title": "Tenancy Status",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "tracked": {
+            "title": "Tracked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tenancy_id",
+          "tenancy_status",
+          "tracked",
+          "purged",
+          "rent_pence",
+          "rent_frequency",
+          "first_due_on",
+          "opening",
+          "balance_pence",
+          "arrears_pence",
+          "next_due_on",
+          "next_due_pence",
+          "today",
+          "can_set_up",
+          "can_change_setup",
+          "can_record"
+        ],
+        "title": "RentAccountOut",
+        "type": "object"
+      },
+      "RentEntryOut": {
+        "properties": {
+          "amount_pence": {
+            "title": "Amount Pence",
+            "type": "integer"
+          },
+          "can_reverse": {
+            "title": "Can Reverse",
+            "type": "boolean"
+          },
+          "effective_on": {
+            "format": "date",
+            "title": "Effective On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "charge",
+              "opening_owed",
+              "opening_credit",
+              "payment",
+              "debit",
+              "credit"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "bank_transfer",
+                  "standing_order",
+                  "cash",
+                  "cheque",
+                  "card",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "outstanding_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outstanding Pence"
+          },
+          "receipt_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Number"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "reversal_reason": {
+            "title": "Reversal Reason",
+            "type": "string"
+          },
+          "reversed": {
+            "title": "Reversed",
+            "type": "boolean"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          },
+          "reversed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "paid",
+                  "part_paid",
+                  "due",
+                  "overdue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenancy_id",
+          "kind",
+          "amount_pence",
+          "effective_on",
+          "method",
+          "reference",
+          "note",
+          "receipt_number",
+          "recorded_by",
+          "recorded_at",
+          "reversed",
+          "reversed_at",
+          "reversed_by",
+          "reversal_reason",
+          "status",
+          "outstanding_pence",
+          "can_reverse"
+        ],
+        "title": "RentEntryOut",
+        "type": "object"
+      },
+      "RentRowOut": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "arrears_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrears Pence"
+          },
+          "balance_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Pence"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lead_tenant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Tenant Name"
+          },
+          "next_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due On"
+          },
+          "property_id": {
+            "format": "uuid",
+            "title": "Property Id",
+            "type": "string"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pence": {
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "tenancy_status": {
+            "enum": [
+              "draft",
+              "active",
+              "ended",
+              "cancelled"
+            ],
+            "title": "Tenancy Status",
+            "type": "string"
+          },
+          "tracked": {
+            "title": "Tracked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "property_id",
+          "address",
+          "lead_tenant_name",
+          "tenancy_status",
+          "tracked",
+          "rent_pence",
+          "rent_frequency",
+          "next_due_on",
+          "balance_pence",
+          "arrears_pence"
+        ],
+        "title": "RentRowOut",
+        "type": "object"
+      },
+      "RentSetupIn": {
+        "properties": {
+          "first_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Due On"
+          },
+          "opening": {
+            "default": "none",
+            "maxLength": 40,
+            "title": "Opening",
+            "type": "string"
+          },
+          "opening_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Pence"
+          }
+        },
+        "title": "RentSetupIn",
+        "type": "object"
+      },
+      "RentSummaryOut": {
+        "description": "Home figures (spec 4.3): this month in Europe/London, with the tracked and untracked\ncounts so the totals are not read as complete.",
+        "properties": {
+          "expected_pence": {
+            "title": "Expected Pence",
+            "type": "integer"
+          },
+          "month_start": {
+            "format": "date",
+            "title": "Month Start",
+            "type": "string"
+          },
+          "outstanding_pence": {
+            "title": "Outstanding Pence",
+            "type": "integer"
+          },
+          "received_pence": {
+            "title": "Received Pence",
+            "type": "integer"
+          },
+          "tracked": {
+            "title": "Tracked",
+            "type": "integer"
+          },
+          "untracked": {
+            "title": "Untracked",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month_start",
+          "expected_pence",
+          "received_pence",
+          "outstanding_pence",
+          "tracked",
+          "untracked"
+        ],
+        "title": "RentSummaryOut",
         "type": "object"
       },
       "ReportGroupOut": {
@@ -9204,6 +9979,18 @@
           "note"
         ],
         "title": "RestoreIn",
+        "type": "object"
+      },
+      "ReverseIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReverseIn",
         "type": "object"
       },
       "RoomIn": {
@@ -18562,6 +19349,214 @@
         ]
       }
     },
+    "/api/v1/rent": {
+      "get": {
+        "operationId": "list_rent_api_v1_rent_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "filter",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "arrears",
+                "untracked"
+              ],
+              "title": "Filter",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "property_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Property Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RentRowOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Rent",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/rent/entries/{entry_id}/reverse": {
+      "post": {
+        "operationId": "reverse_entry_api_v1_rent_entries__entry_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Entry",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/rent/receipts/{entry_id}": {
+      "get": {
+        "operationId": "get_receipt_api_v1_rent_receipts__entry_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Entry Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Receipt",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/rent/summary": {
+      "get": {
+        "operationId": "rent_summary_api_v1_rent_summary_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rent Summary",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
     "/api/v1/tenancies": {
       "get": {
         "operationId": "list_tenancies_api_v1_tenancies_get",
@@ -18963,6 +19958,275 @@
         "summary": "End Tenancy",
         "tags": [
           "tenancies"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/rent": {
+      "get": {
+        "operationId": "get_rent_api_v1_tenancies__tenancy_id__rent_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rent",
+        "tags": [
+          "rent"
+        ]
+      },
+      "put": {
+        "operationId": "set_up_rent_api_v1_tenancies__tenancy_id__rent_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RentSetupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Up Rent",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/rent/adjustments": {
+      "post": {
+        "operationId": "record_adjustment_api_v1_tenancies__tenancy_id__rent_adjustments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Adjustment",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/rent/entries": {
+      "get": {
+        "operationId": "list_entries_api_v1_tenancies__tenancy_id__rent_entries_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_RentEntryOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Entries",
+        "tags": [
+          "rent"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/rent/payments": {
+      "post": {
+        "operationId": "record_payment_api_v1_tenancies__tenancy_id__rent_payments_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RentEntryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Payment",
+        "tags": [
+          "rent"
         ]
       }
     },

@@ -169,7 +169,8 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
 
 async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
     """Why some of the person's data stays after erasure, in plain words (agreements spec
-    section 8, messages spec 10.2, issues and complaints spec 10.2, inspections spec 10.2)."""
+    section 8, messages spec 10.2, issues and complaints spec 10.2, inspections spec 10.2,
+    rent spec section 7)."""
     parts = [
         p
         for p in (
@@ -177,6 +178,7 @@ async def erase_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> s
             await _message_notice(db, user_id, settings),
             await _case_notice(db, user_id, settings),
             await _inspection_notice(db, user_id, settings),
+            await _rent_notice(db, user_id, settings),
         )
         if p
     ]
@@ -282,6 +284,34 @@ async def _inspection_notice(db: AsyncSession, user_id: UUID, settings: Settings
     return (
         f"Inspection replies and comments they wrote are kept until {_day(max(dates))}, "
         "then removed"
+    )
+
+
+def rent_kept_until(kept: repo.KeptRent, settings: Settings) -> date | None:
+    """The last day a tenancy's rent records keep their references and notes (spec 6a,
+    section 7), or None while the tenancy has not ended."""
+    if kept.tenancy_status != "ended" or kept.ended_on is None:
+        return None
+    last = kept.last_entry_at.date() if kept.last_entry_at else kept.ended_on
+    return years_after(max(kept.ended_on, last), settings.rent_retention_years)
+
+
+async def _rent_notice(db: AsyncSession, user_id: UUID, settings: Settings) -> str | None:
+    dates = []
+    for kept in await repo.kept_rent(db, user_id):
+        until = rent_kept_until(kept, settings)
+        if until is None:
+            return (
+                "Rent records of their tenancy are kept until "
+                f"{settings.rent_retention_years} years after the tenancy ends, then their "
+                "references and notes are removed"
+            )
+        dates.append(until)
+    if not dates:
+        return None
+    return (
+        f"Rent records of their tenancy are kept until {_day(max(dates))}, then their "
+        "references and notes are removed"
     )
 
 

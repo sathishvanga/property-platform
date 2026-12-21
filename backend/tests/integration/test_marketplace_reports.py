@@ -235,6 +235,8 @@ async def test_the_daily_purge_command_also_purges_reports(
         "staged_evidence_purged",
         "inspections_purged",
         "unused_inspection_files_purged",
+        "rent_charges_created",
+        "rent_accounts_purged",
         "report_ip_hashes_cleared",
         "reports_deleted",
     }

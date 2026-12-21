@@ -2146,6 +2146,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Rent */
+        get: operations["list_rent_api_v1_rent_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/entries/{entry_id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reverse Entry */
+        post: operations["reverse_entry_api_v1_rent_entries__entry_id__reverse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/receipts/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Receipt */
+        get: operations["get_receipt_api_v1_rent_receipts__entry_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rent Summary */
+        get: operations["rent_summary_api_v1_rent_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenancies": {
         parameters: {
             query?: never;
@@ -2228,6 +2296,75 @@ export interface paths {
         put?: never;
         /** End Tenancy */
         post: operations["end_tenancy_api_v1_tenancies__tenancy_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/rent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Rent */
+        get: operations["get_rent_api_v1_tenancies__tenancy_id__rent_get"];
+        /** Set Up Rent */
+        put: operations["set_up_rent_api_v1_tenancies__tenancy_id__rent_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/rent/adjustments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Adjustment */
+        post: operations["record_adjustment_api_v1_tenancies__tenancy_id__rent_adjustments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/rent/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Entries */
+        get: operations["list_entries_api_v1_tenancies__tenancy_id__rent_entries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/rent/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Payment */
+        post: operations["record_payment_api_v1_tenancies__tenancy_id__rent_payments_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2451,6 +2588,25 @@ export interface components {
             name: string;
             /** Role Label */
             role_label: string;
+        };
+        /** AdjustmentIn */
+        AdjustmentIn: {
+            /** Amount Pence */
+            amount_pence?: number | null;
+            /** Effective On */
+            effective_on?: string | null;
+            /**
+             * Kind
+             * @default
+             */
+            kind: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Request Key */
+            request_key?: string | null;
         };
         /** AgreementEventOut */
         AgreementEventOut: {
@@ -4901,6 +5057,16 @@ export interface components {
             /** Full Name */
             full_name: string;
         };
+        /** OpeningOut */
+        OpeningOut: {
+            /** Amount Pence */
+            amount_pence: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "owed" | "credit";
+        };
         /** OperatorListingDetailOut */
         OperatorListingDetailOut: {
             listing: components["schemas"]["OperatorListingOut"] | null;
@@ -5108,6 +5274,20 @@ export interface components {
             /** Next Cursor */
             next_cursor: string | null;
         };
+        /** Page[RentEntryOut] */
+        Page_RentEntryOut_: {
+            /** Items */
+            items: components["schemas"]["RentEntryOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
+        /** Page[RentRowOut] */
+        Page_RentRowOut_: {
+            /** Items */
+            items: components["schemas"]["RentRowOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[TenancyListItem] */
         Page_TenancyListItem_: {
             /** Items */
@@ -5121,6 +5301,25 @@ export interface components {
             items: components["schemas"]["ViewingListItem"][];
             /** Next Cursor */
             next_cursor: string | null;
+        };
+        /** PaymentIn */
+        PaymentIn: {
+            /** Amount Pence */
+            amount_pence?: number | null;
+            /**
+             * Method
+             * @default
+             */
+            method: string;
+            /** Received On */
+            received_on?: string | null;
+            /**
+             * Reference
+             * @default
+             */
+            reference: string;
+            /** Request Key */
+            request_key?: string | null;
         };
         /** PersonApplicationOut */
         PersonApplicationOut: {
@@ -5599,6 +5798,52 @@ export interface components {
              */
             reason: string;
         };
+        /** ReceiptOut */
+        ReceiptOut: {
+            /** Amount Pence */
+            amount_pence: number;
+            /** Cancelled */
+            cancelled: boolean;
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "bank_transfer" | "standing_order" | "cash" | "cheque" | "card" | "other";
+            /** Number */
+            number: string;
+            /** Property Address */
+            property_address: string;
+            /**
+             * Received On
+             * Format: date
+             */
+            received_on: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by: string;
+            /** Reference */
+            reference: string;
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+            /** Tenant Names */
+            tenant_names: string[];
+            /** Workspace Name */
+            workspace_name: string;
+        };
         /**
          * RejectIn
          * @description Internal reason (never shown to the applicant, never put in audit metadata).
@@ -5616,6 +5861,181 @@ export interface components {
             landlord_user_ids?: string[];
             /** Other Parties */
             other_parties?: string[];
+        };
+        /**
+         * RentAccountOut
+         * @description A tenancy's rent. Every figure is None until tracking is set up ("Rent not tracked",
+         *     never zero or arrears).
+         */
+        RentAccountOut: {
+            /** Arrears Pence */
+            arrears_pence: number | null;
+            /** Balance Pence */
+            balance_pence: number | null;
+            /** Can Change Setup */
+            can_change_setup: boolean;
+            /** Can Record */
+            can_record: boolean;
+            /** Can Set Up */
+            can_set_up: boolean;
+            /** First Due On */
+            first_due_on: string | null;
+            /** Next Due On */
+            next_due_on: string | null;
+            /** Next Due Pence */
+            next_due_pence: number | null;
+            opening: components["schemas"]["OpeningOut"] | null;
+            /** Purged */
+            purged: boolean;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+            /**
+             * Tenancy Status
+             * @enum {string}
+             */
+            tenancy_status: "draft" | "active" | "ended" | "cancelled";
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Tracked */
+            tracked: boolean;
+        };
+        /** RentEntryOut */
+        RentEntryOut: {
+            /** Amount Pence */
+            amount_pence: number;
+            /** Can Reverse */
+            can_reverse: boolean;
+            /**
+             * Effective On
+             * Format: date
+             */
+            effective_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "charge" | "opening_owed" | "opening_credit" | "payment" | "debit" | "credit";
+            /** Method */
+            method: ("bank_transfer" | "standing_order" | "cash" | "cheque" | "card" | "other") | null;
+            /** Note */
+            note: string;
+            /** Outstanding Pence */
+            outstanding_pence: number | null;
+            /** Receipt Number */
+            receipt_number: string | null;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by: string;
+            /** Reference */
+            reference: string;
+            /** Reversal Reason */
+            reversal_reason: string;
+            /** Reversed */
+            reversed: boolean;
+            /** Reversed At */
+            reversed_at: string | null;
+            /** Reversed By */
+            reversed_by: string | null;
+            /** Status */
+            status: ("paid" | "part_paid" | "due" | "overdue") | null;
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+        };
+        /** RentRowOut */
+        RentRowOut: {
+            /** Address */
+            address: string;
+            /** Arrears Pence */
+            arrears_pence: number | null;
+            /** Balance Pence */
+            balance_pence: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lead Tenant Name */
+            lead_tenant_name: string | null;
+            /** Next Due On */
+            next_due_on: string | null;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Tenancy Status
+             * @enum {string}
+             */
+            tenancy_status: "draft" | "active" | "ended" | "cancelled";
+            /** Tracked */
+            tracked: boolean;
+        };
+        /** RentSetupIn */
+        RentSetupIn: {
+            /** First Due On */
+            first_due_on?: string | null;
+            /**
+             * Opening
+             * @default none
+             */
+            opening: string;
+            /** Opening Pence */
+            opening_pence?: number | null;
+        };
+        /**
+         * RentSummaryOut
+         * @description Home figures (spec 4.3): this month in Europe/London, with the tracked and untracked
+         *     counts so the totals are not read as complete.
+         */
+        RentSummaryOut: {
+            /** Expected Pence */
+            expected_pence: number;
+            /**
+             * Month Start
+             * Format: date
+             */
+            month_start: string;
+            /** Outstanding Pence */
+            outstanding_pence: number;
+            /** Received Pence */
+            received_pence: number;
+            /** Tracked */
+            tracked: number;
+            /** Untracked */
+            untracked: number;
         };
         /** ReportGroupOut */
         ReportGroupOut: {
@@ -5737,6 +6157,14 @@ export interface components {
         RestoreIn: {
             /** Note */
             note: string;
+        };
+        /** ReverseIn */
+        ReverseIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** RoomIn */
         RoomIn: {
@@ -10899,6 +11327,126 @@ export interface operations {
             };
         };
     };
+    list_rent_api_v1_rent_get: {
+        parameters: {
+            query?: {
+                filter?: "all" | "arrears" | "untracked";
+                property_id?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_RentRowOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reverse_entry_api_v1_rent_entries__entry_id__reverse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentEntryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_receipt_api_v1_rent_receipts__entry_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rent_summary_api_v1_rent_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentSummaryOut"];
+                };
+            };
+        };
+    };
     list_tenancies_api_v1_tenancies_get: {
         parameters: {
             query?: {
@@ -11145,6 +11693,176 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_rent_api_v1_tenancies__tenancy_id__rent_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentAccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_up_rent_api_v1_tenancies__tenancy_id__rent_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RentSetupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentAccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_adjustment_api_v1_tenancies__tenancy_id__rent_adjustments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentEntryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_entries_api_v1_tenancies__tenancy_id__rent_entries_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_RentEntryOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_payment_api_v1_tenancies__tenancy_id__rent_payments_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RentEntryOut"];
                 };
             };
             /** @description Validation Error */

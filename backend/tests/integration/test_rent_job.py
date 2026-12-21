@@ -1,0 +1,309 @@
+import asyncio
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.core.config import Settings
+from app.people.erasure import erase_notice, rent_kept_until
+from app.people.repository import KeptRent
+from app.rent import daily
+from app.rent.daily import run_rent
+from app.rent.schedule import due_dates
+from app.viewings.rules import london_today
+from tests.factories import (
+    add_tenancy_tenant,
+    audit_rows,
+    create_agency,
+    create_membership,
+    create_property,
+    create_rent_account,
+    create_rent_entry,
+    create_tenancy,
+    create_user,
+)
+from tests.integration.test_messages_erasure_retention import _one
+
+pytestmark = pytest.mark.integration
+NOW = datetime.now(UTC)
+TODAY = london_today(NOW)
+HORIZON = TODAY + timedelta(days=35)
+LONG_AGO = NOW - timedelta(days=3 * 366)  # with years=2, anything older has expired
+
+
+async def _people(engine: AsyncEngine) -> dict[str, Any]:
+    agency = await create_agency(engine)
+    tenant = await create_user(engine, sub=f"sub-{uuid4()}", full_name="Tess Tenant")
+    await create_membership(engine, agency, tenant, "tenant")
+    staff = await create_user(engine, sub=f"sub-{uuid4()}")
+    await create_membership(engine, agency, staff, "agency_staff")
+    return {"agency": agency, "tenant": tenant, "staff": staff}
+
+
+async def _tracked(
+    engine: AsyncEngine, p: dict[str, Any], *, status: str, start: date, first: date, **kw: Any
+) -> UUID:
+    prop = await create_property(engine, p["agency"])
+    tenancy = await create_tenancy(engine, p["agency"], prop, status=status, start_date=start)
+    await add_tenancy_tenant(engine, p["agency"], tenancy, user_id=p["tenant"], is_lead=True)
+    await create_rent_account(engine, p["agency"], tenancy, p["staff"], first_due_on=first, **kw)
+    return tenancy
+
+
+async def _charges(engine: AsyncEngine, agency: UUID, tenancy: UUID) -> list[date]:
+    rows = await _one(
+        engine,
+        agency,
+        "SELECT effective_on FROM rent_entries WHERE tenancy_id = :t AND kind = 'charge' "
+        "AND reversed_at IS NULL ORDER BY effective_on",
+        t=tenancy,
+    )
+    return [r[0] for r in rows]
+
+
+async def test_the_job_creates_due_charges_once_and_stops_at_the_end_date(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    first = TODAY - timedelta(days=60)
+    active = await _tracked(migrator_engine, p, status="active", start=first, first=first)
+    # Ended in ten days' time (notice given): charges run up to the end date only.
+    ending = await _tracked(migrator_engine, p, status="active", start=first, first=first)
+    await _one(
+        migrator_engine,
+        a,
+        "UPDATE tenancies SET status = 'ended', ended_on = :e, end_reason = 'other' "
+        "WHERE id = :t RETURNING id",
+        e=TODAY + timedelta(days=10),
+        t=ending,
+    )
+    await run_rent(app_engine, years=6, now=NOW)
+    expected = due_dates(first, "monthly", after=None, through=HORIZON)
+    assert await _charges(migrator_engine, a, active) == expected
+    assert await _charges(migrator_engine, a, ending) == [
+        d for d in expected if d <= TODAY + timedelta(days=10)
+    ]
+    [row] = await audit_rows(migrator_engine, a, "rent.charges")
+    assert row["metadata"]["tenancies"] == 2
+
+    await run_rent(app_engine, years=6, now=NOW)  # idempotent
+    assert await _charges(migrator_engine, a, active) == expected
+    assert len(await audit_rows(migrator_engine, a, "rent.charges")) == 1
+
+
+async def test_a_charge_reversed_by_hand_is_not_created_again(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    tenancy = await _tracked(migrator_engine, p, status="active", start=TODAY, first=TODAY)
+    await run_rent(app_engine, years=6, now=NOW)
+    await _one(
+        migrator_engine,
+        a,
+        "UPDATE rent_entries SET reversed_at = now(), reversed_by = :s, "
+        "reversal_reason = 'Rent holiday' WHERE tenancy_id = :t AND effective_on = :d "
+        "RETURNING id",
+        s=p["staff"],
+        t=tenancy,
+        d=TODAY,
+    )
+    await run_rent(app_engine, years=6, now=NOW)
+    assert TODAY not in await _charges(migrator_engine, a, tenancy)
+
+
+async def test_an_account_purged_meanwhile_gets_no_charges(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The candidate list is read before the locks: an account purged by then (frozen by its
+    guard) is left alone instead of failing the agency."""
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    tenancy = await _tracked(migrator_engine, p, status="active", start=TODAY, first=TODAY)
+    await _one(
+        migrator_engine,
+        a,
+        "UPDATE rent_accounts SET purged_at = now() WHERE tenancy_id = :t RETURNING tenancy_id",
+        t=tenancy,
+    )
+
+    async def stale(db: Any, today: date) -> list[UUID]:
+        return [tenancy]
+
+    monkeypatch.setattr(daily, "_chargeable", stale)
+    # No exception: a guard violation would fail the agency and raise PurgeIncomplete.
+    await run_rent(app_engine, years=6, now=NOW)
+    assert await _charges(migrator_engine, a, tenancy) == []
+
+
+async def test_the_purge_blanks_text_of_expired_accounts_and_keeps_amounts(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    old = LONG_AGO.date()
+    expired = await _tracked(
+        migrator_engine, p, status="ended", start=old, first=old, charged_through=old
+    )
+    await create_rent_entry(
+        migrator_engine, a, expired, None, kind="charge", effective_on=old, created_at=LONG_AGO
+    )
+    await create_rent_entry(
+        migrator_engine,
+        a,
+        expired,
+        p["staff"],
+        reference="BACS 77",
+        effective_on=old,
+        created_at=LONG_AGO,
+    )
+    await create_rent_entry(
+        migrator_engine,
+        a,
+        expired,
+        p["staff"],
+        kind="credit",
+        note="Goodwill",
+        effective_on=old,
+        created_at=LONG_AGO,
+        reversed_at=LONG_AGO,
+    )
+    # Same age, but a payment was reversed recently: kept.
+    touched = await _tracked(
+        migrator_engine, p, status="ended", start=old, first=old, charged_through=old
+    )
+    await create_rent_entry(
+        migrator_engine,
+        a,
+        touched,
+        p["staff"],
+        effective_on=old,
+        created_at=LONG_AGO,
+        reversed_at=NOW - timedelta(days=5),
+    )
+    active = await _tracked(migrator_engine, p, status="active", start=old, first=old)
+
+    result = await run_rent(app_engine, years=2, now=NOW)
+    assert result.accounts_purged >= 1
+    rows = await _one(
+        migrator_engine,
+        a,
+        "SELECT kind, amount_pence, reference, note, reversal_reason, purged_at IS NOT NULL "
+        "FROM rent_entries WHERE tenancy_id = :t ORDER BY kind",
+        t=expired,
+    )
+    assert rows == [
+        ("charge", 185000, "", "", "", True),
+        ("credit", 185000, "", "", "", True),
+        ("payment", 185000, "", "", "", True),
+    ]
+    purged = await _one(
+        migrator_engine,
+        a,
+        "SELECT tenancy_id FROM rent_accounts WHERE purged_at IS NOT NULL AND tenancy_id IN "
+        "(:e, :t, :a)",
+        e=expired,
+        t=touched,
+        a=active,
+    )
+    assert purged == [(expired,)]
+    [audit] = await audit_rows(migrator_engine, a, "rent.purge")
+    assert audit["metadata"] == {"accounts_purged": 1, "entries_blanked": 3}
+    await run_rent(app_engine, years=2, now=NOW)
+    assert len(await audit_rows(migrator_engine, a, "rent.purge")) == 1
+
+
+async def test_an_account_no_longer_expired_is_skipped_under_the_lock(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    old = LONG_AGO.date()
+    tenancy = await _tracked(
+        migrator_engine, p, status="ended", start=old, first=old, charged_through=old
+    )
+    await create_rent_entry(migrator_engine, a, tenancy, p["staff"], effective_on=old)  # today
+
+    async def stale(db: Any, cutoff: datetime) -> list[UUID]:
+        return [tenancy]
+
+    monkeypatch.setattr(daily, "_expired", stale)
+    await run_rent(app_engine, years=2, now=NOW)
+    assert await audit_rows(migrator_engine, a, "rent.purge") == []
+
+
+async def test_the_erase_notice_names_when_rent_references_go(
+    migrator_engine: AsyncEngine, settings: Settings
+) -> None:
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    tenancy = await _tracked(
+        migrator_engine,
+        p,
+        status="ended",
+        start=date(2026, 3, 1),
+        first=date(2026, 3, 1),
+        charged_through=date(2026, 3, 1),
+    )
+    await create_rent_entry(
+        migrator_engine,
+        a,
+        tenancy,
+        p["staff"],
+        effective_on=date(2026, 3, 1),
+        created_at=datetime(2026, 3, 2, 9, tzinfo=UTC),
+    )
+    async with migrator_engine.connect() as conn:
+        async with AsyncSession(bind=conn) as db:
+            await db.execute(text("SELECT set_config('app.agency_id', :a, false)"), {"a": str(a)})
+            notice = await erase_notice(db, p["tenant"], settings)
+    assert notice is not None
+    assert (
+        "Rent records of their tenancy are kept until 2 March 2032, then their references "
+        "and notes are removed" in notice
+    )
+
+
+def test_rent_retention_dates(settings: Settings) -> None:
+    def until(**kw: Any) -> date | None:
+        values: dict[str, Any] = {
+            "tenancy_status": "ended",
+            "ended_on": date(2027, 5, 1),
+            "last_entry_at": datetime(2027, 4, 1, tzinfo=UTC),
+        }
+        return rent_kept_until(KeptRent(**(values | kw)), settings)
+
+    assert until() == date(2033, 5, 1)  # the end comes after the last entry
+    assert until(last_entry_at=datetime(2027, 8, 1, tzinfo=UTC)) == date(2033, 8, 1)
+    assert until(last_entry_at=None) == date(2033, 5, 1)
+    assert until(tenancy_status="active", ended_on=None) is None
+    assert until(ended_on=date(2028, 2, 29), last_entry_at=None) == date(2034, 2, 28)
+
+
+async def test_the_job_and_a_manual_reversal_at_once_create_no_duplicate(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+) -> None:
+    """The job waits on the rent account lock a write holds, then re-reads the account."""
+    p = await _people(migrator_engine)
+    a = p["agency"]
+    tenancy = await _tracked(migrator_engine, p, status="active", start=TODAY, first=TODAY)
+    async with app_engine.connect() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, false)"), {"a": str(a)})
+        await conn.execute(
+            text("SELECT tenancy_id FROM rent_accounts WHERE tenancy_id = :t FOR UPDATE"),
+            {"t": tenancy},
+        )
+        job = asyncio.create_task(run_rent(app_engine, years=6, now=NOW))
+        await asyncio.sleep(0.3)
+        assert not job.done()  # waiting for the account
+        await conn.execute(
+            text("UPDATE rent_accounts SET charged_through = :d WHERE tenancy_id = :t"),
+            {"d": HORIZON, "t": tenancy},
+        )
+        await conn.commit()
+    await job
+    assert await _charges(migrator_engine, a, tenancy) == []  # re-read: nothing was due

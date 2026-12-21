@@ -37,6 +37,7 @@ from app.marketplace.sync import rebuild_marketplace
 from app.messages.retention import MessagePurge, purge_messages
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications, purge_viewings
+from app.rent.daily import RentJob, run_rent
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -204,6 +205,10 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
             failed,
             purge_inspections(engine, store, years=settings.inspection_retention_years),
         )
+        # Rent (spec 6a): the day's charges, then the retention blanking.
+        rent = await _family(
+            "rent", RentJob(), failed, run_rent(engine, years=settings.rent_retention_years)
+        )
     print(
         json.dumps(
             {
@@ -219,6 +224,8 @@ async def _purge(settings: Settings, engine: AsyncEngine, documents: DocumentSto
                 "staged_evidence_purged": cases.staged_evidence,
                 "inspections_purged": inspections.inspections,
                 "unused_inspection_files_purged": inspections.unused_files,
+                "rent_charges_created": rent.charges_created,
+                "rent_accounts_purged": rent.accounts_purged,
                 "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                 "reports_deleted": reports.reports_deleted,
             }

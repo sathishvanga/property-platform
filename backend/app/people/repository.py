@@ -18,6 +18,7 @@ from app.issues.models import Issue
 from app.messages.models import Conversation, Message
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
+from app.rent.models import RentAccount, RentEntry
 from app.tenancies.models import Tenancy, TenancyTenant
 from app.viewings.models import OPEN_VIEWING_STATUSES, Viewing
 
@@ -212,6 +213,41 @@ async def kept_inspections(db: AsyncSession, user_id: UUID) -> list[KeptInspecti
         )
     )
     return [KeptInspection(t, e, s, at) for t, e, s, at in rows]
+
+
+@dataclass(frozen=True)
+class KeptRent:
+    """A tracked tenancy the person is a tenant of, not yet purged (spec 6a, section 7)."""
+
+    tenancy_status: str
+    ended_on: date | None
+    last_entry_at: datetime | None
+
+
+async def kept_rent(db: AsyncSession, user_id: UUID) -> list[KeptRent]:
+    last_entry = (
+        select(
+            func.max(
+                func.greatest(
+                    RentEntry.created_at,
+                    func.coalesce(RentEntry.reversed_at, RentEntry.created_at),
+                )
+            )
+        )
+        .where(RentEntry.tenancy_id == Tenancy.id)
+        .scalar_subquery()
+    )
+    rows = await db.execute(
+        select(Tenancy.status, Tenancy.ended_on, last_entry)
+        .join(RentAccount, RentAccount.tenancy_id == Tenancy.id)
+        .where(
+            RentAccount.purged_at.is_(None),
+            Tenancy.id.in_(
+                select(TenancyTenant.tenancy_id).where(TenancyTenant.user_id == user_id)
+            ),
+        )
+    )
+    return [KeptRent(s, e, at) for s, e, at in rows]
 
 
 @dataclass(frozen=True)

@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     inspection_retention_years: int = Field(6, ge=1, le=50)
     inspection_max_files: int = Field(200, ge=1, le=1000)
     inspection_files_per_batch: int = Field(10, ge=1, le=50)
+    # Rent (spec 6a, section 7): references, notes and reasons are blanked this many years after
+    # the later of the tenancy's end and the last entry. Subject to legal advice.
+    rent_retention_years: int = Field(6, ge=1, le=50)
 
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)
