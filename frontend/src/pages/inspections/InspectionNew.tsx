@@ -17,6 +17,7 @@ export const NOTICE_NOTE =
   "Check the notice and consent needed for this property before you propose a visit. The app does not check notice periods or give anyone a right of entry.";
 const WINDOW = "Enter both times, with the end after the start";
 export const UNTOLD = "Tenants will not be told about this visit";
+const NOBODY = "There is no tenant to tell about this visit";
 const MOVES = new Set(["check_in", "check_out"]);
 
 const REQUEST_PURPOSES = Object.fromEntries(Object.entries(PURPOSES).filter(([key]) => !MOVES.has(key)));
@@ -98,7 +99,8 @@ function usePropertyTenancies(propertyId: string) {
 
 /** The tenancy select of both forms. Until the user chooses (`picked` is null), the property's
  * only active tenancy is chosen for them; "No tenancy" ("") stays a choice. `untold` is true
- * when no tenancy is chosen although one is active, so the tenants will not hear of the visit. */
+ * when no tenancy is chosen although one is active, so the tenants will not hear of the visit;
+ * `nobody` once the property is known to have no active tenancy to choose. */
 function useTenancyChoice(propertyId: string, initial: string | null) {
   const tenancies = usePropertyTenancies(propertyId);
   const [picked, setPicked] = useState<string | null>(initial);
@@ -109,6 +111,7 @@ function useTenancyChoice(propertyId: string, initial: string | null) {
     setTenancyId: setPicked,
     reset: () => setPicked(null),
     untold: tenancyId === "" && active.length > 0,
+    nobody: tenancyId === "" && tenancies.data?.length === 0,
     options: [{ value: "", label: "No tenancy" }, ...active],
   };
 }
@@ -123,6 +126,7 @@ export function VisitFields({
   errors,
   past,
   untold = false,
+  nobody = false,
 }: {
   date: string;
   from: string;
@@ -132,6 +136,7 @@ export function VisitFields({
   errors: Problems;
   past: boolean;
   untold?: boolean;
+  nobody?: boolean;
 }) {
   return (
     <>
@@ -142,9 +147,9 @@ export function VisitFields({
       </div>
       {past ? (
         <p role="note" className="text-sm text-body">Tenants are not notified about a past visit.</p>
-      ) : untold ? (
+      ) : untold || nobody ? (
         <p role="note" className="text-sm text-body">
-          {UNTOLD}
+          {nobody ? NOBODY : UNTOLD}
         </p>
       ) : (
         <TextArea
@@ -186,7 +191,7 @@ function ScheduleForm() {
   useFocusFirstError(form, attempt);
   const { chosen: propertyId, options: propertyOptions } = usePropertyChoice(search.trim(), picked);
   const tenancy = useTenancyChoice(propertyId, params.get("tenancy"));
-  const { tenancyId, untold } = tenancy;
+  const { tenancyId, untold, nobody } = tenancy;
   const last = useQuery({
     queryKey: [...inspectionKey("new"), "last-message"],
     gcTime: 0, // Each visit to the form prefills from the newest message, never a cached one.
@@ -201,6 +206,7 @@ function ScheduleForm() {
   }, [last.data]);
   const past = visit.date !== "" && visit.date < todayIso();
   const commentsOn = comments ?? MOVES.has(purpose);
+  const message = past || !tenancyId ? "" : visit.message;
   const submit = useMutation({
     mutationFn: async () =>
       unwrap(
@@ -213,7 +219,7 @@ function ScheduleForm() {
             planned_on: visit.date,
             time_from: visit.from || null,
             time_to: visit.to || null,
-            notice_message: past || untold ? "" : visit.message,
+            notice_message: message,
             tenant_comments_enabled: commentsOn,
             request_note: "",
           },
@@ -232,7 +238,7 @@ function ScheduleForm() {
       tenancy_id: MOVES.has(purpose) && !tenancyId ? "Choose an active tenancy for this inspection" : undefined,
       purpose_label:
         purpose === "other" && (label.trim() === "" || label.trim().length > MAX_LABEL) ? "Say what this inspection is for in up to 80 characters" : undefined,
-      ...visitProblems({ ...visit, message: past || untold ? "" : visit.message }),
+      ...visitProblems({ ...visit, message }),
     };
     setProblems(found);
     return Object.values(found).every((v) => !v);
@@ -276,7 +282,7 @@ function ScheduleForm() {
         {purpose === "other" && (
           <TextField label="What is it for?" name="purpose_label" value={label} onChange={setLabel} maxLength={MAX_LABEL} error={errors.purpose_label} required />
         )}
-        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={past} untold={untold} />
+        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={past} untold={untold} nobody={nobody} />
         <CheckboxField label="Allow tenants to comment on reports" name="tenant_comments_enabled" checked={commentsOn} onChange={setComments} />
         {!past && (
           <p role="note" className="rounded-xl bg-surface p-3 text-sm text-body">

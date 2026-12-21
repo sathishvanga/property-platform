@@ -249,6 +249,43 @@ test("the schedule form preselects the active tenancy for any purpose and says w
   expect(sent).toMatchObject({ property_id: "p-riverside", tenancy_id: null, purpose: "routine", notice_message: "" });
 });
 
+test("the schedule form says there is no tenant to tell once it knows the property has no active tenancy", async () => {
+  signIn("agency_staff");
+  let sent: Record<string, unknown> | null = null;
+  let asked = false;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  server.use(
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies", async () => {
+      asked = true;
+      await held;
+      return HttpResponse.json({ items: [], next_cursor: null });
+    }),
+    http.get("*/api/v1/inspections/last-message", () => HttpResponse.json({ notice_message: "Ring the bell twice." })),
+    http.post("*/api/v1/inspections", async ({ request }) => {
+      sent = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(inspectionFixture({ id: "ins-new" }), { status: 201 });
+    }),
+  );
+  const note = "There is no tenant to tell about this visit";
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-riverside" });
+  expect(await screen.findByDisplayValue("Ring the bell twice.")).toBeInTheDocument();
+  await vi.waitFor(() => expect(asked).toBe(true));
+  expect(screen.queryByText(note)).toBeNull();
+  release();
+  expect(await screen.findByText(note)).toBeInTheDocument();
+  expect(screen.queryByText("Tenants will not be told about this visit")).toBeNull();
+  expect(screen.queryByLabelText("Message to the tenants")).toBeNull();
+  await user.type(screen.getByLabelText("Date"), FUTURE);
+  await user.click(screen.getByRole("button", { name: "Propose visit" }));
+  await vi.waitFor(() => expect(sent).not.toBeNull());
+  expect(sent).toMatchObject({ property_id: "p-riverside", tenancy_id: null, notice_message: "" });
+});
+
 test("scheduling a request starts from the preferred date", async () => {
   signIn("agency_staff");
   let sent: unknown = null;
@@ -375,6 +412,7 @@ test("a second visit in one session is prefilled with the newer last message", a
   let message = "First message";
   server.use(
     http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
     http.get("*/api/v1/inspections/last-message", () => HttpResponse.json({ notice_message: message })),
     http.get("*/api/v1/inspections/:id", () => HttpResponse.json(inspectionFixture({ id: "ins-new" }))),
     http.get("*/api/v1/inspections/:id/updates", () => HttpResponse.json({ items: [], next_cursor: null })),
@@ -386,7 +424,7 @@ test("a second visit in one session is prefilled with the newer last message", a
   const user = userEvent.setup();
   renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-riverside" });
   expect(await screen.findByDisplayValue("First message")).toBeInTheDocument();
-  await screen.findByRole("option", { name: /Riverside/ });
+  await vi.waitFor(() => expect(screen.getByLabelText("Tenancy (optional)")).toHaveValue("t-riverside"));
   await user.type(screen.getByLabelText("Date"), FUTURE);
   await user.click(screen.getByRole("button", { name: "Propose visit" }));
   await screen.findByRole("heading", { name: /INS-00001/ }); // the form has its own Back link
