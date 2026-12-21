@@ -1,6 +1,6 @@
 # Rent and money (sub-project 6) - design
 
-Status: draft for owner review, 2026-12-21.
+Status: approved by the owner on 2026-12-21, including the proposed answers in section 11.
 
 Builds on the Foundation, properties and tenancies, self-managing landlords, landlord-own-properties, messages and notifications (7a), issues and complaints (8a, evidence files) and inspections (8b-1) specs. Their rules apply unless this spec changes them.
 
