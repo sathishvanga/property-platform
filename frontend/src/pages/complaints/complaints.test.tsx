@@ -186,6 +186,7 @@ test("escalating asks why and closing asks for an outcome and a final response",
   expect(screen.queryByRole("button", { name: "Acknowledge" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Escalate" }));
   const why = await screen.findByRole("dialog", { name: "Escalate complaint" });
+  expect(why).toHaveTextContent("The tenant will see this reason.");
   await userEvent.type(within(why).getByLabelText(/Why is this being escalated\?/), "Tenant asked for a manager.");
   await userEvent.click(within(why).getByRole("button", { name: "Escalate" }));
   await vi.waitFor(() => expect(statuses).toEqual([{ status: "escalated", note: "Tenant asked for a manager." }]));

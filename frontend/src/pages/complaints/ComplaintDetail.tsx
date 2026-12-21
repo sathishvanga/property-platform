@@ -211,6 +211,7 @@ function ManageHeader({ c, onChanged, statusRef }: { c: Complaint; onChanged: ()
           label="Why is this being escalated?"
           submitLabel="Escalate"
           field="note"
+          warning="The tenant will see this reason."
           saving={status.isPending}
           error={status.error}
           onSave={(note) => status.mutate({ status: "escalated", note })}

@@ -11,6 +11,7 @@ export function TextDialog({
   saving,
   error,
   field,
+  warning,
   onSave,
   onClose,
 }: {
@@ -20,6 +21,8 @@ export function TextDialog({
   saving: boolean;
   error: unknown;
   field: string;
+  /** Who else will read what is typed, said above the box. */
+  warning?: string;
   onSave: (value: string) => void;
   onClose: () => void;
 }) {
@@ -37,6 +40,7 @@ export function TextDialog({
           else onSave(value);
         }}
       >
+        {warning && <p className="text-sm text-body">{warning}</p>}
         <TextArea label={label} name={field} value={value} onChange={setValue} maxLength={MAX_TEXT} rows={4} required error={missing ? "Add a note to explain this change" : server} />
         <FormError error={server ? null : error} fallback="Could not save the change" />
         <div className="flex justify-end gap-2">
