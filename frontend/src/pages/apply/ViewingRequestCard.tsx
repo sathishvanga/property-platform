@@ -9,6 +9,7 @@ import { todayIso } from "@/lib/format";
 import { toOptions } from "@/lib/labels";
 import { Button, Card, DateField, FormError, SelectField, TextArea, TextField, useFocusFirstError } from "@/ui";
 import { DAY_PART_LABELS } from "../viewings/labels";
+import { useOpenAsApplicant } from "./useOpenAsApplicant";
 import { MAX_TIMES, lastPreferredDate, validateRequest, type PreferredRow, type RequestValues } from "../viewings/validate";
 
 type DayPart = "morning" | "afternoon" | "evening";
@@ -18,7 +19,7 @@ const nextKey = () => `t${(keyCounter += 1)}`;
 const blankRow = (): PreferredRow => ({ key: nextKey(), date: "", part: "morning" });
 
 /** Spec 2026-12-16 viewings, 4.1: the "Request a viewing" card on /apply/:slug (anchor #viewing). */
-export function ViewingRequestCard({ slug }: { slug: string }) {
+export function ViewingRequestCard({ slug, agencyName }: { slug: string; agencyName: string }) {
   const { me } = useAuth();
   const { hash } = useLocation();
   const ref = useRef<HTMLDivElement>(null);
@@ -28,7 +29,7 @@ export function ViewingRequestCard({ slug }: { slug: string }) {
   }, [linked]);
   return (
     <div id="viewing" ref={ref}>
-      {me ? <RequestViewing slug={slug} startOpen={linked} /> : <SignedOut slug={slug} />}
+      {me ? <RequestViewing slug={slug} agencyName={agencyName} startOpen={linked} /> : <SignedOut slug={slug} />}
     </div>
   );
 }
@@ -42,7 +43,7 @@ function SignedOut({ slug }: { slug: string }) {
   );
 }
 
-function RequestViewing({ slug, startOpen }: { slug: string; startOpen: boolean }) {
+function RequestViewing({ slug, agencyName, startOpen }: { slug: string; agencyName: string; startOpen: boolean }) {
   const { me, refresh } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(startOpen);
@@ -71,12 +72,13 @@ function RequestViewing({ slug, startOpen }: { slug: string; startOpen: boolean 
           },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: async () => {
       setSent(true); // the viewing exists whatever happens to the refresh below
-      void refresh(); // the request made the person an applicant of this agency
+      await refresh(); // the request made the person an applicant of this agency
     },
     onError: () => setAttempt((a) => a + 1),
   });
+  const viewings = useOpenAsApplicant(agencyName, "/my-viewings", "Could not open your viewings");
   const errors: FieldErrors = { ...fieldErrors(submit.error), ...clientErrors };
   const patchRow = (i: number, change: Partial<PreferredRow>) =>
     setValues((prev) => ({ ...prev, times: prev.times.map((t, k) => (k === i ? { ...t, ...change } : t)) }));
@@ -98,6 +100,10 @@ function RequestViewing({ slug, startOpen }: { slug: string; startOpen: boolean 
         <p role="status" className="text-sm font-semibold text-navy">
           Viewing requested. The agent or landlord will offer a time, which will appear under My viewings.
         </p>
+        {/* Loading until the refresh has picked up the applicant role. */}
+        <Button variant="secondary" className="mt-3 w-full md:w-auto" loading={submit.isPending || viewings.isPending} onClick={() => viewings.mutate()}>
+          View my viewings
+        </Button>
       </Card>
     );
   }

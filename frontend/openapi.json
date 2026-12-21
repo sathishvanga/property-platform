@@ -6203,6 +6203,10 @@
             "title": "Permissions",
             "type": "array"
           },
+          "role_lost": {
+            "title": "Role Lost",
+            "type": "boolean"
+          },
           "user": {
             "$ref": "#/components/schemas/UserOut"
           }
@@ -6211,6 +6215,7 @@
           "user",
           "memberships",
           "active_membership_id",
+          "role_lost",
           "permissions",
           "csrf_token",
           "new_memberships",

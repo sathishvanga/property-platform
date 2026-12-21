@@ -477,6 +477,7 @@ async def test_removed_active_membership_is_not_returned_or_auto_replaced(
         )
     body = await me(client)
     assert body["active_membership_id"] is None
+    assert body["role_lost"] is True
     assert body["permissions"] == []
     assert [m["id"] for m in body["memberships"]] == [str(second)]
 
@@ -556,3 +557,19 @@ async def test_login_prefers_any_other_role_over_applicant(
     tenant = await create_membership(migrator_engine, a2, user, "tenant")
     await login_as(client, cognito, sub=sub, email=email)
     assert (await me(client))["active_membership_id"] == str(tenant)
+
+
+async def test_me_does_not_report_a_lost_role_for_a_session_that_never_had_one(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    sub, email = _ids()
+    await create_user(migrator_engine, sub=sub, email=email)
+    await login_as(client, cognito, sub=sub, email=email)
+    agency = await create_agency(migrator_engine)
+    async with migrator_engine.connect() as conn:
+        user = (
+            await conn.execute(text("SELECT id FROM users WHERE cognito_sub = :s"), {"s": sub})
+        ).scalar_one()
+    await create_membership(migrator_engine, agency, user, "applicant")
+    body = await me(client)
+    assert (body["active_membership_id"], body["role_lost"]) == (None, False)

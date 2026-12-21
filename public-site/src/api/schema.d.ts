@@ -4843,6 +4843,8 @@ export interface components {
             operator_permissions: string[];
             /** Permissions */
             permissions: string[];
+            /** Role Lost */
+            role_lost: boolean;
             user: components["schemas"]["UserOut"];
         };
         /** MemberOut */

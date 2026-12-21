@@ -56,6 +56,7 @@ export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
     permissions: PERMS[role],
     csrf_token: "csrf-test",
     new_memberships: [],
+    role_lost: false,
     operator_permissions: [],
     ...overrides,
   };
