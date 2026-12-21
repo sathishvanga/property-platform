@@ -488,7 +488,39 @@ async def test_an_infected_file_is_never_served_or_released(
     got = await _download(client, w, w["staff"], f["id"])
     assert got.status_code == 409 and got.json()["detail"] == "This file could not be accepted"
     refused = await _post(client, w, w["staff"], "/release", {})
-    assert refused.status_code == 409
+    assert refused.status_code == 409 and refused.json()["detail"] == REJECTED
+
+
+REJECTED = (
+    "The agreement file was rejected by the security check. A new version needs to be uploaded."
+)
+
+
+async def test_a_rejected_file_waiting_for_the_landlord_says_so(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    documents: FakeDocumentStore,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    r = await _upload(client, documents, w, w["staff"], "unsigned", PDF + EICAR)
+    assert r.status_code == 201
+    assert r.json()["file_rejected"] is True and r.json()["can_approve"] is False
+    refused = await _post(client, w, w["landlord_h"], "/approve")
+    assert refused.status_code == 409 and refused.json()["detail"] == REJECTED
+
+    async def listed(who: str) -> tuple[bool, bool]:
+        (item,) = (await client.get("/api/v1/agreements", headers=w[who])).json()["items"]
+        return item["file_rejected"], item["action_needed"]
+
+    # The landlord has nothing to approve; the agency has a new version to upload.
+    assert await listed("landlord_h") == (True, False)
+    assert await listed("staff") == (True, True)
+    # A clean new version puts it back to the landlord.
+    r = await _upload(client, documents, w, w["staff"], "unsigned")
+    assert r.json()["file_rejected"] is False and r.json()["waiting_for_landlord"] is True
+    assert await listed("landlord_h") == (False, True)
 
 
 async def test_a_pending_scan_blocks_downloads_until_guardduty_tags_the_file(

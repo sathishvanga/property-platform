@@ -2722,6 +2722,8 @@ export interface components {
         AgreementListItem: {
             /** Action Needed */
             action_needed: boolean;
+            /** File Rejected */
+            file_rejected: boolean;
             /**
              * Id
              * Format: uuid
@@ -2785,6 +2787,8 @@ export interface components {
             document_type: ("tenancy_agreement" | "addendum" | "other") | null;
             /** Executed File Id */
             executed_file_id: string | null;
+            /** File Rejected */
+            file_rejected: boolean;
             /** Files */
             files: components["schemas"]["AgreementFileOut"][];
             /** Files Purged */
@@ -5954,8 +5958,18 @@ export interface components {
             can_record: boolean;
             /** Can Set Up */
             can_set_up: boolean;
+            /**
+             * Earliest Entry On
+             * Format: date
+             */
+            earliest_entry_on: string;
             /** First Due On */
             first_due_on: string | null;
+            /**
+             * Latest Adjustment On
+             * Format: date
+             */
+            latest_adjustment_on: string;
             /** Next Due On */
             next_due_on: string | null;
             /** Next Due Pence */

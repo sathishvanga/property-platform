@@ -35,7 +35,7 @@ export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
     { label: "Home", to: "/home", icon: "home" },
     { label: "Properties", to: "/properties", icon: "building" },
     { label: "Agreements", to: "/agreements", icon: "file" },
-    { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   owner: [

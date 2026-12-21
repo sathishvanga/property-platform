@@ -4,6 +4,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
 
+from app.core.media import MediaStore, get_media
+from app.listings.service import delete_objects
 from app.marketplace import moderation
 from app.marketplace.operators import OperatorCtx, require_operator
 from app.marketplace.schemas import (
@@ -37,42 +39,58 @@ async def lookup_listings(
     request: Request,
     q: Annotated[str, Query(min_length=2, max_length=120)],
     ctx: OperatorCtx = Depends(_view),
+    media: MediaStore = Depends(get_media),
 ) -> list[OperatorListingOut]:
-    return await moderation.lookup(ctx.db, q, _base_url(request))
+    return await moderation.lookup(ctx.db, q, media, _base_url(request))
 
 
 @router.get("/listings/{slug}", response_model=OperatorListingDetailOut)
 async def get_listing(
-    slug: str, request: Request, ctx: OperatorCtx = Depends(_view)
+    slug: str,
+    request: Request,
+    ctx: OperatorCtx = Depends(_view),
+    media: MediaStore = Depends(get_media),
 ) -> OperatorListingDetailOut:
-    return await moderation.detail(ctx.db, slug, _base_url(request))
+    return await moderation.detail(ctx.db, slug, media, _base_url(request))
 
 
 @router.post("/listings/{slug}/take-down", response_model=OperatorListingDetailOut)
 async def take_down(
-    slug: str, body: TakeDownIn, request: Request, ctx: OperatorCtx = Depends(_moderate)
+    slug: str,
+    body: TakeDownIn,
+    request: Request,
+    ctx: OperatorCtx = Depends(_moderate),
+    media: MediaStore = Depends(get_media),
 ) -> OperatorListingDetailOut:
-    await moderation.take_down(ctx, slug, reason=body.reason, note=body.note)
-    out = await moderation.detail(ctx.db, slug, _base_url(request), strict=False)
+    public_keys = await moderation.take_down(ctx, slug, reason=body.reason, note=body.note)
+    out = await moderation.detail(ctx.db, slug, media, _base_url(request), strict=False)
     await ctx.db.commit()
+    await delete_objects(media, public_keys)
     return out
 
 
 @router.post("/listings/{slug}/restore", response_model=OperatorListingDetailOut)
 async def restore(
-    slug: str, body: RestoreIn, request: Request, ctx: OperatorCtx = Depends(_moderate)
+    slug: str,
+    body: RestoreIn,
+    request: Request,
+    ctx: OperatorCtx = Depends(_moderate),
+    media: MediaStore = Depends(get_media),
 ) -> OperatorListingDetailOut:
-    await moderation.restore(ctx, slug, note=body.note)
-    out = await moderation.detail(ctx.db, slug, _base_url(request), strict=False)
+    await moderation.restore(ctx, media, slug, note=body.note)
+    out = await moderation.detail(ctx.db, slug, media, _base_url(request), strict=False)
     await ctx.db.commit()
     return out
 
 
 @router.post("/listings/{slug}/dismiss", response_model=OperatorListingDetailOut)
 async def dismiss(
-    slug: str, request: Request, ctx: OperatorCtx = Depends(_moderate)
+    slug: str,
+    request: Request,
+    ctx: OperatorCtx = Depends(_moderate),
+    media: MediaStore = Depends(get_media),
 ) -> OperatorListingDetailOut:
     await moderation.dismiss(ctx, slug)
-    out = await moderation.detail(ctx.db, slug, _base_url(request), strict=False)
+    out = await moderation.detail(ctx.db, slug, media, _base_url(request), strict=False)
     await ctx.db.commit()
     return out

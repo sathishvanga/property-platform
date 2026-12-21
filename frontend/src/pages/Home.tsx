@@ -9,7 +9,7 @@ import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/Agree
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
 import { HomeRentCard } from "@/pages/rent/RentCards";
-import { Button, Card, Hero, useToast } from "@/ui";
+import { Button, Card, useToast } from "@/ui";
 
 function greeting(date = new Date()): string {
   const h = date.getHours();
@@ -73,11 +73,10 @@ export function Home() {
       )}
       {can("rent.manage") && <HomeRentCard />}
       {can("inspections.view") && <HomeInspectionsCard />}
-      <Hero title="Your dashboard is on its way" subtitle="Properties, agreements and issues arrive in the next releases." />
       <Card title="What you can do now">
         <p className="text-sm text-body">
           {activeMembership?.role === "tenant"
-            ? "See your tenancy, and manage your profile and sign-in security."
+            ? `See your tenancy and rent, report issues, raise complaints and message your ${selfManaged ? "landlord" : "agent"} from the menu.`
             : selfManaged && activeMembership?.role === "owner_landlord"
             ? "Add your properties, publish listings, choose tenants and run tenancies from the menu."
             : selfManaged

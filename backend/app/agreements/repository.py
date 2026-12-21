@@ -453,6 +453,7 @@ class AgreementListRow:
     landlord_approved_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    current_scan_status: str | None  # of the latest unsigned version
 
 
 async def list_agreements(
@@ -479,6 +480,11 @@ async def list_agreements(
             Agreement.landlord_approved_at,
             Agreement.created_at,
             Agreement.updated_at,
+            select(AgreementFile.scan_status)
+            .where(AgreementFile.agreement_id == Agreement.id, AgreementFile.kind == "unsigned")
+            .order_by(AgreementFile.version_no.desc())
+            .limit(1)
+            .scalar_subquery(),
         )
         .join(Tenancy, Tenancy.id == Agreement.tenancy_id)
         .join(Property, Property.id == Tenancy.property_id)

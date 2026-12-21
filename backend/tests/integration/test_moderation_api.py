@@ -25,7 +25,8 @@ from tests.factories import (
     random_slug,
     sync_listing,
 )
-from tests.fakes import FakeIdentityProvider
+from tests.fakes import FakeIdentityProvider, FakeMediaStore
+from tests.image_factory import image_bytes
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -407,3 +408,94 @@ async def test_restore_a_taken_down_listing_that_was_then_closed(
     assert tuple(kept) == ("Fake", "Closed now", True)
     assert await marketplace_row(migrator_engine, live["listing"]) is None
     assert (await client.get(f"{PUBLIC}/listings/{slug}")).status_code == 410
+
+
+async def _photo_objects(media: FakeMediaStore, live: dict[str, Any], engine: AsyncEngine) -> str:
+    """Stored objects for the live listing's one photo, private and published; returns its id."""
+    async with engine.connect() as conn:
+        photo = str(
+            (
+                await conn.execute(
+                    text("SELECT id FROM listing_photos WHERE listing_id = :l"),
+                    {"l": live["listing"]},
+                )
+            ).scalar_one()
+        )
+    for size in ("large", "thumb"):
+        tail = f"{photo}/{size}.webp"
+        await media.put(f"private/{live['agency']}/{live['listing']}/{tail}", b"x", "image/webp")
+        await media.put(f"public/{live['slug']}/{tail}", b"x", "image/webp")
+    return photo
+
+
+async def test_take_down_unpublishes_the_photos_and_restore_publishes_them_again(
+    client: AsyncClient,
+    migrator_engine: AsyncEngine,
+    operator: dict[str, Any],
+    media: FakeMediaStore,
+) -> None:
+    live = await _live(migrator_engine)
+    photo = await _photo_objects(media, live, migrator_engine)
+    slug, h = live["slug"], operator["h"]
+    public = {f"public/{slug}/{photo}/{size}.webp" for size in ("large", "thumb")}
+    private = media.keys("private/")
+
+    r = await client.post(
+        f"{OP}/listings/{slug}/take-down", headers=h, json={"reason": "offensive", "note": "Photo"}
+    )
+    assert r.status_code == 200, r.text
+    assert media.keys(f"public/{slug}/") == set()
+    assert media.keys("private/") >= private  # nothing is lost
+    # The operator still sees what they are judging, through short-lived signed URLs.
+    (shown,) = r.json()["listing"]["photos"]
+    assert shown["thumb_url"].startswith(f"https://media.test/get/private/{live['agency']}/")
+    detail = (await client.get(f"{OP}/listings/{slug}")).json()
+    assert detail["listing"]["photos"][0]["large_url"].startswith("https://media.test/get/private/")
+
+    r = await client.post(f"{OP}/listings/{slug}/restore", headers=h, json={"note": "Fine"})
+    assert r.status_code == 200, r.text
+    assert media.keys(f"public/{slug}/") == public
+    assert {media.cache_controls[k] for k in public} == {"public, max-age=3600"}
+    assert r.json()["listing"]["photos"][0]["thumb_url"].startswith(
+        f"https://media.test/media/{slug}/"
+    )
+
+
+async def test_restore_goes_ahead_when_a_photo_is_missing_from_storage(
+    client: AsyncClient,
+    migrator_engine: AsyncEngine,
+    operator: dict[str, Any],
+    media: FakeMediaStore,
+) -> None:
+    live = await _live(migrator_engine)  # a photo row with no stored object
+    slug, h = live["slug"], operator["h"]
+    body = {"reason": "other", "note": "Check"}
+    assert (await client.post(f"{OP}/listings/{slug}/take-down", headers=h, json=body)).is_success
+    r = await client.post(f"{OP}/listings/{slug}/restore", headers=h, json={"note": "Checked"})
+    assert r.status_code == 200, r.text
+    assert media.keys("public/") == set()
+
+
+async def test_a_photo_added_to_a_taken_down_listing_is_not_published(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    operator: dict[str, Any],
+    media: FakeMediaStore,
+) -> None:
+    live = await _live(migrator_engine)
+    slug, h, listing = live["slug"], operator["h"], live["listing"]
+    body = {"reason": "scam", "note": "Check"}
+    assert (await client.post(f"{OP}/listings/{slug}/take-down", headers=h, json=body)).is_success
+    staff = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin", live["agency"])
+    client.cookies.clear()
+    start = await client.post(f"/api/v1/listings/{listing}/photos", headers=staff["headers"])
+    assert start.status_code == 201, start.text
+    photo = start.json()["photo_id"]
+    await media.put(f"uploads/{live['agency']}/{photo}", image_bytes(), "image/jpeg")
+    done = await client.post(
+        f"/api/v1/listings/{listing}/photos/{photo}/complete", headers=staff["headers"]
+    )
+    assert done.status_code == 200, done.text
+    assert media.keys("public/") == set()

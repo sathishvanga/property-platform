@@ -76,6 +76,7 @@ LABEL_MESSAGE = "Say what this inspection is for in up to 80 characters"
 CHOOSE_DATE = "Choose a date"
 WINDOW_MESSAGE = "Enter both times, with the end after the start"
 MESSAGE_TOO_LONG = "Enter up to 2,000 characters"
+PREFERRED_PAST = "Choose today or a later date"
 NOTE_TOO_LONG = "Enter up to 1,000 characters"
 GIVE_REASON = "Give a reason"
 ANOTHER_TIME_NOTE = "Say which times would suit you better"
@@ -650,6 +651,8 @@ async def create_inspection(ctx: Ctx, body: InspectionIn) -> tuple[UUID, bool]:
             body.planned_on, body.time_from, body.time_to, body.notice_message
         )
     else:
+        if body.preferred_on is not None and body.preferred_on < today:
+            raise invalid("preferred_on", PREFERRED_PAST, body.preferred_on.isoformat())
         note = body.request_note.strip()
         if len(note) > MAX_NOTE:
             raise invalid("request_note", NOTE_TOO_LONG, None)

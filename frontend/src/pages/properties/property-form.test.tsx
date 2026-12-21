@@ -188,3 +188,13 @@ test("server errors on landlord fields show in the create form", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Add property" }));
   await vi.waitFor(() => expect(screen.getByLabelText("Landlord's email")).toHaveAccessibleDescription(/That email belongs to staff/));
 });
+
+test("an archived property has no edit form", async () => {
+  signIn("agency_admin");
+  server.use(http.get("*/api/v1/properties/p-old", () => HttpResponse.json(propertyFixture({ id: "p-old", archived_at: "2026-12-01T09:00:00Z" }))));
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-old/edit" });
+  expect(await screen.findByText("This property is archived")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+  expect(screen.queryByLabelText("Address line 1")).toBeNull();
+  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/properties/p-old");
+});

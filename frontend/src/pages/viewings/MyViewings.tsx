@@ -9,6 +9,7 @@ import { roleGroup } from "@/layout/nav";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button, Card, Dialog, EmptyState, PageHeader, Spinner, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
+import { OtherAdvertisers } from "../OtherAdvertisers";
 import { APPLICANT_CANCEL_REASON_LABELS, ViewingStatus, bookedTime } from "./labels";
 
 type ViewingListItem = components["schemas"]["ViewingListItem"];
@@ -85,6 +86,7 @@ function MyViewingsBody() {
   return (
     <div className="space-y-4">
       <PageHeader title="My viewings" />
+      <OtherAdvertisers what="viewings" />
       {list.isLoading ? (
         <Spinner />
       ) : list.error ? (

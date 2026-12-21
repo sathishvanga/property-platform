@@ -10,6 +10,7 @@ import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button, Card, Dialog, EmptyState, PageHeader, Spinner, StatusBadge, useToast } from "@/ui";
 import { Forbidden } from "./Forbidden";
+import { OtherAdvertisers } from "./OtherAdvertisers";
 
 type ApplicationListItem = components["schemas"]["ApplicationListItem"];
 const OPEN = new Set(["submitted", "under_review"]);
@@ -57,6 +58,7 @@ function MyApplicationsBody({ canWithdraw }: { canWithdraw: boolean }) {
   return (
     <div className="space-y-4">
       <PageHeader title="My applications" />
+      <OtherAdvertisers what="applications" />
       {list.isLoading ? (
         <Spinner />
       ) : list.error ? (

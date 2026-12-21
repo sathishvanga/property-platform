@@ -105,3 +105,14 @@ test("a second toast is not dismissed by the first timer", () => {
     vi.useRealTimers();
   }
 });
+
+test("dialog is drawn on the body, so a spaced parent cannot push its backdrop down", () => {
+  render(
+    <div className="space-y-4">
+      <p>Above</p>
+      <Dialog open title="Record a payment" onClose={() => {}}>Form</Dialog>
+    </div>,
+  );
+  const backdrop = screen.getByRole("dialog").parentElement;
+  expect(backdrop?.parentElement).toBe(document.body);
+});

@@ -328,6 +328,10 @@
             "title": "Action Needed",
             "type": "boolean"
           },
+          "file_rejected": {
+            "title": "File Rejected",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -404,6 +408,7 @@
           "title",
           "signing_deadline",
           "waiting_for_landlord",
+          "file_rejected",
           "action_needed",
           "updated_at"
         ],
@@ -503,6 +508,10 @@
               }
             ],
             "title": "Executed File Id"
+          },
+          "file_rejected": {
+            "title": "File Rejected",
+            "type": "boolean"
           },
           "files": {
             "items": {
@@ -653,6 +662,7 @@
           "landlord_approval_required",
           "landlord_approved_at",
           "waiting_for_landlord",
+          "file_rejected",
           "released_at",
           "completed_at",
           "executed_file_id",
@@ -9327,6 +9337,11 @@
             "title": "Can Set Up",
             "type": "boolean"
           },
+          "earliest_entry_on": {
+            "format": "date",
+            "title": "Earliest Entry On",
+            "type": "string"
+          },
           "first_due_on": {
             "anyOf": [
               {
@@ -9338,6 +9353,11 @@
               }
             ],
             "title": "First Due On"
+          },
+          "latest_adjustment_on": {
+            "format": "date",
+            "title": "Latest Adjustment On",
+            "type": "string"
           },
           "next_due_on": {
             "anyOf": [
@@ -9449,6 +9469,8 @@
           "next_due_on",
           "next_due_pence",
           "today",
+          "earliest_entry_on",
+          "latest_adjustment_on",
           "can_set_up",
           "can_change_setup",
           "can_record",

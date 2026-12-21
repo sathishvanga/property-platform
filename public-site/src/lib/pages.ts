@@ -6,7 +6,7 @@ import { page } from "@/views/layout";
 import { listingBody } from "@/views/listing";
 import { reportForm, type ReportValues } from "@/views/report";
 import { results, searchForm } from "@/views/search";
-import { apiFieldErrors, hasFilters, readState, toQuery, type FieldErrors } from "./query";
+import { apiFieldErrors, hasFilters, linkQuery, readState, toQuery, type FieldErrors } from "./query";
 import { htmlResponse, NO_STORE, textResponse } from "./respond";
 import { robotsTxt, sitemapXml } from "./sitemap";
 import { listingJsonLd } from "./structured-data";
@@ -14,6 +14,8 @@ import { listingJsonLd } from "./structured-data";
 const SLUG = /^[A-Za-z0-9]{12}$/;
 // The API rate-limit window: when to try again after a 429.
 const RETRY_AFTER_SECONDS = "60";
+// The API refuses higher page numbers; anything past the last page is redirected to it anyway.
+const MAX_PAGE = 1000;
 export const TOO_MANY_REPORTS = "Too many reports, please try again later";
 export const REPORT_SENT = "Thank you. Your report has been sent to our team.";
 
@@ -98,6 +100,7 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
     const formState = place ? { ...state, location: "", near: "" } : state;
     const { query: filters, errors } = toQuery(formState);
     const query: SearchQuery = { ...filters, ...areaQuery };
+    if (query.page) query.page = Math.min(query.page, MAX_PAGE);
     let body = html``;
     let status = 200;
     let fieldErrors: FieldErrors = errors;
@@ -106,6 +109,11 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
     } else {
       const found = await api.search(query);
       if (found.ok) {
+        const { page: asked, total_pages } = found.data;
+        if (asked > total_pages) {
+          const last = total_pages > 1 ? String(total_pages) : "";
+          return new Response(null, { status: 302, headers: { location: `${path}${linkQuery(formState, { page: last })}`, "cache-control": NO_STORE } });
+        }
         let suggestions: Location[] = [];
         if (found.data.total === 0 && !place && state.location.length >= 2) {
           const near = await api.locations(state.location.slice(0, 60));

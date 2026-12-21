@@ -93,3 +93,27 @@ test("applicants who open an agency application URL are sent to My applications"
   renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
   expect(await screen.findByRole("heading", { level: 1, name: "My applications" })).toBeInTheDocument();
 });
+
+test("someone who applies to more than one advertiser is told whose applications these are", async () => {
+  const here = meFixture("applicant").memberships[0];
+  const there = { ...here, id: "m-2", agency_id: "a-2", agency_name: "Harbour Homes", agency_kind: "self_managed" as const };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant", { memberships: [here, there] }))),
+    http.get("*/api/v1/applications", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-applications" });
+  const note = await screen.findByRole("note");
+  expect(note).toHaveTextContent("These are your applications with Prime Property Management only.");
+  expect(note).toHaveTextContent("To see your applications with Harbour Homes, open Profile and use Switch role.");
+  expect(within(note).getByRole("link", { name: "Profile" })).toHaveAttribute("href", "/profile");
+});
+
+test("with one advertiser there is no switching note on applications", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant"))),
+    http.get("*/api/v1/applications", () => HttpResponse.json({ items: [], next_cursor: null })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-applications" });
+  expect(await screen.findByText(/You haven't/)).toBeInTheDocument();
+  expect(screen.queryByRole("note")).toBeNull();
+});

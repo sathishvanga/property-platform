@@ -59,7 +59,7 @@ export function NotificationsPage() {
       ) : list.error && list.items.length === 0 ? (
         <EmptyState title="Couldn't load notifications" text={errorText(list.error, "Please try again.")} />
       ) : list.items.length === 0 ? (
-        <EmptyState title={unread ? "Nothing unread" : "No notifications yet"} text="Agreement steps and new messages appear here." />
+        <EmptyState title={unread ? "Nothing unread" : "No notifications yet"} text="Updates about agreements, rent, messages, issues, complaints and inspections appear here." />
       ) : (
         <Card className="p-2 md:p-3">
           <ul className="divide-y divide-surface">

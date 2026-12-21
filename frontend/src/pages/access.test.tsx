@@ -109,3 +109,10 @@ test("someone who never had a role is not told their access changed, and can ope
   expect(await screen.findByRole("heading", { name: "My viewings" })).toBeInTheDocument();
   expect(switched).toEqual({ membership_id: applicant.memberships[0].id });
 });
+
+test("the tenant's home describes what is there, with no placeholder", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  expect(await screen.findByText("See your tenancy and rent, report issues, raise complaints and message your agent from the menu.")).toBeInTheDocument();
+  expect(screen.queryByText(/on its way|next releases/)).toBeNull();
+});

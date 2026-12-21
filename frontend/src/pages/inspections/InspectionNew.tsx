@@ -437,6 +437,7 @@ function RequestForm() {
       property_id: propertyId ? undefined : "Choose a property",
       purpose_label:
         purpose === "other" && (label.trim() === "" || label.trim().length > MAX_LABEL) ? "Say what this inspection is for in up to 80 characters" : undefined,
+      preferred_on: preferred && preferred < todayIso() ? "Choose today or a later date" : undefined,
       request_note: tooLong(note, MAX_NOTE, "Enter up to 1,000 characters"),
     };
     setProblems(found);

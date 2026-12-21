@@ -308,7 +308,7 @@ test("a private landlord's tenant gets tenant wording, not owner wording", async
   expect(document.body.textContent).not.toMatch(/your own properties|agency/i);
   first.unmount();
   renderWithProviders(<AppRoutes />, { route: "/home" });
-  expect(await screen.findByText("See your tenancy, and manage your profile and sign-in security.")).toBeInTheDocument();
+  expect(await screen.findByText("See your tenancy and rent, report issues, raise complaints and message your landlord from the menu.")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/co-own|agency/i);
 });
 
