@@ -57,6 +57,14 @@ describe("search pages", () => {
     expect(search?.headers["x-forwarded-for"]).toBe(XFF);
   });
 
+  test("the stylesheet is not HTML-escaped, so the font applies", async () => {
+    api.on("GET", paths.search, { status: 200, body: searchOut([CARD]) });
+    const body = await (await searchRoute(req("/to-rent"))).text();
+    const style = body.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
+    expect(style).toContain('font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif');
+    expect(style).not.toMatch(/&(quot|amp|lt|gt|#39);/);
+  });
+
   test("the plain search page can be indexed", async () => {
     api.on("GET", paths.search, { status: 200, body: searchOut([CARD]) });
     const body = await (await searchRoute(req("/to-rent"))).text();

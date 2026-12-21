@@ -1,5 +1,5 @@
 import type { SiteConfig } from "@/config";
-import { html, jsonForScript, type Html } from "./html";
+import { html, jsonForScript, raw, type Html } from "./html";
 
 export const SITE_NAME = "Property Platform";
 
@@ -43,7 +43,7 @@ export function page(cfg: SiteConfig, options: PageOptions, body: Html): Html {
 ${options.canonicalPath ? html`<link rel="canonical" href="${cfg.siteUrl}${options.canonicalPath}">` : ""}
 ${options.noindex ? html`<meta name="robots" content="noindex">` : ""}
 ${options.jsonLd ? html`<script type="application/ld+json">${jsonForScript(options.jsonLd)}</script>` : ""}
-<style>${STYLE}</style>
+<style>${raw(STYLE)}</style>
 </head>
 <body>
 <header><a href="/to-rent">${SITE_NAME}</a><a href="/to-rent">Homes to rent</a></header>
