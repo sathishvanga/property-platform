@@ -7,7 +7,7 @@ import pytest
 from httpx import AsyncClient
 
 pytestmark = pytest.mark.integration
-MESSAGE = "Remove the special character that cannot be saved"
+MESSAGE = "Remove any control characters"
 BAD = "a\u0000b"
 
 
@@ -46,4 +46,4 @@ async def test_malformed_json_is_still_reported_by_the_route(client: AsyncClient
     r = await client.post(
         "/api/v1/issues", content=b"{not json", headers={"Content-Type": "application/json"}
     )
-    assert r.status_code in (401, 422) and "cannot be saved" not in r.text
+    assert r.status_code in (401, 422) and "control characters" not in r.text

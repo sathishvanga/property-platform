@@ -7,7 +7,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 
-MESSAGE = "Remove the special character that cannot be saved"
+MESSAGE = "Remove any control characters"
 
 
 def _find(value: Any, loc: tuple[str | int, ...]) -> tuple[str | int, ...] | None:
