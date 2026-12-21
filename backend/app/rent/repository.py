@@ -72,6 +72,8 @@ class AccountRow:
     first_due_on: date
     charged_through: date | None
     purged: bool
+    reminders_paused: bool
+    reminders_pause_note: str
 
 
 async def get_account(
@@ -82,6 +84,8 @@ async def get_account(
         RentAccount.first_due_on,
         RentAccount.charged_through,
         RentAccount.purged_at.is_not(None),
+        RentAccount.reminders_paused_at.is_not(None),
+        RentAccount.reminders_pause_note,
     ).where(RentAccount.tenancy_id == tenancy_id)
     if for_update:
         stmt = stmt.with_for_update()

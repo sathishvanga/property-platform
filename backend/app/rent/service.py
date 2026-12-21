@@ -401,6 +401,9 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
             can_set_up=manage and trackable,
             can_change_setup=False,
             can_record=False,
+            reminders_paused=None,
+            reminders_pause_note=None,
+            can_pause=False,
         )
     rows = await repo.entries(ctx.db, tenancy_id)
     figures = totals(_ledger(rows), today)
@@ -425,6 +428,10 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
         can_set_up=False,
         can_change_setup=writable and trackable and not await repo.ever_paid(ctx.db, tenancy_id),
         can_record=writable,
+        # The pause and its note are the managing side's (spec 6b).
+        reminders_paused=account.reminders_paused if manage else None,
+        reminders_pause_note=account.reminders_pause_note if manage else None,
+        can_pause=writable,
     )
 
 

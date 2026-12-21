@@ -39,6 +39,29 @@ class ReverseIn(BaseModel):
     reason: str = Field(default="", max_length=10_000)
 
 
+class ReminderSettingsIn(BaseModel):
+    enabled: bool = False
+    before_days: int | None = None
+    after_days: int | None = None
+    final_days: int | None = None
+
+
+class ReminderSettingsOut(BaseModel):
+    """The workspace's reminder settings (spec 6b): off with the default timings until saved."""
+
+    enabled: bool
+    before_days: int
+    after_days: int
+    final_days: int
+    # The date reminders were last turned on: charges due before it get no reminder.
+    enabled_on: date | None
+
+
+class ReminderPauseIn(BaseModel):
+    paused: bool = False
+    note: str = Field(default="", max_length=10_000)
+
+
 class OpeningOut(BaseModel):
     kind: Literal["owed", "credit"]
     amount_pence: int
@@ -64,6 +87,10 @@ class RentAccountOut(BaseModel):
     can_set_up: bool
     can_change_setup: bool
     can_record: bool
+    # Spec 6b, for the managing side only (None for everyone else and until tracked).
+    reminders_paused: bool | None
+    reminders_pause_note: str | None
+    can_pause: bool
 
 
 class RentEntryOut(BaseModel):

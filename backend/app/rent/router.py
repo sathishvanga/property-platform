@@ -5,11 +5,14 @@ from fastapi import APIRouter, Depends
 from app.auth.deps import Ctx, require
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
-from app.rent import service
+from app.rent import reminder_settings, service
 from app.rent.schemas import (
     AdjustmentIn,
     PaymentIn,
     ReceiptOut,
+    ReminderPauseIn,
+    ReminderSettingsIn,
+    ReminderSettingsOut,
     RentAccountOut,
     RentEntryOut,
     RentFilter,
@@ -114,3 +117,34 @@ async def reverse_entry(
 @router.get("/rent/receipts/{entry_id}", response_model=ReceiptOut)
 async def get_receipt(entry_id: UUID, ctx: Ctx = Depends(_view)) -> ReceiptOut:
     return await service.receipt(ctx, entry_id)
+
+
+# ---- Reminders (spec 6b) ------------------------------------------------------------------
+
+
+@router.get("/rent/reminder-settings", response_model=ReminderSettingsOut)
+async def get_reminder_settings(ctx: Ctx = Depends(_manage)) -> ReminderSettingsOut:
+    return await reminder_settings.get_settings(ctx)
+
+
+@router.put("/rent/reminder-settings", response_model=ReminderSettingsOut, dependencies=WRITE_LIMIT)
+async def save_reminder_settings(
+    body: ReminderSettingsIn, ctx: Ctx = Depends(_manage)
+) -> ReminderSettingsOut:
+    out = await reminder_settings.save_settings(ctx, body)
+    await ctx.db.commit()
+    return out
+
+
+@router.put(
+    "/tenancies/{tenancy_id}/rent/reminders",
+    response_model=RentAccountOut,
+    dependencies=WRITE_LIMIT,
+)
+async def pause_reminders(
+    tenancy_id: UUID, body: ReminderPauseIn, ctx: Ctx = Depends(_manage)
+) -> RentAccountOut:
+    await reminder_settings.set_pause(ctx, tenancy_id, body)
+    out = await service.get_account(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out

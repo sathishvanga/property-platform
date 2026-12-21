@@ -797,6 +797,12 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ),
     ("POST", "/api/v1/rent/entries/{rent_entry}/reverse", {"reason": "Hi"}, "rent.manage"),
     ("GET", "/api/v1/rent/receipts/{rent_entry}", None, "rent.view"),
+    (
+        "PUT",
+        "/api/v1/tenancies/{rent_tenancy}/rent/reminders",
+        {"paused": True, "note": "Hi"},
+        "rent.manage",
+    ),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -951,6 +957,10 @@ AGENCY_SCOPED_EXEMPT = {
     # Rent totals over what the caller can see in the active workspace (spec 6a, 4.3). Tested
     # in test_rent_list_api.py.
     ("GET", "/api/v1/rent/summary"),
+    # The active workspace's own reminder settings (spec 6b): one row per workspace, no record
+    # id. Tested in test_rent_reminders_api.py.
+    ("GET", "/api/v1/rent/reminder-settings"),
+    ("PUT", "/api/v1/rent/reminder-settings"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
@@ -1210,7 +1220,8 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
     ),
     ("SELECT status, done_note, done_at FROM inspection_follow_ups WHERE id = :id", "follow_up"),
     (
-        "SELECT a.first_due_on, a.charged_through, a.purged_at, "
+        "SELECT a.first_due_on, a.charged_through, a.purged_at, a.reminders_paused_at, "
+        "a.reminders_pause_note, "
         "(SELECT count(*) FROM rent_entries e WHERE e.tenancy_id = a.tenancy_id), "
         "(SELECT count(*) FROM rent_entries e WHERE e.tenancy_id = a.tenancy_id "
         "AND e.reversed_at IS NOT NULL) FROM rent_accounts a WHERE a.tenancy_id = :id",
