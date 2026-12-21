@@ -48,6 +48,7 @@ from app.notifications.router import router as notifications_router
 from app.people.router import router as people_router
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
+from app.rent.router import router as rent_router
 from app.tenancies.resolver import TenancyResolver
 from app.tenancies.router import router as tenancies_router
 from app.viewings.resolver import ViewingResolver
@@ -160,6 +161,8 @@ def create_app(
     app.include_router(inspections_router)
     register_resolver("inspection", InspectionResolver())
     app.include_router(evidence_router)
+    # Rent (spec 6a): access is the tenancy's, so no resolver of its own.
+    app.include_router(rent_router)
     app.include_router(people_router)
     # The notification centre and preferences: own rows only, no resolver.
     app.include_router(notifications_router)

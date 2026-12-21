@@ -22,6 +22,7 @@ from app.marketplace.sync import sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.address import one_line_address
 from app.properties.service import get_property_for_update
+from app.rent.charges import reverse_after_end
 from app.tenancies import repository as repo
 from app.tenancies.schemas import (
     TenancyEndIn,
@@ -370,6 +371,22 @@ async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
     if body.ended_on < row.start_date:
         raise BadRequest("The end date cannot be before the tenancy started")
     await repo.mark_ended(ctx.db, tenancy_id, body.ended_on, body.end_reason)
+    # Rent (spec 6a, 4.1): charges due after the end date are reversed, with the property and
+    # the tenancy still locked (lock order: property, tenancy, rent account).
+    reversed_charges = await reverse_after_end(
+        ctx.db, tenancy_id=tenancy_id, ended_on=body.ended_on, actor=ctx.user_id
+    )
+    if reversed_charges:
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="rent.end_reversal",
+            outcome="allowed",
+            target_type=KIND,
+            target_id=str(tenancy_id),
+            metadata={"charges_reversed": reversed_charges},
+        )
     removed: list[str] = []
     for t in await repo.list_tenants(ctx.db, tenancy_id):
         if t.user_id is None:  # pragma: no cover - activation links every invite row

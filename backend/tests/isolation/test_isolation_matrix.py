@@ -31,6 +31,8 @@ from tests.factories import (
     create_message,
     create_notification,
     create_property,
+    create_rent_account,
+    create_rent_entry,
     create_self_managed_workspace,
     create_tenancy,
     create_user,
@@ -357,8 +359,9 @@ async def _lettings_world(
     applicant's viewing request for the listing, the draft's agreement under review (its
     unsigned file and the tenant's received signed copy), the tenant's tenancy conversation
     with one message and its attachment, the tenant's issue with a clean photo, the
-    tenant's complaint, and a routine inspection proposed for today on the draft tenancy with
-    a shared report version whose flagged observation has a follow-up.
+    tenant's complaint, a routine inspection proposed for today on the draft tenancy with
+    a shared report version whose flagged observation has a follow-up, and the tenant's earlier
+    tenancy of the property (ended) with rent tracked and one payment.
     In a self-managed workspace the authority is `landlord` and the owner is a co-landlord
     (as on every property they create)."""
     agency = agency or await create_agency(engine)
@@ -411,6 +414,13 @@ async def _lettings_world(
         rooms=[room(observations=[observation(follow_up=True, observation_id=flagged)])],
     )
     follow_up = await create_follow_up(engine, agency, inspection, report, flagged)
+    started = date.today() - timedelta(days=400)
+    rent_tenancy = await create_tenancy(engine, agency, prop, status="ended", start_date=started)
+    await add_tenancy_tenant(engine, agency, rent_tenancy, user_id=tenant, is_lead=True)
+    await create_rent_account(engine, agency, rent_tenancy, created_by, first_due_on=started)
+    rent_entry = await create_rent_entry(
+        engine, agency, rent_tenancy, created_by, effective_on=started
+    )
     return {
         "agency": agency,
         "property": prop,
@@ -434,6 +444,8 @@ async def _lettings_world(
         "complaint": complaint,
         "inspection": inspection,
         "follow_up": follow_up,
+        "rent_tenancy": rent_tenancy,
+        "rent_entry": rent_entry,
         "version": 1,  # type: ignore[dict-item]  # the report version in paths
     }
 
@@ -751,6 +763,40 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ("POST", "/api/v1/inspections/{inspection}/comments", {"body": "Hi"}, "inspections.view"),
     ("GET", "/api/v1/inspections/{inspection}/follow-ups", None, "inspections.view"),
     ("POST", "/api/v1/inspection-follow-ups/{follow_up}/done", {}, "inspections.manage"),
+    # Rent (spec 6a): access is the tenancy's.
+    ("GET", "/api/v1/tenancies/{rent_tenancy}/rent", None, "rent.view"),
+    (
+        "PUT",
+        "/api/v1/tenancies/{rent_tenancy}/rent",
+        {"first_due_on": "2026-01-01", "opening": "none"},
+        "rent.manage",
+    ),
+    ("GET", "/api/v1/tenancies/{rent_tenancy}/rent/entries", None, "rent.view"),
+    (
+        "POST",
+        "/api/v1/tenancies/{rent_tenancy}/rent/payments",
+        {
+            "request_key": "6f1d3c1e-5a43-4d7e-9a43-6b1f0c2d9e11",
+            "amount_pence": 100,
+            "received_on": "2026-01-01",
+            "method": "cash",
+        },
+        "rent.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/tenancies/{rent_tenancy}/rent/adjustments",
+        {
+            "request_key": "0b7e2f4a-1c9d-4e83-8f6a-3d2c1b0a9f87",
+            "kind": "credit",
+            "amount_pence": 100,
+            "effective_on": "2026-01-01",
+            "note": "Hi",
+        },
+        "rent.manage",
+    ),
+    ("POST", "/api/v1/rent/entries/{rent_entry}/reverse", {"reason": "Hi"}, "rent.manage"),
+    ("GET", "/api/v1/rent/receipts/{rent_entry}", None, "rent.view"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -823,6 +869,7 @@ LIST_ENDPOINTS: list[tuple[str, str, str]] = [
     ("/api/v1/complaints", "complaints.view", "property_id"),
     ("/api/v1/inspections", "inspections.view", "property_id"),
     ("/api/v1/inspection-follow-ups", "inspections.view", "property_id"),
+    ("/api/v1/rent", "rent.manage", "property_id"),
 ]
 CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     (
@@ -901,6 +948,9 @@ AGENCY_SCOPED_EXEMPT = {
     ("GET", "/api/v1/inspections/summary"),
     ("GET", "/api/v1/inspections/due-properties"),
     ("GET", "/api/v1/inspections/last-message"),
+    # Rent totals over what the caller can see in the active workspace (spec 6a, 4.3). Tested
+    # in test_rent_list_api.py.
+    ("GET", "/api/v1/rent/summary"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
@@ -1159,6 +1209,13 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "inspection",
     ),
     ("SELECT status, done_note, done_at FROM inspection_follow_ups WHERE id = :id", "follow_up"),
+    (
+        "SELECT a.first_due_on, a.charged_through, a.purged_at, "
+        "(SELECT count(*) FROM rent_entries e WHERE e.tenancy_id = a.tenancy_id), "
+        "(SELECT count(*) FROM rent_entries e WHERE e.tenancy_id = a.tenancy_id "
+        "AND e.reversed_at IS NOT NULL) FROM rent_accounts a WHERE a.tenancy_id = :id",
+        "rent_tenancy",
+    ),
 ]
 
 
@@ -1547,6 +1604,7 @@ async def test_lettings_lists_never_show_other_agency(
         "/api/v1/complaints": "complaint",
         "/api/v1/inspections": "inspection",
         "/api/v1/inspection-follow-ups": "follow_up",
+        "/api/v1/rent": "rent_tenancy",
     }
     for path, permission, filter_name in LIST_ENDPOINTS:
         plain, filtered = path + "?limit=100", f"{path}?{filter_name}={world_b['property']}"

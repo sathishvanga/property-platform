@@ -1,0 +1,131 @@
+from datetime import date, datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.properties.schemas import RentFrequency, TenancyStatus
+
+EntryKind = Literal["charge", "opening_owed", "opening_credit", "payment", "debit", "credit"]
+PaymentMethod = Literal["bank_transfer", "standing_order", "cash", "cheque", "card", "other"]
+ChargeStatus = Literal["paid", "part_paid", "due", "overdue"]
+RentFilter = Literal["all", "arrears", "untracked"]
+
+
+# Inputs are loose on purpose: the service checks them so the messages match the spec.
+class RentSetupIn(BaseModel):
+    first_due_on: date | None = None
+    opening: str = Field(default="none", max_length=40)  # none, owed or credit
+    opening_pence: int | None = None
+
+
+class PaymentIn(BaseModel):
+    request_key: UUID | None = None  # made by the form; a retry sends the same key
+    amount_pence: int | None = None
+    received_on: date | None = None
+    method: str = Field(default="", max_length=40)
+    reference: str = Field(default="", max_length=10_000)
+
+
+class AdjustmentIn(BaseModel):
+    request_key: UUID | None = None
+    kind: str = Field(default="", max_length=40)  # credit, or debit (an extra charge)
+    amount_pence: int | None = None
+    effective_on: date | None = None
+    note: str = Field(default="", max_length=10_000)
+
+
+class ReverseIn(BaseModel):
+    reason: str = Field(default="", max_length=10_000)
+
+
+class OpeningOut(BaseModel):
+    kind: Literal["owed", "credit"]
+    amount_pence: int
+
+
+class RentAccountOut(BaseModel):
+    """A tenancy's rent. Every figure is None until tracking is set up ("Rent not tracked",
+    never zero or arrears)."""
+
+    tenancy_id: UUID
+    tenancy_status: TenancyStatus
+    tracked: bool
+    purged: bool
+    rent_pence: int
+    rent_frequency: RentFrequency
+    first_due_on: date | None
+    opening: OpeningOut | None
+    balance_pence: int | None  # positive: owed; negative: paid ahead
+    arrears_pence: int | None
+    next_due_on: date | None
+    next_due_pence: int | None
+    today: date  # today in Europe/London, the latest date a payment may have
+    can_set_up: bool
+    can_change_setup: bool
+    can_record: bool
+
+
+class RentEntryOut(BaseModel):
+    id: UUID
+    tenancy_id: UUID
+    kind: EntryKind
+    amount_pence: int
+    effective_on: date  # due date, or the date received
+    method: PaymentMethod | None
+    reference: str
+    note: str
+    receipt_number: str | None  # e.g. RCT-00012
+    recorded_by: str  # a name; "Agent" or "Owner" for tenants; "System" for charges
+    recorded_at: datetime
+    reversed: bool
+    reversed_at: datetime | None
+    reversed_by: str | None
+    reversal_reason: str
+    # Charges, opening amounts owed and extra charges only, worked out oldest first.
+    status: ChargeStatus | None
+    outstanding_pence: int | None
+    can_reverse: bool
+
+
+class ReceiptOut(BaseModel):
+    id: UUID
+    tenancy_id: UUID
+    number: str
+    received_on: date
+    amount_pence: int
+    method: PaymentMethod
+    reference: str
+    property_address: str
+    tenant_names: list[str]
+    workspace_name: str
+    recorded_by: str
+    recorded_at: datetime
+    cancelled: bool  # the payment was reversed; the receipt stays
+    cancelled_at: datetime | None
+
+
+class RentRowOut(BaseModel):
+    id: UUID  # the tenancy
+    property_id: UUID
+    address: str
+    lead_tenant_name: str | None
+    tenancy_status: TenancyStatus
+    tracked: bool
+    rent_pence: int
+    rent_frequency: RentFrequency
+    next_due_on: date | None
+    balance_pence: int | None
+    arrears_pence: int | None
+
+
+class RentSummaryOut(BaseModel):
+    """Home figures (spec 4.3): this month in Europe/London, with the tracked and untracked
+    counts so the totals are not read as complete."""
+
+    month_start: date
+    expected_pence: int
+    received_pence: int
+    outstanding_pence: int
+    tracked: int
+    untracked: int
