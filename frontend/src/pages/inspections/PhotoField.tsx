@@ -17,7 +17,8 @@ export function photoDates(f: FileOut): string[] {
 
 /** Photos of a room, an observation or a meter: each upload is confirmed, linked to the
  * inspection, then referred to by id in the draft. A file still uploading, failed or refused
- * stays in the list and blocks saving until it is removed. */
+ * stays in the list and blocks saving until it is removed. `onAdd` must apply the photo to the
+ * latest draft (by id), since it runs when the link finishes, after other edits may have been made. */
 export function PhotoField({
   inspectionId,
   label,
@@ -40,7 +41,13 @@ export function PhotoField({
   const [uploads, setUploads] = useState<Upload[]>([]);
   const linking = useRef(new Set<string>());
   const blocked = uploads.length > 0;
-  useEffect(() => onBlocking(blocked), [blocked, onBlocking]);
+  const report = useRef(onBlocking);
+  useEffect(() => {
+    report.current = onBlocking;
+  }, [onBlocking]);
+  useEffect(() => report.current(blocked), [blocked]);
+  // A field removed with a photo still uploading or failed must not keep blocking the draft.
+  useEffect(() => () => report.current(false), []);
   useEffect(() => {
     for (const u of uploads) {
       if (!u.file || u.error || linking.current.has(u.key)) continue;

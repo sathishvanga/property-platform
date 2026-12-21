@@ -1,12 +1,16 @@
-import { screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { BrowserRouter, useNavigate } from "react-router-dom";
 import type { components } from "@/api/schema";
+import { AuthProvider } from "@/auth/AuthProvider";
 import { s3Upload } from "@/pages/listings/upload";
 import { AppRoutes } from "@/routes";
 import { draftFixture, evidenceFixture, inspectionFixture, meFixture, reportContent } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
+import { ToastProvider } from "@/ui";
 
 type Schemas = components["schemas"];
 type Body = { revision: number; conducted_on: string | null; content: { rooms: { name: string; condition: string | null; photo_ids: string[]; observations: unknown[] }[]; meters: unknown[] } };
@@ -141,6 +145,13 @@ test("a revision conflict shows the message and Reload", async () => {
   await user.click(screen.getByRole("button", { name: "Save draft" }));
   expect(await screen.findByText("This draft was changed by someone else. Reload to see the latest version.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Reload" }));
+  const ask = screen.getByRole("dialog", { name: "Reload the draft?" });
+  expect(ask).toHaveTextContent("Your unsaved changes will be replaced by the latest saved draft. Copy anything you want to keep first.");
+  await user.click(within(ask).getByRole("button", { name: "Keep editing" }));
+  expect(screen.getByLabelText("Who attended")).toHaveValue("Sam");
+  expect(reads).toBe(1);
+  await user.click(screen.getByRole("button", { name: "Reload" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Reload the draft?" })).getByRole("button", { name: "Reload" }));
   await vi.waitFor(() => expect(reads).toBe(2));
   await vi.waitFor(() => expect(screen.getByLabelText("Who attended")).toHaveValue(""));
 });
@@ -246,4 +257,296 @@ test("leaving with unsaved changes asks first", async () => {
   await user.click(screen.getByRole("link", { name: /Back/ }));
   await user.click(within(screen.getByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave" }));
   expect(await screen.findByRole("heading", { name: "INS-00001 · Routine inspection" })).toBeInTheDocument();
+});
+
+/** A promise the test resolves when it wants a held response to go out. */
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { opened, open };
+}
+
+/** Uploads go straight through; each link waits for its own gate. */
+function photoServer() {
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_upload, _file, onProgress) => {
+    onProgress(100);
+  });
+  let presigns = 0;
+  const holds: Record<string, ReturnType<typeof gate>> = {};
+  const hold = (id: string) => (holds[id] ??= gate());
+  server.use(
+    http.post("*/api/v1/inspections/:id/files/presign", () => {
+      presigns += 1;
+      return HttpResponse.json({ file_id: `f-${presigns}`, upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 });
+    }),
+    http.post("*/api/v1/evidence/:id/confirm", ({ params }) => HttpResponse.json(evidenceFixture({ id: String(params.id), display_filename: `${String(params.id)}.jpg` }))),
+    http.post("*/api/v1/inspections/:id/files", async ({ request }) => {
+      const body = (await request.json()) as { file_ids: string[] };
+      await hold(body.file_ids[0]).opened;
+      return HttpResponse.json([evidenceFixture({ id: body.file_ids[0], display_filename: `${body.file_ids[0]}.jpg` })]);
+    }),
+    http.get("*/api/v1/evidence/:id/thumbnail", ({ params }) => HttpResponse.json({ url: `https://documents.test/thumb/${String(params.id)}`, expires_in: 300 })),
+  );
+  return { release: (id: string) => hold(id).open() };
+}
+
+const jpg = (name: string) => new File(["jpg"], name, { type: "image/jpeg" });
+
+test("photos whose links finish at the same time are all kept", async () => {
+  signIn();
+  const { saved } = editorServer(inspectionFixture());
+  const { release } = photoServer();
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  const rooms = await screen.findByRole("region", { name: "Rooms" });
+  await user.upload(within(rooms).getAllByLabelText("Add photos")[0], [jpg("a.jpg"), jpg("b.jpg")]);
+  await vi.waitFor(() => expect(within(rooms).getAllByText("Ready · 234 KB")).toHaveLength(2));
+  release("f-2");
+  release("f-1");
+  const photos = await within(rooms).findByRole("list", { name: "Kitchen photos" });
+  await vi.waitFor(() => expect(within(photos).getAllByRole("listitem")).toHaveLength(2));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await vi.waitFor(() => expect(saved[0]?.content.rooms[0].photo_ids.slice().sort()).toEqual(["f-1", "f-2"]));
+});
+
+test("edits and moves made while a photo is being linked are kept", async () => {
+  signIn();
+  const { saved } = editorServer(inspectionFixture());
+  const { release } = photoServer();
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  const rooms = await screen.findByRole("region", { name: "Rooms" });
+  await user.upload(within(rooms).getAllByLabelText("Add photos")[0], jpg("a.jpg"));
+  await within(rooms).findByText("Ready · 234 KB");
+  await user.type(within(rooms).getAllByLabelText("Notes")[0], "Damp by the window");
+  await user.click(screen.getByRole("button", { name: "Move Kitchen down" }));
+  await user.type(within(rooms).getAllByLabelText("Notes")[0], "Clean");
+  release("f-1");
+  await within(rooms).findByRole("list", { name: "Kitchen photos" });
+  expect(within(rooms).getAllByLabelText("Room name").map((i) => (i as HTMLInputElement).value)).toEqual(["Bathroom", "Kitchen"]);
+  expect(within(rooms).getAllByLabelText("Notes").map((i) => (i as HTMLTextAreaElement).value)).toEqual(["Clean", "Damp by the window"]);
+  expect(within(rooms).queryByRole("list", { name: "Bathroom photos" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await vi.waitFor(() => expect(saved).toHaveLength(1));
+  expect(saved[0].content.rooms.map((r) => [r.name, r.photo_ids])).toEqual([["Bathroom", []], ["Kitchen", ["f-1"]]]);
+});
+
+test("removing a room with a failed upload lets the draft be saved again", async () => {
+  signIn();
+  editorServer(inspectionFixture());
+  vi.spyOn(s3Upload, "post").mockRejectedValue(new Error("network"));
+  server.use(
+    http.post("*/api/v1/inspections/:id/files/presign", () =>
+      HttpResponse.json({ file_id: "f-1", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  const rooms = await screen.findByRole("region", { name: "Rooms" });
+  await user.upload(within(rooms).getAllByLabelText("Add photos")[0], jpg("a.jpg"));
+  await within(rooms).findByText("The file could not be uploaded");
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Remove Kitchen" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Remove room?" })).getByRole("button", { name: "Remove room" }));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Save draft" })).toBeEnabled());
+  expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled();
+});
+
+test("typing during a save is kept, and Publish waits for the save", async () => {
+  signIn();
+  const { saved } = editorServer(inspectionFixture());
+  const held = gate();
+  let puts = 0;
+  server.use(
+    http.put("*/api/v1/inspections/:id/draft", async ({ request }) => {
+      puts += 1;
+      const body = (await request.json()) as Body;
+      saved.push(body);
+      if (puts === 1) await held.opened;
+      return HttpResponse.json(draftFixture({ revision: body.revision + 1, attendees: "Sam", content: reportContent(body.content) }));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.type(await screen.findByLabelText("Who attended"), "Sam");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await vi.waitFor(() => expect(saved).toHaveLength(1));
+  expect(screen.getByRole("button", { name: "Publish" })).toBeDisabled();
+  await user.type(screen.getByLabelText("Summary"), "All fine");
+  held.open();
+  expect(await screen.findByText("Draft saved")).toBeInTheDocument();
+  expect(screen.getByLabelText("Summary")).toHaveValue("All fine");
+  expect(screen.getByLabelText("Who attended")).toHaveValue("Sam");
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Publish" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await vi.waitFor(() => expect(saved).toHaveLength(2));
+  expect(saved[1]).toEqual(expect.objectContaining({ revision: 1, summary: "All fine" }));
+});
+
+function GoElsewhere() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate("/inspections/ins-1")}>
+      Go elsewhere
+    </button>
+  );
+}
+
+test("programmatic navigation and uploads in progress also ask before leaving", async () => {
+  signIn();
+  editorServer(inspectionFixture());
+  vi.spyOn(s3Upload, "post").mockImplementation(() => new Promise(() => undefined));
+  server.use(
+    http.post("*/api/v1/inspections/:id/files/presign", () =>
+      HttpResponse.json({ file_id: "f-1", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(
+    <>
+      <GoElsewhere />
+      <AppRoutes />
+    </>,
+    { route: "/inspections/ins-1/report" },
+  );
+  const rooms = await screen.findByRole("region", { name: "Rooms" });
+  await user.upload(within(rooms).getAllByLabelText("Add photos")[0], jpg("a.jpg"));
+  await user.click(screen.getByRole("link", { name: /Back/ }));
+  await user.click(within(screen.getByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Stay" }));
+  await user.click(screen.getByRole("button", { name: "Go elsewhere" }));
+  const dialog = screen.getByRole("dialog", { name: "Leave without saving?" });
+  await user.click(within(dialog).getByRole("button", { name: "Leave" }));
+  expect(await screen.findByRole("heading", { name: "INS-00001 · Routine inspection" })).toBeInTheDocument();
+});
+
+test("the browser back button asks before leaving unsaved changes", async () => {
+  signIn();
+  editorServer(inspectionFixture());
+  server.use(http.get("*/api/v1/inspections/:id/reports", () => HttpResponse.json([])));
+  window.history.replaceState(null, "", "/inspections/ins-1");
+  window.history.pushState(null, "", "/inspections/ins-1/report");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </AuthProvider>
+      </ToastProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Summary"), "Tidy");
+  window.history.back();
+  const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  await user.click(within(dialog).getByRole("button", { name: "Stay" }));
+  expect(screen.getByLabelText("Summary")).toHaveValue("Tidy");
+  expect(window.location.pathname).toBe("/inspections/ins-1/report");
+  window.history.back();
+  await user.click(within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", { name: "Leave" }));
+  expect(await screen.findByRole("heading", { name: "INS-00001 · Routine inspection" })).toBeInTheDocument();
+  expect(window.location.pathname).toBe("/inspections/ins-1");
+});
+
+test("starting from the last report asks before replacing unsaved work and waits for uploads", async () => {
+  signIn();
+  editorServer(inspectionFixture(), draftFixture({ can_start_from_previous: true }));
+  let asked = 0;
+  server.use(
+    http.post("*/api/v1/inspections/:id/draft/start-from-previous", () => {
+      asked += 1;
+      return HttpResponse.json(draftFixture({ revision: 1, content: reportContent({ rooms: [], meters: [] }) }));
+    }),
+    http.post("*/api/v1/inspections/:id/files/presign", () =>
+      HttpResponse.json({ file_id: "f-1", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 }),
+    ),
+  );
+  const upload = gate();
+  vi.spyOn(s3Upload, "post").mockImplementation(() => upload.opened.then(() => Promise.reject(new Error("network"))));
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.type(await screen.findByLabelText("Summary"), "Tidy");
+  await user.click(screen.getByRole("button", { name: "Start from the last report" }));
+  const ask = screen.getByRole("dialog", { name: "Replace your unsaved changes?" });
+  await user.click(within(ask).getByRole("button", { name: "Keep my changes" }));
+  expect(asked).toBe(0);
+  expect(screen.getByLabelText("Summary")).toHaveValue("Tidy");
+  const rooms = screen.getByRole("region", { name: "Rooms" });
+  await user.upload(within(rooms).getAllByLabelText("Add photos")[0], jpg("a.jpg"));
+  expect(screen.getByRole("button", { name: "Start from the last report" })).toBeDisabled();
+  upload.open();
+  await user.click(await within(rooms).findByRole("button", { name: "Remove a.jpg" }));
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Start from the last report" })).toBeEnabled());
+  await user.click(screen.getByRole("button", { name: "Start from the last report" }));
+  await user.click(within(screen.getByRole("dialog", { name: "Replace your unsaved changes?" })).getByRole("button", { name: "Replace" }));
+  await vi.waitFor(() => expect(asked).toBe(1));
+});
+
+test("a saved draft is shown again after leaving and coming back", async () => {
+  signIn();
+  const { saved } = editorServer(inspectionFixture());
+  server.use(http.get("*/api/v1/inspections/:id/reports", () => HttpResponse.json([])));
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.type(await screen.findByLabelText("Date carried out"), "2026-12-01");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("Draft saved")).toBeInTheDocument();
+  await user.click(screen.getByRole("link", { name: /Back/ }));
+  await user.click(await screen.findByRole("link", { name: /Write report|Edit draft/ }));
+  await vi.waitFor(() => expect(screen.getByLabelText("Date carried out")).toHaveValue("2026-12-01"));
+  await user.type(screen.getByLabelText("Who attended"), "Sam");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await vi.waitFor(() => expect(saved[1]?.revision).toBe(1));
+});
+
+const READY = draftFixture({
+  revision: 3,
+  conducted_on: "2026-12-01",
+  content: reportContent({ rooms: [{ id: "00000000-0000-4000-8000-000000000001", name: "Kitchen", condition: "good", notes: "", inventory_changes: "", photo_ids: [], observations: [] }], meters: [] }),
+});
+
+test("a conflict on publishing is shown inside the publish dialog", async () => {
+  signIn();
+  editorServer(inspectionFixture(), READY);
+  server.use(
+    http.post("*/api/v1/inspections/:id/reports", () =>
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "This draft was changed by someone else. Reload to see the latest version." }, { status: 409 }),
+    ),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.click(await screen.findByRole("button", { name: "Publish" }));
+  const dialog = screen.getByRole("dialog", { name: "Publish version 1?" });
+  await user.click(within(dialog).getByRole("button", { name: "Publish version 1" }));
+  expect(await within(dialog).findByText("This draft was changed by someone else. Reload to see the latest version.")).toBeInTheDocument();
+});
+
+test("when the server asks what changed, the publish dialog lets the person say", async () => {
+  signIn();
+  editorServer(inspectionFixture(), READY);
+  const sent: unknown[] = [];
+  server.use(
+    http.post("*/api/v1/inspections/:id/reports", async ({ request }) => {
+      const body = (await request.json()) as { change_note: string };
+      sent.push(body);
+      if (body.change_note === "")
+        return HttpResponse.json(
+          { type: "validation", title: "Invalid", status: 422, errors: [{ loc: ["body", "change_note"], msg: "Say what changed in this version" }] },
+          { status: 422 },
+        );
+      return HttpResponse.json({}, { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/report" });
+  await user.click(await screen.findByRole("button", { name: "Publish" }));
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Publish version 1" }));
+  const dialog = await screen.findByRole("dialog", { name: "Publish a new version?" });
+  expect(await within(dialog).findByText("Say what changed in this version")).toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText(/What changed\?/), "Second visit");
+  await user.click(within(dialog).getByRole("button", { name: "Publish new version" }));
+  expect(await screen.findByRole("heading", { name: "INS-00001 · Routine inspection" })).toBeInTheDocument();
+  expect(sent).toHaveLength(2);
 });

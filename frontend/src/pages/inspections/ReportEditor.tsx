@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { UNSAFE_NavigationContext, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import { ApiError, fieldErrors, unwrap } from "@/api/errors";
 import { todayIso } from "@/lib/format";
@@ -30,37 +30,86 @@ import { inspectionKey, type Inspection, useRefreshInspections } from "./queries
 const MOVES = new Set(["check_in", "check_out"]);
 const labelsOf = (m: Record<string, [string, unknown]>) => Object.fromEntries(Object.entries(m).map(([k, [t]]) => [k, t]));
 
-/** Asks "Leave without saving?" before a link takes the person away from unsaved changes, and
- * lets the browser warn before the tab closes. */
-function useLeaveGuard(dirty: boolean): { leaving: string | null; stay: () => void; leave: () => void } {
-  const navigate = useNavigate();
-  const [leaving, setLeaving] = useState<string | null>(null);
+const TRAP = "reportEditorGuard";
+const onTrap = () => (window.history.state as Record<string, unknown> | null)?.[TRAP] === true;
+
+/** Asks "Leave without saving?" before the person leaves unsaved changes (spec 8b, section 11).
+ * The app uses BrowserRouter, so there is no `useBlocker`. Instead:
+ * - links and `navigate()` anywhere in the app go through the router's navigator, which is wrapped
+ *   while the editor is open;
+ * - browser back and swipe are caught by a copy of the current history entry pushed while there
+ *   are unsaved changes: going back lands on the same page, where the question is asked;
+ * - closing or reloading the tab gets the browser's own warning.
+ * `free()` lets the next navigation through without asking (after publishing). */
+function useLeaveGuard(unsaved: boolean): { leaving: boolean; stay: () => void; leave: () => void; free: () => void } {
+  const { navigator } = useContext(UNSAFE_NavigationContext);
+  const location = useLocation();
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const unsavedRef = useRef(unsaved);
+  const freed = useRef(false);
+  // Only when the router drives the address bar (not MemoryRouter).
+  const here = `${location.pathname}${location.search}`;
+  const browser = typeof window !== "undefined" && `${window.location.pathname}${window.location.search}` === here;
+  const hereRef = useRef(here);
   useEffect(() => {
-    if (!dirty) return;
-    const onClick = (e: MouseEvent) => {
-      const link = (e.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!link || link.target === "_blank" || e.defaultPrevented) return;
-      const url = new URL(link.href, window.location.href);
-      if (url.origin !== window.location.origin) return;
-      e.preventDefault();
-      e.stopPropagation();
-      setLeaving(`${url.pathname}${url.search}`);
+    unsavedRef.current = unsaved;
+    hereRef.current = here;
+  }, [unsaved, here]);
+  const arm = () => {
+    if (browser && !onTrap()) window.history.pushState({ ...((window.history.state as object | null) ?? {}), [TRAP]: true }, "", window.location.href);
+  };
+  useEffect(() => {
+    if (unsaved) arm();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unsaved, browser]);
+  useEffect(() => {
+    type Nav = { push: (...a: unknown[]) => void; replace: (...a: unknown[]) => void; go: (delta: number) => void };
+    const nav = navigator as unknown as Nav;
+    const { push, replace, go } = nav;
+    const ask = (move: () => void) => {
+      if (freed.current || !unsavedRef.current) move();
+      else setPending(() => move);
     };
-    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
-    document.addEventListener("click", onClick, true);
+    // Leaving from the guard entry replaces it, so it does not stay in the history.
+    nav.push = (...a) => ask(() => (onTrap() ? replace : push)(...a));
+    nav.replace = (...a) => ask(() => replace(...a));
+    nav.go = (delta) => ask(() => go(onTrap() && delta < 0 ? delta - 1 : delta));
+    const onPop = () => {
+      if (freed.current || onTrap()) return;
+      // Back from the guard entry lands on this same page; a jump further back cannot be stopped.
+      if (`${window.location.pathname}${window.location.search}` !== hereRef.current) return;
+      if (!unsavedRef.current) {
+        freed.current = true;
+        window.history.back();
+      } else setPending(() => () => window.history.back());
+    };
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!freed.current && unsavedRef.current) e.preventDefault();
+    };
+    window.addEventListener("popstate", onPop);
     window.addEventListener("beforeunload", onUnload);
     return () => {
-      document.removeEventListener("click", onClick, true);
+      nav.push = push;
+      nav.replace = replace;
+      nav.go = go;
+      window.removeEventListener("popstate", onPop);
       window.removeEventListener("beforeunload", onUnload);
     };
-  }, [dirty]);
+  }, [navigator]);
   return {
-    leaving,
-    stay: () => setLeaving(null),
+    leaving: pending !== null,
+    stay: () => {
+      setPending(null);
+      if (unsavedRef.current) arm();
+    },
     leave: () => {
-      const to = leaving;
-      setLeaving(null);
-      if (to) navigate(to);
+      const move = pending;
+      setPending(null);
+      freed.current = true;
+      move?.();
+    },
+    free: () => {
+      freed.current = true;
     },
   };
 }
@@ -72,12 +121,14 @@ type Editors = {
   blockers: (key: string) => (blocked: boolean) => void;
 };
 
-function ObservationEditor({ value, onChange, onRemove, editors }: { value: Observation; onChange: (o: Observation) => void; onRemove: () => void; editors: Editors }) {
+/** Changes go through `update`, applied to the latest draft by id, so a photo link finishing later
+ * cannot undo other edits. */
+function ObservationEditor({ value, update, onRemove, editors }: { value: Observation; update: (change: (o: Observation) => Observation) => void; onRemove: () => void; editors: Editors }) {
   return (
     <li className="space-y-2 rounded-xl border border-line p-3">
-      <TextArea label="What did you see?" name={`observation-${value.id}`} value={value.text} onChange={(text) => onChange({ ...value, text })} maxLength={LIMITS.observation} rows={2} required />
-      <SelectField label="Severity" name={`severity-${value.id}`} value={value.severity} onChange={(v) => onChange({ ...value, severity: v as Observation["severity"] })} options={options(labelsOf(SEVERITIES))} />
-      <CheckboxField label="Needs follow-up" name={`follow-up-${value.id}`} checked={value.follow_up} onChange={(follow_up) => onChange({ ...value, follow_up })} />
+      <TextArea label="What did you see?" name={`observation-${value.id}`} value={value.text} onChange={(text) => update((o) => ({ ...o, text }))} maxLength={LIMITS.observation} rows={2} required />
+      <SelectField label="Severity" name={`severity-${value.id}`} value={value.severity} onChange={(v) => update((o) => ({ ...o, severity: v as Observation["severity"] }))} options={options(labelsOf(SEVERITIES))} />
+      <CheckboxField label="Needs follow-up" name={`follow-up-${value.id}`} checked={value.follow_up} onChange={(follow_up) => update((o) => ({ ...o, follow_up }))} />
       <PhotoField
         inspectionId={editors.inspectionId}
         label="Observation photos"
@@ -86,9 +137,9 @@ function ObservationEditor({ value, onChange, onRemove, editors }: { value: Obse
         max={LIMITS.observationPhotos}
         onAdd={(f) => {
           editors.addFile(f);
-          onChange({ ...value, photo_ids: [...value.photo_ids, f.id] });
+          update((o) => ({ ...o, photo_ids: [...o.photo_ids, f.id] }));
         }}
-        onRemove={(id) => onChange({ ...value, photo_ids: value.photo_ids.filter((x) => x !== id) })}
+        onRemove={(id) => update((o) => ({ ...o, photo_ids: o.photo_ids.filter((x) => x !== id) }))}
         onBlocking={editors.blockers(`o-${value.id}`)}
       />
       <Button variant="ghost" onClick={onRemove}>
@@ -102,7 +153,7 @@ function RoomEditor({
   room,
   index,
   count,
-  onChange,
+  update,
   onMove,
   onRemove,
   editors,
@@ -110,27 +161,28 @@ function RoomEditor({
   room: Room;
   index: number;
   count: number;
-  onChange: (r: Room) => void;
+  update: (change: (r: Room) => Room) => void;
   onMove: (by: number) => void;
   onRemove: () => void;
   editors: Editors;
 }) {
   const title = room.name.trim() || `Room ${index + 1}`;
-  const setObservation = (i: number, o: Observation) => onChange({ ...room, observations: room.observations.map((x, j) => (j === i ? o : x)) });
+  const updateObservation = (id: string, change: (o: Observation) => Observation) =>
+    update((r) => ({ ...r, observations: r.observations.map((x) => (x.id === id ? change(x) : x)) }));
   return (
     <details open className="rounded-card border border-line bg-white p-4">
       <summary className="min-h-11 cursor-pointer text-sm font-semibold text-navy">{title}</summary>
       <div className="mt-3 space-y-3">
-        <TextField label="Room name" name={`room-name-${room.id}`} value={room.name} onChange={(name) => onChange({ ...room, name })} maxLength={LIMITS.roomName} required />
+        <TextField label="Room name" name={`room-name-${room.id}`} value={room.name} onChange={(name) => update((r) => ({ ...r, name }))} maxLength={LIMITS.roomName} required />
         <SelectField
           label="Condition"
           name={`condition-${room.id}`}
           value={room.condition ?? ""}
-          onChange={(v) => onChange({ ...room, condition: (v || null) as Room["condition"] })}
+          onChange={(v) => update((r) => ({ ...r, condition: (v || null) as Room["condition"] }))}
           options={[{ value: "", label: "Choose a condition" }, ...options(labelsOf(CONDITIONS))]}
         />
-        <TextArea label="Notes" name={`notes-${room.id}`} value={room.notes} onChange={(notes) => onChange({ ...room, notes })} maxLength={LIMITS.text} rows={3} />
-        <TextArea label="Inventory changes" name={`inventory-${room.id}`} value={room.inventory_changes} onChange={(v) => onChange({ ...room, inventory_changes: v })} maxLength={LIMITS.text} rows={2} />
+        <TextArea label="Notes" name={`notes-${room.id}`} value={room.notes} onChange={(notes) => update((r) => ({ ...r, notes }))} maxLength={LIMITS.text} rows={3} />
+        <TextArea label="Inventory changes" name={`inventory-${room.id}`} value={room.inventory_changes} onChange={(v) => update((r) => ({ ...r, inventory_changes: v }))} maxLength={LIMITS.text} rows={2} />
         <div>
           <p className="text-sm font-semibold text-navy">Photos</p>
           <PhotoField
@@ -141,21 +193,21 @@ function RoomEditor({
             max={LIMITS.roomPhotos}
             onAdd={(f) => {
               editors.addFile(f);
-              onChange({ ...room, photo_ids: [...room.photo_ids, f.id] });
+              update((r) => ({ ...r, photo_ids: [...r.photo_ids, f.id] }));
             }}
-            onRemove={(id) => onChange({ ...room, photo_ids: room.photo_ids.filter((x) => x !== id) })}
+            onRemove={(id) => update((r) => ({ ...r, photo_ids: r.photo_ids.filter((x) => x !== id) }))}
             onBlocking={editors.blockers(`r-${room.id}`)}
           />
         </div>
         <div>
           <p className="text-sm font-semibold text-navy">Observations</p>
           <ul aria-label={`${title} observations`} className="mt-2 space-y-2">
-            {room.observations.map((o, i) => (
+            {room.observations.map((o) => (
               <ObservationEditor
                 key={o.id}
                 value={o}
-                onChange={(next) => setObservation(i, next)}
-                onRemove={() => onChange({ ...room, observations: room.observations.filter((x) => x.id !== o.id) })}
+                update={(change) => updateObservation(o.id, change)}
+                onRemove={() => update((r) => ({ ...r, observations: r.observations.filter((x) => x.id !== o.id) }))}
                 editors={editors}
               />
             ))}
@@ -164,7 +216,7 @@ function RoomEditor({
             variant="secondary"
             className="mt-2"
             disabled={room.observations.length >= LIMITS.observations}
-            onClick={() => onChange({ ...room, observations: [...room.observations, emptyObservation()] })}
+            onClick={() => update((r) => (r.observations.length >= LIMITS.observations ? r : { ...r, observations: [...r.observations, emptyObservation()] }))}
           >
             Add observation
           </Button>
@@ -185,16 +237,16 @@ function RoomEditor({
   );
 }
 
-function MeterEditor({ meter, index, onChange, onRemove, editors }: { meter: Meter; index: number; onChange: (m: Meter) => void; onRemove: () => void; editors: Editors }) {
+function MeterEditor({ meter, index, update, onRemove, editors }: { meter: Meter; index: number; update: (change: (m: Meter) => Meter) => void; onRemove: () => void; editors: Editors }) {
   return (
     <li className="space-y-2 rounded-xl border border-line p-3">
       <p className="text-sm font-semibold text-navy">{`Meter ${index + 1}`}</p>
-      <SelectField label="Type" name={`meter-type-${meter.id}`} value={meter.type} onChange={(v) => onChange({ ...meter, type: v as Meter["type"] })} options={options(METER_TYPES)} />
+      <SelectField label="Type" name={`meter-type-${meter.id}`} value={meter.type} onChange={(v) => update((m) => ({ ...m, type: v as Meter["type"] }))} options={options(METER_TYPES)} />
       <div className="grid gap-3 md:grid-cols-2">
-        <TextField label="Label" name={`meter-label-${meter.id}`} value={meter.label} onChange={(label) => onChange({ ...meter, label })} maxLength={80} />
-        <TextField label="Serial number" name={`meter-serial-${meter.id}`} value={meter.serial} onChange={(serial) => onChange({ ...meter, serial })} maxLength={40} />
-        <TextField label="Reading" name={`meter-reading-${meter.id}`} value={meter.reading} onChange={(reading) => onChange({ ...meter, reading })} maxLength={20} inputMode="decimal" />
-        <TextField label="Unit" name={`meter-unit-${meter.id}`} value={meter.unit} onChange={(unit) => onChange({ ...meter, unit })} maxLength={10} />
+        <TextField label="Label" name={`meter-label-${meter.id}`} value={meter.label} onChange={(label) => update((m) => ({ ...m, label }))} maxLength={80} />
+        <TextField label="Serial number" name={`meter-serial-${meter.id}`} value={meter.serial} onChange={(serial) => update((m) => ({ ...m, serial }))} maxLength={40} />
+        <TextField label="Reading" name={`meter-reading-${meter.id}`} value={meter.reading} onChange={(reading) => update((m) => ({ ...m, reading }))} maxLength={20} inputMode="decimal" />
+        <TextField label="Unit" name={`meter-unit-${meter.id}`} value={meter.unit} onChange={(unit) => update((m) => ({ ...m, unit }))} maxLength={10} />
       </div>
       <PhotoField
         inspectionId={editors.inspectionId}
@@ -204,9 +256,9 @@ function MeterEditor({ meter, index, onChange, onRemove, editors }: { meter: Met
         max={1}
         onAdd={(f) => {
           editors.addFile(f);
-          onChange({ ...meter, photo_id: f.id });
+          update((m) => ({ ...m, photo_id: f.id }));
         }}
-        onRemove={() => onChange({ ...meter, photo_id: null })}
+        onRemove={() => update((m) => ({ ...m, photo_id: null }))}
         onBlocking={editors.blockers(`m-${meter.id}`)}
       />
       <Button variant="ghost" onClick={onRemove}>
@@ -234,9 +286,14 @@ function PublishDialog({
   const [note, setNote] = useState("");
   const [share, setShare] = useState(MOVES.has(inspection.purpose));
   const [problem, setProblem] = useState<string | undefined>();
-  const needsNote = version >= 2;
+  // The version shown can be out of date (someone else published meanwhile): when the server asks
+  // what changed, show the field so the person is not stuck.
+  const serverNote = fieldErrors(error).change_note;
+  const unknownVersion = version < 2 && serverNote !== undefined;
+  const needsNote = version >= 2 || unknownVersion;
+  const name = unknownVersion ? "new version" : `version ${version}`;
   return (
-    <Dialog open title={`Publish version ${version}?`} onClose={onClose}>
+    <Dialog open title={unknownVersion ? "Publish a new version?" : `Publish ${name}?`} onClose={onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -248,17 +305,17 @@ function PublishDialog({
         }}
       >
         {needsNote && (
-          <TextArea label="What changed?" name="change_note" value={note} onChange={setNote} maxLength={1000} rows={3} required error={problem ?? fieldErrors(error).change_note} />
+          <TextArea label="What changed?" name="change_note" value={note} onChange={setNote} maxLength={1000} rows={3} required error={problem ?? serverNote} />
         )}
         {inspection.tenancy_id && <CheckboxField label="Share with the tenants" name="share_with_tenants" checked={share} onChange={setShare} />}
         <p role="note" className="text-xs text-body">Published versions cannot be changed. Corrections are published as a new version.</p>
-        <FormError error={fieldErrors(error).change_note ? null : error} fallback="Could not publish the report" />
+        <FormError error={serverNote ? null : error} fallback="Could not publish the report" />
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" loading={saving}>
-            {`Publish version ${version}`}
+            {`Publish ${name}`}
           </Button>
         </div>
       </form>
@@ -282,6 +339,8 @@ export function ReportEditor() {
     queryKey: [...inspectionKey(inspectionId), "draft"],
     queryFn: async () => unwrap(await api.GET("/api/v1/inspections/{inspection_id}/draft", { params: { path: { inspection_id: inspectionId } } })),
     staleTime: Infinity,
+    // Saves do not write to this cache, so a cached copy would bring back an old revision.
+    gcTime: 0,
   });
   if (inspection.isPending || draft.isPending) return <Spinner />;
   if (inspection.error) return <LoadError error={inspection.error} thing="inspection" onRetry={() => void inspection.refetch()} />;
@@ -301,9 +360,12 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
   const [removing, setRemoving] = useState<string | null>(null);
   const [include, setInclude] = useState<"rooms" | "rooms_and_notes">("rooms");
   const [announcement, setAnnouncement] = useState("");
+  const [nextVersion, setNextVersion] = useState(out.next_version);
+  const [confirming, setConfirming] = useState<"start" | "reload" | null>(null);
   const dirty = JSON.stringify(value) !== saved;
-  const guard = useLeaveGuard(dirty);
   const anyBlocked = Object.values(blocked).some(Boolean);
+  // Photos still uploading or linking are unsaved work too.
+  const guard = useLeaveGuard(dirty || anyBlocked);
   const editors = useMemo<Editors>(
     () => ({
       inspectionId: inspection.id,
@@ -318,12 +380,18 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
     setValue(d);
     setSaved(JSON.stringify(d));
     setFiles((current) => ({ ...current, ...Object.fromEntries(next.files.map((f) => [f.id, f])) }));
+    setNextVersion(next.next_version);
   };
   const save = useMutation({
     mutationFn: async (d: Draft) =>
       unwrap(await api.PUT("/api/v1/inspections/{inspection_id}/draft", { params: { path: { inspection_id: inspection.id } }, body: toBody(d) })),
-    onSuccess: (next) => {
-      accept(next);
+    // Keep what was typed or added while the save was on its way: only the revision moves on, and
+    // what was sent becomes the saved copy.
+    onSuccess: (next, sent) => {
+      setValue((v) => ({ ...v, revision: next.revision }));
+      setSaved(JSON.stringify({ ...sent, revision: next.revision }));
+      setFiles((current) => ({ ...current, ...Object.fromEntries(next.files.map((f) => [f.id, f])) }));
+      setNextVersion(next.next_version);
       setAnnouncement("Draft saved");
     },
   });
@@ -354,19 +422,24 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
     onSuccess: async () => {
       setPublishing(false);
       await refresh(inspection.id);
+      guard.free();
       navigate(`/inspections/${inspection.id}`);
     },
   });
   const conflict = [save.error, start.error, publish.error].find((e) => e instanceof ApiError && e.problem.status === 409) as ApiError | undefined;
-  const setRoom = (i: number, r: Room) => setValue((v) => ({ ...v, rooms: v.rooms.map((x, j) => (j === i ? r : x)) }));
-  const moveRoom = (i: number, by: number) =>
+  const updateRoom = (id: string, change: (r: Room) => Room) => setValue((v) => ({ ...v, rooms: v.rooms.map((x) => (x.id === id ? change(x) : x)) }));
+  const moveRoom = (id: string, by: number) =>
     setValue((v) => {
+      const i = v.rooms.findIndex((r) => r.id === id);
+      if (i < 0 || i + by < 0 || i + by >= v.rooms.length) return v;
       const rooms = [...v.rooms];
       const [room] = rooms.splice(i, 1);
       rooms.splice(i + by, 0, room);
       return { ...v, rooms };
     });
-  const setMeter = (i: number, m: Meter) => setValue((v) => ({ ...v, meters: v.meters.map((x, j) => (j === i ? m : x)) }));
+  const updateMeter = (id: string, change: (m: Meter) => Meter) => setValue((v) => ({ ...v, meters: v.meters.map((x) => (x.id === id ? change(x) : x)) }));
+  const onStart = () => (dirty ? setConfirming("start") : start.mutate());
+  const onReload = () => (dirty ? setConfirming("reload") : reload());
   const onSave = () => {
     const found = saveProblems(value);
     setProblems(found);
@@ -384,7 +457,7 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
       {conflict ? (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">
           <span>{conflict.message}</span>
-          <Button variant="secondary" onClick={reload}>
+          <Button variant="secondary" onClick={onReload}>
             Reload
           </Button>
         </div>
@@ -402,7 +475,7 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
                 { value: "rooms_and_notes", label: "Room names, conditions and notes" },
               ]}
             />
-            <Button variant="secondary" loading={start.isPending} onClick={() => start.mutate()}>
+            <Button variant="secondary" loading={start.isPending} disabled={anyBlocked || save.isPending} onClick={onStart}>
               Start from the last report
             </Button>
           </div>
@@ -426,7 +499,7 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
       </Card>
       <section aria-label="Rooms" className="space-y-3">
         {value.rooms.map((r, i) => (
-          <RoomEditor key={r.id} room={r} index={i} count={value.rooms.length} onChange={(next) => setRoom(i, next)} onMove={(by) => moveRoom(i, by)} onRemove={() => setRemoving(r.id)} editors={editors} />
+          <RoomEditor key={r.id} room={r} index={i} count={value.rooms.length} update={(change) => updateRoom(r.id, change)} onMove={(by) => moveRoom(r.id, by)} onRemove={() => setRemoving(r.id)} editors={editors} />
         ))}
         <Button variant="secondary" disabled={value.rooms.length >= LIMITS.rooms} onClick={() => setValue((v) => ({ ...v, rooms: [...v.rooms, emptyRoom()] }))}>
           Add room
@@ -435,7 +508,7 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
       <Card title="Meter readings">
         <ul aria-label="Meters" className="space-y-2">
           {value.meters.map((m, i) => (
-            <MeterEditor key={m.id} meter={m} index={i} onChange={(next) => setMeter(i, next)} onRemove={() => setValue((v) => ({ ...v, meters: v.meters.filter((x) => x.id !== m.id) }))} editors={editors} />
+            <MeterEditor key={m.id} meter={m} index={i} update={(change) => updateMeter(m.id, change)} onRemove={() => setValue((v) => ({ ...v, meters: v.meters.filter((x) => x.id !== m.id) }))} editors={editors} />
           ))}
         </ul>
         <Button variant="secondary" className="mt-2" disabled={value.meters.length >= LIMITS.meters} onClick={() => setValue((v) => ({ ...v, meters: [...v.meters, emptyMeter()] }))}>
@@ -462,16 +535,16 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
         <Button variant="secondary" loading={save.isPending && !publishing} disabled={anyBlocked} onClick={onSave}>
           Save draft
         </Button>
-        <Button disabled={anyBlocked} onClick={onPublish}>
+        <Button disabled={anyBlocked || save.isPending || start.isPending} onClick={onPublish}>
           Publish
         </Button>
       </div>
       {publishing && (
         <PublishDialog
           inspection={inspection}
-          version={out.next_version}
+          version={nextVersion}
           saving={publish.isPending}
-          error={conflict ? null : (publish.error ?? null)}
+          error={publish.error ?? null}
           onPublish={(body) => publish.mutate(body)}
           onClose={() => {
             setPublishing(false);
@@ -493,6 +566,42 @@ function Editor({ inspection, out, reload }: { inspection: Inspection; out: Draf
               }}
             >
               Remove room
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {confirming === "start" && (
+        <Dialog open title="Replace your unsaved changes?" onClose={() => setConfirming(null)}>
+          <p>Starting from the last report replaces the draft, including the changes you have not saved.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirming(null)}>
+              Keep my changes
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirming(null);
+                start.mutate();
+              }}
+            >
+              Replace
+            </Button>
+          </div>
+        </Dialog>
+      )}
+      {confirming === "reload" && (
+        <Dialog open title="Reload the draft?" onClose={() => setConfirming(null)}>
+          <p>Your unsaved changes will be replaced by the latest saved draft. Copy anything you want to keep first.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setConfirming(null)}>
+              Keep editing
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirming(null);
+                reload();
+              }}
+            >
+              Reload
             </Button>
           </div>
         </Dialog>
