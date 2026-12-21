@@ -243,17 +243,20 @@ Locally, photos go to the moto bucket `pp-local-documents`, the fake scanner mar
 emails are only written to the API log as `email not sent (log sender)` with their type. The references below assume a
 workspace with no earlier inspections.
 
-A landlord's request is not linked to a tenancy, so tenants never see it. That is why the tenant steps use a second
-inspection, scheduled from the tenancy.
+A landlord's request is for the property's active tenancy unless the landlord chooses "No tenancy" (the form then
+says "Tenants will not be told about this visit"). Tenants never see the request itself, only the visit once it is
+scheduled. The later tenant steps use a second inspection, scheduled from the tenancy.
 
 1. Have an active tenancy whose tenant has an account (see "Trying agreements locally"), on a property with a landlord
    who has an account. On the property page, find the **Inspections** card as the agency admin, choose **Change**,
    pick "Every 6 months" and a first due date in the past, and save: the card shows the next due date. Open
    **Inspections**, **Overdue**: the property is listed under "Properties due an inspection".
-2. As the landlord, open **Inspections** and choose **Request an inspection**. Pick the property, a purpose and an
-   optional preferred date and choose **Send request**: the page reads "Request INS-00001 sent".
+2. As the landlord, open **Inspections** and choose **Request an inspection**. Pick the property: its active tenancy
+   is chosen under **Tenancy (optional)**. Pick a purpose and an optional preferred date and choose **Send request**:
+   the page reads "Request INS-00001 sent" and "Your agent will arrange the visit and contact the tenants."
 3. As the admin, the bell shows the request. Open it, choose **Schedule**, pick a date and choose **Propose visit**. The
-   API log shows an `inspection.proposed` email for the landlord only; the tenant sees nothing.
+   API log shows `inspection.proposed` emails for the tenant and the landlord. (Had the landlord chosen "No tenancy",
+   only the landlord would be emailed and the tenant would see nothing.)
 4. As the admin, open the tenancy and choose **Schedule an inspection** on its **Inspections** card. Pick a date after
    today, an optional time window and a message to the tenants, tick **Allow tenants to comment on reports** and choose
    **Propose visit** (INS-00002). The API log shows `inspection.proposed` emails for the tenant and the landlord. As the

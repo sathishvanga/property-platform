@@ -170,7 +170,7 @@ test("a landlord requests an inspection and sees the confirmation", async () => 
   const user = userEvent.setup();
   renderWithProviders(<AppRoutes />, { route: "/inspections/new" });
   expect(await screen.findByRole("heading", { name: "Request an inspection" })).toBeInTheDocument();
-  expect(screen.getByRole("note")).toHaveTextContent("Your agent will arrange the visit and contact the tenants.");
+  expect(screen.getByRole("note")).toHaveTextContent(/^Your agent will arrange the visit\.$/); // no tenancy, so no tenants to contact
   await user.click(screen.getByRole("button", { name: "Send request" }));
   expect(await screen.findByText("Choose a property")).toBeInTheDocument();
   await user.selectOptions(screen.getByLabelText("Property"), "p-riverside");
@@ -180,12 +180,73 @@ test("a landlord requests an inspection and sees the confirmation", async () => 
   expect(screen.getByRole("link", { name: "View request" })).toHaveAttribute("href", "/inspections/ins-req");
   expect(sent).toEqual({
     property_id: "p-riverside",
+    tenancy_id: null,
     purpose: "routine",
     purpose_label: "",
     preferred_on: null,
     request_note: "Damp in the bathroom",
     notice_message: "",
   });
+});
+
+test("a landlord's request is for the property's active tenancy unless they choose no tenancy", async () => {
+  signIn("landlord");
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.post("*/api/v1/inspections", async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>);
+      return HttpResponse.json(inspectionFixture({ id: "ins-req", reference: "INS-00002", status: "requested", level: "landlord" }), { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-riverside" });
+  const tenancy = await screen.findByLabelText("Tenancy (optional)");
+  await vi.waitFor(() => expect(tenancy).toHaveValue("t-riverside"));
+  expect(screen.queryByText("Tenants will not be told about this visit")).toBeNull();
+  expect(screen.getByText("Your agent will arrange the visit and contact the tenants.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Send request" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Your agent will arrange the visit and contact the tenants.");
+  expect(sent[0]).toMatchObject({ property_id: "p-riverside", tenancy_id: "t-riverside" });
+  unmount();
+
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-riverside" });
+  const again = await screen.findByLabelText("Tenancy (optional)");
+  await vi.waitFor(() => expect(again).toHaveValue("t-riverside"));
+  await user.selectOptions(again, "");
+  expect(screen.getByText("Tenants will not be told about this visit")).toBeInTheDocument();
+  expect(screen.queryByText(/contact the tenants/)).toBeNull();
+  expect(screen.getByText("Your agent will arrange the visit.")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Send request" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(/^Your agent will arrange the visit\.$/);
+  expect(sent[1]).toMatchObject({ property_id: "p-riverside", tenancy_id: null });
+});
+
+test("the schedule form preselects the active tenancy for any purpose and says when tenants are not told", async () => {
+  signIn("agency_staff");
+  let sent: Record<string, unknown> | null = null;
+  server.use(
+    http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/inspections/last-message", () => HttpResponse.json({ notice_message: "Ring the bell twice." })),
+    http.post("*/api/v1/inspections", async ({ request }) => {
+      sent = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(inspectionFixture({ id: "ins-new" }), { status: 201 });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/inspections/new?property=p-riverside" });
+  const tenancy = await screen.findByLabelText("Tenancy (optional)");
+  await vi.waitFor(() => expect(tenancy).toHaveValue("t-riverside"));
+  expect(await screen.findByDisplayValue("Ring the bell twice.")).toBeInTheDocument();
+  await user.selectOptions(tenancy, "");
+  expect(screen.getByText("Tenants will not be told about this visit")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Message to the tenants")).toBeNull();
+  await user.type(screen.getByLabelText("Date"), FUTURE);
+  await user.click(screen.getByRole("button", { name: "Propose visit" }));
+  await vi.waitFor(() => expect(sent).not.toBeNull());
+  expect(sent).toMatchObject({ property_id: "p-riverside", tenancy_id: null, purpose: "routine", notice_message: "" });
 });
 
 test("scheduling a request starts from the preferred date", async () => {

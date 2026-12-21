@@ -16,6 +16,7 @@ export const MESSAGE_HINT = "Include any notice or access details you need to gi
 export const NOTICE_NOTE =
   "Check the notice and consent needed for this property before you propose a visit. The app does not check notice periods or give anyone a right of entry.";
 const WINDOW = "Enter both times, with the end after the start";
+export const UNTOLD = "Tenants will not be told about this visit";
 const MOVES = new Set(["check_in", "check_out"]);
 
 const REQUEST_PURPOSES = Object.fromEntries(Object.entries(PURPOSES).filter(([key]) => !MOVES.has(key)));
@@ -95,6 +96,23 @@ function usePropertyTenancies(propertyId: string) {
   });
 }
 
+/** The tenancy select of both forms. Until the user chooses (`picked` is null), the property's
+ * only active tenancy is chosen for them; "No tenancy" ("") stays a choice. `untold` is true
+ * when no tenancy is chosen although one is active, so the tenants will not hear of the visit. */
+function useTenancyChoice(propertyId: string, initial: string | null) {
+  const tenancies = usePropertyTenancies(propertyId);
+  const [picked, setPicked] = useState<string | null>(initial);
+  const active = tenancies.data ?? [];
+  const tenancyId = picked ?? (active.length === 1 ? active[0].value : "");
+  return {
+    tenancyId,
+    setTenancyId: setPicked,
+    reset: () => setPicked(null),
+    untold: tenancyId === "" && active.length > 0,
+    options: [{ value: "", label: "No tenancy" }, ...active],
+  };
+}
+
 /** The date, the window and the message, shared by the new form, a request and "Change date". */
 export function VisitFields({
   date,
@@ -104,6 +122,7 @@ export function VisitFields({
   onChange,
   errors,
   past,
+  untold = false,
 }: {
   date: string;
   from: string;
@@ -112,6 +131,7 @@ export function VisitFields({
   onChange: (change: Partial<{ date: string; from: string; to: string; message: string }>) => void;
   errors: Problems;
   past: boolean;
+  untold?: boolean;
 }) {
   return (
     <>
@@ -122,6 +142,10 @@ export function VisitFields({
       </div>
       {past ? (
         <p role="note" className="text-sm text-body">Tenants are not notified about a past visit.</p>
+      ) : untold ? (
+        <p role="note" className="text-sm text-body">
+          {UNTOLD}
+        </p>
       ) : (
         <TextArea
           label="Message to the tenants"
@@ -152,7 +176,6 @@ function ScheduleForm() {
   const [params] = useSearchParams();
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState(params.get("property") ?? "");
-  const [tenancyId, setTenancyId] = useState(params.get("tenancy") ?? "");
   const [purpose, setPurpose] = useState("routine");
   const [label, setLabel] = useState("");
   const [visit, setVisit] = useState({ date: "", from: "", to: "", message: "" });
@@ -162,7 +185,8 @@ function ScheduleForm() {
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstError(form, attempt);
   const { chosen: propertyId, options: propertyOptions } = usePropertyChoice(search.trim(), picked);
-  const tenancies = usePropertyTenancies(propertyId);
+  const tenancy = useTenancyChoice(propertyId, params.get("tenancy"));
+  const { tenancyId, untold } = tenancy;
   const last = useQuery({
     queryKey: [...inspectionKey("new"), "last-message"],
     gcTime: 0, // Each visit to the form prefills from the newest message, never a cached one.
@@ -189,7 +213,7 @@ function ScheduleForm() {
             planned_on: visit.date,
             time_from: visit.from || null,
             time_to: visit.to || null,
-            notice_message: past ? "" : visit.message,
+            notice_message: past || untold ? "" : visit.message,
             tenant_comments_enabled: commentsOn,
             request_note: "",
           },
@@ -208,7 +232,7 @@ function ScheduleForm() {
       tenancy_id: MOVES.has(purpose) && !tenancyId ? "Choose an active tenancy for this inspection" : undefined,
       purpose_label:
         purpose === "other" && (label.trim() === "" || label.trim().length > MAX_LABEL) ? "Say what this inspection is for in up to 80 characters" : undefined,
-      ...visitProblems({ ...visit, message: past ? "" : visit.message }),
+      ...visitProblems({ ...visit, message: past || untold ? "" : visit.message }),
     };
     setProblems(found);
     return Object.values(found).every((v) => !v);
@@ -234,7 +258,7 @@ function ScheduleForm() {
           value={propertyId}
           onChange={(v) => {
             setPicked(v);
-            setTenancyId("");
+            tenancy.reset();
           }}
           options={propertyOptions}
           error={errors.property_id}
@@ -244,15 +268,15 @@ function ScheduleForm() {
           label={MOVES.has(purpose) ? "Tenancy" : "Tenancy (optional)"}
           name="tenancy_id"
           value={tenancyId}
-          onChange={setTenancyId}
-          options={[{ value: "", label: "No tenancy" }, ...(tenancies.data ?? [])]}
+          onChange={tenancy.setTenancyId}
+          options={tenancy.options}
           error={errors.tenancy_id}
         />
         <SelectField label="Purpose" name="purpose" value={purpose} onChange={setPurpose} options={options(PURPOSES)} error={errors.purpose} required />
         {purpose === "other" && (
           <TextField label="What is it for?" name="purpose_label" value={label} onChange={setLabel} maxLength={MAX_LABEL} error={errors.purpose_label} required />
         )}
-        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={past} />
+        <VisitFields date={visit.date} from={visit.from} to={visit.to} message={visit.message} onChange={(c) => setVisit((v) => ({ ...v, ...c }))} errors={errors} past={past} untold={untold} />
         <CheckboxField label="Allow tenants to comment on reports" name="tenant_comments_enabled" checked={commentsOn} onChange={setComments} />
         {!past && (
           <p role="note" className="rounded-xl bg-surface p-3 text-sm text-body">
@@ -353,16 +377,21 @@ function RequestForm() {
   const [note, setNote] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const [attempt, setAttempt] = useState(0);
-  const [sent, setSent] = useState<Inspection | null>(null);
+  const [sent, setSent] = useState<{ inspection: Inspection; told: boolean } | null>(null);
   const form = useRef<HTMLFormElement>(null);
   useFocusFirstError(form, attempt);
   const { chosen: propertyId, options: propertyOptions } = usePropertyChoice("", picked);
+  const tenancy = useTenancyChoice(propertyId, null);
+  const { tenancyId } = tenancy;
+  // The tenants hear of the visit only through a tenancy.
+  const arranges = (told: boolean) => `${agentWord(selfManaged, true)} will arrange the visit${told ? " and contact the tenants" : ""}.`;
   const submit = useMutation({
     mutationFn: async () =>
       unwrap(
         await api.POST("/api/v1/inspections", {
           body: {
             property_id: propertyId,
+            tenancy_id: tenancyId || null,
             purpose,
             purpose_label: purpose === "other" ? label : "",
             preferred_on: preferred || null,
@@ -373,17 +402,19 @@ function RequestForm() {
       ),
     onSuccess: async (out) => {
       await refresh();
-      setSent(out);
+      setSent({ inspection: out, told: tenancyId !== "" });
     },
     onError: () => setAttempt((n) => n + 1),
   });
   if (sent) {
     return (
       <div className="space-y-4">
-        <PageHeader title={`Request ${sent.reference} sent`} />
+        <PageHeader title={`Request ${sent.inspection.reference} sent`} />
         <Card>
-          <p role="status" className="text-sm text-body">{`${agentWord(selfManaged, true)} will arrange the visit and contact the tenants.`}</p>
-          <Link to={`/inspections/${sent.id}`} className="mt-3 inline-flex h-11 items-center text-sm font-semibold text-primary">
+          <p role="status" className="text-sm text-body">
+            {arranges(sent.told)}
+          </p>
+          <Link to={`/inspections/${sent.inspection.id}`} className="mt-3 inline-flex h-11 items-center text-sm font-semibold text-primary">
             View request
           </Link>
         </Card>
@@ -418,18 +449,29 @@ function RequestForm() {
           label="Property"
           name="property_id"
           value={propertyId}
-          onChange={setPicked}
+          onChange={(v) => {
+            setPicked(v);
+            tenancy.reset();
+          }}
           options={propertyOptions}
           error={errors.property_id}
           required
         />
+        <SelectField label="Tenancy (optional)" name="tenancy_id" value={tenancyId} onChange={tenancy.setTenancyId} options={tenancy.options} error={errors.tenancy_id} />
+        {tenancy.untold && (
+          <p role="note" className="text-sm text-body">
+            {UNTOLD}
+          </p>
+        )}
         <SelectField label="Purpose" name="purpose" value={purpose} onChange={setPurpose} options={options(REQUEST_PURPOSES)} error={errors.purpose} required />
         {purpose === "other" && (
           <TextField label="What is it for?" name="purpose_label" value={label} onChange={setLabel} maxLength={MAX_LABEL} error={errors.purpose_label} required />
         )}
         <DateField label="Preferred date (optional)" name="preferred_on" value={preferred} onChange={setPreferred} min={todayIso()} error={errors.preferred_on} />
         <TextArea label={`Note for ${agentWord(selfManaged)} (optional)`} name="request_note" value={note} onChange={setNote} maxLength={MAX_NOTE} rows={3} error={errors.request_note} />
-        <p role="note" className="text-sm text-body">{`${agentWord(selfManaged, true)} will arrange the visit and contact the tenants.`}</p>
+        <p role="note" className="text-sm text-body">
+          {arranges(tenancyId !== "")}
+        </p>
         <FormError error={submit.error} fallback="Could not send the request" />
         <Button type="submit" loading={submit.isPending}>
           Send request
