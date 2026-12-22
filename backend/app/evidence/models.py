@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.access.models import Base
 
 # Record types evidence can belong to (spec 8a D18, 8b D15).
-SUBJECT_TYPES = ("issue", "complaint", "inspection")
+SUBJECT_TYPES = ("issue", "complaint", "inspection", "deposit")  # deposit: spec 6c, 6.1
 STORED_TYPES = ("application/pdf", "image/jpeg", "image/png")
 SCAN_STATUSES = ("pending", "clean", "infected", "failed")
 MAX_PER_ENTRY = 5
@@ -39,6 +39,9 @@ class EvidenceFile(Base):
         ForeignKeyConstraint(
             ["agency_id", "inspection_id"], ["inspections.agency_id", "inspections.id"]
         ),
+        ForeignKeyConstraint(
+            ["agency_id", "deposit_id"], ["tenancy_deposits.agency_id", "tenancy_deposits.id"]
+        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
     agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
@@ -50,6 +53,7 @@ class EvidenceFile(Base):
     issue_update_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     complaint_update_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     inspection_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    deposit_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     uploaded_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     object_key: Mapped[str] = mapped_column(Text, unique=True)
     thumb_key: Mapped[str | None] = mapped_column(Text, unique=True)

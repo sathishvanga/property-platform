@@ -1187,6 +1187,7 @@ async def create_evidence(
     issue_update_id: UUID | None = None,
     complaint_update_id: UUID | None = None,
     inspection_id: UUID | None = None,
+    deposit_id: UUID | None = None,
     scan_status: str = "clean",
     content_type: str = "image/jpeg",
     display_filename: str = "leak.jpg",
@@ -1202,10 +1203,10 @@ async def create_evidence(
             text(
                 "INSERT INTO evidence_files (id, agency_id, subject_type, property_id, "
                 "tenancy_id, issue_id, complaint_id, issue_update_id, complaint_update_id, "
-                "inspection_id, uploaded_by, object_key, thumb_key, display_filename, "
+                "inspection_id, deposit_id, uploaded_by, object_key, thumb_key, display_filename, "
                 "content_type, size_bytes, width, height, sha256, scan_status, created_at, "
-                "captured_at) VALUES (:id, :a, :st, :p, :t, :i, :c, :iu, :cu, :ins, :by, :key, "
-                ":thumb, :name, :ct, 26, :w, :h, :sha, :scan, "
+                "captured_at) VALUES (:id, :a, :st, :p, :t, :i, :c, :iu, :cu, :ins, :dep, :by, "
+                ":key, :thumb, :name, :ct, 26, :w, :h, :sha, :scan, "
                 "coalesce(CAST(:at AS timestamptz), now()), :cap)"
             ),
             {
@@ -1219,6 +1220,7 @@ async def create_evidence(
                 "iu": issue_update_id,
                 "cu": complaint_update_id,
                 "ins": inspection_id,
+                "dep": deposit_id,
                 "by": uploaded_by,
                 "key": key,
                 "thumb": f"{key}.thumb" if content_type.startswith("image/") else None,
@@ -1644,3 +1646,97 @@ async def create_reminder_settings(
                 "by": updated_by,
             },
         )
+
+
+# ---- Deposits and deductions (sub-project 6c) ----
+
+
+async def create_deposit(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    created_by: UUID,
+    *,
+    amount_pence: int = 120000,
+    received_on: date | None = None,
+    held_by: str = "scheme",
+    scheme_name: str = "Deposit Protection",
+    reference: str = "",
+    protected_on: date | None = None,
+    note: str = "",
+    updated_at: datetime | None = None,
+) -> UUID:
+    """A deposit record as the app writes it (the tenancy must be active or ended)."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        deposit_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO tenancy_deposits (agency_id, tenancy_id, amount_pence, "
+                    "received_on, held_by, scheme_name, reference, protected_on, note, "
+                    "created_by, updated_by, created_at, updated_at) VALUES (:a, :t, :amt, :rec, "
+                    ":held, :scheme, :ref, :prot, :note, :by, :by, "
+                    "coalesce(CAST(:at AS timestamptz), now()), "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "t": tenancy_id,
+                    "amt": amount_pence,
+                    "rec": received_on or date.today(),
+                    "held": held_by,
+                    "scheme": scheme_name if held_by == "scheme" or scheme_name else "",
+                    "ref": reference,
+                    "prot": protected_on,
+                    "note": note,
+                    "by": created_by,
+                    "at": updated_at,
+                },
+            )
+        ).scalar_one()
+    return deposit_id
+
+
+async def create_rent_deduction(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    property_id: UUID,
+    created_by: UUID,
+    *,
+    dated_on: date | None = None,
+    category: str = "management_fee",
+    description: str = "Management fee",
+    amount_pence: int = 18500,
+    created_at: datetime | None = None,
+    reversed_at: datetime | None = None,
+    reversal_reason: str = "",
+) -> UUID:
+    """A deduction as the app writes it: a request key, reversed with a reason when asked."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        deduction_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO rent_deductions (agency_id, property_id, dated_on, category, "
+                    "description, amount_pence, request_key, created_by, created_at, "
+                    "reversed_at, reversed_by, reversal_reason) VALUES (:a, :p, :on, :cat, "
+                    ":desc, :amt, :key, :by, coalesce(CAST(:at AS timestamptz), now()), :rat, "
+                    "CASE WHEN CAST(:rat AS timestamptz) IS NOT NULL THEN CAST(:by AS uuid) END, "
+                    ":reason) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "p": property_id,
+                    "on": dated_on or date.today(),
+                    "cat": category,
+                    "desc": description,
+                    "amt": amount_pence,
+                    "key": uuid.uuid4(),
+                    "by": created_by,
+                    "at": created_at,
+                    "rat": reversed_at,
+                    "reason": reversal_reason or ("Recorded in error" if reversed_at else ""),
+                },
+            )
+        ).scalar_one()
+    return deduction_id

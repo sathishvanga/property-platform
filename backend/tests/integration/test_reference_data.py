@@ -42,6 +42,7 @@ EXPECTED = {
         "inspections.manage",
         "rent.view",
         "rent.manage",
+        "rent.statements",
     },
     "agency_staff": {
         "staff.view",
@@ -70,6 +71,7 @@ EXPECTED = {
         "inspections.manage",
         "rent.view",
         "rent.manage",
+        "rent.statements",
     },
     # properties.manage_own and listings.manage_own: migration 0012.
     "landlord": {
@@ -93,6 +95,7 @@ EXPECTED = {
         "inspections.request",
         "inspections.respond",
         "rent.view",
+        "rent.statements",
     },
     # agreements.*: migration 0015; messages.use: migration 0016; issues and complaints: 0017;
     # inspections: 0018; rent: 0019.
@@ -152,6 +155,7 @@ EXPECTED = {
         "inspections.manage",
         "rent.view",
         "rent.manage",
+        "rent.statements",
     },
     # Migration 0013: the platform operator (never a membership role).
     "platform_operator": {

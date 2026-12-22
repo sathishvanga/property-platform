@@ -41,6 +41,16 @@ DEFAULT_FINAL_DAYS = 14
 MAX_BEFORE_DAYS = 14
 MAX_REMINDER_AGE_DAYS = 30  # nothing for a charge more than 30 days old
 MAX_PAUSE_NOTE = 200
+# Spec 6c, section 6.
+HELD_BY = ("scheme", "landlord", "agency")
+MAX_SCHEME_NAME = 100
+DEDUCTION_CATEGORIES = ("management_fee", "repair", "other")
+MAX_DESCRIPTION = 200
+DEPOSIT_FILES_PER_BATCH = 5
+MAX_DEPOSIT_FILES = 10
+MAX_STATEMENT_MONTHS = 24
+MAX_EXPORT_ROWS = 50_000
+MAX_DEDUCTION_AGE_YEARS = 6
 
 
 class RentAccount(Base):
@@ -135,3 +145,60 @@ class RentReminder(Base):
     kind: Mapped[str] = mapped_column(Text)
     recipients: Mapped[int] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TenancyDeposit(Base):
+    """The deposit record of one tenancy (spec 6.1). A record only: it never changes the rent
+    ledger. Edited by the managing side; frozen once the retention purge blanks it."""
+
+    __tablename__ = "tenancy_deposits"
+    __table_args__ = (
+        ForeignKeyConstraint(["agency_id", "tenancy_id"], ["tenancies.agency_id", "tenancies.id"]),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agencies.id"))
+    tenancy_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), unique=True)
+    amount_pence: Mapped[int] = mapped_column(BigInteger)
+    received_on: Mapped[date] = mapped_column(Date)
+    held_by: Mapped[str] = mapped_column(Text)
+    scheme_name: Mapped[str] = mapped_column(Text, server_default="")
+    reference: Mapped[str] = mapped_column(Text, server_default="")
+    protected_on: Mapped[date | None] = mapped_column(Date)
+    note: Mapped[str] = mapped_column(Text, server_default="")
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RentDeduction(Base):
+    """A deduction against a property's rent on landlord statements (spec 6.2): management
+    fee, repair or other. Reversed, never edited; blanked by retention."""
+
+    __tablename__ = "rent_deductions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["agency_id", "property_id"], ["properties.agency_id", "properties.id"]
+        ),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+    )
+    agency_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("agencies.id"))
+    property_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    dated_on: Mapped[date] = mapped_column(Date)
+    category: Mapped[str] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    amount_pence: Mapped[int] = mapped_column(BigInteger)
+    request_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    reversal_reason: Mapped[str] = mapped_column(Text, server_default="")
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
