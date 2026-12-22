@@ -140,6 +140,8 @@ async def test_activating_the_renewal_ends_the_old_tenancy_and_carries_the_depos
     ).json()
     assert source["carried_to_renewal"] is True and source["carried_from_tenancy_id"] is None
     assert source["can_edit"] is False
+    # Spec 9, D33: the fields are locked, but certificate files can still be added there.
+    assert source["can_add_files"] is True
     as_tenant = (
         await client.get(f"/api/v1/tenancies/{draft['id']}/deposit", headers=w["tenant_h"])
     ).json()
