@@ -20,6 +20,7 @@ from tests.factories import (
     create_complaint,
     create_conversation,
     create_deposit,
+    create_deposit_deduction,
     create_evidence,
     create_follow_up,
     create_inspection,
@@ -425,6 +426,9 @@ async def _lettings_world(
     )
     deposit = await create_deposit(engine, agency, rent_tenancy, created_by, received_on=started)
     rent_deduction = await create_rent_deduction(engine, agency, prop, created_by)
+    deposit_deduction = await create_deposit_deduction(
+        engine, agency, rent_tenancy, deposit, created_by
+    )
     return {
         "agency": agency,
         "property": prop,
@@ -452,6 +456,7 @@ async def _lettings_world(
         "rent_entry": rent_entry,
         "deposit": deposit,
         "rent_deduction": rent_deduction,
+        "deposit_deduction": deposit_deduction,
         "version": 1,  # type: ignore[dict-item]  # the report version in paths
     }
 
@@ -548,6 +553,23 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         "move_out.manage",
     ),
     ("POST", "/api/v1/tenancies/{tenancy}/notice/withdraw", {"reason": "Hi"}, "move_out.manage"),
+    (
+        "POST",
+        "/api/v1/tenancies/{rent_tenancy}/deposit/deductions",
+        {
+            "request_key": "7d0e3b9a-1c2f-4a5b-9c8d-6e7f8a9b0c1d",
+            "category": "cleaning",
+            "description": "Hi",
+            "amount_pence": 100,
+        },
+        "move_out.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/deposit-deductions/{deposit_deduction}/reverse",
+        {"reason": "Hi"},
+        "move_out.manage",
+    ),
     (
         "PUT",
         "/api/v1/tenancies/{tenancy}/tenants",

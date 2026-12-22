@@ -13,7 +13,6 @@ is seen by the managing side and the tenants of the tenancy only, and blanked
 is erased. Lock order: property, tenancy (both by `_locked`), then the notice or the move-out
 record."""
 
-from collections.abc import Awaitable, Callable
 from datetime import date, timedelta
 from typing import Any
 from uuid import UUID
@@ -40,7 +39,6 @@ from app.move_out.models import (
 )
 from app.move_out.schemas import (
     CheckOutOut,
-    DepositReturnOut,
     ForwardingIn,
     ForwardingOut,
     MoveOutIn,
@@ -91,12 +89,6 @@ FIELDS = (
     "deposit_returned_on",
     "note",
 )
-
-# B-5 sets this to the deposit return summary builder; None answers `deposit: null`.
-DepositSummary = Callable[
-    [Ctx, repo.TenancyRow, "MoveOut | None", bool], Awaitable[DepositReturnOut | None]
-]
-DEPOSIT_SUMMARY: DepositSummary | None = None
 
 
 async def _audit(ctx: Ctx, action: str, tenancy_id: UUID, **metadata: object) -> None:
@@ -407,6 +399,8 @@ async def _name(ctx: Ctx, user_id: UUID | None) -> str | None:
 
 
 async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
+    from app.move_out import deductions  # noqa: PLC0415 - it builds on this module
+
     await require_resource(ctx, KIND, tenancy_id)
     row = await repo.get_tenancy(ctx.db, tenancy_id)
     if row is None:  # pragma: no cover - the resolver just saw it
@@ -425,9 +419,7 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
             kept_until=kept_until(row.ended_on),
             blanked=record is not None and record.forwarding_blanked_at is not None,
         )
-    deposit = (
-        await DEPOSIT_SUMMARY(ctx, row, record, manage) if DEPOSIT_SUMMARY is not None else None
-    )
+    deposit = await deductions.summary(ctx, row, record, manage)
     return MoveOutOut(
         tenancy_id=tenancy_id,
         tenancy_status=row.status,

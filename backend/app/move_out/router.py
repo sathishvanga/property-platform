@@ -6,8 +6,16 @@ from fastapi import APIRouter, Depends
 
 from app.auth.deps import Ctx, require
 from app.core.ratelimit import rate_limit
-from app.move_out import archive, renewals, service
-from app.move_out.schemas import ForwardingIn, MoveOutIn, MoveOutOut, NoticeIn, ReasonIn, RenewalIn
+from app.move_out import archive, deductions, renewals, service
+from app.move_out.schemas import (
+    DeductionIn,
+    ForwardingIn,
+    MoveOutIn,
+    MoveOutOut,
+    NoticeIn,
+    ReasonIn,
+    RenewalIn,
+)
 from app.tenancies import service as tenancies
 from app.tenancies.schemas import TenancyOut
 
@@ -95,6 +103,35 @@ async def withdraw_notice(
     tenancy_id: UUID, body: ReasonIn, ctx: Ctx = Depends(_manage)
 ) -> MoveOutOut:
     await service.withdraw_notice(ctx, tenancy_id, body)
+    out = await service.get(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post(
+    "/tenancies/{tenancy_id}/deposit/deductions",
+    response_model=MoveOutOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def add_deduction(
+    tenancy_id: UUID, body: DeductionIn, ctx: Ctx = Depends(_manage)
+) -> MoveOutOut:
+    await deductions.record(ctx, tenancy_id, body)
+    out = await service.get(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post(
+    "/deposit-deductions/{deduction_id}/reverse",
+    response_model=MoveOutOut,
+    dependencies=WRITE_LIMIT,
+)
+async def reverse_deduction(
+    deduction_id: UUID, body: ReasonIn, ctx: Ctx = Depends(_manage)
+) -> MoveOutOut:
+    tenancy_id = await deductions.reverse(ctx, deduction_id, body)
     out = await service.get(ctx, tenancy_id)
     await ctx.db.commit()
     return out

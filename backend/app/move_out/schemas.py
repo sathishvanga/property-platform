@@ -134,3 +134,10 @@ class MoveOutOut(BaseModel):
     can_record_notice: bool
     can_withdraw_notice: bool
     can_archive: bool
+
+
+class DeductionIn(BaseModel):
+    request_key: UUID | None = None
+    category: str = ""
+    description: str = ""
+    amount_pence: int | None = None
