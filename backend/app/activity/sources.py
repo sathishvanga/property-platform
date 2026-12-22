@@ -61,7 +61,16 @@ INSPECTION_KINDS = (
     "published",
     "shared",
 )
-AGREEMENT_ACTIONS = ("upload_unsigned", "release", "complete", "cancel")
+# The steps every viewer of the agreement sees, plus a signed copy coming in (a tenant's or
+# another party's), which the feed shows to all of them as one nameless line (spec D20).
+AGREEMENT_ACTIONS = (
+    "upload_unsigned",
+    "release",
+    "upload_signed",
+    "upload_other_signature",
+    "complete",
+    "cancel",
+)
 # A source's view permission (spec D2).
 PERMISSIONS = {
     "tenancy": "tenancies.view",

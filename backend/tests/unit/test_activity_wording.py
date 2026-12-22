@@ -57,6 +57,8 @@ def test_exact_sentences() -> None:
         == "Inspection INS-00003 booked for 12 Mar 2027"
     )
     assert text_for(_row("agreements", "release")) == "Agreement sent for signing"
+    for kind in ("upload_signed", "upload_other_signature"):
+        assert text_for(_row("agreements", kind)) == "Signed agreement uploaded"
 
 
 def test_unknown_kind_is_a_programming_error() -> None:

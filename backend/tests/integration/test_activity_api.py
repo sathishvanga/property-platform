@@ -362,3 +362,56 @@ async def test_each_source_is_limited_before_the_merge(
     # One LIMIT per branch plus the final one, each branch ordered newest first.
     assert sql.count("LIMIT") == branches + 1
     assert sql.count("DESC") >= 2 * (branches + 1)
+
+
+async def test_a_signed_copy_upload_is_one_line_inside_the_agreements_page_limit(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """A signed copy (a tenant's or another party's) gives "Signed agreement uploaded" to
+    everyone who sees the agreement, from the same limited source as the other agreement lines
+    (spec D1, D20). Steps only the people involved see stay out."""
+    w = await _world(issuer, idp, migrator_engine)
+    a, t = w["agency"], w["tenancy"]
+    await add_agreement_event(migrator_engine, a, t, "release")
+    for _ in range(6):
+        await add_agreement_event(migrator_engine, a, t, "upload_signed")
+    await add_agreement_event(migrator_engine, a, t, "upload_other_signature")
+    for hidden in ("download", "start_review", "accept", "upload_executed"):
+        await add_agreement_event(migrator_engine, a, t, hidden)
+    await add_agreement_event(migrator_engine, a, t, "request_correction", "Secret correction")
+    await add_agreement_event(migrator_engine, a, w["other_tenancy"], "upload_signed")
+
+    expected = ["Signed agreement uploaded"] * 7 + ["Agreement sent for signing"]
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        r = await client.get(
+            "/api/v1/activity", headers=headers, params={"tenancy_id": str(t), "limit": 50}
+        )
+        assert r.status_code == 200 and "Secret correction" not in r.text
+        lines = [i for i in r.json()["items"] if i["category"] == "agreements"]
+        assert sorted(i["text"] for i in lines) == sorted(expected)
+        assert {(i["link_kind"], i["tenancy_id"]) for i in lines} == {("agreement", str(t))}
+    # Another tenancy's tenant sees only their own agreement's line.
+    other = (await feed(client, w["other_tenant_h"], category="agreements"))["items"]
+    assert [(i["text"], i["tenancy_id"]) for i in other] == [
+        ("Signed agreement uploaded", str(w["other_tenancy"]))
+    ]
+
+    # Still one limited source: a page of 3 reads 4 agreement rows, and paging walks them all.
+    seen: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        if "agreement_events" in statement and "LIMIT" in statement:
+            seen.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        first = await feed(client, w["staff"], category="agreements", tenancy_id=str(t), limit=3)
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+    [sql] = seen
+    assert sql.count(" UNION ALL ") == 0  # the agreements type is a single source
+    assert sql.count("LIMIT") == 2  # that source, then the merged page
+    assert len(first["items"]) == 3 and first["next_cursor"]
+    paged = await all_items(client, w["staff"], category="agreements", tenancy_id=str(t), limit=3)
+    assert sorted(i["text"] for i in paged) == sorted(expected)
+    assert len({i["id"] for i in paged}) == len(expected)

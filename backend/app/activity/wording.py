@@ -105,6 +105,8 @@ TEMPLATES: dict[tuple[str, str], Callable[[ActivityRow], str]] = {
     ("inspections", "shared"): lambda r: f"{_inspection(r)} report shared with tenants",
     ("agreements", "upload_unsigned"): lambda r: "Agreement draft uploaded",
     ("agreements", "release"): lambda r: "Agreement sent for signing",
+    ("agreements", "upload_signed"): lambda r: "Signed agreement uploaded",
+    ("agreements", "upload_other_signature"): lambda r: "Signed agreement uploaded",
     ("agreements", "complete"): lambda r: "Agreement completed",
     ("agreements", "cancel"): lambda r: "Agreement cancelled",
 }
