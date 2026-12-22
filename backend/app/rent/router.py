@@ -1,6 +1,8 @@
+from datetime import date
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.auth.deps import Ctx, require
 from app.core.documents import DocumentStore, get_documents
@@ -8,7 +10,7 @@ from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.core.scanning import Scanner
 from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut
-from app.rent import deductions, deposits, reminder_settings, service
+from app.rent import deductions, deposits, reminder_settings, service, statements
 from app.rent.schemas import (
     AdjustmentIn,
     DeductionIn,
@@ -16,6 +18,7 @@ from app.rent.schemas import (
     DepositFilesIn,
     DepositIn,
     DepositOut,
+    LandlordOut,
     PaymentIn,
     ReceiptOut,
     ReminderPauseIn,
@@ -28,11 +31,14 @@ from app.rent.schemas import (
     RentSetupIn,
     RentSummaryOut,
     ReverseIn,
+    StatementOut,
 )
+from app.viewings.rules import london_today
 
 router = APIRouter(prefix="/api/v1", tags=["rent"])
 _view = require("rent.view")
 _manage = require("rent.manage")
+_statements = require("rent.statements")  # D7: statements, the landlord list and exports
 # Per-IP limit on writes, as for the other record writes.
 WRITE_LIMIT = [Depends(rate_limit("rent-write", "rate_limit_auth_per_minute"))]
 
@@ -244,3 +250,22 @@ async def reverse_deduction(
     out = await deductions.deduction_out(ctx, deduction_id)
     await ctx.db.commit()
     return out
+
+
+# ---- Landlord statements (spec 6c, 6.2) ------------------------------------------------------
+
+
+@router.get("/rent/landlords", response_model=list[LandlordOut])
+async def list_landlords(ctx: Ctx = Depends(_statements)) -> list[LandlordOut]:
+    return await statements.landlords(ctx)
+
+
+@router.get("/rent/statements/{landlord_id}", response_model=StatementOut)
+async def get_statement(
+    landlord_id: UUID,
+    from_: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    ctx: Ctx = Depends(_statements),
+) -> StatementOut:
+    start, end = statements.period(from_, to, london_today())
+    return await statements.build(ctx, landlord_id, start, end)

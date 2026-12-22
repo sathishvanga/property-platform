@@ -231,3 +231,50 @@ class DeductionOut(BaseModel):
     reversed_by: str | None
     reversal_reason: str
     can_reverse: bool
+
+
+class LandlordOut(BaseModel):
+    user_id: UUID
+    name: str  # "Erased person" once erased
+    properties: int  # properties of this workspace the person is linked to now
+
+
+class StatementPaymentOut(BaseModel):
+    """Rent received on a statement: never the payment's reference or a note (D14)."""
+
+    id: UUID
+    tenancy_id: UUID
+    received_on: date
+    receipt_number: str
+    method: PaymentMethod
+    lead_tenant_name: str | None
+    amount_pence: int
+    reversed: bool  # listed, marked, and left out of the totals
+
+
+class StatementPropertyOut(BaseModel):
+    property_id: UUID
+    address: str
+    shared: bool  # "Shared with other landlords": shown in full on each one's statement
+    payments: list[StatementPaymentOut]
+    deductions: list[DeductionOut]
+    received_pence: int
+    deductions_pence: int
+    net_pence: int  # may be negative
+
+
+class StatementOut(BaseModel):
+    """A landlord statement (spec 6.2), worked out when opened and never saved. It is a record:
+    it does not mean money has been sent."""
+
+    landlord_id: UUID
+    landlord_name: str
+    workspace_name: str
+    period_from: date
+    period_to: date
+    produced_at: datetime
+    properties: list[StatementPropertyOut]
+    received_pence: int
+    deductions_pence: int
+    net_pence: int
+    can_add_deduction: bool

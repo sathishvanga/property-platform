@@ -844,6 +844,9 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         "rent.manage",
     ),
     ("POST", "/api/v1/rent-deductions/{rent_deduction}/reverse", {"reason": "Hi"}, "rent.manage"),
+    # Statements (spec 6c, 6.2): the landlord must be linked to a property of the workspace; a
+    # landlord may name only themselves.
+    ("GET", "/api/v1/rent/statements/{landlord}", None, "rent.statements"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -1002,6 +1005,9 @@ AGENCY_SCOPED_EXEMPT = {
     # id. Tested in test_rent_reminders_api.py.
     ("GET", "/api/v1/rent/reminder-settings"),
     ("PUT", "/api/v1/rent/reminder-settings"),
+    # The landlords of the active workspace's properties (spec 6c, 6.2): no record id; a
+    # landlord gets only themselves. Tested in test_rent_statements_api.py.
+    ("GET", "/api/v1/rent/landlords"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {
