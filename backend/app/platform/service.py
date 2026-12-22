@@ -9,9 +9,10 @@ from uuid import UUID
 
 from sqlalchemy.exc import DBAPIError
 
-from app.access.invites import invite_state
+from app.access.invites import invite_expires_at, invite_state
 from app.access.schemas import InviteState
-from app.access.service import audit
+from app.access.service import IdentityMismatch, audit, provider_resend, resolve_invitee
+from app.auth.idp import IdentityProvider
 from app.core.account_email import send_account_emails
 from app.core.config import Settings
 from app.core.db_errors import raised_word
@@ -21,8 +22,13 @@ from app.marketplace import moderation
 from app.marketplace.operators import OperatorCtx
 from app.platform import repository as repo
 from app.platform.schemas import (
+    AccountMembershipOut,
+    AccountOut,
+    ActivityItemOut,
+    ActivityOut,
     OperatorActionOut,
     OperatorListingRefOut,
+    OperatorOut,
     OperatorPersonOut,
     OperatorWorkspaceOut,
     OperatorWorkspacesOut,
@@ -34,6 +40,26 @@ PAGE_SIZE = 25
 PRIVATE_LANDLORD_MESSAGE = (
     "This workspace advertises as Private landlord, which needs no review, so there is "
     "nothing to refuse. Suspend the workspace if it must stop advertising."
+)
+
+
+CANNOT_INVITE = "This email can't be invited right now"
+ACTIVITY_PAGE = 50
+# The audit actions the activity log shows. The same list as in migration 0024.
+ACTIVITY_ACTIONS = (
+    "operator.workspace_create",
+    "operator.advertising_approve",
+    "operator.advertising_refuse",
+    "operator.workspace_suspend",
+    "operator.workspace_reinstate",
+    "operator.admin_invite",
+    "operator.grant",
+    "operator.revoke",
+    "operator.account_lookup",
+    "operator.invite_resend",
+    "marketplace.take_down",
+    "marketplace.restore",
+    "marketplace.dismiss",
 )
 
 
@@ -218,3 +244,239 @@ async def workspace_action(
     await ctx.db.commit()
     sent, failed = await send_account_emails(sender, email_type, recipients, settings.app_base_url)
     return OperatorActionOut(workspace=detail, emails_sent=sent, emails_failed=failed)
+
+
+async def _add_admin(
+    ctx: OperatorCtx,
+    idp: IdentityProvider,
+    workspace_id: UUID,
+    *,
+    email: str,
+    full_name: str,
+    reason: str,
+) -> tuple[str, str | None]:
+    """Invite (or promote) the admin. Returns (their email, the account email owed to them:
+    "workspace.made_admin", "access.invite", or None when the provider sent its own)."""
+    email = email.strip().lower()
+    try:
+        person = await resolve_invitee(ctx.db, idp, email=email, full_name=full_name, send=True)
+    except IdentityMismatch:
+        raise Conflict(CANNOT_INVITE) from None
+    result = await run(
+        ctx, "SELECT operator_add_admin(:a, :u, :r)", a=workspace_id, u=person.user_id, r=reason
+    )
+    await audit_action(ctx, "operator.admin_invite", "agency", workspace_id, result["action_id"])
+    if result["active"]:
+        return email, "workspace.made_admin"
+    return email, "access.invite" if person.by_platform else None
+
+
+async def _finish_admin(
+    ctx: OperatorCtx,
+    sender: EmailSender,
+    settings: Settings,
+    workspace_id: UUID,
+    email: str,
+    owed: str | None,
+) -> OperatorActionOut:
+    detail = await workspace(ctx, workspace_id, settings.invite_valid_days)
+    others = [p.email for p in detail.people if p.state == "active" and p.email != email]
+    await ctx.db.commit()
+    sent = failed = 0
+    for type_, to in ((owed, [email]), ("workspace.admin_invited", others)):
+        if type_ is not None:
+            s, f = await send_account_emails(sender, type_, to, settings.app_base_url)
+            sent, failed = sent + s, failed + f
+    return OperatorActionOut(workspace=detail, emails_sent=sent, emails_failed=failed)
+
+
+async def add_admin(
+    ctx: OperatorCtx,
+    idp: IdentityProvider,
+    sender: EmailSender,
+    settings: Settings,
+    workspace_id: UUID,
+    *,
+    email: str,
+    full_name: str,
+    reason: str,
+) -> OperatorActionOut:
+    """The recovery path for an agency without a working admin (spec 12, D33): an ordinary
+    invite. Checked before any identity is created: the workspace exists and is an agency."""
+    current = await workspace(ctx, workspace_id, settings.invite_valid_days)
+    if current.kind != "agency":
+        raise refusal("not_agency")
+    address, owed = await _add_admin(
+        ctx, idp, workspace_id, email=email, full_name=full_name, reason=reason
+    )
+    return await _finish_admin(ctx, sender, settings, workspace_id, address, owed)
+
+
+async def create_agency(
+    ctx: OperatorCtx,
+    idp: IdentityProvider,
+    sender: EmailSender,
+    settings: Settings,
+    *,
+    name: str,
+    public_label: str,
+    admin_email: str,
+    admin_full_name: str,
+    reason: str,
+) -> OperatorActionOut:
+    """An agency made for someone (spec 12, D34): it waits for review like any other, and its
+    first admin is invited the ordinary way."""
+    created = await run(
+        ctx, "SELECT operator_create_agency(:n, :l, :r)", n=name, l=public_label, r=reason
+    )
+    workspace_id = UUID(created["agency_id"])
+    await audit_action(
+        ctx, "operator.workspace_create", "agency", workspace_id, created["action_id"]
+    )
+    address, owed = await _add_admin(
+        ctx, idp, workspace_id, email=admin_email, full_name=admin_full_name, reason=reason
+    )
+    return await _finish_admin(ctx, sender, settings, workspace_id, address, owed)
+
+
+async def list_operators(ctx: OperatorCtx) -> list[OperatorOut]:
+    return [
+        OperatorOut(
+            user_id=row.user_id,
+            full_name=row.full_name,
+            email=row.email,
+            granted_at=row.created_at,
+            granted_by=row.granted_by or "Command line",
+            is_you=row.user_id == ctx.user_id,
+        )
+        for row in await repo.operators(ctx.db)
+    ]
+
+
+async def add_operator(
+    ctx: OperatorCtx, sender: EmailSender, settings: Settings, *, email: str, reason: str
+) -> list[OperatorOut]:
+    """By the exact email of a person who has signed in (spec 12, D36)."""
+    email = email.strip().lower()
+    person = await repo.account(ctx.db, email)
+    if person is None:
+        raise refusal("no_account")
+    action_id = await run(ctx, "SELECT operator_grant(:u, :r)", u=person.id, r=reason)
+    await audit_action(ctx, "operator.grant", "user", person.id, action_id)
+    out = await list_operators(ctx)
+    await ctx.db.commit()
+    await send_account_emails(sender, "operator.granted", [email], settings.app_base_url)
+    return out
+
+
+async def remove_operator(
+    ctx: OperatorCtx, sender: EmailSender, settings: Settings, user_id: UUID, *, reason: str
+) -> list[OperatorOut]:
+    action_id = await run(ctx, "SELECT operator_revoke(:u, :r)", u=user_id, r=reason)
+    await audit_action(ctx, "operator.revoke", "user", user_id, action_id)
+    person = await repo.contact(ctx.db, user_id)
+    out = await list_operators(ctx)
+    await ctx.db.commit()
+    await send_account_emails(
+        sender, "operator.revoked", [person.email] if person else [], settings.app_base_url
+    )
+    return out
+
+
+def _activity_item(row: dict[str, Any]) -> ActivityItemOut:
+    """The audit log says `agency`; the console says workspace. A listing is known to the
+    operator API by its slug, which the function gives as the label."""
+    target_type, target_id = row["target_type"], row["target_id"]
+    if target_type == "agency":
+        target_type = "workspace"
+    elif target_type == "listing" and row["target_label"]:
+        target_id = row["target_label"]
+    return ActivityItemOut(**(row | {"target_type": target_type, "target_id": target_id}))
+
+
+async def activity(
+    ctx: OperatorCtx, *, action: str | None, operator: UUID | None, page: int
+) -> ActivityOut:
+    data = await repo.call(
+        ctx.db,
+        "SELECT operator_activity(:action, :operator, :lim, :off)",
+        action=action,
+        operator=operator,
+        lim=ACTIVITY_PAGE,
+        off=(page - 1) * ACTIVITY_PAGE,
+    )
+    return ActivityOut(
+        items=[_activity_item(row) for row in data["items"]],
+        page=page,
+        total=data["total"],
+        total_pages=max(1, ceil(data["total"] / ACTIVITY_PAGE)),
+    )
+
+
+async def lookup_account(ctx: OperatorCtx, email: str, valid_days: int) -> AccountOut:
+    """Exact email only. Every lookup is audited with the user's id, never the email; a
+    lookup that finds nothing is audited too (spec 12, D38)."""
+    person = await repo.account(ctx.db, email.strip().lower())
+    if person is None:
+        await audit(
+            ctx.db,
+            agency_id=None,
+            actor_user_id=ctx.user_id,
+            action="operator.account_lookup",
+            outcome="allowed",
+            metadata={"found": False},
+        )
+        await ctx.db.commit()
+        return AccountOut(found=False)
+    rows = await repo.call(ctx.db, "SELECT operator_account(:u)", u=person.id)
+    await audit_action(ctx, "operator.account_lookup", "user", person.id)
+    await ctx.db.commit()
+    now, memberships = datetime.now(UTC), []
+    for m in rows:
+        sent = _when(m["invite_sent_at"])
+        changed = _when(m["status_changed_at"]) or now
+        invited = m["status"] == "pending" and sent is not None
+        state = cast(InviteState, invite_state(m["status"], sent, now=now, valid_days=valid_days))
+        memberships.append(
+            AccountMembershipOut(
+                membership_id=m["membership_id"],
+                workspace_id=m["workspace_id"],
+                workspace_name=m["workspace_name"],
+                workspace_kind=m["workspace_kind"],
+                workspace_status=m["workspace_status"],
+                role=m["role"],
+                state=state,
+                invited_at=sent if m["status"] == "pending" else None,
+                invite_expires_at=invite_expires_at(m["status"], sent, valid_days),
+                since=sent if invited and sent is not None else changed,
+                can_resend=state in ("invited", "invite_expired") and not person.erased,
+            )
+        )
+    return AccountOut(
+        found=True,
+        user_id=person.id,
+        full_name=None if person.erased else person.full_name,
+        last_sign_in_at=person.last_login_at,
+        erased=person.erased,
+        memberships=memberships,
+    )
+
+
+async def resend_invite(
+    ctx: OperatorCtx,
+    idp: IdentityProvider,
+    sender: EmailSender,
+    settings: Settings,
+    membership_id: UUID,
+) -> None:
+    """The one thing an operator can do from the account lookup: send again an invite that is
+    Invited or Invite expired. Same two delivery paths as the workspace's own resend."""
+    user_id = await run(ctx, "SELECT operator_resend_invite(:m)", m=membership_id)
+    person = await repo.contact(ctx.db, user_id)
+    if person is None:  # erased: there is nobody to send it to
+        raise refusal("not_pending")
+    await audit_action(ctx, "operator.invite_resend", "membership", membership_id)
+    by_platform = person.signed_in_before or not await provider_resend(idp, person.email)
+    await ctx.db.commit()
+    if by_platform:
+        await send_account_emails(sender, "access.invite", [person.email], settings.app_base_url)

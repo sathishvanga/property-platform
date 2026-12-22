@@ -1008,6 +1008,7 @@ CREATE_ENDPOINTS: list[tuple[str, str, Any, str]] = [
 COLLECTION_ROUTES = {("GET", p) for p, _, _ in LIST_ENDPOINTS} | {
     (m, p) for m, p, _, _ in CREATE_ENDPOINTS
 }
+PROBE_EMAIL = "probe.admin@example.com"
 # Platform operator routes (method, template, json body).
 OPERATOR_ENDPOINTS: list[tuple[str, str, Any]] = [
     ("GET", "/api/v1/operator/reports", None),
@@ -1035,6 +1036,32 @@ OPERATOR_ENDPOINTS: list[tuple[str, str, Any]] = [
         "/api/v1/operator/workspaces/{workspace_id}/reinstate",
         {"reason": "a reason long enough"},
     ),
+    (
+        "POST",
+        "/api/v1/operator/workspaces",
+        {
+            "name": "Probe Lettings",
+            "public_label": "Probe Lets",
+            "admin_email": PROBE_EMAIL,
+            "admin_full_name": "Probe Admin",
+            "reason": "a reason long enough",
+        },
+    ),
+    (
+        "POST",
+        "/api/v1/operator/workspaces/{workspace_id}/admins",
+        {"email": PROBE_EMAIL, "full_name": "Probe Admin", "reason": "a reason long enough"},
+    ),
+    ("GET", "/api/v1/operator/operators", None),
+    (
+        "POST",
+        "/api/v1/operator/operators",
+        {"email": PROBE_EMAIL, "reason": "a reason long enough"},
+    ),
+    ("POST", "/api/v1/operator/operators/{user_id}/remove", {"reason": "a reason long enough"}),
+    ("GET", "/api/v1/operator/activity", None),
+    ("POST", "/api/v1/operator/accounts/lookup", {"email": PROBE_EMAIL}),
+    ("POST", "/api/v1/operator/memberships/{membership_id}/resend-invite", None),
 ]
 OPERATOR_ROUTES = {
     (m, re.sub(r"\{[a-z_]+\}", "{}", p.split("?")[0])) for m, p, _ in OPERATOR_ENDPOINTS
@@ -2325,6 +2352,7 @@ async def test_operator_routes_refuse_every_member_role(
             )
         ).one()
     assert tuple(state) == ("active", "approved")  # no member suspended or refused it
+    assert PROBE_EMAIL not in idp.users  # and no identity was made for a refused invite
     async with migrator_engine.connect() as conn:
         taken = (
             await conn.execute(

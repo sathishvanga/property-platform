@@ -37,3 +37,44 @@ async def workspace_listings(db: AsyncSession, agency_id: UUID, limit: int = 50)
         .limit(limit)
     )
     return list(rows)
+
+
+async def operators(db: AsyncSession) -> list[Any]:
+    """Every operator with who added them. `platform_operators` and `users` are readable by
+    the runtime role; nothing here crosses into a workspace."""
+    rows = await db.execute(
+        text(
+            "SELECT po.user_id, u.full_name, u.email::text AS email, po.created_at, "
+            "g.full_name AS granted_by FROM platform_operators po "
+            "JOIN users u ON u.id = po.user_id "
+            "LEFT JOIN users g ON g.id = po.granted_by_user_id "
+            "ORDER BY po.created_at, po.user_id"
+        )
+    )
+    return list(rows)
+
+
+async def account(db: AsyncSession, email: str) -> Any | None:
+    """id, full_name, last_login_at, erased for the exact email, or None."""
+    return (
+        await db.execute(
+            text(
+                "SELECT id, full_name, last_login_at, erased_at IS NOT NULL AS erased "
+                "FROM users WHERE email = :e"
+            ),
+            {"e": email},
+        )
+    ).one_or_none()
+
+
+async def contact(db: AsyncSession, user_id: UUID) -> Any | None:
+    """email and signed_in_before of a person whose data has not been erased, or None."""
+    return (
+        await db.execute(
+            text(
+                "SELECT email::text AS email, last_login_at IS NOT NULL AS signed_in_before "
+                "FROM users WHERE id = :u AND erased_at IS NULL"
+            ),
+            {"u": user_id},
+        )
+    ).one_or_none()

@@ -330,7 +330,9 @@ UPGRADE = [
       target_user_id uuid REFERENCES users (id),
       operator_user_id uuid NOT NULL REFERENCES users (id),
       reason text NOT NULL CHECK (char_length(reason) BETWEEN 10 AND 500),
-      created_at timestamptz NOT NULL DEFAULT now(),
+      -- The wall clock, not the transaction's start: two actions in one transaction (an agency
+      -- is created, then its admin invited) keep their order in the history.
+      created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
       CONSTRAINT operator_actions_target
         CHECK (agency_id IS NOT NULL OR target_user_id IS NOT NULL)
     )

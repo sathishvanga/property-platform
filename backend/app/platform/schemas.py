@@ -6,9 +6,10 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, field_validator
 
 from app.access.schemas import InviteState
+from app.workspaces.names import check_name
 from app.workspaces.schemas import WorkspaceDetailsOut
 
 
@@ -112,3 +113,97 @@ class AdvertisingIn(ReasonIn):
     decision: Literal["approve", "refuse"]
     # For an approval: the name on listings the operator was shown. Required then.
     public_label: str | None = None
+
+
+def _person_name(value: str) -> str:
+    name = value.strip()
+    if not 1 <= len(name) <= 200:
+        raise ValueError("Enter a name of up to 200 characters")
+    return name
+
+
+PersonName = Annotated[str, AfterValidator(_person_name)]
+
+
+class AdminInviteIn(ReasonIn):
+    email: EmailStr
+    full_name: PersonName
+
+
+class OperatorAgencyIn(ReasonIn):
+    name: str
+    public_label: str
+    admin_email: EmailStr
+    admin_full_name: PersonName
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        return check_name(v, minimum=2, maximum=120)
+
+    @field_validator("public_label")
+    @classmethod
+    def _check_label(cls, v: str) -> str:
+        return check_name(v, minimum=2, maximum=80)
+
+
+class OperatorOut(BaseModel):
+    user_id: UUID
+    full_name: str
+    email: str
+    granted_at: datetime
+    granted_by: str  # an operator's name, or "Command line"
+    is_you: bool
+
+
+class OperatorAddIn(ReasonIn):
+    email: EmailStr
+
+
+class ActivityItemOut(BaseModel):
+    id: int
+    at: datetime
+    action: str
+    operator_name: str | None  # null: done from the command line
+    target_type: Literal["workspace", "listing", "user", "membership"] | None
+    # What the operator API knows the target by: a workspace's or user's id, a listing's slug.
+    target_id: str | None
+    target_label: str | None
+    reason: str | None
+
+
+class ActivityOut(BaseModel):
+    items: list[ActivityItemOut]
+    page: int
+    total: int
+    total_pages: int
+
+
+class AccountLookupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: EmailStr
+
+
+class AccountMembershipOut(BaseModel):
+    membership_id: UUID
+    workspace_id: UUID
+    workspace_name: str
+    workspace_kind: WorkspaceKind
+    workspace_status: WorkspaceStatus
+    role: str
+    state: InviteState
+    invited_at: datetime | None
+    invite_expires_at: datetime | None
+    since: datetime
+    can_resend: bool
+
+
+class AccountOut(BaseModel):
+    """Only what answers "why can this person not get in" (spec 12, D38)."""
+
+    found: bool
+    user_id: UUID | None = None
+    full_name: str | None = None
+    last_sign_in_at: datetime | None = None
+    erased: bool = False
+    memberships: list[AccountMembershipOut] = []

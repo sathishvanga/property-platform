@@ -1,3 +1,5 @@
+import importlib.util
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -6,6 +8,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.platform.service import ACTIVITY_ACTIONS
 from tests.factories import (
     call_as,
     create_agency,
@@ -141,6 +144,16 @@ async def test_actions_move_the_states_and_write_history(
     )
     with pytest.raises(DBAPIError, match="not_found"):
         await call_as(app_engine, operator, action, a=uuid4(), act="suspend", r=REASON, l=None)
+
+
+def test_the_activity_list_matches_the_migration() -> None:
+    """The route refuses a filter that is not on the list; the function reads by the list."""
+    path = Path(__file__).parents[2] / "migrations" / "versions" / "0024_agency_onboarding.py"
+    spec = importlib.util.spec_from_file_location("migration_0024", path)
+    assert spec is not None and spec.loader is not None
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    assert tuple(migration.ACTIVITY_ACTIONS) == ACTIVITY_ACTIONS
 
 
 async def test_a_private_landlord_workspace_cannot_be_refused(
