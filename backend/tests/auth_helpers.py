@@ -16,6 +16,7 @@ from tests.factories import (
     create_membership,
     create_self_managed_workspace,
     create_user,
+    make_operator,
     workspace_owner,
 )
 from tests.fakes import FakeIdentityProvider
@@ -161,3 +162,15 @@ async def bearer_for_role(
             "X-Membership-Id": str(membership),
         },
     }
+
+
+async def login_as_operator(
+    client: AsyncClient, cognito: FakeCognito, engine: AsyncEngine, name: str = "Olive Operator"
+) -> dict[str, Any]:
+    """Sign in (cookie session) as a new platform operator with no membership anywhere."""
+    sub, email = f"sub-{uuid.uuid4()}", f"operator-{uuid.uuid4().hex[:8]}@example.test"
+    user = await create_user(engine, sub=sub, email=email, full_name=name)
+    await make_operator(engine, user)
+    r = await login_as(client, cognito, sub=sub, email=email, name=name)
+    assert r.status_code == 302, r.text
+    return {"user": user, "email": email, "csrf": (await me(client))["csrf_token"]}

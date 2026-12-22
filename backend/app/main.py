@@ -49,6 +49,7 @@ from app.messages.router import router as messages_router
 from app.move_out.router import router as move_out_router
 from app.notifications.router import router as notifications_router
 from app.people.router import router as people_router
+from app.platform.router import router as platform_router
 from app.properties.resolver import PropertyResolver
 from app.properties.router import router as properties_router
 from app.rent.router import router as rent_router
@@ -178,4 +179,5 @@ def create_app(
     # Public marketplace and platform operators: no agency scope, no resolver.
     app.include_router(marketplace_router)
     app.include_router(operator_router)
+    app.include_router(platform_router)
     return app

@@ -1981,3 +1981,29 @@ async def create_signed_up_agency(
             )
         ).one()
         return row[0], row[1]
+
+
+async def operator_audit_rows(
+    engine: AsyncEngine, actor_user_id: UUID, action: str | None = None
+) -> list[dict[str, Any]]:
+    """One operator's audit rows (they have no agency), oldest first."""
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT action, outcome, target_type, target_id, metadata FROM audit_log "
+                "WHERE agency_id IS NULL AND actor_user_id = :u "
+                "AND (CAST(:act AS text) IS NULL OR action = :act) ORDER BY id"
+            ),
+            {"u": actor_user_id, "act": action},
+        )
+        return [dict(r._mapping) for r in rows]
+
+
+async def set_public_label(engine: AsyncEngine, agency_id: UUID, label: str) -> None:
+    """Rename what a workspace shows on its listings, as its owner or admin would (the review
+    trigger runs)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE agencies SET public_label = :l WHERE id = :a"),
+            {"l": label, "a": agency_id},
+        )

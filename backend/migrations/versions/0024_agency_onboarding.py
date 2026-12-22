@@ -626,6 +626,12 @@ UPGRADE = [
           WHERE id = p_id;
         v_action := 'advertising.approve';
       ELSIF p_action = 'refuse' THEN
+        -- "Private landlord" needs no look and is approved by its name alone (D9, D11), so a
+        -- refusal would be undone by renaming away and back. Suspension is the tool (D46).
+        IF v_row.kind = 'self_managed'
+           AND lower(btrim(v_row.public_label)) = 'private landlord' THEN
+          RAISE EXCEPTION 'private_landlord' USING ERRCODE = 'P0001';
+        END IF;
         IF v_row.advertising_status = 'refused' THEN
           RAISE EXCEPTION 'no_change' USING ERRCODE = 'P0001';
         END IF;

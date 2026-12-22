@@ -1016,8 +1016,29 @@ OPERATOR_ENDPOINTS: list[tuple[str, str, Any]] = [
     ("POST", "/api/v1/operator/listings/{slug}/take-down", {"reason": "scam", "note": "x"}),
     ("POST", "/api/v1/operator/listings/{slug}/restore", {"note": "x"}),
     ("POST", "/api/v1/operator/listings/{slug}/dismiss", None),
+    # The operator console (spec 12, section 8.3).
+    ("GET", "/api/v1/operator/overview", None),
+    ("GET", "/api/v1/operator/workspaces", None),
+    ("GET", "/api/v1/operator/workspaces/{workspace_id}", None),
+    (
+        "POST",
+        "/api/v1/operator/workspaces/{workspace_id}/advertising",
+        {"decision": "refuse", "reason": "a reason long enough"},
+    ),
+    (
+        "POST",
+        "/api/v1/operator/workspaces/{workspace_id}/suspend",
+        {"reason": "a reason long enough"},
+    ),
+    (
+        "POST",
+        "/api/v1/operator/workspaces/{workspace_id}/reinstate",
+        {"reason": "a reason long enough"},
+    ),
 ]
-OPERATOR_ROUTES = {(m, p.split("?")[0].replace("{slug}", "{}")) for m, p, _ in OPERATOR_ENDPOINTS}
+OPERATOR_ROUTES = {
+    (m, re.sub(r"\{[a-z_]+\}", "{}", p.split("?")[0])) for m, p, _ in OPERATOR_ENDPOINTS
+}
 # Routes that are deliberately outside this matrix. Every /api/v1 route must be in the matrix
 # or here, so a new route fails the coverage test until someone classifies it.
 # Routes that need an active membership (get_ctx) but have no record id to aim at another
@@ -1492,7 +1513,7 @@ def test_matrix_covers_every_route(app: FastAPI) -> None:
     assert sum(len(b) for b in buckets) == len(NOT_AGENCY_RECORD_ROUTES)  # buckets are disjoint
     # A new operator route cannot skip the member-role refusal test.
     operator_paths = {
-        (m.upper(), path.replace("{slug}", "{}"))
+        (m.upper(), _template(path))
         for path, ops in paths.items()
         if path.startswith("/api/v1/operator/")
         for m in ops
@@ -2287,9 +2308,23 @@ async def test_operator_routes_refuse_every_member_role(
     await sync_listing(migrator_engine, world["agency"], world["listing"])
     agency = await _caller_agency(role, migrator_engine)
     h = await _caller(mode, role, client, cognito, idp, issuer, migrator_engine, agency)
+    targets = {
+        "slug": slug,
+        "workspace_id": world["agency"],
+        "user_id": uuid4(),
+        "membership_id": uuid4(),
+    }
     for method, path, body in OPERATOR_ENDPOINTS:
-        r = await client.request(method, path.format(slug=slug), headers=h, json=body)
+        r = await client.request(method, path.format(**targets), headers=h, json=body)
         assert _problem(r) == FORBIDDEN, (role, method, path, r.text)
+    async with migrator_engine.connect() as conn:
+        state = (
+            await conn.execute(
+                text("SELECT status, advertising_status FROM agencies WHERE id = :a"),
+                {"a": world["agency"]},
+            )
+        ).one()
+    assert tuple(state) == ("active", "approved")  # no member suspended or refused it
     async with migrator_engine.connect() as conn:
         taken = (
             await conn.execute(
