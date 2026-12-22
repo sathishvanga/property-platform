@@ -28,3 +28,15 @@ def test_apply_path_is_accepted() -> None:
 )
 def test_anything_else_is_ignored(value: str | None) -> None:
     assert safe_return_to(value) is None
+
+
+@pytest.mark.parametrize("value", ["/start-agency", "/join"])
+def test_the_two_onboarding_paths_are_kept(value: str) -> None:
+    assert safe_return_to(value) == value
+
+
+@pytest.mark.parametrize(
+    "value", ["/start-agency/", "/start-agency?x=1", "/joined", "//join", "/join/../people"]
+)
+def test_nothing_near_them_is(value: str) -> None:
+    assert safe_return_to(value) is None

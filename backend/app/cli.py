@@ -289,6 +289,9 @@ async def _purge(
         raise PurgeFailed(f"purge incomplete: {', '.join(failed)} (see the error log)")
 
 
+SEED_LOCAL_ONLY = "seed-agency is a local development seed: it runs only with PP_ENV=local"
+
+
 async def _run(
     args: argparse.Namespace,
     settings: Settings,
@@ -296,6 +299,10 @@ async def _run(
     documents: DocumentStore | None = None,
     email: EmailSender | None = None,
 ) -> None:
+    if args.command == "seed-agency" and settings.env != "local":
+        # Spec 12, D43: agencies sign themselves up, or an operator creates one in the console.
+        print(SEED_LOCAL_ONLY, file=sys.stderr)
+        raise SystemExit(2)
     url = (
         settings.database_url
         if args.command in APP_USER_COMMANDS
@@ -347,7 +354,9 @@ async def _run(
 def main() -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
-    seed = sub.add_parser("seed-agency")
+    seed = sub.add_parser(
+        "seed-agency", help="Local development only: create an agency and its first admin"
+    )
     seed.add_argument("--name", required=True)
     seed.add_argument("--admin-email", required=True)
     seed.add_argument("--admin-name", required=True)

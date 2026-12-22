@@ -1103,6 +1103,9 @@ OPEN_EXEMPT = {
     ("POST", "/api/v1/apply/{}"),
     ("POST", "/api/v1/viewings/request/{}"),
     ("POST", "/api/v1/workspaces"),
+    # Makes the caller the admin of a new agency (spec 12, D1). Tested in
+    # test_agency_signup_api.py.
+    ("POST", "/api/v1/agencies"),
 }
 # Public marketplace (sub-project 5a): no session and no agency scope; it reads only the
 # public copy and the postcode tables. Tested in test_marketplace_public_api.py and

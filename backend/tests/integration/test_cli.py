@@ -1,3 +1,4 @@
+import argparse
 import uuid
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from app.cli import SeedRefused, seed_agency, set_app_user_password
+from app.core.config import Settings
 from tests.fakes import FakeIdentityProvider
 
 pytestmark = pytest.mark.integration
@@ -157,6 +159,28 @@ def test_cli_main_exits_nonzero_with_stderr_message_on_refusal(
         cli.main()
     assert exc.value.code == 1
     assert "refusing to seed" in capsys.readouterr().err
+
+
+async def test_seed_agency_runs_only_in_local_development(
+    settings: Settings, migrator_engine: AsyncEngine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Spec 12, D43: outside PP_ENV=local the command stops before it opens a connection."""
+    from app import cli
+
+    name = f"Seed Refused {uuid.uuid4().hex[:8]}"
+    args = argparse.Namespace(
+        command="seed-agency", name=name, admin_email="admin@example.test", admin_name="Emma"
+    )
+    for env in ("dev", "prod"):
+        with pytest.raises(SystemExit) as exc:
+            await cli._run(args, settings.model_copy(update={"env": env}))
+        assert exc.value.code == 2
+        assert capsys.readouterr().err.strip() == (
+            "seed-agency is a local development seed: it runs only with PP_ENV=local"
+        )
+    async with migrator_engine.connect() as conn:
+        made = await conn.scalar(text("SELECT count(*) FROM agencies WHERE name = :n"), {"n": name})
+    assert made == 0
 
 
 async def test_seed_agency_gives_new_agency_a_unique_slug(migrator_engine: AsyncEngine) -> None:
