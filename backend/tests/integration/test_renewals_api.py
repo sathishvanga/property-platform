@@ -349,6 +349,80 @@ async def test_an_earlier_scheduled_end_is_left_alone(
     assert old["renewal_state"] == "renewed"
 
 
+async def test_an_end_already_set_for_the_day_before_the_renewal_becomes_renewed(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Browser test F5 (spec 9, D3): the old tenancy already ends on the day before the renewal
+    starts, set with the End form. It does not end earlier, so the renewal ends it: the reason
+    becomes `renewed`, and the End form, a notice and the move-out record are all refused."""
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=30)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=330), end)
+    await create_deposit(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], received_on=TODAY
+    )
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    body = {"ended_on": end.isoformat(), "end_reason": "fixed_term_ended"}
+    assert (await client.post(f"{url}/end", headers=w["staff"], json=body)).status_code == 200
+    before = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert (before["open"], before["renewed"], before["can_edit"]) == (True, False, True)
+
+    draft = await _renewal_ready(client, migrator_engine, w, end + timedelta(days=1))
+    assert (await _activate(client, w, draft)).status_code == 200
+    old = await _get(client, w, w["tenancy"])
+    assert (old["status"], old["ended_on"], old["end_reason"], old["renewal_state"]) == (
+        "active",
+        end.isoformat(),
+        "renewed",
+        "renewed",
+    )
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        seen = (await client.get(f"{url}/move-out", headers=headers)).json()
+        assert (seen["renewed"], seen["open"], seen["end_reason"]) == (True, False, "renewed")
+        for flag in ("can_edit", "can_give_address", "can_record_notice", "can_withdraw_notice"):
+            assert seen[flag] is False, flag
+        assert seen["deposit"] is None  # no deposit return on a renewed tenancy
+    deposit = (await client.get(f"{url}/deposit", headers=w["staff"])).json()
+    assert (deposit["carried_to_renewal"], deposit["can_edit"]) == (True, False)
+
+    # Nothing the page no longer offers is accepted by the server either.
+    nobody = "This tenancy was renewed: nobody is moving out"
+    details = {
+        "move_out_on": end.isoformat(),
+        "keys_returned_on": None,
+        "keys_note": "",
+        "meters_read_on": None,
+        "meter_readings": "",
+        "deposit_response": "not_recorded",
+        "deposit_returned_on": None,
+        "note": "",
+    }
+    r = await client.put(f"{url}/move-out", headers=w["staff"], json=details)
+    assert (r.status_code, r.json()["detail"]) == (409, nobody)
+    for headers in (w["staff"], w["tenant_h"]):
+        r = await client.put(
+            f"{url}/move-out/forwarding-address", headers=headers, json={"address": "1 New Road"}
+        )
+        assert (r.status_code, r.json()["detail"]) == (409, nobody)
+    notice = {
+        "given_by": "tenant",
+        "given_on": TODAY.isoformat(),
+        "last_day": (TODAY + timedelta(days=5)).isoformat(),
+        "note": "",
+    }
+    r = await client.post(f"{url}/notice", headers=w["staff"], json=notice)
+    assert (r.status_code, r.json()["detail"]) == (409, nobody)
+    for day in (end, end - timedelta(days=3)):
+        body = {"ended_on": day.isoformat(), "end_reason": "other"}
+        r = await client.post(f"{url}/end", headers=w["staff"], json=body)
+        assert (r.status_code, r.json()["detail"]) == (409, RENEWED_END), day
+    assert (await client.delete(f"{url}/end", headers=w["staff"])).status_code == 409
+    after = await _get(client, w, w["tenancy"])
+    assert (after["ended_on"], after["end_reason"]) == (end.isoformat(), "renewed")
+    rows = await audit_rows(migrator_engine, w["agency"], "tenancy.schedule_end")
+    assert rows[-1]["metadata"] == {"end_reason": "renewed", "ended_on": end.isoformat()}
+
+
 async def test_a_renewal_overlapping_another_tenancy_is_refused_and_nothing_changes(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:

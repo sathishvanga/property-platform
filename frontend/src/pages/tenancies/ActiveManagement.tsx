@@ -127,6 +127,17 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
       </Card>
     );
   }
+  // An earlier end that an active renewal left alone (D3): the server refuses any change to it.
+  if (tenancy.renewal_state === "renewed" && scheduled) {
+    return (
+      <Card title="Scheduled end">
+        <p className="text-sm text-body">
+          <strong className="text-navy">Ends on {formatDate(scheduled)}.</strong> Its renewal is active, so this last day cannot be changed or
+          cancelled. Rent is charged up to and including that day.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card title={scheduled ? "Scheduled end" : "End the tenancy"}>
       {scheduled ? (
