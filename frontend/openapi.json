@@ -7458,6 +7458,13 @@
               }
             ],
             "title": "Updated By"
+          },
+          "withdrawn_notices": {
+            "items": {
+              "$ref": "#/components/schemas/WithdrawnNoticeOut"
+            },
+            "title": "Withdrawn Notices",
+            "type": "array"
           }
         },
         "required": [
@@ -7469,6 +7476,7 @@
           "open",
           "renewed",
           "notice",
+          "withdrawn_notices",
           "notice_period_days",
           "move_out_on",
           "keys_returned_on",
@@ -13114,6 +13122,33 @@
           "outcome_needed"
         ],
         "title": "ViewingSummaryOut",
+        "type": "object"
+      },
+      "WithdrawnNoticeOut": {
+        "description": "A withdrawn notice, dates only (spec 9, D9): never its note or the reason.",
+        "properties": {
+          "given_on": {
+            "format": "date",
+            "title": "Given On",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "withdrawn_on": {
+            "format": "date",
+            "title": "Withdrawn On",
+            "type": "string"
+          }
+        },
+        "required": [
+          "given_on",
+          "last_day",
+          "withdrawn_on"
+        ],
+        "title": "WithdrawnNoticeOut",
         "type": "object"
       },
       "WorkspaceCreatedOut": {

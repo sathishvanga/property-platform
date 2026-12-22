@@ -198,7 +198,7 @@ export function DepositReturnCard({ moveOut }: { moveOut: MoveOut }) {
           <>
             <KeyValue
               rows={[
-                { label: "Deposit", value: formatMoney(d.amount_pence ?? 0) },
+                { label: "Deposit", value: formatMoney(d.amount_pence ?? 0), nowrap: true },
                 { label: "Held by", value: d.held_by ? (HELD_BY_LABELS[d.held_by] ?? d.held_by) : NOT_RECORDED },
                 ...(d.scheme_name ? [{ label: "Scheme", value: d.scheme_name }] : []),
               ]}
@@ -215,11 +215,11 @@ export function DepositReturnCard({ moveOut }: { moveOut: MoveOut }) {
             <Lines moveOut={moveOut} lines={d.deductions} />
             <KeyValue
               rows={[
-                { label: "Total deductions", value: formatMoney(d.deductions_pence) },
-                { label: "Balance to return (as recorded)", value: formatMoney(d.balance_pence ?? 0) },
+                { label: "Total deductions", value: formatMoney(d.deductions_pence), nowrap: true },
+                { label: "Balance to return (as recorded)", value: formatMoney(d.balance_pence ?? 0), nowrap: true },
                 { label: "Tenant's response", value: DEPOSIT_RESPONSE_LABELS[d.response] },
-                { label: "Balance recorded as returned on", value: d.returned_on ? formatDate(d.returned_on) : NOT_RECORDED },
-                ...(d.rent_unpaid_pence !== null ? [{ label: "Rent due and not recorded as received", value: formatMoney(d.rent_unpaid_pence) }] : []),
+                { label: "Balance recorded as returned on", value: d.returned_on ? formatDate(d.returned_on) : NOT_RECORDED, nowrap: true },
+                ...(d.rent_unpaid_pence !== null ? [{ label: "Rent due and not recorded as received", value: formatMoney(d.rent_unpaid_pence), nowrap: true }] : []),
               ]}
             />
             {d.returned_on && moveOut.can_edit && <p className="text-xs text-body">Clear the return date to change deductions.</p>}

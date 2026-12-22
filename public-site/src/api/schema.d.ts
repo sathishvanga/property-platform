@@ -5661,6 +5661,8 @@ export interface components {
             updated_at: string | null;
             /** Updated By */
             updated_by: string | null;
+            /** Withdrawn Notices */
+            withdrawn_notices: components["schemas"]["WithdrawnNoticeOut"][];
         };
         /** NewComplaintFileIn */
         NewComplaintFileIn: {
@@ -7662,6 +7664,27 @@ export interface components {
             awaiting_time: number;
             /** Outcome Needed */
             outcome_needed: number;
+        };
+        /**
+         * WithdrawnNoticeOut
+         * @description A withdrawn notice, dates only (spec 9, D9): never its note or the reason.
+         */
+        WithdrawnNoticeOut: {
+            /**
+             * Given On
+             * Format: date
+             */
+            given_on: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /**
+             * Withdrawn On
+             * Format: date
+             */
+            withdrawn_on: string;
         };
         /** WorkspaceCreatedOut */
         WorkspaceCreatedOut: {

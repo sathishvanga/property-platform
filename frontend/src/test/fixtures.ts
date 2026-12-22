@@ -216,6 +216,7 @@ export function moveOutFixture(overrides: Partial<Schemas["MoveOutOut"]> = {}): 
     open: false,
     renewed: false,
     notice: null,
+    withdrawn_notices: [],
     notice_period_days: 30,
     move_out_on: null,
     keys_returned_on: null,

@@ -253,3 +253,32 @@ test("the managing side archives an ended tenancy after confirming", async () =>
   expect(await screen.findByText("Tenancy archived")).toBeInTheDocument();
   expect(archived).toBe(true);
 });
+
+test("withdrawn notices are listed as a short history line with dates only", async () => {
+  signIn("landlord");
+  server.use(
+    http.get(`${BASE}/move-out`, () =>
+      HttpResponse.json(
+        moveOutFixture({
+          ...ENDING,
+          can_edit: false,
+          can_record_notice: false,
+          can_withdraw_notice: false,
+          can_give_address: false,
+          forwarding: null,
+          withdrawn_notices: [
+            { given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" },
+            { given_on: "2027-02-01", last_day: "2027-03-31", withdrawn_on: "2027-02-03" },
+          ],
+        }),
+      ),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const c = await card();
+  expect(
+    c.getByText(
+      "Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027; given 01 Feb 2027, last day 31 Mar 2027, withdrawn 03 Feb 2027",
+    ),
+  ).toBeInTheDocument();
+});

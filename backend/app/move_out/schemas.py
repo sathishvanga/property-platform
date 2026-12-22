@@ -62,6 +62,14 @@ class NoticeOut(BaseModel):
     recorded_at: datetime
 
 
+class WithdrawnNoticeOut(BaseModel):
+    """A withdrawn notice, dates only (spec 9, D9): never its note or the reason."""
+
+    given_on: date
+    last_day: date
+    withdrawn_on: date  # Europe/London
+
+
 class ForwardingOut(BaseModel):
     address: str
     given_on: date | None
@@ -116,6 +124,7 @@ class MoveOutOut(BaseModel):
     open: bool
     renewed: bool
     notice: NoticeOut | None
+    withdrawn_notices: list[WithdrawnNoticeOut]  # oldest first
     notice_period_days: int
     move_out_on: date | None
     keys_returned_on: date | None

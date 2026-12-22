@@ -57,6 +57,17 @@ async def test_recording_a_notice_schedules_the_end_and_withdrawing_cancels_it(
     assert r.json()["notice"] is None
     tenancy = (await client.get(url, headers=w["staff"])).json()
     assert (tenancy["ended_on"], tenancy["end_reason"]) == (None, None)
+    # Withdrawn notices stay listed, dates only, for everyone who reads the move-out.
+    for h in (w["staff"], w["tenant_h"], w["landlord_h"]):
+        seen = (await client.get(f"{url}/move-out", headers=h)).json()
+        assert seen["withdrawn_notices"] == [
+            {
+                "given_on": TODAY.isoformat(),
+                "last_day": (TODAY + timedelta(days=30)).isoformat(),
+                "withdrawn_on": TODAY.isoformat(),
+            }
+        ]
+        assert "Tenant stays" not in str(seen) and NOTE not in str(seen)
 
     rows = await audit_rows(migrator_engine, w["agency"], "move_out.notice")
     assert rows[0]["metadata"]["given_by"] == "tenant"

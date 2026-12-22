@@ -129,6 +129,14 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
             ) : (
               <p className="text-sm text-body">No notice recorded</p>
             )}
+            {m.withdrawn_notices.length > 0 && (
+              <p className="text-xs text-body">
+                Withdrawn notices:{" "}
+                {m.withdrawn_notices
+                  .map((n) => `given ${formatDate(n.given_on)}, last day ${formatDate(n.last_day)}, withdrawn ${formatDate(n.withdrawn_on)}`)
+                  .join("; ")}
+              </p>
+            )}
             {(m.open || m.archived || m.tenancy_status === "ended") && <KeyValue rows={itemRows(m, tenancy)} />}
             {unshared && !tenantView && (
               <p className="text-sm">

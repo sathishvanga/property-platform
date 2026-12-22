@@ -195,3 +195,15 @@ test("no deposit recorded says so", async () => {
   const s = await section();
   expect(s.getByText("No deposit recorded. Record it in the Deposit card first.")).toBeInTheDocument();
 });
+
+test("amounts stay on one line on a narrow screen: the label wraps, the money does not", async () => {
+  signIn("tenant", { ...ENDED, can_edit: false, deposit: { ...DEPOSIT, rent_unpaid_pence: 850000, can_add_deduction: false } });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  const s = await section();
+  for (const amount of ["£8,500", "£1,200", "£1,050", "£150"]) {
+    const value = s.getAllByText(amount).find((el) => el.tagName === "DD");
+    expect(value, amount).toHaveClass("whitespace-nowrap");
+    expect(value).not.toHaveClass("[overflow-wrap:anywhere]");
+  }
+  expect(s.getByText("Rent due and not recorded as received")).toHaveClass("min-w-0");
+});

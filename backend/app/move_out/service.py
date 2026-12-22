@@ -46,6 +46,7 @@ from app.move_out.schemas import (
     NoticeIn,
     NoticeOut,
     ReasonIn,
+    WithdrawnNoticeOut,
 )
 from app.properties.repository import lock_property
 from app.rent import repository as rent_repo
@@ -455,6 +456,18 @@ def kept_until(last_day: date | None) -> date | None:
 # ---- Reading ---------------------------------------------------------------------------------
 
 
+async def withdrawn_notices(db: AsyncSession, tenancy_id: UUID) -> list[WithdrawnNoticeOut]:
+    london = func.timezone("Europe/London", TenancyNotice.withdrawn_at)
+    rows = await db.execute(
+        select(TenancyNotice.given_on, TenancyNotice.last_day, func.date(london))
+        .where(TenancyNotice.tenancy_id == tenancy_id, TenancyNotice.withdrawn_at.is_not(None))
+        .order_by(TenancyNotice.withdrawn_at, TenancyNotice.id)
+    )
+    return [
+        WithdrawnNoticeOut(given_on=g, last_day=last, withdrawn_on=w) for g, last, w in rows.all()
+    ]
+
+
 async def _name(ctx: Ctx, user_id: UUID | None) -> str | None:
     if user_id is None:
         return None
@@ -504,6 +517,7 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
         )
         if notice
         else None,
+        withdrawn_notices=await withdrawn_notices(ctx.db, tenancy_id),
         notice_period_days=row.notice_period_days,
         move_out_on=record.move_out_on if record else None,
         keys_returned_on=record.keys_returned_on if record else None,
