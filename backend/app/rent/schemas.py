@@ -71,6 +71,10 @@ class DepositIn(BaseModel):
     note: str = Field(default="", max_length=10_000)
 
 
+class DepositFilesIn(BaseModel):
+    file_ids: list[UUID] = Field(min_length=1, max_length=50)
+
+
 class ReminderPauseIn(BaseModel):
     paused: bool  # required: a body without it must not resume reminders
     note: str = Field(default="", max_length=10_000)

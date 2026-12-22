@@ -815,6 +815,18 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"amount_pence": 100, "received_on": "2026-01-01", "held_by": "landlord"},
         "rent.manage",
     ),
+    (
+        "POST",
+        "/api/v1/tenancies/{rent_tenancy}/deposit/files/presign",
+        {"filename": "a.pdf", "size_bytes": 10},
+        "rent.manage",
+    ),
+    (
+        "POST",
+        "/api/v1/tenancies/{rent_tenancy}/deposit/files",
+        {"file_ids": ["{evidence}"]},
+        "rent.manage",
+    ),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),

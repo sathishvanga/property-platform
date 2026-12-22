@@ -3,13 +3,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request
 
 from app.auth.deps import Ctx, require
-from app.core.documents import DocumentStore
+from app.core.documents import DocumentStore, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.core.scanning import Scanner
+from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut
 from app.rent import deposits, reminder_settings, service
 from app.rent.schemas import (
     AdjustmentIn,
+    DepositFilesIn,
     DepositIn,
     DepositOut,
     PaymentIn,
@@ -178,6 +180,33 @@ async def save_deposit(
     tenancy_id: UUID, body: DepositIn, request: Request, ctx: Ctx = Depends(_manage)
 ) -> DepositOut:
     await deposits.save(ctx, tenancy_id, body)
+    out = await deposits.get(ctx, tenancy_id, _files(request))
+    await ctx.db.commit()
+    return out
+
+
+@router.post(
+    "/tenancies/{tenancy_id}/deposit/files/presign",
+    response_model=EvidencePresignOut,
+    dependencies=WRITE_LIMIT,
+)
+async def presign_deposit_file(
+    tenancy_id: UUID,
+    body: EvidencePresignIn,
+    request: Request,
+    store: DocumentStore = Depends(get_documents),
+    ctx: Ctx = Depends(_manage),
+) -> EvidencePresignOut:
+    return await deposits.presign(ctx, request, store, tenancy_id, body)
+
+
+@router.post(
+    "/tenancies/{tenancy_id}/deposit/files", response_model=DepositOut, dependencies=WRITE_LIMIT
+)
+async def attach_deposit_files(
+    tenancy_id: UUID, body: DepositFilesIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> DepositOut:
+    await deposits.attach(ctx, request, tenancy_id, body.file_ids)
     out = await deposits.get(ctx, tenancy_id, _files(request))
     await ctx.db.commit()
     return out

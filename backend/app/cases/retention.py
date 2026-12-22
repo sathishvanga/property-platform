@@ -234,6 +234,7 @@ async def purge_agency_cases(
             EvidenceFile.issue_id.is_(None),
             EvidenceFile.complaint_id.is_(None),
             EvidenceFile.inspection_id.is_(None),  # never an inspection's photo (spec 8b, 8)
+            EvidenceFile.deposit_id.is_(None),  # never a deposit certificate (spec 6c, 6.1)
             EvidenceFile.created_at < now - timedelta(hours=STAGED_HOURS),
         ),
         "staged",

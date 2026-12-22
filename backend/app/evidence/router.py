@@ -8,9 +8,9 @@ from app.evidence import files
 from app.evidence.schemas import FileLinkOut, FileOut
 
 router = APIRouter(prefix="/api/v1", tags=["evidence"])
-# Everyone who can add to or read an issue, a complaint or an inspection holds one of these; the
-# file's own subject decides the rest (spec 8a 6.2, 8b 8).
-_evidence = require("issues.view", "complaints.view", "inspections.view")
+# Everyone who can add to or read an issue, a complaint, an inspection or a deposit record holds
+# one of these; the file's own subject decides the rest (spec 8a 6.2, 8b 8, 6c 6.1).
+_evidence = require("issues.view", "complaints.view", "inspections.view", "rent.view")
 
 
 @router.post("/evidence/{file_id}/confirm", response_model=FileOut)

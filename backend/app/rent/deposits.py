@@ -14,6 +14,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
+from fastapi import Request
 from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,6 +26,7 @@ from app.core.documents import DocumentStore
 from app.core.errors import Conflict, NotFound
 from app.core.scanning import Scanner
 from app.evidence import files as evidence
+from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut
 from app.rent import repository as repo
 from app.rent.models import (
     HELD_BY,
@@ -292,7 +294,8 @@ async def get(
     manage = ctx.has("rent.manage")
     recordable = tenancy.status in TRACKABLE_STATUSES
     stored: list[evidence.FileRow] = []
-    # B-3 registers the deposit subject and lists the files here.
+    if row is not None:
+        stored = [f for f in await evidence.files_of(ctx.db, KIND, row.id) if f.purged_at is None]
     if files is not None and stored:
         stored = await evidence.refresh(ctx.db, files[0], files[1], stored)
     editable = manage and row is not None and row.purged_at is None
@@ -318,3 +321,48 @@ async def get(
         can_edit=editable,
         can_add_files=editable and len(stored) < MAX_DEPOSIT_FILES,
     )
+
+
+# ---- Certificate files (D6) -----------------------------------------------------------------
+
+
+async def presign(
+    ctx: Ctx,
+    request: Request,
+    store: DocumentStore,
+    tenancy_id: UUID,
+    body: EvidencePresignIn,
+) -> EvidencePresignOut:
+    """An upload for the deposit's certificate, bound to the caller, the tenancy and the
+    deposit for one hour."""
+    await require_resource(ctx, TENANCY, tenancy_id)
+    tenancy = await repo.tenancy_facts(ctx.db, tenancy_id)
+    if tenancy is None:  # pragma: no cover - the resolver just saw it
+        raise NotFound(f"{TENANCY} not found")
+    deposit = writable(await get_row(ctx.db, tenancy_id))
+    staging = evidence.Staging(
+        subject_type=KIND,
+        property_id=tenancy.property_id,
+        tenancy_id=tenancy_id,
+        record_id=deposit.id,
+    )
+    return await evidence.presign(ctx, request, store, staging, body)
+
+
+async def attach(ctx: Ctx, request: Request, tenancy_id: UUID, file_ids: list[UUID]) -> int:
+    """Link confirmed files to the deposit under the deposit's locks; returns how many."""
+    await require_resource(ctx, TENANCY, tenancy_id)
+    locked = await lock(ctx, tenancy_id)
+    deposit = writable(locked.deposit)
+    count = await evidence.link(
+        ctx,
+        file_ids,
+        subject_type=KIND,
+        property_id=locked.tenancy.property_id,
+        record_id=deposit.id,
+        update_id=None,
+        settings=request.app.state.settings,
+    )
+    if count:
+        await _audit(ctx, "rent.deposit_files", tenancy_id, deposit_id=str(deposit.id), files=count)
+    return count

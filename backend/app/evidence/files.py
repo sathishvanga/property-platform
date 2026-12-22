@@ -46,6 +46,7 @@ from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut, FileLink
 from app.inspections.models import InspectionReport
 from app.inspections.resolver import InspectionResolver
 from app.listings.schemas import PresignedPostOut
+from app.rent.models import DEPOSIT_FILES_PER_BATCH, MAX_DEPOSIT_FILES, TenancyDeposit
 from app.viewings.rules import invalid
 
 SOURCE_TYPES = (PDF, JPEG, PNG, WEBP)
@@ -58,6 +59,8 @@ TOO_MANY = "You can attach up to {limit} files at a time"
 RECORD_FULL = "This record already has the maximum of {limit} files"
 INSPECTION_TOO_MANY = "You can add up to {limit} files at a time"
 INSPECTION_FULL = "This inspection already has the maximum of {limit} photos and files"
+DEPOSIT_TOO_MANY = "You can add up to {limit} files at a time"
+DEPOSIT_FULL = "This deposit already has the maximum of {limit} files"
 NOT_USABLE = "One of the attached files cannot be used"
 WRONG_TYPE = "Attach a photo (JPEG, PNG or WebP) or a PDF"
 UNREADABLE = "This photo could not be read. Try a different photo."
@@ -96,6 +99,7 @@ class FileRow:
     issue_update_id: UUID | None
     complaint_update_id: UUID | None
     inspection_id: UUID | None
+    deposit_id: UUID | None
     uploaded_by: UUID
     object_key: str
     thumb_key: str | None
@@ -184,6 +188,7 @@ _COLUMNS = (
     EvidenceFile.issue_update_id,
     EvidenceFile.complaint_update_id,
     EvidenceFile.inspection_id,
+    EvidenceFile.deposit_id,
     EvidenceFile.uploaded_by,
     EvidenceFile.object_key,
     EvidenceFile.thumb_key,
@@ -423,6 +428,7 @@ async def confirm(
         issue_update_id=None,
         complaint_update_id=None,
         inspection_id=None,
+        deposit_id=None,
         uploaded_by=ctx.user_id,
         object_key=key,
         thumb_key=thumb_key,
@@ -472,9 +478,7 @@ async def link(
         if f.uploaded_by == ctx.user_id
         and f.subject_type == subject_type
         and f.property_id == property_id
-        and f.issue_id is None
-        and f.complaint_id is None
-        and f.inspection_id is None
+        and f.record_id is None  # linked to no record of its own subject (D23)
         and f.purged_at is None
         and f.scan_status in ("pending", "clean")
     ]
@@ -536,6 +540,29 @@ async def _inspection_visible(ctx: Ctx, f: FileRow) -> bool:
     return (await ctx.db.execute(stmt.limit(1))).first() is not None
 
 
+async def _deposit_visible(ctx: Ctx, f: FileRow) -> bool:
+    """Spec 6c, 6.1: whoever can see the deposit's tenancy (the managing side, landlords of the
+    property, tenants of the tenancy)."""
+    if f.deposit_id is None:
+        return False
+    tenancy_id = (
+        await ctx.db.execute(
+            select(TenancyDeposit.tenancy_id).where(TenancyDeposit.id == f.deposit_id)
+        )
+    ).scalar_one_or_none()
+    if tenancy_id is None:
+        return False
+    try:
+        await require_resource(ctx, "tenancy", tenancy_id)
+    except NotFound:
+        return False
+    return True
+
+
+def _deposit_limits(settings: Settings | None) -> Limits:
+    return Limits(DEPOSIT_FILES_PER_BATCH, MAX_DEPOSIT_FILES)
+
+
 def _case_limits(settings: Settings | None) -> Limits:
     return Limits(MAX_PER_ENTRY, MAX_PER_RECORD)
 
@@ -581,6 +608,18 @@ register_subject(
         record_full=INSPECTION_FULL,
         visible=_inspection_visible,
         keep_capture_time=True,
+    )
+)
+register_subject(
+    Subject(
+        kind="deposit",
+        record_attr="deposit_id",
+        update_attr=None,
+        view_permission="rent.view",
+        limits=_deposit_limits,
+        too_many=DEPOSIT_TOO_MANY,
+        record_full=DEPOSIT_FULL,
+        visible=_deposit_visible,
     )
 )
 
