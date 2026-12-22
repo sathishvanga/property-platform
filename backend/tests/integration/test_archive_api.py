@@ -175,3 +175,15 @@ async def test_the_rent_job_skips_an_archived_tenancy_with_charges_still_due(
             )
         ).scalar_one()
     assert count == 0
+
+
+async def test_archiving_keeps_the_access_a_pending_draft_tenancy_needs(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """A renewal draft (or any draft) the tenant is on still needs their account and access."""
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    draft = await create_tenancy(migrator_engine, w["agency"], w["property"], status="draft")
+    await add_tenancy_tenant(migrator_engine, w["agency"], draft, user_id=w["tenant"], is_lead=True)
+    r = await client.post(f"/api/v1/tenancies/{w['tenancy']}/archive", headers=w["staff"])
+    assert r.status_code == 200, r.text
+    assert await _membership_status(migrator_engine, w["agency"], w["tenant"], "tenant") == "active"

@@ -280,15 +280,15 @@ async def mark_archived(db: AsyncSession, tenancy_id: UUID, actor: UUID | None) 
 async def has_other_current_tenancy(
     db: AsyncSession, *, user_id: UUID, exclude_tenancy_id: UUID
 ) -> bool:
-    """Another tenancy of the person that keeps their access (spec 9, D12): active, or ended
-    and not archived."""
+    """Another tenancy of the person that keeps their access (spec 9, D12): a draft (a pending
+    renewal needs it), active, or ended and not archived."""
     stmt = select(
         exists().where(
             TenancyTenant.user_id == user_id,
             TenancyTenant.tenancy_id == Tenancy.id,
             Tenancy.id != exclude_tenancy_id,
             or_(
-                Tenancy.status == "active",
+                Tenancy.status.in_(("draft", "active")),
                 and_(Tenancy.status == "ended", Tenancy.archived_at.is_(None)),
             ),
         )
