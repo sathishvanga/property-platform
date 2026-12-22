@@ -1090,6 +1090,7 @@ export function depositFixture(overrides: Partial<Schemas["DepositOut"]> = {}): 
     scheme_name: "Deposit Protection",
     reference: "DP-0042",
     protected_on: null,
+    information_given_on: null,
     note: "Paid with the first month",
     unprotected_notice: true,
     updated_by: "Emma Carter",

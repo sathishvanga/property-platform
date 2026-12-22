@@ -75,7 +75,7 @@ export const handlers = [
   http.get("*/api/v1/tenancies/:tenancyId/deposit", ({ params }) =>
     HttpResponse.json({
       tenancy_id: params.tenancyId, tenancy_status: "active", recorded: false, purged: false, amount_pence: null,
-      received_on: null, held_by: null, scheme_name: "", reference: "", protected_on: null, note: "",
+      received_on: null, held_by: null, scheme_name: "", reference: "", protected_on: null, information_given_on: null, note: "",
       unprotected_notice: false, updated_by: null, updated_at: null, today: "2027-03-10",
       earliest_received_on: "2026-01-01", files: [], can_record: false, can_edit: false, can_add_files: false,
     }),

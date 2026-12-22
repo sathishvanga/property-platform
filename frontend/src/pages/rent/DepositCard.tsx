@@ -37,6 +37,7 @@ function rows(d: Deposit) {
     ...(d.scheme_name ? [{ label: "Scheme", value: d.scheme_name }] : []),
     ...(d.reference ? [{ label: "Reference", value: d.reference }] : []),
     { label: "Protected on", value: protectedValue },
+    ...(d.information_given_on ? [{ label: "Information given on", value: formatDate(d.information_given_on) }] : []),
     ...(d.note ? [{ label: "Note", value: <span className="whitespace-pre-wrap">{d.note}</span> }] : []),
   ];
 }
@@ -50,6 +51,7 @@ function DepositDialog({ deposit, onClose }: { deposit: Deposit; onClose: () => 
   const [scheme, setScheme] = useState(deposit.scheme_name);
   const [reference, setReference] = useState(deposit.reference);
   const [protectedOn, setProtectedOn] = useState(deposit.protected_on ?? "");
+  const [givenOn, setGivenOn] = useState(deposit.information_given_on ?? "");
   const [note, setNote] = useState(deposit.note);
   const [problems, setProblems] = useState<Problems>({});
   const refresh = useRefreshDeposit(deposit.tenancy_id);
@@ -67,6 +69,7 @@ function DepositDialog({ deposit, onClose }: { deposit: Deposit; onClose: () => 
             scheme_name: scheme.trim(),
             reference: reference.trim(),
             protected_on: protectedOn || null,
+            information_given_on: givenOn || null,
             note: note.trim(),
           },
         }),
@@ -107,6 +110,13 @@ function DepositDialog({ deposit, onClose }: { deposit: Deposit; onClose: () => 
                 : receivedOn && protectedOn < receivedOn
                   ? "The protection date cannot be before the deposit was received"
                   : undefined,
+            information_given_on: !givenOn
+              ? undefined
+              : givenOn > deposit.today
+                ? "The date the information was given cannot be in the future"
+                : receivedOn && givenOn < receivedOn
+                  ? "The date the information was given cannot be before the deposit was received"
+                  : undefined,
             note: note.trim().length > MAX_NOTE ? "Enter up to 500 characters" : undefined,
           };
           setProblems(next);
@@ -127,6 +137,7 @@ function DepositDialog({ deposit, onClose }: { deposit: Deposit; onClose: () => 
         />
         <TextField label="Reference (optional)" name="reference" value={reference} onChange={setReference} maxLength={MAX_REFERENCE} hint="For example the scheme's certificate number" error={shown("reference")} />
         <DateField label="Protected on (optional)" name="protected_on" value={protectedOn} onChange={setProtectedOn} min={receivedOn || undefined} max={deposit.today} error={shown("protected_on")} />
+        <DateField label="Deposit information given on (optional)" name="information_given_on" value={givenOn} onChange={setGivenOn} min={receivedOn || undefined} max={deposit.today} error={shown("information_given_on")} />
         <TextArea label="Note (optional)" name="note" value={note} onChange={setNote} maxLength={MAX_NOTE} rows={3} hint="Tenants and landlords who can see this tenancy can read the note." error={shown("note")} />
         <FormError error={Object.keys(server).length ? null : save.error} fallback="Could not save the deposit" />
         <div className="flex justify-end gap-2">

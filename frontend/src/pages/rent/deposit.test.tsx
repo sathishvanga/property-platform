@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { formatDate } from "@/lib/format";
 import { AppRoutes } from "@/routes";
 import { depositFixture, evidenceFixture, meFixture, tenancyFixture, TENANCY_LIST, type Role } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
@@ -55,7 +56,7 @@ test("the managing side records a deposit; the form checks the fields before sen
   await userEvent.type(within(dialog).getByLabelText("Reference (optional)"), " DP-0042 ");
   await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(await screen.findByText("Deposit saved")).toBeInTheDocument();
-  expect(sent[0]).toMatchObject({ amount_pence: 120000, received_on: "2027-03-10", held_by: "scheme", scheme_name: "Deposit Protection", reference: "DP-0042", protected_on: null });
+  expect(sent[0]).toMatchObject({ amount_pence: 120000, received_on: "2027-03-10", held_by: "scheme", scheme_name: "Deposit Protection", reference: "DP-0042", protected_on: null, information_given_on: null });
 });
 
 test("only the managing side sees Not recorded as protected; others read the record", async () => {
@@ -77,6 +78,35 @@ test("only the managing side sees Not recorded as protected; others read the rec
   expect(card.getByText("Not recorded")).toBeInTheDocument();
   expect(card.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   expect(card.getByText("Paid with the first month")).toBeInTheDocument();
+});
+
+test("the date the deposit information was given is shown and checked", async () => {
+  signIn("agency_staff");
+  const sent: Record<string, unknown>[] = [];
+  server.use(
+    http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ information_given_on: "2027-01-05" }))),
+    http.put(DEPOSIT, async ({ request }) => {
+      sent.push((await request.json()) as Record<string, unknown>);
+      return HttpResponse.json(depositFixture());
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await depositCard();
+  expect(card.getByText("Information given on")).toBeInTheDocument();
+  expect(card.getByText(formatDate("2027-01-05"))).toBeInTheDocument();
+  await userEvent.click(card.getByRole("button", { name: "Edit" }));
+  const dialog = screen.getByRole("dialog", { name: "Edit the deposit" });
+  const given = within(dialog).getByLabelText("Deposit information given on (optional)");
+  expect(given).toHaveValue("2027-01-05");
+  expect(given).toHaveAttribute("max", "2027-03-10");
+  fireEvent.change(given, { target: { value: "2026-12-31" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(within(dialog).getByText("The date the information was given cannot be before the deposit was received", { selector: "p" })).toBeInTheDocument();
+  expect(sent).toHaveLength(0);
+  fireEvent.change(given, { target: { value: "2027-01-06" } });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(await screen.findByText("Deposit saved")).toBeInTheDocument();
+  expect(sent[0]).toMatchObject({ information_given_on: "2027-01-06" });
 });
 
 test("a failed load says so and offers Retry, never No deposit recorded", async () => {
