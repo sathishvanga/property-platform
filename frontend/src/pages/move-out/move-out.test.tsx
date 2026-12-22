@@ -283,6 +283,55 @@ test("withdrawn notices are listed as a short history line with dates only", asy
   ).toBeInTheDocument();
 });
 
+test("withdrawn notices stay visible to the tenant and the landlord when there is no last day", async () => {
+  // Browser test F7: the notice was withdrawn, so the tenancy has no last day and no live notice.
+  const WITHDRAWN = "Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027";
+  const plain = moveOutFixture({ can_record_notice: false });
+  const withdrawn = { ...plain, withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" }] };
+  for (const [role, route] of [
+    ["tenant", "/tenancy"],
+    ["landlord", "/tenancies/t-riverside"],
+  ] as const) {
+    signIn(role, tenancyFixture({ can_manage: false, can_renew: false }));
+    server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(withdrawn)));
+    const shown = renderWithProviders(<AppRoutes />, { route });
+    const c = await card();
+    expect(c.getByText(WITHDRAWN)).toBeInTheDocument();
+    expect(c.getByText("No notice recorded")).toBeInTheDocument();
+    expect(c.queryByText("Last day")).not.toBeInTheDocument();
+    expect(c.queryByRole("button")).not.toBeInTheDocument();
+    shown.unmount();
+
+    // With nothing to show, the card stays away as before.
+    server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(plain)));
+    const empty = renderWithProviders(<AppRoutes />, { route });
+    await screen.findByRole("region", { name: "Activity" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Move-out" })).not.toBeInTheDocument());
+    empty.unmount();
+  }
+});
+
+test("a renewed tenancy still lists its withdrawn notices", async () => {
+  signIn("landlord", tenancyFixture({ ended_on: "2027-11-30", end_reason: "renewed", renewal_state: "renewed", can_manage: false, can_renew: false }));
+  server.use(
+    http.get(`${BASE}/move-out`, () =>
+      HttpResponse.json(
+        moveOutFixture({
+          renewed: true,
+          end_reason: "renewed",
+          last_day: "2027-11-30",
+          can_record_notice: false,
+          withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" }],
+        }),
+      ),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const region = await screen.findByRole("region", { name: "Move-out" });
+  expect(await within(region).findByText("This tenancy was renewed: nobody is moving out.")).toBeInTheDocument();
+  expect(within(region).getByText("Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027")).toBeInTheDocument();
+});
+
 test("landlords see only the date of the last change; the managing side sees who and when", async () => {
   signIn("landlord");
   server.use(
