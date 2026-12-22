@@ -30,7 +30,7 @@ Out of scope, recorded here so nobody waits for them:
 | D5 | **Sources in this part:** tenancy lifecycle (draft created, activated, cancelled, ended, archived), rent payments recorded and reversed, deposit recorded, notices recorded and withdrawn, move-out details recorded, issues reported and status changes, inspection requested, booked, moved, cancelled, missed, report published, report shared, and the agreement steps every viewer sees (draft uploaded, sent for signing, completed, cancelled). **Not included:** rent charges and opening balances (one per period, noise), messages (private, have their own unread counts), complaints (content and the complainant are sensitive and a landlord may not see them), viewings and applications (applicant details), listings, issue comments, priority and handler changes (names), agreement steps a tenant sees only for themselves. | Covers the events the blueprint lists for a timeline while keeping each one a fact every viewer of the record already sees. | Adding a source is one `SELECT` in the union plus a wording line and a test: small each. |
 | D6 | **Inspections follow the tenant level.** The managing side and landlords of the property see every listed inspection kind; tenants see only kinds with `visibility = 'everyone'` (booked, moved, cancelled, report shared), and only once a visit was proposed. | The same rule the inspection timeline uses (inspections spec 6.1). | None expected. |
 | D7 | **Wording lives in the backend.** The API returns one plain sentence per event (`text`), the category, the property line and a link target (`link_kind`, `link_id`). The app turns the target into a path for the viewer's role (a tenant's tenancy link goes to My tenancy, rent to Payments). No em dashes, no "compliant", "valid", "legal", "statutory", "lawful" or "deadline"; a wording test checks every template. | One source of wording for every screen and the tests; the app stays a renderer. | Translating later means moving templates to the app: medium. |
-| D8 | **Dates.** `occurred_at` is a timestamp; the app shows UK dates (`22 Dec 2026`) via the existing `formatDate`. Date-only facts (a tenancy ended on a day) are placed at noon London time on that day. The date filter is in London days: `from` and `to` are inclusive calendar dates. | Matches every other list in the app; noon keeps a date-only fact on the right day in both summer and winter time. | None expected. |
+| D8 | **Dates.** `occurred_at` is a timestamp; the app shows UK dates (`22 Dec 2026`, `01 Jan 2027`) via the existing `formatDate`, and the sentences use the same form. Date-only facts (a tenancy ended on a day) are placed at noon London time on that day. The date filter is in London days: `from` and `to` are inclusive calendar dates. | Matches every other list in the app; noon keeps a date-only fact on the right day in both summer and winter time. | None expected. |
 | D9 | **Retention follows the sources.** A row purged by its module (`purged_at` set) drops out of the feed; a deleted draft tenancy takes its events with it. Nothing is kept longer than the source. | Required by the brief; free with D1. | None. |
 | D10 | **Paging.** `limit` 1 to 50 (default 20), opaque cursor of `(occurred_at, id)`; ids are `<source>:<row id>[:<step>]` text so two events from one row (a payment and its reversal) stay distinct. | Same shape as every other list (`Page[T]`). | None. |
 | D11 | **Scopes are one endpoint:** `GET /api/v1/activity` with optional `property_id` or `tenancy_id`. A property scope needs the caller to see the property (404 otherwise, so a tenant gets 404); a tenancy scope needs the caller to see the tenancy (404 otherwise). Type filter `category` is one of `tenancy`, `rent`, `move_out`, `issues`, `inspections`, `agreements`. | One query path to secure and test. | None expected. |
@@ -64,8 +64,8 @@ ActivityOut { id, occurred_at, category, text, property_id, property_label, tena
 
 | Kind | Text |
 |---|---|
-| tenancy created | Tenancy drafted, starting 1 Jan 2027 |
-| tenancy activated | Tenancy started on 1 Jan 2027 |
+| tenancy created | Tenancy drafted, starting 01 Jan 2027 |
+| tenancy activated | Tenancy started on 01 Jan 2027 |
 | tenancy cancelled | Draft tenancy cancelled |
 | tenancy ended | Tenancy ended on 12 Mar 2027 |
 | tenancy archived | Tenancy archived |
@@ -78,8 +78,8 @@ ActivityOut { id, occurred_at, category, text, property_id, property_label, tena
 | issue reported | Issue ISS-00012 reported |
 | issue status | Issue ISS-00012 is now in progress |
 | inspection requested | Inspection INS-00003 requested |
-| inspection booked | Inspection INS-00003 booked for 5 Feb 2027 |
-| inspection moved | Inspection INS-00003 moved to 9 Feb 2027 |
+| inspection booked | Inspection INS-00003 booked for 05 Feb 2027 |
+| inspection moved | Inspection INS-00003 moved to 09 Feb 2027 |
 | inspection cancelled | Inspection INS-00003 cancelled |
 | inspection missed | Inspection INS-00003 marked as missed |
 | inspection published | Inspection INS-00003 report published |

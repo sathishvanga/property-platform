@@ -36,7 +36,7 @@ SECRETS = (
 
 
 def uk(d: Any) -> str:
-    return f"{d.day} {d:%b %Y}"
+    return f"{d:%d %b %Y}"
 
 
 async def add_status_change(

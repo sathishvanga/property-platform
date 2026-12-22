@@ -31,7 +31,7 @@ class ActivityRow:
 
 
 def uk_date(d: date | None) -> str:
-    return f"{d.day} {d:%b %Y}" if d else "a date not recorded"
+    return f"{d:%d %b %Y}" if d else "a date not recorded"
 
 
 def money(pence: int | None) -> str:
