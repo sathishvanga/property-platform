@@ -101,7 +101,7 @@ _HTTP_TYPES = {404: ("not-found", "Not found"), 405: ("method-not-allowed", "Met
 
 
 def _plain(error: Any) -> str:
-    """A malformed date in the query string says which one and how to write it, not the validator's wording."""
+    """A malformed query-string date says which one and how to write it, not the validator's wording."""
     loc = error["loc"]
     if loc and loc[0] == "query" and str(error.get("type", "")).startswith("date_"):
         return f"Enter '{loc[-1]}' as a date like 2027-03-31 (year-month-day)"
