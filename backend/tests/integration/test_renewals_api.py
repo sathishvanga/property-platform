@@ -30,6 +30,7 @@ from tests.oidc_fakes import FakeIssuer
 
 pytestmark = pytest.mark.integration
 TODAY = london_today()
+RENEWED_END = "This tenancy was renewed: its end is set by the renewal"
 SETTLING = (
     "The deposit of the tenancy this renews has deductions or a return date recorded. "
     "Reverse the deductions and clear the return date before activating the renewal."
@@ -544,3 +545,49 @@ async def test_concurrent_starts_and_activations_make_one_renewal(
         n=UUID(draft),
     )
     assert copies == [(1,)]
+
+
+async def test_the_end_of_a_renewed_tenancy_cannot_be_changed(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec 9, D3: once the renewal is active the old tenancy's end belongs to it, so the
+    reason `renewed` is never overwritten, not even by an earlier day."""
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=30)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=330), end)
+    draft = await _renewal_ready(client, migrator_engine, w, end + timedelta(days=1))
+    assert (await _activate(client, w, draft)).status_code == 200
+    for day in (TODAY + timedelta(days=10), end, TODAY):
+        r = await client.post(
+            f"/api/v1/tenancies/{w['tenancy']}/end",
+            headers=w["staff"],
+            json={"ended_on": day.isoformat(), "end_reason": "notice_given"},
+        )
+        assert (r.status_code, r.json()["detail"]) == (409, RENEWED_END), day
+    old = await _get(client, w, w["tenancy"])
+    assert (old["status"], old["ended_on"], old["end_reason"]) == (
+        "active",
+        end.isoformat(),
+        "renewed",
+    )
+
+
+async def test_an_earlier_end_kept_by_an_active_renewal_cannot_be_changed(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    early_end = TODAY + timedelta(days=10)
+    url = f"/api/v1/tenancies/{w['tenancy']}/end"
+    body = {"ended_on": early_end.isoformat(), "end_reason": "notice_given"}
+    assert (await client.post(url, headers=w["staff"], json=body)).status_code == 200
+    draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=30))
+    # While the renewal is a draft the end can still change.
+    moved = early_end - timedelta(days=1)
+    body = {"ended_on": moved.isoformat(), "end_reason": "other"}
+    assert (await client.post(url, headers=w["staff"], json=body)).status_code == 200
+    assert (await _activate(client, w, draft)).status_code == 200
+    body = {"ended_on": (moved - timedelta(days=1)).isoformat(), "end_reason": "other"}
+    r = await client.post(url, headers=w["staff"], json=body)
+    assert (r.status_code, r.json()["detail"]) == (409, RENEWED_END)
+    assert (await _get(client, w, w["tenancy"]))["ended_on"] == moved.isoformat()
