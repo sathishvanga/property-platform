@@ -1,11 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api } from "@/api/client";
 import { errorText, fieldErrors, unwrap } from "@/api/errors";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, formatMoney, penceToPounds, poundsToPence } from "@/lib/format";
 import { Badge, Button, Card, DateField, Dialog, FormError, KeyValue, SelectField, Spinner, TextArea, TextField, useToast } from "@/ui";
-import { EvidenceUploader, blocking, readyIds, type Upload } from "../cases/EvidenceUploader";
+import { EvidenceUploader, readyIds, type Upload } from "../cases/EvidenceUploader";
 import { FileGallery } from "../cases/FileGallery";
 import {
   DEPOSIT_FILES_PER_BATCH,
@@ -158,6 +158,9 @@ function DepositFiles({ deposit }: { deposit: Deposit }) {
   const [uploads, setUploads] = useState<Upload[]>([]);
   const refresh = useRefreshDeposit(deposit.tenancy_id);
   const toast = useToast();
+  // The button disables on the next render; a fast double click lands before it, so the first click also
+  // sets a flag.
+  const sending = useRef(false);
   const room = Math.min(DEPOSIT_FILES_PER_BATCH, MAX_DEPOSIT_FILES - deposit.files.length);
   const attach = useMutation({
     networkMode: "always",
@@ -174,7 +177,10 @@ function DepositFiles({ deposit }: { deposit: Deposit }) {
       toast.show("Files added to the deposit");
     },
   });
-  const ready = readyIds(uploads).length > 0 && !blocking(uploads);
+  // A refused or failed file stays listed (removable) but does not hold back the accepted ones;
+  // only a file still uploading does.
+  const ready = readyIds(uploads).length > 0 && !uploads.some((u) => !u.file && !u.error);
+
   return (
     <div className="space-y-2">
       <EvidenceUploader
@@ -194,7 +200,11 @@ function DepositFiles({ deposit }: { deposit: Deposit }) {
         }
       />
       {uploads.length > 0 && (
-        <Button variant="secondary" disabled={!ready} loading={attach.isPending} onClick={() => attach.mutate()}>
+        <Button variant="secondary" disabled={!ready} loading={attach.isPending} onClick={() => {
+            if (sending.current) return;
+            sending.current = true;
+            attach.mutate(undefined, { onSettled: () => (sending.current = false) });
+          }}>
           Add to the deposit
         </Button>
       )}

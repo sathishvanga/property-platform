@@ -160,3 +160,61 @@ test("My tenancy shows the deposit card to the tenant", async () => {
   expect(card.getByText("£1,200")).toBeInTheDocument();
   expect(card.getByText("Not recorded")).toBeInTheDocument();
 });
+
+test("a double click on Add to the deposit sends one request", async () => {
+  signIn("agency_staff");
+  const { s3Upload } = await import("@/pages/listings/upload");
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_u, _f, onProgress) => onProgress(100));
+  let posts = 0;
+  const certificate = evidenceFixture({ id: "f-cert", display_filename: "certificate.pdf", content_type: "application/pdf", has_thumbnail: false, width: null, height: null });
+  server.use(
+    http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ files: posts ? [certificate] : [] }))),
+    http.post(`${DEPOSIT}/files/presign`, () => HttpResponse.json({ file_id: "f-cert", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 })),
+    http.post("*/api/v1/evidence/:id/confirm", () => HttpResponse.json(certificate)),
+    http.post(`${DEPOSIT}/files`, async () => {
+      posts += 1;
+      await new Promise((r) => setTimeout(r, 50));
+      return HttpResponse.json(depositFixture({ files: [certificate] }));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await depositCard();
+  await user.upload(card.getByLabelText("Add certificate files"), new File(["%PDF"], "certificate.pdf", { type: "application/pdf" }));
+  const add = await card.findByRole("button", { name: "Add to the deposit" });
+  await vi.waitFor(() => expect(add).toBeEnabled());
+  await user.dblClick(add);
+  await card.findByRole("list", { name: "Certificate files" });
+  expect(posts).toBe(1);
+});
+
+test("a refused file does not stop the accepted ones being added", async () => {
+  signIn("agency_staff");
+  const { s3Upload } = await import("@/pages/listings/upload");
+  vi.spyOn(s3Upload, "post").mockImplementation(async (_u, _f, onProgress) => onProgress(100));
+  const sent: unknown[] = [];
+  const good = evidenceFixture({ id: "f-good", display_filename: "good.pdf", content_type: "application/pdf", has_thumbnail: false, width: null, height: null });
+  const bad = { ...good, id: "f-bad", display_filename: "bad.pdf", scan_status: "infected" as const };
+  let n = 0;
+  server.use(
+    http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ files: sent.length ? [good] : [] }))),
+    http.post(`${DEPOSIT}/files/presign`, () => {
+      n += 1;
+      return HttpResponse.json({ file_id: n === 1 ? "f-good" : "f-bad", upload: { url: "https://bucket.test/", fields: { key: "incoming/x" } }, max_bytes: 10485760 });
+    }),
+    http.post("*/api/v1/evidence/:id/confirm", ({ params }) => HttpResponse.json(params.id === "f-good" ? good : bad)),
+    http.post(`${DEPOSIT}/files`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json(depositFixture({ files: [good] }));
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await depositCard();
+  await user.upload(card.getByLabelText("Add certificate files"), [new File(["%PDF"], "good.pdf", { type: "application/pdf" }), new File(["%PDF"], "bad.pdf", { type: "application/pdf" })]);
+  const add = await card.findByRole("button", { name: "Add to the deposit" });
+  await vi.waitFor(() => expect(add).toBeEnabled());
+  await user.click(add);
+  await card.findByRole("list", { name: "Certificate files" });
+  expect(sent).toEqual([{ file_ids: ["f-good"] }]);
+});
