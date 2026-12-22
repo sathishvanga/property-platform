@@ -12,6 +12,7 @@ import { ListingCard } from "../listings/ListingCard";
 import { ApprovalToggle } from "./ApprovalToggle";
 import { PropertyActions } from "./PropertyActions";
 import { TenanciesCard } from "../tenancies/TenanciesCard";
+import { termText } from "../tenancies/queries";
 import { PropertyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
@@ -43,7 +44,7 @@ function CurrentTenancyCard({ property, canOpen }: { property: PropertyOut; canO
           <KeyValue
             rows={[
               { label: "Rent", value: formatRent(t.rent_pence, t.rent_frequency) },
-              { label: "Term", value: `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}` },
+              { label: "Term", value: termText(t, formatDate) },
               ...(t.ended_on ? [{ label: "Ends on", value: formatDate(t.ended_on) }] : []),
               { label: "Lead tenant", value: t.lead_tenant_name ?? "-" },
               { label: "Status", value: <StatusBadge status={t.status} /> },

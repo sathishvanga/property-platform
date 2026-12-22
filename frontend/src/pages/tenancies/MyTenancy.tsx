@@ -14,7 +14,7 @@ import { TenancyDepositCard } from "../rent/DepositCard";
 import { TenancyRentCard } from "../rent/RentCards";
 import { MoveOutCard } from "../move-out/MoveOutCard";
 import { TimelineCard } from "../activity/ActivityCards";
-import { termText, useMyTenancies, useTenancyQuery } from "./queries";
+import { endRows, termText, useMyTenancies, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
   const { can, role } = useAuth();
@@ -64,7 +64,7 @@ function MyTenancyBody() {
             <KeyValue
               rows={[
                 { label: "Start", value: formatDate(t.start_date) },
-                { label: "End", value: t.end_date ? formatDate(t.end_date) : "Periodic (no fixed end)" },
+                ...endRows(t, formatDate),
                 ...(t.ended_on ? [{ label: t.status === "ended" ? "Ended on" : "Ends on", value: formatDate(t.ended_on) }] : []),
                 { label: t.rent_frequency === "weekly" ? "Weekly rent" : "Monthly rent", value: formatMoney(t.rent_pence) },
                 { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
