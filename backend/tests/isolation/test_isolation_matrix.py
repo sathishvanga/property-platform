@@ -1044,6 +1044,9 @@ AGENCY_SCOPED_EXEMPT = {
     # Counts for the active agency only (agreements.manage sees the whole agency anyway).
     # Tested in test_agreements_api.py.
     ("GET", "/api/v1/agreements/summary"),
+    # The activity feed (spec 7b, D2, D3): no permission of its own, each source filtered by
+    # its record's resolver inside the active workspace. Tested in test_activity_isolation.py.
+    ("GET", "/api/v1/activity"),
     # The notification centre, preferences and own delivery status (spec 7a, 6.2): no
     # permission, the caller's own rows in the active workspace only. Tested in
     # test_notifications_api.py and by test_notification_routes_reach_only_own_rows.
