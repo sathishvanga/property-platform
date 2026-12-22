@@ -178,3 +178,21 @@ async def test_statement_export_and_the_row_limit(
     assert r.json()["errors"][0]["msg"] == (
         "This export has more than 50,000 rows. Choose a shorter period."
     )
+
+
+async def test_the_statement_export_is_refused_at_the_cap_before_building(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w = await statement_world(issuer, idp, migrator_engine)
+    url = f"/api/v1/rent/statements/{w['landlord']}/export"
+    lines = len(_rows(await client.get(url, headers=w["staff"]))) - 1
+    monkeypatch.setattr(exports, "MAX_ROWS", 2)
+    r = await client.get(url, headers=w["staff"])
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["msg"] == exports.TOO_MANY_ROWS
+    assert lines > 2
+    assert len(await audit_rows(migrator_engine, w["agency"], "rent.export")) == 1  # only the first

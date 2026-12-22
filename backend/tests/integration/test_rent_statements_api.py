@@ -6,6 +6,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.rent import statements
 from app.rent.schedule import nth_due
 from app.viewings.rules import london_today
 from tests.factories import (
@@ -115,6 +116,38 @@ async def test_a_statement_lists_each_property_with_received_deductions_and_net(
     assert payment["receipt_number"].startswith("RCT-")
     assert payment["lead_tenant_name"] == "Tom Tenant"
     assert REF not in r.text  # never a payment reference (D14)
+
+
+async def test_a_statement_with_too_many_lines_is_refused_before_it_is_built(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    w = await statement_world(issuer, idp, migrator_engine)
+    s = (await _statement(client, w["landlord"], w["staff"])).json()
+    lines = sum(len(p["payments"]) + len(p["deductions"]) for p in s["properties"])
+    assert lines > 2
+    asked: list[int | None] = []
+    real = statements.deductions.rows_for
+
+    async def spy(*args: Any, **kwargs: Any) -> Any:
+        asked.append(kwargs.get("limit"))
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(statements.deductions, "rows_for", spy)
+    monkeypatch.setattr(statements, "MAX_LINES", lines)
+    assert (await _statement(client, w["landlord"], w["staff"])).status_code == 200
+    assert asked and asked[-1] is not None and asked[-1] >= 1  # reads are capped
+    monkeypatch.setattr(statements, "MAX_LINES", lines - 1)
+    r = await _statement(client, w["landlord"], w["staff"])
+    assert r.status_code == 422
+    assert r.json()["errors"][0]["msg"] == (
+        "This statement has more than 50,000 lines. Choose a shorter period."
+    )
+    monkeypatch.setattr(statements, "MAX_LINES", 1)  # already over with the payments alone
+    assert (await _statement(client, w["landlord"], w["staff"])).status_code == 422
 
 
 async def test_who_may_open_which_statement(

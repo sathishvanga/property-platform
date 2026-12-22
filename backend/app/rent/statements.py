@@ -26,7 +26,7 @@ from app.properties.models import Property, PropertyLandlord
 from app.properties.repository import lead_tenant_name_expr
 from app.rent import deductions
 from app.rent import repository as repo
-from app.rent.models import MAX_STATEMENT_MONTHS, RentEntry
+from app.rent.models import MAX_EXPORT_ROWS, MAX_STATEMENT_MONTHS, RentEntry
 from app.rent.schedule import nth_due
 from app.rent.schemas import (
     StatementLandlordOut,
@@ -40,6 +40,10 @@ LANDLORD_NOT_FOUND = "landlord not found"
 END_AFTER_TODAY = "Choose an end date on or before today"
 START_AFTER_END = "The start date must be on or before the end date"
 TOO_LONG = "Choose a period of up to 24 months"
+
+
+MAX_LINES = MAX_EXPORT_ROWS  # read at call time, so a test can lower it
+TOO_MANY_LINES = "This statement has more than 50,000 lines. Choose a shorter period."
 
 
 def query_invalid(field: str, message: str, value: object) -> RequestValidationError:
@@ -116,7 +120,7 @@ async def landlord_properties(ctx: Ctx, landlord_id: UUID) -> list[_Property]:
 
 
 async def _payments(
-    ctx: Ctx, property_ids: list[UUID], start: date, end: date
+    ctx: Ctx, property_ids: list[UUID], start: date, end: date, limit: int
 ) -> dict[UUID, list[StatementPaymentOut]]:
     rows = await ctx.db.execute(
         select(
@@ -138,6 +142,7 @@ async def _payments(
             RentEntry.effective_on <= end,
         )
         .order_by(RentEntry.effective_on, RentEntry.created_at, RentEntry.id)
+        .limit(limit)
     )
     out: dict[UUID, list[StatementPaymentOut]] = {}
     for r in rows:
@@ -156,11 +161,28 @@ async def _payments(
     return out
 
 
-async def build(ctx: Ctx, landlord_id: UUID, start: date, end: date) -> StatementOut:
+async def build(
+    ctx: Ctx,
+    landlord_id: UUID,
+    start: date,
+    end: date,
+    *,
+    max_lines: int | None = None,
+    too_many: str = TOO_MANY_LINES,
+) -> StatementOut:
+    """The statement; one that would list more than `max_lines` payments and deductions
+    together (default `MAX_LINES`) is refused with `too_many`, after reading at most one line
+    more than the cap."""
+    cap = MAX_LINES if max_lines is None else max_lines
     props = await landlord_properties(ctx, landlord_id)
     ids = [p.id for p in props]
-    payments = await _payments(ctx, ids, start, end)
-    taken = await deductions.rows_for(ctx.db, ids, start, end)
+    payments = await _payments(ctx, ids, start, end, cap + 1)
+    paid_lines = sum(len(v) for v in payments.values())
+    if paid_lines > cap:
+        raise query_invalid("to", too_many, paid_lines)
+    taken = await deductions.rows_for(ctx.db, ids, start, end, limit=cap + 1 - paid_lines)
+    if paid_lines + len(taken) > cap:
+        raise query_invalid("to", too_many, paid_lines + len(taken))
     names = await repo.user_names(ctx.db, deductions.people(taken) | {landlord_id})
     out_props = []
     for p in props:

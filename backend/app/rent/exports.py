@@ -254,9 +254,10 @@ async def statement(
     """The statement's lines, then per property and overall the totals (reversed lines are
     listed with "In totals: No")."""
     start, end = statements.period(from_, to, london_today())
-    s = await statements.build(ctx, landlord_id, start, end)
+    s = await statements.build(
+        ctx, landlord_id, start, end, max_lines=MAX_ROWS, too_many=TOO_MANY_ROWS
+    )
     lines = sum(len(p.payments) + len(p.deductions) for p in s.properties)
-    _check_rows(lines, "to")
     rows: list[list[str]] = []
     for p in s.properties:
         address, shared = cell(p.address), yes_no(p.shared)

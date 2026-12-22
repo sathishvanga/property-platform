@@ -91,13 +91,13 @@ async def get_row(
 
 
 async def rows_for(
-    db: AsyncSession, property_ids: list[UUID], start: date, end: date
+    db: AsyncSession, property_ids: list[UUID], start: date, end: date, *, limit: int | None = None
 ) -> list[DeductionRow]:
     """The deductions of these properties dated in the period, reversed ones included, oldest
-    first."""
+    first (at most `limit` of them when given)."""
     if not property_ids:
         return []
-    rows = await db.execute(
+    stmt = (
         select(*_COLUMNS)
         .where(
             RentDeduction.property_id.in_(property_ids),
@@ -106,7 +106,9 @@ async def rows_for(
         )
         .order_by(RentDeduction.dated_on, RentDeduction.created_at, RentDeduction.id)
     )
-    return [DeductionRow(*r) for r in rows]
+    if limit is not None:
+        stmt = stmt.limit(limit)
+    return [DeductionRow(*r) for r in await db.execute(stmt)]
 
 
 async def _audit(ctx: Ctx, action: str, row_id: UUID, **metadata: object) -> None:
