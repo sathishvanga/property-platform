@@ -218,3 +218,19 @@ test("a refused file does not stop the accepted ones being added", async () => {
   await card.findByRole("list", { name: "Certificate files" });
   expect(sent).toEqual([{ file_ids: ["f-good"] }]);
 });
+
+test("a deposit carried over says so on both tenancies, and the renewal links to the earlier one", async () => {
+  signIn("agency_staff");
+  server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ carried_to_renewal: true, can_edit: false }))));
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await depositCard();
+  expect(await card.findByText("Carried over to the renewal")).toBeInTheDocument();
+  expect(card.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  unmount();
+
+  server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ carried_from_tenancy_id: "t-old" }))));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const renewal = await depositCard();
+  expect(await renewal.findByRole("link", { name: "Open the earlier tenancy" })).toHaveAttribute("href", "/tenancies/t-old");
+  expect(renewal.queryByText("Carried over to the renewal")).not.toBeInTheDocument();
+});

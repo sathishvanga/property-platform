@@ -4255,6 +4255,10 @@ export interface components {
             can_edit: boolean;
             /** Can Record */
             can_record: boolean;
+            /** Carried From Tenancy Id */
+            carried_from_tenancy_id: string | null;
+            /** Carried To Renewal */
+            carried_to_renewal: boolean;
             /**
              * Earliest Received On
              * Format: date

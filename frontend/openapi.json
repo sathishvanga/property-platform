@@ -3487,6 +3487,22 @@
             "title": "Can Record",
             "type": "boolean"
           },
+          "carried_from_tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From Tenancy Id"
+          },
+          "carried_to_renewal": {
+            "title": "Carried To Renewal",
+            "type": "boolean"
+          },
           "earliest_received_on": {
             "format": "date",
             "title": "Earliest Received On",
@@ -3638,6 +3654,8 @@
           "today",
           "earliest_received_on",
           "files",
+          "carried_to_renewal",
+          "carried_from_tenancy_id",
           "can_record",
           "can_edit",
           "can_add_files"

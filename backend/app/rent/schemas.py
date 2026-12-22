@@ -212,6 +212,10 @@ class DepositOut(BaseModel):
     today: date  # Europe/London: the latest date received or protected
     earliest_received_on: date
     files: list[FileOut]
+    # Spec 9, D4: copied to the renewal (this card then says "Carried over to the renewal"),
+    # or copied from the tenancy this one renews (whose record keeps the certificate files).
+    carried_to_renewal: bool
+    carried_from_tenancy_id: UUID | None
     can_record: bool
     can_edit: bool
     can_add_files: bool

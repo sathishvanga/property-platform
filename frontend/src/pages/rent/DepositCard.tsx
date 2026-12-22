@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { errorText, fieldErrors, unwrap } from "@/api/errors";
 import { useSelfManaged } from "@/auth/workspace";
@@ -236,6 +237,19 @@ export function TenancyDepositCard({ tenancyId }: { tenancyId: string }) {
             <p className="text-sm text-body">This deposit record was removed under the retention policy. The amount and dates are kept.</p>
           ) : null}
           {d.recorded ? <KeyValue rows={rows(d)} /> : <p className="text-sm text-body">No deposit recorded</p>}
+          {d.carried_to_renewal && (
+            <p role="note" className="text-sm font-semibold text-navy">
+              Carried over to the renewal
+            </p>
+          )}
+          {d.carried_from_tenancy_id && (
+            <p className="text-sm text-body">
+              Carried over from the tenancy this renews, where the certificate files stay.{" "}
+              <Link className="font-semibold text-primary" to={`/tenancies/${d.carried_from_tenancy_id}`}>
+                Open the earlier tenancy
+              </Link>
+            </p>
+          )}
           {d.files.length > 0 && <FileGallery files={d.files} label="Certificate files" />}
           <p className="text-xs text-body">{RECORD_ONLY}</p>
           <div className="flex flex-wrap gap-2">

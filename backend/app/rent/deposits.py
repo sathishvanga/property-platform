@@ -95,6 +95,7 @@ class DepositRow:
     updated_by: UUID
     updated_at: datetime
     purged_at: datetime | None
+    carried_from_tenancy_id: UUID | None
 
 
 _COLUMNS = (
@@ -111,6 +112,7 @@ _COLUMNS = (
     TenancyDeposit.updated_by,
     TenancyDeposit.updated_at,
     TenancyDeposit.purged_at,
+    TenancyDeposit.carried_from_tenancy_id,
 )
 
 
@@ -390,6 +392,11 @@ async def get(
         if row
         else earliest_received(tenancy),
         files=[evidence.to_out(f) for f in stored],
+        carried_to_renewal=row is not None and await carried_over(ctx.db, tenancy_id),
+        # Not for tenants: one added on the renewal was never on the earlier tenancy.
+        carried_from_tenancy_id=(
+            row.carried_from_tenancy_id if row and ctx.role_key != "tenant" else None
+        ),
         can_record=manage and recordable and row is None and not tenancy.archived,
         can_edit=editable and not settled,
         can_add_files=editable and len(stored) < MAX_DEPOSIT_FILES,

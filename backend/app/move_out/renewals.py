@@ -8,7 +8,7 @@ Lock order (D24): `activate` holds the property and the new (draft) tenancy; thi
 locks the old tenancy, and `end_for_renewal` the old tenancy's rent account, and the deposit
 copy the old deposit. Nothing else locks two tenancies of one property."""
 
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy import insert
@@ -26,7 +26,9 @@ from app.tenancies.service import ARCHIVED, TenantSpec
 
 NOT_ACTIVE = "Only an active tenancy can be renewed"
 ALREADY = "This tenancy already has a renewal"
-TOO_EARLY = "The renewal must start after the current tenancy started"
+PERIODIC = "Only a tenancy with a fixed end date can be renewed"
+TOO_EARLY = "The renewal must start at least 7 days after the current tenancy started"
+MIN_DAYS_AFTER_START = 7  # D25: never ends the old tenancy on (or right after) its own start
 SETTLING = (
     "The deposit of the tenancy this renews has deductions or a return date recorded. "
     "Reverse the deductions and clear the return date before activating the renewal."
@@ -47,6 +49,10 @@ async def _audit(ctx: Ctx, action: str, tenancy_id: UUID, **metadata: object) ->
     )
 
 
+def _too_early(start: date, old: repo.TenancyRow) -> bool:
+    return start < old.start_date + timedelta(days=MIN_DAYS_AFTER_START)
+
+
 async def start(ctx: Ctx, tenancy_id: UUID, body: RenewalIn) -> UUID:
     """Create the renewal draft (D2); the caller commits. The old tenancy is locked first
     (property, tenancy), so two starts of one tenancy run one after the other."""
@@ -55,9 +61,11 @@ async def start(ctx: Ctx, tenancy_id: UUID, body: RenewalIn) -> UUID:
         raise Conflict(ARCHIVED)
     if old.status != "active" or old.end_reason == "renewed":
         raise Conflict(NOT_ACTIVE)
+    if old.end_date is None:  # D25, as `can_renew`: a periodic tenancy has no term to renew
+        raise Conflict(PERIODIC)
     if await repo.renewal_of(ctx.db, tenancy_id) is not None:
         raise Conflict(ALREADY)
-    if body.start_date <= old.start_date:
+    if _too_early(body.start_date, old):
         raise BadRequest(TOO_EARLY)
     # D2: the current tenants who have an account and still have access (the lead stays lead).
     current = [t for t in await repo.list_tenants(ctx.db, tenancy_id) if t.user_id and not t.erased]
@@ -95,7 +103,7 @@ async def previous_for_activation(ctx: Ctx, new: repo.TenancyRow) -> repo.Tenanc
         raise NotFound("tenancy not found")
     if old.archived_at is not None or old.status != "active":
         return None
-    if new.start_date <= old.start_date:
+    if _too_early(new.start_date, old):
         raise Conflict(TOO_EARLY)
     if await _settling_on_old(ctx, old.id):
         raise Conflict(SETTLING)

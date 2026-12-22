@@ -116,3 +116,21 @@ test("a rolling tenancy with no fixed end date has no Renewal card", async () =>
   await screen.findByRole("region", { name: "Rent" }).catch(() => screen.findAllByText("Active"));
   expect(screen.queryByRole("region", { name: "Renewal" })).not.toBeInTheDocument();
 });
+
+test("a renewal start less than 7 days after the current start is caught before sending", async () => {
+  signIn(tenancyFixture({ start_date: "2027-11-01", end_date: "2027-11-30" }));
+  const sent: unknown[] = [];
+  server.use(http.post("*/api/v1/tenancies/t-riverside/renewal", () => {
+    sent.push(1);
+    return HttpResponse.json(tenancyFixture(), { status: 201 });
+  }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = within(await screen.findByRole("region", { name: "Renewal" }));
+  await userEvent.click(card.getByRole("button", { name: "Start a renewal" }));
+  const dialog = screen.getByRole("dialog", { name: "Start a renewal" });
+  await userEvent.clear(within(dialog).getByLabelText("Start date"));
+  await userEvent.type(within(dialog).getByLabelText("Start date"), "2027-11-07");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Create the renewal draft" }));
+  expect(within(dialog).getByText("The renewal must start at least 7 days after the current tenancy started")).toBeInTheDocument();
+  expect(sent).toHaveLength(0);
+});

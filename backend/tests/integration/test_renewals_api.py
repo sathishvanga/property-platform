@@ -87,20 +87,6 @@ async def test_a_renewal_is_a_linked_draft_with_the_same_tenants(
         409,
         "This tenancy already has a renewal",
     )
-    early = await client.post(
-        f"/api/v1/tenancies/{w['other_tenancy']}/renewal",
-        headers=w["staff"],
-        json={
-            "start_date": "2000-01-01",
-            "end_date": None,
-            "rent_pence": 1,
-            "rent_frequency": "monthly",
-        },
-    )
-    assert (early.status_code, early.json()["detail"]) == (
-        400,
-        "The renewal must start after the current tenancy started",
-    )
     for h in (w["tenant_h"], w["landlord_h"]):
         assert (await _start(client, w | {"staff": h}, end)).status_code == 403
     [row] = await audit_rows(migrator_engine, w["agency"], "tenancy.renewal_start")
@@ -147,6 +133,17 @@ async def test_activating_the_renewal_ends_the_old_tenancy_and_carries_the_depos
         await client.get(f"/api/v1/tenancies/{draft['id']}/deposit", headers=w["staff"])
     ).json()
     assert carried["recorded"] is True and carried["note"] == "Held with the scheme"
+    assert carried["carried_from_tenancy_id"] == str(w["tenancy"])
+    assert carried["carried_to_renewal"] is False
+    source = (
+        await client.get(f"/api/v1/tenancies/{w['tenancy']}/deposit", headers=w["staff"])
+    ).json()
+    assert source["carried_to_renewal"] is True and source["carried_from_tenancy_id"] is None
+    assert source["can_edit"] is False
+    as_tenant = (
+        await client.get(f"/api/v1/tenancies/{draft['id']}/deposit", headers=w["tenant_h"])
+    ).json()
+    assert as_tenant["carried_from_tenancy_id"] is None  # no other tenancy's id for tenants
     rows = await audit_rows(migrator_engine, w["agency"], "tenancy.renewed")
     assert rows[-1]["metadata"] == {
         "renewed_tenancy_id": str(w["tenancy"]),
@@ -170,6 +167,29 @@ async def test_a_renewal_starting_today_ends_the_old_tenancy_now(
         (TODAY - timedelta(days=1)).isoformat(),
         "renewed",
     )
+
+
+async def test_a_periodic_tenancy_or_a_start_too_close_to_the_old_start_is_refused(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec 9, D25."""
+    w = await _world(issuer, idp, migrator_engine)
+    periodic = (await client.get(f"/api/v1/tenancies/{w['tenancy']}", headers=w["staff"])).json()
+    assert periodic["end_date"] is None and periodic["can_renew"] is False
+    r = await _start(client, w, TODAY + timedelta(days=30))
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "Only a tenancy with a fixed end date can be renewed",
+    )
+
+    old_start = TODAY - timedelta(days=10)
+    await _fixed_term(migrator_engine, w, old_start, TODAY + timedelta(days=60))
+    for start in (old_start - timedelta(days=1), old_start, old_start + timedelta(days=6)):
+        r = await _start(client, w, start)
+        assert (r.status_code, r.json()["detail"]) == (400, TOO_EARLY), start
+    assert TOO_EARLY == "The renewal must start at least 7 days after the current tenancy started"
+    r = await _start(client, w, old_start + timedelta(days=7))
+    assert r.status_code == 201, r.text
 
 
 # ---- The activation flow, tested hard (spec 9, D3 and D4) ----

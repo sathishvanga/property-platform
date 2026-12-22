@@ -693,7 +693,8 @@ async def _renewal_fields(ctx: Ctx, row: repo.TenancyRow) -> dict[str, object]:
         and row.status == "active"
         and row.archived_at is None
         and renewal is None
-        and row.end_reason != "renewed",
+        and row.end_reason != "renewed"
+        and row.end_date is not None,  # spec 9, D25: a periodic tenancy has no term to renew
     }
 
 

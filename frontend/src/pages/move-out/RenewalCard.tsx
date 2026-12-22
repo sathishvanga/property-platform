@@ -14,10 +14,17 @@ import { useRefreshTenancy, useSendOnce } from "./queries";
 type Tenancy = components["schemas"]["TenancyOut"];
 type Problems = Record<string, string | undefined>;
 
-export function nextDay(iso: string): string {
+/** Spec 9, D25: a renewal starts at least this many days after the current tenancy started. */
+const MIN_DAYS_AFTER_START = 7;
+
+function addDaysIso(iso: string, days: number): string {
   const d = new Date(`${iso}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+export function nextDay(iso: string): string {
+  return addDaysIso(iso, 1);
 }
 
 /** The day before the same date next year: a one-year term. */
@@ -75,8 +82,8 @@ function RenewalDialog({ tenancy, onClose }: { tenancy: Tenancy; onClose: () => 
           const next: Problems = {
             start_date: !start
               ? "Choose a start date"
-              : start <= tenancy.start_date
-                ? "The renewal must start after the current tenancy started"
+              : start < addDaysIso(tenancy.start_date, MIN_DAYS_AFTER_START)
+                ? "The renewal must start at least 7 days after the current tenancy started"
                 : undefined,
             end_date: end && start && end <= start ? "The end date must be after the start date" : undefined,
             rent_pence: pence === null || pence <= 0 || pence > MAX_RENT_PENCE ? "Enter the rent in pounds, like 1850" : undefined,
