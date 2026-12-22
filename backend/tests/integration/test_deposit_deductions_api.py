@@ -250,3 +250,102 @@ async def test_a_carried_over_deposit_refuses_deductions_and_a_return_date_locks
     )
     new = (await client.get(f"/api/v1/tenancies/{renewal}/move-out", headers=other["staff"])).json()
     assert new["deposit"] is None  # no move-out applies to the active renewal yet
+
+
+def _deposit_body(**changes: Any) -> dict[str, Any]:
+    return {
+        "amount_pence": 120000,
+        "received_on": TODAY.isoformat(),
+        "held_by": "scheme",
+        "scheme_name": "Deposit Protection",
+        "reference": "",
+        "protected_on": None,
+        "information_given_on": None,
+        "note": "",
+    } | changes
+
+
+async def test_the_deposit_cannot_drop_below_its_deductions_or_change_once_settled(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    r = await client.put(f"{url}/deposit", headers=w["staff"], json=_deposit_body())
+    assert r.status_code == 200, r.text
+    r = await client.post(
+        f"{url}/deposit/deductions", headers=w["staff"], json=_deduction(amount_pence=15000)
+    )
+    assert r.status_code == 201, r.text
+
+    below = await client.put(
+        f"{url}/deposit", headers=w["staff"], json=_deposit_body(amount_pence=14999)
+    )
+    assert (below.status_code, below.json()["detail"]) == (
+        409,
+        "Deductions cannot be more than the deposit recorded",
+    )
+    equal = await client.put(
+        f"{url}/deposit", headers=w["staff"], json=_deposit_body(amount_pence=15000)
+    )
+    assert equal.status_code == 200, equal.text
+
+    details = {
+        "move_out_on": None,
+        "keys_returned_on": None,
+        "keys_note": "",
+        "meters_read_on": None,
+        "meter_readings": "",
+        "deposit_response": "agreed",
+        "deposit_returned_on": TODAY.isoformat(),
+        "note": "",
+    }
+    assert (
+        await client.put(f"{url}/move-out", headers=w["staff"], json=details)
+    ).status_code == 200
+    returned = await client.put(
+        f"{url}/deposit", headers=w["staff"], json=_deposit_body(amount_pence=15000, note="x")
+    )
+    assert (returned.status_code, returned.json()["detail"]) == (
+        409,
+        "Clear the return date to change the deposit",
+    )
+    seen = (await client.get(f"{url}/deposit", headers=w["staff"])).json()
+    assert seen["can_edit"] is False and seen["note"] == ""
+    # Saving it unchanged still does nothing.
+    same = await client.put(
+        f"{url}/deposit", headers=w["staff"], json=_deposit_body(amount_pence=15000)
+    )
+    assert same.status_code == 200, same.text
+
+
+async def test_a_carried_over_deposit_cannot_be_edited_on_the_old_tenancy(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    await create_deposit(migrator_engine, w["agency"], w["tenancy"], w["staff_user"])
+    renewal = await create_tenancy(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        status="active",
+        start_date=TODAY + timedelta(days=1),
+    )
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(w["agency"])}
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO tenancy_deposits (agency_id, tenancy_id, amount_pence, received_on, "
+                "held_by, scheme_name, created_by, updated_by, carried_from_tenancy_id) "
+                "VALUES (:a, :n, 120000, :d, 'landlord', '', :u, :u, :o)"
+            ),
+            {"a": w["agency"], "n": renewal, "d": TODAY, "u": w["staff_user"], "o": w["tenancy"]},
+        )
+    url = f"/api/v1/tenancies/{w['tenancy']}/deposit"
+    r = await client.put(url, headers=w["staff"], json=_deposit_body(note="changed"))
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "The deposit was carried over to the renewal",
+    )
+    assert (await client.get(url, headers=w["staff"])).json()["can_edit"] is False
