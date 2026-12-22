@@ -12,6 +12,8 @@ export function Dialog({ open, title, children, onClose, actions }: { open: bool
   useEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
+    const pageOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const panel = panelRef.current;
     const focusables = () =>
       Array.from(panel?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter((el) => !el.hasAttribute("disabled"));
@@ -43,6 +45,7 @@ export function Dialog({ open, title, children, onClose, actions }: { open: bool
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = pageOverflow;
       previous?.focus();
     };
   }, [open]);
@@ -50,10 +53,10 @@ export function Dialog({ open, title, children, onClose, actions }: { open: bool
   // On the body: inside a spaced parent the backdrop would take its top margin.
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/40 p-4 md:items-center" onClick={onClose}>
-      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="w-full max-w-md rounded-card bg-white p-5 outline-none" onClick={(e) => e.stopPropagation()}>
-        <h2 id={titleId} className="text-lg font-bold text-navy">{title}</h2>
-        <div className="mt-2 text-sm text-body">{children}</div>
-        {actions && <div className="mt-5 flex justify-end gap-2">{actions}</div>}
+      <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-card bg-white p-5 outline-none" onClick={(e) => e.stopPropagation()}>
+        <h2 id={titleId} className="shrink-0 text-lg font-bold text-navy">{title}</h2>
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain text-sm text-body">{children}</div>
+        {actions && <div className="mt-5 flex shrink-0 justify-end gap-2">{actions}</div>}
       </div>
     </div>,
     document.body,

@@ -116,3 +116,21 @@ test("dialog is drawn on the body, so a spaced parent cannot push its backdrop d
   const backdrop = screen.getByRole("dialog").parentElement;
   expect(backdrop?.parentElement).toBe(document.body);
 });
+
+test("dialog panel stays inside the viewport and its body scrolls, with the title and actions outside the scroller", () => {
+  render(<Dialog open title="Tall" onClose={() => {}} actions={<button>Save</button>}><p>Body text</p></Dialog>);
+  const panel = screen.getByRole("dialog", { name: "Tall" });
+  expect(panel.className).toMatch(/max-h-\[calc\(100dvh-2rem\)\]/);
+  expect(panel).toHaveClass("flex", "flex-col");
+  const scroller = screen.getByText("Body text").parentElement as HTMLElement;
+  expect(scroller).toHaveClass("overflow-y-auto", "overscroll-contain");
+  expect(scroller).not.toContainElement(screen.getByRole("button", { name: "Save" }));
+  expect(scroller).not.toContainElement(screen.getByRole("heading", { name: "Tall" }));
+});
+
+test("dialog stops the page behind it from scrolling while open", () => {
+  const { rerender } = render(<Dialog open title="Lock" onClose={() => {}}>x</Dialog>);
+  expect(document.body.style.overflow).toBe("hidden");
+  rerender(<Dialog open={false} title="Lock" onClose={() => {}}>x</Dialog>);
+  expect(document.body.style.overflow).toBe("");
+});
