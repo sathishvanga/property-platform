@@ -5,7 +5,8 @@ import { AppRoutes } from "@/routes";
 import { deductionFixture, landlordFixture, meFixture, statementFixture, type Role } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
-import { periodProblems } from "./statements";
+import type { components } from "@/api/schema";
+import { periodProblems, type Landlord } from "./statements";
 
 function signIn(role: Role) {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture(role))));
@@ -113,4 +114,8 @@ test("the Rent page links to landlord statements and exports", async () => {
   signIn("agency_staff");
   renderWithProviders(<AppRoutes />, { route: "/rent" });
   expect(await screen.findByRole("link", { name: "Landlord statements and exports" })).toHaveAttribute("href", "/finance");
+});
+
+test("the landlord type is the statement's landlord list item", () => {
+  expectTypeOf<Landlord>().toEqualTypeOf<components["schemas"]["StatementLandlordOut"]>();
 });

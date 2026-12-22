@@ -6,7 +6,7 @@ import type { components } from "@/api/schema";
 export type Statement = components["schemas"]["StatementOut"];
 export type StatementProperty = components["schemas"]["StatementPropertyOut"];
 export type Deduction = components["schemas"]["DeductionOut"];
-export type Landlord = components["schemas"]["LandlordOut"];
+export type Landlord = components["schemas"]["StatementLandlordOut"];
 
 export const LANDLORDS_KEY = ["rent", "landlords"];
 export const statementKey = (landlord: string, from: string, to: string) => ["rent", "statement", landlord, from, to];
