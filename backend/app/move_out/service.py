@@ -49,6 +49,7 @@ from app.move_out.schemas import (
 )
 from app.properties.repository import lock_property
 from app.rent import repository as rent_repo
+from app.rent.deposits import carried_over
 from app.rent.deposits import get_row as deposit_row
 from app.rent.service import _no_control_characters
 from app.tenancies import repository as repo
@@ -66,6 +67,7 @@ NOT_OPEN = "Move-out details can be recorded once the tenancy has a last day"
 RENEWED = "This tenancy was renewed: nobody is moving out"
 PURGED = "This move-out record was removed under the retention policy"
 RECORD_DEPOSIT_FIRST = "Record the deposit first"
+CARRIED = "The deposit was carried over to the renewal"
 CHOOSE_GIVEN_BY = "Choose who gave notice"
 GIVE_GIVEN_ON = "Enter the date the notice was given"
 FUTURE_NOTICE = "A notice cannot be dated in the future"
@@ -210,6 +212,8 @@ async def record_notice(ctx: Ctx, tenancy_id: UUID, body: NoticeIn) -> UUID:
         raise Conflict(NOTICE_NOT_ACTIVE)
     if row.end_reason == "renewed":  # the renewal already sets its last day (D3)
         raise Conflict(RENEWED)
+    if await tenancies._renewed(ctx, row):  # an earlier end kept by an active renewal
+        raise Conflict(tenancies.RENEWED_END)
     if await live_notice(ctx.db, tenancy_id, for_update=True) is not None:
         raise Conflict(NOTICE_EXISTS)
     notice_id: UUID = (
@@ -284,6 +288,9 @@ async def _check(ctx: Ctx, body: MoveOutIn, row: repo.TenancyRow, today: date) -
         deposit = await deposit_row(ctx.db, row.id)
         if deposit is None or deposit.purged_at is not None:
             raise invalid("deposit_returned_on", RECORD_DEPOSIT_FIRST, None)
+        # D4: the deposit now sits on the renewal; it is returned at the final move-out.
+        if await carried_over(ctx.db, row.id):
+            raise invalid("deposit_returned_on", CARRIED, None)
     return values
 
 
@@ -365,11 +372,12 @@ async def give_address(ctx: Ctx, tenancy_id: UUID, body: ForwardingIn) -> None:
     await _audit(ctx, "move_out.forwarding", tenancy_id, change="given")
 
 
-async def blank_forwarding_for_person(db: AsyncSession, user_id: UUID) -> int:
+async def blank_forwarding_for_person(ctx: Ctx, user_id: UUID) -> int:
     """At erasure (D21): blank the forwarding address of every move-out of a tenancy the person
-    is a tenant of, in the caller's transaction and workspace scope."""
+    is a tenant of, in the caller's transaction and workspace scope; one audit row per tenancy
+    (D20, ids only)."""
     of_person = select(TenancyTenant.tenancy_id).where(TenancyTenant.user_id == user_id)
-    done = await db.execute(
+    done = await ctx.db.execute(
         update(MoveOut)
         .where(MoveOut.tenancy_id.in_(of_person), MoveOut.forwarding_address != "")
         .values(
@@ -378,9 +386,12 @@ async def blank_forwarding_for_person(db: AsyncSession, user_id: UUID) -> int:
             forwarding_given_by=None,
             forwarding_blanked_at=func.now(),
         )
-        .returning(MoveOut.id)
+        .returning(MoveOut.tenancy_id)
     )
-    return len(done.all())
+    blanked = sorted(done.scalars().all())
+    for tenancy_id in blanked:
+        await _audit(ctx, "move_out.forwarding", tenancy_id, change="blanked")
+    return len(blanked)
 
 
 def kept_until(last_day: date | None) -> date | None:
@@ -469,7 +480,7 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
         and row.status == "active"
         and row.archived_at is None
         and notice is None
-        and row.end_reason != "renewed",
+        and not await tenancies._renewed(ctx, row),
         can_withdraw_notice=manage and row.status == "active" and notice is not None,
         can_archive=manage and row.status == "ended" and row.archived_at is None,
     )

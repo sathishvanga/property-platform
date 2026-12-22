@@ -76,7 +76,8 @@ money, supplies or checks agreements, or says whether a notice or a deduction me
 - **Renewals:** "Start a renewal" on an active tenancy creates a new draft tenancy linked to it, with the same tenants
   and notice period. It needs its own agreement and is activated as usual. Activation ends the old tenancy the day
   before the new start with the reason "Renewed" (scheduled if that day is in the future) and copies the deposit
-  record (not its files) to the new tenancy.
+  record (not its files) to the new tenancy. Activation is refused while the old tenancy's deposit has deductions or a
+  return date recorded: reverse the deductions and clear the return date first.
 - **Reminders:** the daily job sends one reminder per fixed end date, by default 60 days before (14 to 180, set on the
   Tenancies page), to the managing side, the landlords (agency workspaces) and the tenants. None once a renewal is
   started or a last day is recorded.

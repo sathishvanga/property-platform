@@ -15,7 +15,6 @@ from tests.factories import (
     create_self_managed_workspace,
     create_tenancy,
     create_user,
-    link_renewal,
 )
 
 pytestmark = pytest.mark.integration
@@ -183,9 +182,12 @@ async def test_an_open_renewal_stops_the_reminder_and_a_cancelled_one_does_not(
             )
         ).scalar_one()
     draft = await create_tenancy(
-        migrator_engine, w["agency"], prop, start_date=TODAY + timedelta(days=31)
+        migrator_engine,
+        w["agency"],
+        prop,
+        start_date=TODAY + timedelta(days=31),
+        renews_tenancy_id=w["tenancy"],
     )
-    await link_renewal(migrator_engine, w["agency"], draft, w["tenancy"])
     assert (await _remind(app_engine, w["agency"])).sent == 0
     async with migrator_engine.begin() as conn:
         await conn.execute(

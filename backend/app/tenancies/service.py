@@ -52,6 +52,7 @@ DRAFT_CANCEL_REASON = "The draft tenancy was cancelled"
 END_OVERLAPS = "Another tenancy on this property starts by then. Choose an earlier last day."
 CANCEL_OVERLAPS = "The end cannot be cancelled: another tenancy on this property starts after it"
 NOT_SCHEDULED = "This tenancy has no scheduled end"
+RENEWED_END = "This tenancy was renewed: its end is set by the renewal"
 
 
 @dataclass(frozen=True)
@@ -494,12 +495,23 @@ async def _runs_into_another(ctx: Ctx, row: repo.TenancyRow, last: date | None) 
     )
 
 
+async def _renewed(ctx: Ctx, row: repo.TenancyRow) -> bool:
+    """Spec 9, D3: ended by a renewal, or renewed by one that is no longer a draft. Its end then
+    belongs to the renewal (the reason `renewed` is never overwritten)."""
+    if row.end_reason == "renewed":
+        return True
+    renewal = await repo.renewal_of(ctx.db, row.id)
+    return renewal is not None and renewal[1] != "draft"
+
+
 async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
     """A last day after today (UK) is scheduled: the tenancy stays active until the daily job
     ends it. Today or earlier ends it now. An active tenancy's scheduled day can be changed."""
     row = await _locked(ctx, tenancy_id)
     if row.status != "active":
         raise Conflict("Only an active tenancy can be ended")
+    if await _renewed(ctx, row):
+        raise Conflict(RENEWED_END)
     if body.ended_on < row.start_date:
         raise BadRequest("The end date cannot be before the tenancy started")
     later = body.ended_on > london_today()
@@ -535,8 +547,7 @@ async def cancel_end(ctx: Ctx, tenancy_id: UUID) -> None:
         raise Conflict(CANCEL_OVERLAPS)
     # Spec 9, D3: once its renewal is active, the tenancy must end before it (otherwise rent
     # would run on both after the fixed term).
-    renewal = await repo.renewal_of(ctx.db, row.id)
-    if row.end_reason == "renewed" or (renewal is not None and renewal[1] != "draft"):
+    if await _renewed(ctx, row):
         raise Conflict(CANCEL_OVERLAPS)
     await repo.set_scheduled_end(ctx.db, tenancy_id, None, None)
     await _apply_last_day(ctx.db, row, None, ctx.user_id)
@@ -665,10 +676,15 @@ def renewal_state(row: repo.TenancyRow, renewal: tuple[UUID, str] | None, today:
 
 async def _renewal_fields(ctx: Ctx, row: repo.TenancyRow) -> dict[str, object]:
     renewal = await repo.renewal_of(ctx.db, row.id)
+    shown = renewal
+    if renewal is not None and ctx.role_key == "tenant":
+        # A tenant who is not on the renewal is not told about it (its id or its state).
+        on_it = {t.user_id for t in await repo.list_tenants(ctx.db, renewal[0])}
+        shown = renewal if ctx.user_id in on_it else None
     return {
         "renews_tenancy_id": row.renews_tenancy_id,
-        "renewal_tenancy_id": renewal[0] if renewal else None,
-        "renewal_state": renewal_state(row, renewal, london_today()),
+        "renewal_tenancy_id": shown[0] if shown else None,
+        "renewal_state": renewal_state(row, shown, london_today()),
         "archived_at": row.archived_at,
         "can_archive": ctx.has("move_out.manage")
         and row.status == "ended"

@@ -19,6 +19,7 @@ from app.core.errors import Conflict, NotFound
 from app.move_out import service
 from app.move_out.models import DEDUCTION_CATEGORIES, MAX_DESCRIPTION, DepositDeduction, MoveOut
 from app.move_out.schemas import DeductionIn, DepositDeductionOut, DepositReturnOut, ReasonIn
+from app.rent import deposits
 from app.rent import repository as rent_repo
 from app.rent.deposits import DepositRow
 from app.rent.deposits import get_row as deposit_row
@@ -41,20 +42,12 @@ LENGTH_200 = "Enter up to 200 characters"
 
 
 async def _live_total(ctx: Ctx, deposit_id: UUID) -> int:
-    total = await ctx.db.execute(
-        select(func.coalesce(func.sum(DepositDeduction.amount_pence), 0)).where(
-            DepositDeduction.deposit_id == deposit_id, DepositDeduction.reversed_at.is_(None)
-        )
-    )
-    return int(total.scalar_one())
+    return await deposits.live_deductions_total(ctx.db, deposit_id)
 
 
 async def _carried_over(ctx: Ctx, tenancy_id: UUID) -> bool:
     """D4: this tenancy's deposit record was copied to its renewal."""
-    moved = await ctx.db.execute(
-        select(TenancyDeposit.id).where(TenancyDeposit.carried_from_tenancy_id == tenancy_id)
-    )
-    return moved.first() is not None
+    return await deposits.carried_over(ctx.db, tenancy_id)
 
 
 async def _carried_from(ctx: Ctx, tenancy_id: UUID) -> UUID | None:

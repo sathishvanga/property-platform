@@ -25,11 +25,17 @@ from tests.factories import (
 )
 from tests.fakes import FakeIdentityProvider
 from tests.integration.test_conversations_api import _world
+from tests.integration.test_move_out_notifications import _titles
 from tests.integration.test_tenancies_api import _membership_status
 from tests.oidc_fakes import FakeIssuer
 
 pytestmark = pytest.mark.integration
 TODAY = london_today()
+RENEWED_END = "This tenancy was renewed: its end is set by the renewal"
+SETTLING = (
+    "The deposit of the tenancy this renews has deductions or a return date recorded. "
+    "Reverse the deductions and clear the return date before activating the renewal."
+)
 
 
 async def _fixed_term(engine: AsyncEngine, w: dict[str, Any], start: date, end: date) -> None:
@@ -392,23 +398,64 @@ async def test_only_tenants_with_access_are_copied_and_the_lead_is_kept(
     assert tenants == {(str(w["tenant"]), True), (str(second), False)}
 
 
-async def test_the_deposit_is_not_carried_when_deductions_were_recorded_on_the_old_one(
+async def test_activation_is_refused_while_the_old_deposit_is_being_settled(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
+    """Spec 9, D4: deductions or a return date on the old tenancy's deposit would be stranded
+    once the renewal ends it with `renewed` (no move-out applies then): refused before any
+    change, until the deductions are reversed and the return date is cleared."""
     w = await _world(issuer, idp, migrator_engine)
     await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
     deposit = await create_deposit(
         migrator_engine, w["agency"], w["tenancy"], w["staff_user"], received_on=TODAY
     )
-    await create_deposit_deduction(
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    notice_end = TODAY + timedelta(days=90)
+    r = await client.post(
+        f"{url}/end",
+        headers=w["staff"],
+        json={"ended_on": notice_end.isoformat(), "end_reason": "notice_given"},
+    )
+    assert r.status_code == 200, r.text
+    deduction = await create_deposit_deduction(
         migrator_engine, w["agency"], w["tenancy"], deposit, w["staff_user"]
     )
     draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=61))
+
+    r = await _activate(client, w, draft)
+    assert (r.status_code, r.json()["detail"]) == (409, SETTLING)
+    old = await _get(client, w, w["tenancy"])
+    assert (old["ended_on"], old["end_reason"]) == (notice_end.isoformat(), "notice_given")
+    assert (await _get(client, w, draft))["status"] == "draft"
+
+    r = await client.post(
+        f"/api/v1/deposit-deductions/{deduction}/reverse",
+        headers=w["staff"],
+        json={"reason": "Renewing"},
+    )
+    assert r.status_code == 200, r.text
+    details = {
+        "move_out_on": None,
+        "keys_returned_on": None,
+        "keys_note": "",
+        "meters_read_on": None,
+        "meter_readings": "",
+        "deposit_response": "agreed",
+        "deposit_returned_on": TODAY.isoformat(),
+        "note": "",
+    }
+    r = await client.put(f"{url}/move-out", headers=w["staff"], json=details)
+    assert r.status_code == 200, r.text
+    r = await _activate(client, w, draft)
+    assert (r.status_code, r.json()["detail"]) == (409, SETTLING)
+
+    r = await client.put(
+        f"{url}/move-out", headers=w["staff"], json=details | {"deposit_returned_on": None}
+    )
+    assert r.status_code == 200, r.text
     assert (await _activate(client, w, draft)).status_code == 200
     rows = await audit_rows(migrator_engine, w["agency"], "tenancy.renewed")
-    assert rows[-1]["metadata"]["deposit_carried"] is False
-    carried = (await client.get(f"/api/v1/tenancies/{draft}/deposit", headers=w["staff"])).json()
-    assert carried["recorded"] is False
+    assert rows[-1]["metadata"]["deposit_carried"] is True
 
 
 async def test_a_carried_deposit_received_long_ago_can_still_be_edited(
@@ -499,3 +546,128 @@ async def test_concurrent_starts_and_activations_make_one_renewal(
         n=UUID(draft),
     )
     assert copies == [(1,)]
+
+
+async def test_the_end_of_a_renewed_tenancy_cannot_be_changed(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec 9, D3: once the renewal is active the old tenancy's end belongs to it, so the
+    reason `renewed` is never overwritten, not even by an earlier day."""
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=30)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=330), end)
+    draft = await _renewal_ready(client, migrator_engine, w, end + timedelta(days=1))
+    assert (await _activate(client, w, draft)).status_code == 200
+    for day in (TODAY + timedelta(days=10), end, TODAY):
+        r = await client.post(
+            f"/api/v1/tenancies/{w['tenancy']}/end",
+            headers=w["staff"],
+            json={"ended_on": day.isoformat(), "end_reason": "notice_given"},
+        )
+        assert (r.status_code, r.json()["detail"]) == (409, RENEWED_END), day
+    old = await _get(client, w, w["tenancy"])
+    assert (old["status"], old["ended_on"], old["end_reason"]) == (
+        "active",
+        end.isoformat(),
+        "renewed",
+    )
+
+
+async def test_an_earlier_end_kept_by_an_active_renewal_cannot_be_changed(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    early_end = TODAY + timedelta(days=10)
+    url = f"/api/v1/tenancies/{w['tenancy']}/end"
+    body = {"ended_on": early_end.isoformat(), "end_reason": "notice_given"}
+    assert (await client.post(url, headers=w["staff"], json=body)).status_code == 200
+    draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=30))
+    # While the renewal is a draft the end can still change.
+    moved = early_end - timedelta(days=1)
+    body = {"ended_on": moved.isoformat(), "end_reason": "other"}
+    assert (await client.post(url, headers=w["staff"], json=body)).status_code == 200
+    assert (await _activate(client, w, draft)).status_code == 200
+    body = {"ended_on": (moved - timedelta(days=1)).isoformat(), "end_reason": "other"}
+    r = await client.post(url, headers=w["staff"], json=body)
+    assert (r.status_code, r.json()["detail"]) == (409, RENEWED_END)
+    assert (await _get(client, w, w["tenancy"]))["ended_on"] == moved.isoformat()
+
+
+async def test_no_return_date_for_a_deposit_carried_over_and_no_notification(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """An earlier end is left alone by the renewal (D3), so the old move-out stays open, but
+    its deposit now sits on the renewal (D4): no return date is recorded there."""
+    w = await _world(issuer, idp, migrator_engine)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    await create_deposit(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], received_on=TODAY
+    )
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    body = {"ended_on": (TODAY + timedelta(days=10)).isoformat(), "end_reason": "notice_given"}
+    assert (await client.post(f"{url}/end", headers=w["staff"], json=body)).status_code == 200
+    draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=30))
+    assert (await _activate(client, w, draft)).status_code == 200
+    seen = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert seen["can_record_notice"] is False
+    r = await client.post(
+        f"{url}/notice",
+        headers=w["staff"],
+        json={
+            "given_by": "tenant",
+            "given_on": TODAY.isoformat(),
+            "last_day": (TODAY + timedelta(days=5)).isoformat(),
+            "note": "",
+        },
+    )
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        RENEWED_END,
+    )
+    before = await _titles(client, w["tenant_h"])
+    details = {
+        "move_out_on": None,
+        "keys_returned_on": None,
+        "keys_note": "",
+        "meters_read_on": None,
+        "meter_readings": "",
+        "deposit_response": "agreed",
+        "deposit_returned_on": TODAY.isoformat(),
+        "note": "",
+    }
+    r = await client.put(f"{url}/move-out", headers=w["staff"], json=details)
+    assert r.status_code == 422, r.text
+    [error] = r.json()["errors"]
+    assert (error["loc"][-1], error["msg"]) == (
+        "deposit_returned_on",
+        "The deposit was carried over to the renewal",
+    )
+    assert await _titles(client, w["tenant_h"]) == before
+    r = await client.put(
+        f"{url}/move-out", headers=w["staff"], json=details | {"deposit_returned_on": None}
+    )
+    assert r.status_code == 200, r.text
+    assert await _titles(client, w["tenant_h"]) == before
+
+
+async def test_a_tenant_not_on_the_renewal_does_not_see_it(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    from tests.auth_helpers import bearer_for_role
+
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=40)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=325), end)
+    draft = (await _start(client, w, end + timedelta(days=1))).json()["id"]
+    # A tenant added to the current tenancy after the renewal started is not on it.
+    late = await bearer_for_role(issuer, idp, migrator_engine, "tenant", w["agency"])
+    await add_tenancy_tenant(migrator_engine, w["agency"], w["tenancy"], user_id=late["user"])
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+
+    on = (await client.get(url, headers=w["tenant_h"])).json()
+    assert (on["renewal_tenancy_id"], on["renewal_state"]) == (draft, "in_progress")
+    off = (await client.get(url, headers=late["headers"])).json()
+    assert (off["renewal_tenancy_id"], off["renewal_state"]) == (None, "none")
+    staff = await _get(client, w, w["tenancy"])
+    assert (staff["renewal_tenancy_id"], staff["renewal_state"]) == (draft, "in_progress")

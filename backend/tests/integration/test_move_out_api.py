@@ -175,3 +175,7 @@ async def test_erasing_a_tenant_blanks_the_forwarding_address(
     assert r.status_code == 200, r.text
     forwarding = (await client.get(url, headers=admin)).json()["forwarding"]
     assert forwarding["address"] == "" and forwarding["blanked"] is True
+    # D20: one audit row per tenancy blanked, ids only.
+    [row] = await audit_rows(migrator_engine, w["agency"], "move_out.forwarding")
+    assert (row["target_type"], row["target_id"]) == ("tenancy", str(w["tenancy"]))
+    assert row["metadata"] == {"change": "blanked"} and ADDRESS not in str(row)

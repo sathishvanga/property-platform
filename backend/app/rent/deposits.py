@@ -27,6 +27,7 @@ from app.core.errors import Conflict, NotFound
 from app.core.scanning import Scanner
 from app.evidence import files as evidence
 from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut
+from app.move_out.models import DepositDeduction, MoveOut
 from app.rent import repository as repo
 from app.rent.models import (
     HELD_BY,
@@ -54,6 +55,9 @@ KIND = "deposit"  # the evidence subject of certificate files
 NOT_RECORDABLE = "A deposit can only be recorded on an active or ended tenancy"
 RECORD_FIRST = "Record the deposit first"
 PURGED = "This deposit record was removed under the retention policy"
+CARRIED = "The deposit was carried over to the renewal"
+RETURNED = "Clear the return date to change the deposit"
+BELOW_DEDUCTIONS = "Deductions cannot be more than the deposit recorded"
 CHOOSE_RECEIVED = "Enter the date the deposit was received"
 FUTURE_RECEIVED = "A deposit cannot be dated in the future"
 CHOOSE_HELD_BY = "Choose who holds the deposit"
@@ -232,6 +236,36 @@ def writable(deposit: DepositRow | None) -> DepositRow:
     return deposit
 
 
+async def carried_over(db: AsyncSession, tenancy_id: UUID) -> bool:
+    """Spec 9, D4: this tenancy's deposit record was copied to its renewal."""
+    moved = await db.execute(
+        select(TenancyDeposit.id).where(TenancyDeposit.carried_from_tenancy_id == tenancy_id)
+    )
+    return moved.first() is not None
+
+
+async def returned_on(db: AsyncSession, tenancy_id: UUID) -> date | None:
+    """Spec 9, D14: the date the balance was recorded as returned on the move-out, if any."""
+    found = await db.execute(
+        select(MoveOut.deposit_returned_on).where(MoveOut.tenancy_id == tenancy_id)
+    )
+    return found.scalar_one_or_none()
+
+
+async def live_deductions_total(db: AsyncSession, deposit_id: UUID) -> int:
+    """Spec 9, D15: the total of the deposit's deductions that are not reversed."""
+    total = await db.execute(
+        select(func.coalesce(func.sum(DepositDeduction.amount_pence), 0)).where(
+            DepositDeduction.deposit_id == deposit_id, DepositDeduction.reversed_at.is_(None)
+        )
+    )
+    return int(total.scalar_one())
+
+
+async def _settled(db: AsyncSession, tenancy_id: UUID) -> bool:
+    return await carried_over(db, tenancy_id) or await returned_on(db, tenancy_id) is not None
+
+
 def _summary(values: dict[str, Any]) -> dict[str, object]:
     """What the audit may hold: the amount, who holds it, whether it is protected."""
     return {
@@ -242,7 +276,9 @@ def _summary(values: dict[str, Any]) -> dict[str, object]:
 
 
 async def save(ctx: Ctx, tenancy_id: UUID, body: DepositIn) -> None:
-    """Record the deposit, or change it (last save wins, D4). Saving it unchanged does nothing."""
+    """Record the deposit, or change it (last save wins, D4). Saving it unchanged does nothing.
+    A change is refused once the deposit was carried over to a renewal or its return date is
+    recorded, and the amount may not go below the live deductions (spec 9, D4, D15)."""
     await require_resource(ctx, TENANCY, tenancy_id)
     found = await repo.tenancy_facts(ctx.db, tenancy_id)
     if found is None:  # pragma: no cover - the resolver just saw it
@@ -283,6 +319,14 @@ async def save(ctx: Ctx, tenancy_id: UUID, body: DepositIn) -> None:
     changed = [f for f in FIELDS if getattr(current, f) != values[f]]
     if not changed:
         return
+    # Spec 9, D4 and D15, under the deposit lock (deductions take the same lock): a deposit
+    # carried over or returned is settled, and the amount stays at or above the deductions.
+    if await carried_over(ctx.db, tenancy_id):
+        raise Conflict(CARRIED)
+    if await returned_on(ctx.db, tenancy_id) is not None:
+        raise Conflict(RETURNED)
+    if values["amount_pence"] < await live_deductions_total(ctx.db, current.id):
+        raise Conflict(BELOW_DEDUCTIONS)
     await ctx.db.execute(
         update(TenancyDeposit)
         .where(TenancyDeposit.id == current.id)
@@ -324,6 +368,7 @@ async def get(
     if files is not None and stored:
         stored = await evidence.refresh(ctx.db, files[0], files[1], stored)
     editable = manage and row is not None and row.purged_at is None and not tenancy.archived
+    settled = editable and await _settled(ctx.db, tenancy_id)
     return DepositOut(
         tenancy_id=tenancy_id,
         tenancy_status=tenancy.status,
@@ -346,7 +391,7 @@ async def get(
         else earliest_received(tenancy),
         files=[evidence.to_out(f) for f in stored],
         can_record=manage and recordable and row is None and not tenancy.archived,
-        can_edit=editable,
+        can_edit=editable and not settled,
         can_add_files=editable and len(stored) < MAX_DEPOSIT_FILES,
     )
 
