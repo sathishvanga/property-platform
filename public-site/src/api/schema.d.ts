@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Activity */
+        get: operations["list_activity_api_v1_activity_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agreements": {
         parameters: {
             query?: never;
@@ -2967,6 +2984,46 @@ export interface components {
             name: string;
             /** Role Label */
             role_label: string;
+        };
+        /**
+         * ActivityOut
+         * @description One line of activity (spec section 4). `text` is the whole sentence; the app turns
+         *     `link_kind` and `link_id` into a path for the viewer's role.
+         */
+        ActivityOut: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "tenancy" | "rent" | "move_out" | "issues" | "inspections" | "agreements";
+            /** Id */
+            id: string;
+            /**
+             * Link Id
+             * Format: uuid
+             */
+            link_id: string;
+            /**
+             * Link Kind
+             * @enum {string}
+             */
+            link_kind: "tenancy" | "rent" | "issue" | "inspection" | "agreement";
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Property Label */
+            property_label: string;
+            /** Tenancy Id */
+            tenancy_id: string | null;
+            /** Text */
+            text: string;
         };
         /** AdjustmentIn */
         AdjustmentIn: {
@@ -5931,6 +5988,13 @@ export interface components {
              */
             outcome: "attended" | "no_show";
         };
+        /** Page[ActivityOut] */
+        Page_ActivityOut_: {
+            /** Items */
+            items: components["schemas"]["ActivityOut"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+        };
         /** Page[AgreementListItem] */
         Page_AgreementListItem_: {
             /** Items */
@@ -7965,6 +8029,43 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    list_activity_api_v1_activity_get: {
+        parameters: {
+            query?: {
+                property_id?: string | null;
+                tenancy_id?: string | null;
+                category?: ("tenancy" | "rent" | "move_out" | "issues" | "inspections" | "agreements") | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ActivityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
