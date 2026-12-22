@@ -51,6 +51,7 @@ class ActiveMembership:
     agency_kind: str
     role_key: str
     permissions: frozenset[str]
+    agency_status: str = "active"  # "active" | "suspended"
 
 
 async def complete_login(
@@ -96,7 +97,15 @@ async def load_active_membership(
     perms = await repo.permissions_for_role(session, m.role_key)
     if m.agency_kind != "agency":
         perms = perms - AGENCY_ONLY_PERMISSIONS
-    return ActiveMembership(m.id, m.agency_id, m.agency_name, m.agency_kind, m.role_key, perms)
+    return ActiveMembership(
+        m.id,
+        m.agency_id,
+        m.agency_name,
+        m.agency_kind,
+        m.role_key,
+        perms,
+        agency_status=m.agency_status,
+    )
 
 
 async def audit(

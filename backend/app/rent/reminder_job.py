@@ -284,7 +284,10 @@ async def run_reminders(
                 lost = await deliver_in(db, agency_id, sender, app_url, result.pending)
             result.job.emails_failed += lost
 
-    done, failed = await each_agency(engine, "rent-reminders", work, after_commit=deliver)
+    # A suspended workspace sends no reminders (spec 12, D14).
+    done, failed = await each_agency(
+        engine, "rent-reminders", work, after_commit=deliver, active_only=True
+    )
     total = ReminderJob()
     for _, result in done:
         total.add(result.job)

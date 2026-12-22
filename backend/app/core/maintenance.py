@@ -29,10 +29,15 @@ class PurgeIncomplete(Exception, Generic[T]):
         self.failed = failed
 
 
-async def maintenance_agencies(engine: AsyncEngine) -> list[UUID]:
+async def maintenance_agencies(engine: AsyncEngine, *, active_only: bool = False) -> list[UUID]:
+    """Every workspace, or with `active_only` the ones that are not suspended (reminder jobs:
+    spec 12, D14). Retention and archive jobs always take every workspace."""
+    query = (
+        "SELECT agencies_for_reminders()" if active_only else "SELECT agencies_for_maintenance()"
+    )
     async with AsyncSession(engine) as db:
         async with db.begin():
-            return list((await db.execute(text("SELECT agencies_for_maintenance()"))).scalars())
+            return list((await db.execute(text(query))).scalars())
 
 
 def _log_failure(job: str, agency_id: UUID, exc: Exception) -> None:
@@ -54,13 +59,15 @@ async def each_agency(
     work: Callable[[AsyncSession, UUID], Awaitable[T]],
     *,
     after_commit: Callable[[UUID, T], Awaitable[None]] | None = None,
+    active_only: bool = False,
 ) -> tuple[list[tuple[UUID, T]], list[UUID]]:
     """Run `work` for every agency in its own transaction; returns (results, failed ids).
     `after_commit` runs for each agency right after its transaction commits, before the next
-    agency starts; if it fails, the agency counts as failed but its committed result stays."""
+    agency starts; if it fails, the agency counts as failed but its committed result stays.
+    `active_only` leaves out suspended workspaces (the reminder jobs)."""
     done: list[tuple[UUID, T]] = []
     failed: list[UUID] = []
-    for agency_id in await maintenance_agencies(engine):
+    for agency_id in await maintenance_agencies(engine, active_only=active_only):
         try:
             async with AsyncSession(engine) as db:
                 async with db.begin():

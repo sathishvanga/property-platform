@@ -25,6 +25,11 @@ class MembershipRow:
     user_id: UUID
     role_key: str
     status: str
+    # Sub-project 12: the workspace's states, and the invite timing of this membership.
+    agency_status: str = "active"
+    advertising_status: str = "approved"
+    invite_sent_at: datetime | None = None
+    status_changed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -56,7 +61,9 @@ _MEMBERSHIP_SELECT = """
            CASE WHEN a.kind = 'self_managed' AND r.key NOT IN ('owner_landlord', 'landlord')
                 THEN a.public_label ELSE a.name END AS agency_name,
            a.kind AS agency_kind, m.user_id,
-           r.key AS role_key, m.status
+           r.key AS role_key, m.status,
+           a.status AS agency_status, a.advertising_status,
+           m.invite_sent_at, m.status_changed_at
     FROM memberships m
     JOIN agencies a ON a.id = m.agency_id
     JOIN roles r ON r.id = m.role_id

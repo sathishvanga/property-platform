@@ -552,7 +552,8 @@ def _only(monkeypatch: pytest.MonkeyPatch, agencies: list[UUID], crash: dict[UUI
     """The run sees only these workspaces (the test database is shared), and the work of a
     workspace in `crash` raises that exception after its reminders were made."""
 
-    async def agencies_for_run(engine: AsyncEngine) -> list[UUID]:
+    async def agencies_for_run(engine: AsyncEngine, *, active_only: bool = False) -> list[UUID]:
+        assert active_only  # reminders leave out suspended workspaces (spec 12, D14)
         return agencies
 
     real = reminder_job.remind_agency

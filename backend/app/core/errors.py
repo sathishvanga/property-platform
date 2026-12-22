@@ -55,6 +55,13 @@ class Conflict(ProblemError):
     status, type_, title = 409, "conflict", "Conflict"
 
 
+class WorkspaceSuspended(Conflict):
+    """Any write in a suspended workspace (spec 12, D14)."""
+
+    type_ = "workspace-suspended"
+    title = "This workspace is suspended"
+
+
 class Gone(ProblemError):
     """A public listing that is closed, taken down or unknown. The body never says which."""
 

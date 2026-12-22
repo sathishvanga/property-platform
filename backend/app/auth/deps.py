@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import re
 import secrets
 import time
 import uuid
@@ -21,12 +22,25 @@ from app.core.errors import (
     Forbidden,
     ServiceUnavailable,
     Unauthorized,
+    WorkspaceSuspended,
 )
 from app.core.request_context import get_request_info
 
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 MEMBERSHIP_HEADER = "X-Membership-Id"
 CSRF_HEADER = "X-CSRF-Token"
+SUSPENDED_MESSAGE = (
+    "This workspace is suspended. You can read your records but cannot change anything."
+)
+# The only writes a member of a suspended workspace may make (spec 12, D14), as route
+# templates with parameter names removed. Anything not listed here is refused.
+SUSPENDED_ALLOWED = frozenset(
+    {
+        ("POST", "/api/v1/notifications/{}/read"),
+        ("POST", "/api/v1/notifications/read-all"),
+    }
+)
+_PARAM = re.compile(r"\{[a-z_]+\}")
 REFRESH_MARGIN_SECONDS = 60
 # Timing invariant: REFRESH_CALL_BUDGET_SECONDS (6) < REFRESH_LOCK_WAIT_SECONDS (8) < Cognito's
 # 10 s rotation grace period < the lock TTL (sessions.REFRESH_LOCK_TTL, 20 s). The httpx timeout
@@ -259,7 +273,18 @@ async def current_auth(
     return auth
 
 
+def _refused_when_suspended(request: Request) -> bool:
+    """True for every unsafe request except the two listed writes. A request whose route is
+    not known counts as refused."""
+    if request.method not in UNSAFE_METHODS:
+        return False
+    route = request.scope.get("route")
+    template = _PARAM.sub("{}", getattr(route, "path", ""))
+    return (request.method, template) not in SUSPENDED_ALLOWED
+
+
 async def get_ctx(
+    request: Request,
     auth: AuthState = Depends(current_auth),
     db: AsyncSession = Depends(get_db),
 ) -> Ctx:
@@ -281,6 +306,10 @@ async def get_ctx(
     if active is None:
         raise Forbidden("membership is not active")
     await set_db_scope(db, agency_id=active.agency_id, user_id=auth.user_id)
+    # The single place suspension is enforced: every agency route is built on this dependency,
+    # for cookie sessions and bearer tokens alike.
+    if active.agency_status == "suspended" and _refused_when_suspended(request):
+        raise WorkspaceSuspended(SUSPENDED_MESSAGE)
     info = get_request_info()
     if info is not None:
         info.user_id = str(auth.user_id)

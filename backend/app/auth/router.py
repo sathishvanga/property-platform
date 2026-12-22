@@ -192,7 +192,11 @@ async def _finish_callback(
 
 
 @router.get("/me", response_model=MeOut)
-async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends(get_db)) -> MeOut:
+async def me(
+    request: Request,
+    auth: AuthState = Depends(current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> MeOut:
     await set_db_scope(db, user_id=auth.user_id)
     user = await repo.get_user(db, auth.user_id)
     if user is None:
@@ -221,6 +225,8 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
                 agency_name=m.agency_name,
                 agency_kind=m.agency_kind,
                 role=m.role_key,
+                agency_status=m.agency_status,
+                advertising_status=m.advertising_status,
             )
             for m in memberships
         ],
@@ -236,6 +242,7 @@ async def me(auth: AuthState = Depends(current_auth), db: AsyncSession = Depends
             if str(m.id) in pending_notice
         ],
         operator_permissions=sorted(await operator_permissions(db, auth.user_id)),
+        support_email=_settings(request).support_email or None,
     )
 
 

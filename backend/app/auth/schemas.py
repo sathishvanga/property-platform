@@ -17,6 +17,8 @@ class MembershipOut(BaseModel):
     agency_name: str
     agency_kind: AgencyKind
     role: str
+    agency_status: str = "active"  # "active" | "suspended"
+    advertising_status: str = "approved"  # "waiting" | "approved" | "refused"
 
 
 class NewMembershipOut(BaseModel):
@@ -37,6 +39,8 @@ class MeOut(BaseModel):
     new_memberships: list[NewMembershipOut]
     # Platform operator permissions (spec 2026-12-16, 7.2); empty for everyone else.
     operator_permissions: list[str]
+    # Where "contact support" points (spec 12, D42); null when the platform has not set one.
+    support_email: str | None = None
 
 
 class SwitchMembershipIn(BaseModel):

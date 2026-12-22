@@ -128,7 +128,10 @@ async def run_renewal_reminders(
                     db, agency_id, sender, app_url, result.pending
                 )
 
-    done, failed = await each_agency(engine, "renewal-reminders", work, after_commit=deliver)
+    # A suspended workspace sends no reminders (spec 12, D14).
+    done, failed = await each_agency(
+        engine, "renewal-reminders", work, after_commit=deliver, active_only=True
+    )
     for _, result in done:
         total.sent += result.sent
     raise_if_failed("renewal-reminders", total, failed)
