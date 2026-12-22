@@ -57,7 +57,7 @@ from app.tenancies import repository as repo
 from app.tenancies import service as tenancies
 from app.tenancies.models import TenancyTenant
 from app.tenancies.schemas import TenancyEndIn
-from app.viewings.rules import invalid, london_today
+from app.viewings.rules import LONDON, invalid, london_today
 
 KIND = "tenancy"
 NOTICE_NOT_ACTIVE = "A notice can only be recorded on an active tenancy"
@@ -498,6 +498,7 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
             blanked=record is not None and record.forwarding_blanked_at is not None,
         )
     deposit = await deductions.summary(ctx, row, record, manage)
+    full = manage or tenant  # D28: landlords see the date only
     return MoveOutOut(
         tenancy_id=tenancy_id,
         tenancy_status=row.status,
@@ -537,8 +538,9 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
         if check_out
         else None,
         deposit=deposit,
-        updated_by=await _name(ctx, record.updated_by) if record else None,
-        updated_at=record.updated_at if record else None,
+        updated_by=await _name(ctx, record.updated_by) if record and full else None,
+        updated_at=record.updated_at if record and full else None,
+        updated_on=record.updated_at.astimezone(LONDON).date() if record else None,
         today=london_today(),
         can_edit=manage and opened and (record is None or record.purged_at is None),
         can_give_address=(manage or (tenant and ctx.has("move_out.give_address"))) and opened,

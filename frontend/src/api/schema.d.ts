@@ -5661,6 +5661,8 @@ export interface components {
             updated_at: string | null;
             /** Updated By */
             updated_by: string | null;
+            /** Updated On */
+            updated_on: string | null;
             /** Withdrawn Notices */
             withdrawn_notices: components["schemas"]["WithdrawnNoticeOut"][];
         };

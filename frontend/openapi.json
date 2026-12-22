@@ -7459,6 +7459,18 @@
             ],
             "title": "Updated By"
           },
+          "updated_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated On"
+          },
           "withdrawn_notices": {
             "items": {
               "$ref": "#/components/schemas/WithdrawnNoticeOut"
@@ -7489,6 +7501,7 @@
           "deposit",
           "updated_by",
           "updated_at",
+          "updated_on",
           "today",
           "can_edit",
           "can_give_address",

@@ -76,6 +76,11 @@ async def test_the_move_out_record_and_who_sees_the_forwarding_address(
     assert (await client.get(url, headers=w["staff"])).json()["forwarding"]["address"] == ADDRESS
     landlord = (await client.get(url, headers=w["landlord_h"])).json()
     assert landlord["forwarding"] is None and landlord["keys_note"] == "Two sets"
+    # D28: the last change was the tenant's; landlords see only the date of it.
+    staff_view = (await client.get(url, headers=w["staff"])).json()
+    assert staff_view["updated_by"] and staff_view["updated_at"] is not None
+    assert (landlord["updated_by"], landlord["updated_at"]) == (None, None)
+    assert landlord["updated_on"] == TODAY.isoformat()
     other = await client.put(
         f"/api/v1/tenancies/{w['tenancy']}/move-out/forwarding-address",
         headers=w["other_tenant_h"],

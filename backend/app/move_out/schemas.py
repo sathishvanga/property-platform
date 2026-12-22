@@ -135,8 +135,11 @@ class MoveOutOut(BaseModel):
     forwarding: ForwardingOut | None
     check_out: CheckOutOut | None
     deposit: DepositReturnOut | None
+    # Spec 9, D28: who and when for the managing side and the tenants; landlords get only the
+    # date (`updated_on`), so a tenant giving a forwarding address is never shown to them.
     updated_by: str | None
     updated_at: datetime | None
+    updated_on: date | None  # Europe/London
     today: date
     can_edit: bool
     can_give_address: bool

@@ -229,6 +229,7 @@ export function moveOutFixture(overrides: Partial<Schemas["MoveOutOut"]> = {}): 
     deposit: null,
     updated_by: null,
     updated_at: null,
+    updated_on: null,
     today: "2027-03-10",
     can_edit: false,
     can_give_address: false,

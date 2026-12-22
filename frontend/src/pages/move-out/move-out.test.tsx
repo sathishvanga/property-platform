@@ -282,3 +282,30 @@ test("withdrawn notices are listed as a short history line with dates only", asy
     ),
   ).toBeInTheDocument();
 });
+
+test("landlords see only the date of the last change; the managing side sees who and when", async () => {
+  signIn("landlord");
+  server.use(
+    http.get(`${BASE}/move-out`, () =>
+      HttpResponse.json(
+        moveOutFixture({ ...ENDING, can_edit: false, can_record_notice: false, can_withdraw_notice: false, can_give_address: false, forwarding: null, updated_by: null, updated_at: null, updated_on: "2027-03-12" }),
+      ),
+    ),
+  );
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const c = await card();
+  expect(c.getByText("Updated 12 Mar 2027")).toBeInTheDocument();
+  expect(c.queryByText(/Last changed by/)).not.toBeInTheDocument();
+  unmount();
+
+  signIn("agency_staff");
+  server.use(
+    http.get(`${BASE}/move-out`, () =>
+      HttpResponse.json(moveOutFixture({ ...ENDING, updated_by: "Tara Tenant", updated_at: "2027-03-12T10:00:00Z", updated_on: "2027-03-12" })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const staff = await card();
+  expect(staff.getByText(/Last changed by Tara Tenant/)).toBeInTheDocument();
+  expect(staff.queryByText("Updated 12 Mar 2027")).not.toBeInTheDocument();
+});

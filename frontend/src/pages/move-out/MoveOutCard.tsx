@@ -143,10 +143,12 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
                 <Badge tone="amber">The check-out report has not been shared with the tenants.</Badge>
               </p>
             )}
-            {m.updated_by && m.updated_at && (
+            {m.updated_by && m.updated_at ? (
               <p className="text-xs text-body">
                 Last changed by {m.updated_by}, {formatDateTime(m.updated_at)}
               </p>
+            ) : (
+              m.updated_on && <p className="text-xs text-body">Updated {formatDate(m.updated_on)}</p>
             )}
             {(m.can_record_notice || m.can_withdraw_notice || m.can_edit || m.can_give_address) && (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
