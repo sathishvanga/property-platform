@@ -42,8 +42,8 @@ test("the old support address opens Issues", async () => {
 
 test("unbuilt sections show Coming soon", async () => {
   signIn("landlord");
-  renderWithProviders(<AppRoutes />, { route: "/finance" });
-  expect(await screen.findByRole("heading", { name: "Finance" })).toBeInTheDocument();
+  renderWithProviders(<AppRoutes />, { route: "/documents" });
+  expect(await screen.findByRole("heading", { name: "Documents" })).toBeInTheDocument();
   expect(screen.getByText("Coming soon")).toBeInTheDocument();
 });
 

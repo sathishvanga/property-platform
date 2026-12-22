@@ -14,6 +14,7 @@ import { InspectionNew } from "@/pages/inspections/InspectionNew";
 import { InspectionsList } from "@/pages/inspections/InspectionsList";
 import { ReportEditor } from "@/pages/inspections/ReportEditor";
 import { ReportView } from "@/pages/inspections/ReportView";
+import { FinancePage } from "@/pages/rent/FinancePage";
 import { ReceiptPage } from "@/pages/rent/ReceiptPage";
 import { RentList } from "@/pages/rent/RentList";
 import { RentPage } from "@/pages/rent/RentPage";
@@ -129,6 +130,7 @@ function MainRoutes() {
         <Route path="/inspections/:inspectionId/report" element={<ReportEditor />} />
         <Route path="/inspections/:inspectionId/reports/:version" element={<ReportView />} />
         <Route path="/rent" element={<RentList />} />
+        <Route path="/finance" element={<FinancePage />} />
         <Route path="/rent/receipts/:entryId" element={<ReceiptPage />} />
         <Route path="/tenancies/:tenancyId/rent" element={<RentPage />} />
         <Route path="/payments" element={<TenantPayments />} />

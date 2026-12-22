@@ -1103,3 +1103,58 @@ export function depositFixture(overrides: Partial<Schemas["DepositOut"]> = {}): 
     ...overrides,
   };
 }
+
+
+export function deductionFixture(overrides: Partial<Schemas["DeductionOut"]> = {}): Schemas["DeductionOut"] {
+  return {
+    id: "d-1",
+    property_id: "p-1",
+    dated_on: "2027-03-05",
+    category: "management_fee",
+    description: "Management fee March",
+    amount_pence: 18500,
+    recorded_by: "Emma Carter",
+    recorded_at: "2027-03-05T10:00:00Z",
+    reversed: false,
+    reversed_at: null,
+    reversed_by: null,
+    reversal_reason: "",
+    can_reverse: true,
+    ...overrides,
+  };
+}
+
+export function statementFixture(overrides: Partial<Schemas["StatementOut"]> = {}): Schemas["StatementOut"] {
+  return {
+    landlord_id: "u-lorna",
+    landlord_name: "Lorna Landlord",
+    workspace_name: "Prime Property Management",
+    period_from: "2027-03-01",
+    period_to: "2027-03-10",
+    produced_at: "2027-03-10T09:30:00Z",
+    properties: [
+      {
+        property_id: "p-1",
+        address: "1 High Street, London E1 1AA",
+        shared: true,
+        payments: [
+          { id: "e-1", tenancy_id: "t-1", received_on: "2027-03-01", receipt_number: "RCT-00012", method: "bank_transfer", lead_tenant_name: "Tom Tenant", amount_pence: 185000, reversed: false },
+          { id: "e-2", tenancy_id: "t-1", received_on: "2027-03-02", receipt_number: "RCT-00013", method: "cash", lead_tenant_name: "Tom Tenant", amount_pence: 5000, reversed: true },
+        ],
+        deductions: [deductionFixture()],
+        received_pence: 185000,
+        deductions_pence: 18500,
+        net_pence: 166500,
+      },
+    ],
+    received_pence: 185000,
+    deductions_pence: 18500,
+    net_pence: 166500,
+    can_add_deduction: true,
+    ...overrides,
+  };
+}
+
+export function landlordFixture(overrides: Partial<Schemas["StatementLandlordOut"]> = {}): Schemas["StatementLandlordOut"] {
+  return { user_id: "u-lorna", name: "Lorna Landlord", properties: 1, ...overrides };
+}

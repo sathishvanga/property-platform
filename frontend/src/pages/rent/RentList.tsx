@@ -33,6 +33,7 @@ export function RentList() {
 }
 
 function RentListPage() {
+  const { can } = useAuth();
   const [params, setParams] = useSearchParams();
   const filter = (TABS.find((t) => t.key === params.get("filter"))?.key ?? "all") as RentFilter;
   const propertyId = params.get("property_id");
@@ -47,6 +48,11 @@ function RentListPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Rent" subtitle="Rent due and received, as recorded. The app never takes or holds money." />
+      {can("rent.statements") && (
+        <Link className="text-sm font-semibold text-primary" to="/finance">
+          Landlord statements and exports
+        </Link>
+      )}
       {!propertyId && <HomeRentCard />}
       {!propertyId && <ReminderSettingsCard />}
       <nav aria-label="Rent lists" className="flex flex-wrap gap-2">

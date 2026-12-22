@@ -48,7 +48,7 @@ export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
   landlord: [
     { label: "Home", to: "/home", icon: "home" },
     { label: "Properties", to: "/properties", icon: "building" },
-    { label: "Finance", to: "/finance", icon: "wallet" },
+    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
@@ -75,7 +75,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Applications", to: "/applications", icon: "users" },
     { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" },
     { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" },
-    { label: "Finance", to: "/finance", icon: "wallet" },
+    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
     { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
     { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
     { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
@@ -94,6 +94,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" },
     { label: "Tenancies", to: "/tenancies", icon: "file" },
     { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" },
+    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
     { label: "Agreements", to: "/agreements", icon: "receipt" },
     { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
     { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
@@ -108,7 +109,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     // Landlords in an agency run their own listings; co-owners in a workspace hold no listings.manage_own.
     { label: "Listings", to: "/listings", icon: "photo", permission: "listings.manage_own" },
     { label: "Agreements", to: "/agreements", icon: "file" },
-    { label: "Finance", to: "/finance", icon: "wallet" },
+    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
     { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
     { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
     { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
@@ -143,7 +144,6 @@ export const OPERATOR_SIDEBAR: NavItem[] = [
 ];
 
 export const COMING_SOON_ROUTES = [
-  { path: "/finance", title: "Finance" },
   { path: "/documents", title: "Documents" },
   { path: "/activity", title: "Activity" },
 ];
