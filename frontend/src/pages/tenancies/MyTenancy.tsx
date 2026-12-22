@@ -12,7 +12,8 @@ import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
 import { TenancyDepositCard } from "../rent/DepositCard";
 import { TenancyRentCard } from "../rent/RentCards";
-import { termText, useMyActiveTenancies, useTenancyQuery } from "./queries";
+import { MoveOutCard } from "../move-out/MoveOutCard";
+import { termText, useMyTenancies, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
   const { can, role } = useAuth();
@@ -24,7 +25,7 @@ function MyTenancyBody() {
   const { can } = useAuth();
   const selfManaged = useSelfManaged();
   const [selected, setSelected] = useState("");
-  const list = useMyActiveTenancies();
+  const list = useMyTenancies();
   const items = list.data ?? [];
   const tenancyId = selected || items[0]?.id || "";
   const detail = useTenancyQuery(tenancyId, items.length > 0);
@@ -35,7 +36,7 @@ function MyTenancyBody() {
     return (
       <div className="space-y-4">
         <PageHeader title="My tenancy" />
-        <EmptyState title="You don't have an active tenancy" text="When your landlord or agency starts your tenancy, its details appear here." />
+        <EmptyState title="You don't have a current tenancy" text="When your landlord or agency starts your tenancy, its details appear here." />
       </div>
     );
   }
@@ -49,7 +50,7 @@ function MyTenancyBody() {
           name="tenancy"
           value={tenancyId}
           onChange={setSelected}
-          options={items.map((i) => ({ value: i.id, label: i.property_address }))}
+          options={items.map((i) => ({ value: i.id, label: i.status === "ended" ? `${i.property_address} (ended)` : i.property_address }))}
         />
       )}
       {detail.isPending ? (
@@ -63,7 +64,7 @@ function MyTenancyBody() {
               rows={[
                 { label: "Start", value: formatDate(t.start_date) },
                 { label: "End", value: t.end_date ? formatDate(t.end_date) : "Periodic (no fixed end)" },
-                ...(t.ended_on ? [{ label: "Ends on", value: formatDate(t.ended_on) }] : []),
+                ...(t.ended_on ? [{ label: t.status === "ended" ? "Ended on" : "Ends on", value: formatDate(t.ended_on) }] : []),
                 { label: t.rent_frequency === "weekly" ? "Weekly rent" : "Monthly rent", value: formatMoney(t.rent_pence) },
                 { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
                 { label: "Notice period", value: `${t.notice_period_days} days` },
@@ -96,17 +97,24 @@ function MyTenancyBody() {
           <Card title="Managed by">
             <KeyValue rows={[{ label: "Name", value: t.agency_name }]} />
           </Card>
-          {can("messages.use") && <MessagesCard scope={{ tenancyId: t.id }} start={{ kind: "tenancy", tenancyId: t.id }} startLabel={selfManaged ? "Message the owner" : "Message the agent"} />}
+          {can("messages.use") && (
+            <MessagesCard
+              scope={{ tenancyId: t.id }}
+              start={t.status === "active" ? { kind: "tenancy", tenancyId: t.id } : undefined}
+              startLabel={selfManaged ? "Message the owner" : "Message the agent"}
+            />
+          )}
           {can("issues.view") && (
             <IssuesCard
               scope={{ tenancyId: t.id }}
               showPriority={false}
-              action={can("issues.report") ? { label: "Report an issue", to: `/issues/new?tenancy=${t.id}` } : undefined}
+              action={can("issues.report") && t.status === "active" ? { label: "Report an issue", to: `/issues/new?tenancy=${t.id}` } : undefined}
             />
           )}
           {can("inspections.view") && <MyTenancyInspectionsCard tenancyId={t.id} />}
           {can("rent.view") && <TenancyRentCard tenancyId={t.id} />}
           {can("rent.view") && <TenancyDepositCard tenancyId={t.id} />}
+          {can("move_out.view") && <MoveOutCard tenancy={t} />}
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

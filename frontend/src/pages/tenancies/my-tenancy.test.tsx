@@ -20,7 +20,7 @@ test("tenant sees the prototype My tenancy page", async () => {
       ),
     ),
     http.get("*/api/v1/tenancies", ({ request }) => {
-      expect(new URL(request.url).searchParams.get("status")).toBe("active");
+      expect(new URL(request.url).searchParams.get("archived")).toBe("false");
       return HttpResponse.json({ items: TENANCY_LIST, next_cursor: null });
     }),
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
@@ -64,7 +64,7 @@ test("no active tenancy shows an explanation", async () => {
   asTenant();
   server.use(http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: [], next_cursor: null })));
   renderWithProviders(<AppRoutes />, { route: "/tenancy" });
-  expect(await screen.findByText("You don't have an active tenancy")).toBeInTheDocument();
+  expect(await screen.findByText("You don't have a current tenancy")).toBeInTheDocument();
 });
 
 test("with two active tenancies the tenant can choose", async () => {

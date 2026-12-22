@@ -15,6 +15,8 @@ import { TenancyRentCard } from "../rent/RentCards";
 import { ActiveManagement } from "./ActiveManagement";
 import { DraftManagement } from "./DraftManagement";
 import { readOnlyText } from "../move-out/labels";
+import { MoveOutCard } from "../move-out/MoveOutCard";
+import { ArchiveCard } from "../move-out/MoveOutDialogs";
 import { RenewalCard, showsRenewalCard } from "../move-out/RenewalCard";
 import { termText, useTenancyQuery } from "./queries";
 
@@ -100,6 +102,8 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
         {can("rent.view") && (t.status === "active" || t.status === "ended") && <TenancyRentCard tenancyId={t.id} />}
         {can("rent.view") && (t.status === "active" || t.status === "ended") && <TenancyDepositCard tenancyId={t.id} />}
         {showsRenewalCard(t) && <RenewalCard tenancy={t} />}
+        {can("move_out.view") && (t.status === "active" || t.status === "ended") && <MoveOutCard tenancy={t} />}
+        {t.can_archive && !t.archived_at && <ArchiveCard tenancyId={t.id} />}
       </div>
       {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}

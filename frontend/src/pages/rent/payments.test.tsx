@@ -37,5 +37,5 @@ test("a tenant with two tenancies chooses which rent to see", async () => {
 test("a tenant without an active tenancy is told so", async () => {
   asTenant([]);
   renderWithProviders(<AppRoutes />, { route: "/payments" });
-  expect(await screen.findByText("You don't have an active tenancy")).toBeInTheDocument();
+  expect(await screen.findByText("You don't have a current tenancy")).toBeInTheDocument();
 });

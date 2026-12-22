@@ -11,13 +11,15 @@ export function useTenancyQuery(tenancyId: string, enabled = true) {
   });
 }
 
-/** The tenant's own active tenancies, earliest first. */
-export function useMyActiveTenancies() {
+/** My tenancy (spec 9, D12 and D22): active tenancies first, then ended ones not yet archived; earliest first. */
+export function useMyTenancies() {
   return useQuery({
-    queryKey: ["tenancies", { status: "active", mine: true }],
+    queryKey: ["tenancies", { mine: true, archived: false }],
     queryFn: async () => {
-      const page = unwrap(await api.GET("/api/v1/tenancies", { params: { query: { status: "active", limit: 25 } } }));
-      return [...page.items].sort((a, b) => a.start_date.localeCompare(b.start_date));
+      const page = unwrap(await api.GET("/api/v1/tenancies", { params: { query: { archived: false, limit: 25 } } }));
+      const shown = page.items.filter((t) => t.status === "active" || t.status === "ended");
+      const rank = (status: string) => (status === "active" ? 0 : 1);
+      return shown.sort((a, b) => rank(a.status) - rank(b.status) || a.start_date.localeCompare(b.start_date));
     },
   });
 }

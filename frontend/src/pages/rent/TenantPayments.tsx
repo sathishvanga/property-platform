@@ -3,7 +3,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { EmptyState, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { NotFound } from "../NotFound";
-import { useMyActiveTenancies } from "../tenancies/queries";
+import { useMyTenancies } from "../tenancies/queries";
 import { RentPageBody } from "./RentPage";
 
 /** The tenant's Payments menu entry: their rent, chosen by tenancy when they have more than one.
@@ -17,7 +17,7 @@ export function TenantPayments() {
 
 function TenantPaymentsBody() {
   const [selected, setSelected] = useState("");
-  const list = useMyActiveTenancies();
+  const list = useMyTenancies();
   const items = list.data ?? [];
   const tenancyId = selected || items[0]?.id || "";
 
@@ -27,7 +27,7 @@ function TenantPaymentsBody() {
     return (
       <div className="space-y-4">
         <PageHeader title="Payments" />
-        <EmptyState title="You don't have an active tenancy" text="When your landlord or agency starts your tenancy, its details appear here." />
+        <EmptyState title="You don't have a current tenancy" text="When your landlord or agency starts your tenancy, its details appear here." />
       </div>
     );
   }
@@ -39,7 +39,7 @@ function TenantPaymentsBody() {
           name="tenancy"
           value={tenancyId}
           onChange={setSelected}
-          options={items.map((i) => ({ value: i.id, label: i.property_address }))}
+          options={items.map((i) => ({ value: i.id, label: i.status === "ended" ? `${i.property_address} (ended)` : i.property_address }))}
         />
       )}
       <RentPageBody key={tenancyId} tenancyId={tenancyId} title="Payments" showBack={false} />
