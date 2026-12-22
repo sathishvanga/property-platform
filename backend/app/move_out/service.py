@@ -212,6 +212,8 @@ async def record_notice(ctx: Ctx, tenancy_id: UUID, body: NoticeIn) -> UUID:
         raise Conflict(NOTICE_NOT_ACTIVE)
     if row.end_reason == "renewed":  # the renewal already sets its last day (D3)
         raise Conflict(RENEWED)
+    if await tenancies._renewed(ctx, row):  # an earlier end kept by an active renewal
+        raise Conflict(tenancies.RENEWED_END)
     if await live_notice(ctx.db, tenancy_id, for_update=True) is not None:
         raise Conflict(NOTICE_EXISTS)
     notice_id: UUID = (
@@ -474,7 +476,7 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
         and row.status == "active"
         and row.archived_at is None
         and notice is None
-        and row.end_reason != "renewed",
+        and not await tenancies._renewed(ctx, row),
         can_withdraw_notice=manage and row.status == "active" and notice is not None,
         can_archive=manage and row.status == "ended" and row.archived_at is None,
     )

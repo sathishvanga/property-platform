@@ -609,6 +609,22 @@ async def test_no_return_date_for_a_deposit_carried_over_and_no_notification(
     assert (await client.post(f"{url}/end", headers=w["staff"], json=body)).status_code == 200
     draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=30))
     assert (await _activate(client, w, draft)).status_code == 200
+    seen = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert seen["can_record_notice"] is False
+    r = await client.post(
+        f"{url}/notice",
+        headers=w["staff"],
+        json={
+            "given_by": "tenant",
+            "given_on": TODAY.isoformat(),
+            "last_day": (TODAY + timedelta(days=5)).isoformat(),
+            "note": "",
+        },
+    )
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        RENEWED_END,
+    )
     before = await _titles(client, w["tenant_h"])
     details = {
         "move_out_on": None,
