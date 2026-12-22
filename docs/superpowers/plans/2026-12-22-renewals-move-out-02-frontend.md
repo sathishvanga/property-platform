@@ -677,7 +677,7 @@ function RenewalDialog({ tenancy, onClose }: { tenancy: Tenancy; onClose: () => 
               : start <= tenancy.start_date
                 ? "The renewal must start after the current tenancy started"
                 : undefined,
-            end_date: end && end < start ? "The end date cannot be before the start date" : undefined,
+            end_date: end && end <= start ? "The end date must be after the start date" : undefined,
             rent_pence: pence === null || pence < 1 || pence > MAX_AMOUNT_PENCE ? AMOUNT_MESSAGE : undefined,
           };
           setProblems(next);
