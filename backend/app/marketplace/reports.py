@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.core.errors import Gone
 from app.marketplace.models import ListingReport, MarketplaceListing
 from app.marketplace.schemas import ReportIn
+from app.marketplace.search import public_filter
 
 DUPLICATE_WINDOW = timedelta(days=1)
 IP_HASH_KEPT_DAYS = 30
@@ -34,7 +35,7 @@ async def submit_report(db: AsyncSession, body: ReportIn, *, ip: str, salt: str)
     listing = (
         await db.execute(
             select(MarketplaceListing.listing_id).where(
-                MarketplaceListing.slug == body.slug, MarketplaceListing.hidden_at.is_(None)
+                MarketplaceListing.slug == body.slug, public_filter()
             )
         )
     ).scalar_one_or_none()

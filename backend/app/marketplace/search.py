@@ -1,7 +1,8 @@
 """Public marketplace reads (spec 6.1): search, detail, location suggestions, area counts.
 
-Reads `marketplace_listings`, `postcode_sectors` and `postcodes` only. Never sets an agency
-scope and never reads an agency table. Hidden rows are excluded from every read here.
+Reads `marketplace_listings`, `marketplace_advertisers`, `postcode_sectors` and `postcodes`
+only. Never sets an agency scope and never reads an agency table. Every read here passes through
+`public_filter()`: hidden rows and the listings of a workspace that cannot advertise are left out.
 """
 
 import math
@@ -12,16 +13,22 @@ from uuid import UUID
 
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, Select, and_, func, literal, or_, select
+from sqlalchemy import ColumnElement, Select, and_, exists, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.listings.media_keys import public_url
 from app.listings.schemas import PublicPhoto
-from app.marketplace.models import MarketplaceListing, Postcode, PostcodeSector
+from app.marketplace.models import (
+    MarketplaceAdvertiser,
+    MarketplaceListing,
+    Postcode,
+    PostcodeSector,
+)
 from app.marketplace.schemas import (
     PAGE_SIZE,
     RADII_MILES,
     SITEMAP_MAX_LISTINGS,
+    AdvertiserOut,
     AreasOut,
     DistrictCountOut,
     LocationOut,
@@ -40,6 +47,15 @@ NEAR_NOT_FOUND = "We couldn't find that postcode or place"
 SECTOR = re.compile(r"[A-Z]{1,2}[0-9][A-Z0-9]? [0-9]")
 DISTRICT = re.compile(r"[A-Z]{1,2}[0-9][A-Z0-9]?")
 M = MarketplaceListing
+A = MarketplaceAdvertiser
+
+
+def public_filter() -> ColumnElement[bool]:
+    """The one rule for what the public may see (spec 12, D13): the listing is not taken down
+    and its workspace is active and can advertise. Every read in this module and the report
+    form use it; nothing else may filter on `hidden_at` by itself. A workspace with no
+    advertiser row is not shown (it fails closed)."""
+    return and_(M.hidden_at.is_(None), exists().where(A.agency_id == M.agency_id, A.live))
 
 
 class SearchQuery(BaseModel):
@@ -147,7 +163,7 @@ def _location(text: str) -> ColumnElement[bool]:
 
 
 def _filters(q: SearchQuery) -> list[ColumnElement[bool]]:
-    where: list[ColumnElement[bool]] = [M.hidden_at.is_(None)]
+    where: list[ColumnElement[bool]] = [public_filter()]
     if q.location:
         where.append(_location(q.location))
     if q.town:
@@ -236,6 +252,20 @@ async def search(db: AsyncSession, q: SearchQuery, base_url: str) -> SearchOut:
     )
 
 
+def _advertiser_out(row: MarketplaceAdvertiser) -> AdvertiserOut:
+    """What the advertiser states. A private landlord states nothing (the database constraint
+    `agencies_stated_agency_only` keeps the copied fields empty for one)."""
+    return AdvertiserOut(
+        is_agent=row.is_agent,
+        redress_scheme=row.redress_scheme,
+        redress_number=row.redress_number,
+        cmp_state=row.cmp_state,
+        cmp_scheme=row.cmp_scheme,
+        cmp_number=row.cmp_number,
+        fees_url=row.fees_url,
+    )
+
+
 def listing_out(row: MarketplaceListing, base_url: str) -> dict[str, Any]:
     """The public detail fields of a copy row, as keyword arguments."""
     return {
@@ -263,10 +293,16 @@ def listing_out(row: MarketplaceListing, base_url: str) -> dict[str, Any]:
 
 
 async def get_listing(db: AsyncSession, slug: str, base_url: str) -> MarketplaceListingOut | None:
-    row = (
-        await db.execute(select(M).where(M.slug == slug, M.hidden_at.is_(None)))
+    row = (await db.execute(select(M).where(M.slug == slug, public_filter()))).scalar_one_or_none()
+    if row is None:
+        return None
+    advertiser = (
+        await db.execute(select(A).where(A.agency_id == row.agency_id))
     ).scalar_one_or_none()
-    return MarketplaceListingOut(**listing_out(row, base_url)) if row else None
+    return MarketplaceListingOut(
+        **listing_out(row, base_url),
+        advertiser=_advertiser_out(advertiser) if advertiser else None,
+    )
 
 
 def _like_prefix(text: str) -> str:
@@ -277,7 +313,7 @@ def _like_prefix(text: str) -> str:
 async def locations(db: AsyncSession, q: str) -> list[LocationOut]:
     """Up to 10 towns, districts and areas with live listings that start with `q`."""
     pattern = _like_prefix(re.sub(r"\s+", " ", q.strip()))
-    live = M.hidden_at.is_(None)
+    live = public_filter()
     parts = [
         select(literal("town").label("kind"), M.town.label("name"), literal(0).label("rank"))
         .where(live, M.town.ilike(pattern))
@@ -304,7 +340,7 @@ def area_slug(name: str) -> str:
 async def areas(db: AsyncSession) -> AreasOut:
     rows = await db.execute(
         select(M.town, M.postcode_district, func.count())
-        .where(M.hidden_at.is_(None))
+        .where(public_filter())
         .group_by(M.town, M.postcode_district)
         .order_by(M.town, M.postcode_district)
     )
@@ -325,7 +361,7 @@ async def sitemap(db: AsyncSession) -> SitemapOut:
     """Every live slug in one query, for sitemap.xml (one call instead of a page walk)."""
     rows = await db.execute(
         select(M.slug, M.updated_at)
-        .where(M.hidden_at.is_(None))
+        .where(public_filter())
         .order_by(M.published_at.desc(), M.listing_id)
         .limit(SITEMAP_MAX_LISTINGS)
     )

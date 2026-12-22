@@ -37,6 +37,7 @@ from app.marketplace.sync import lock_copy_row, sync_marketplace_listing
 from app.properties import repository as property_repo
 from app.properties.service import get_property_for_update
 from app.viewings.cascade import cancel_open_viewings
+from app.workspaces.advertising import require_can_advertise
 
 log = logging.getLogger(__name__)
 
@@ -183,6 +184,7 @@ async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
     row = await _locked(ctx, listing_id, "listing.publish")
     if row.status != "draft":
         raise Conflict("Only a draft listing can be published")
+    await require_can_advertise(ctx)
     prop = await property_repo.get_property(ctx.db, row.property_id)
     if prop is None or prop.archived_at is not None:
         raise Conflict("This property is archived")

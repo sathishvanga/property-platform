@@ -44,8 +44,21 @@ class SearchOut(BaseModel):
     total_pages: int
 
 
-class MarketplaceListingOut(BaseModel):
-    """The full public listing from the copy: spec 5.1 without the internal columns."""
+class AdvertiserOut(BaseModel):
+    """What the advertiser states about itself (spec 12, D29). Never checked by the platform."""
+
+    is_agent: bool
+    redress_scheme: str | None
+    redress_number: str
+    cmp_state: str
+    cmp_scheme: str | None
+    cmp_number: str
+    fees_url: str
+
+
+class ListingFields(BaseModel):
+    """The public fields of a listing, from the copy: spec 5.1 without the internal columns.
+    Shared by the public listing and the operator's view of it."""
 
     model_config = ConfigDict(extra="forbid")
     slug: str
@@ -68,6 +81,12 @@ class MarketplaceListingOut(BaseModel):
     advertiser_label: str
     photos: list[PublicPhoto]
     apply_path: str
+
+
+class MarketplaceListingOut(ListingFields):
+    """The full public listing, with what its advertiser states (spec 12, D29)."""
+
+    advertiser: AdvertiserOut | None = None
 
 
 class LocationOut(BaseModel):
@@ -126,7 +145,7 @@ class ReportReceivedOut(BaseModel):
 # ---- Operator API (spec 7.3): public listing fields and report contents only ----
 
 
-class OperatorListingOut(MarketplaceListingOut):
+class OperatorListingOut(ListingFields):
     hidden_at: datetime | None
     hidden_reason: ReportReason | None
 
