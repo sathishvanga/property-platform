@@ -181,7 +181,7 @@ test("tenants read the summary without any change buttons", async () => {
 });
 
 test("a deposit carried over to a renewal shows a line instead of the summary", async () => {
-  signIn("agency_staff", { ...ENDED, deposit: { ...DEPOSIT, carried_over_to_renewal: true, deductions: [], can_add_deduction: false } });
+  signIn("agency_staff", { ...ENDED, renewed: true, end_reason: "renewed", deposit: { ...DEPOSIT, carried_over_to_renewal: true, deductions: [], can_add_deduction: false } });
   renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
   const s = await section();
   expect(s.getByText("Carried over to the renewal.")).toBeInTheDocument();

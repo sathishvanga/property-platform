@@ -171,7 +171,7 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
         {open === "details" && <MoveOutDetailsDialog moveOut={m} onClose={close} />}
         {open === "forwarding" && <ForwardingDialog moveOut={m} onClose={close} />}
       </Card>
-      {m.deposit && !m.renewed && <DepositReturnCard moveOut={m} />}
+      {m.deposit && (!m.renewed || m.deposit.carried_over_to_renewal) &&<DepositReturnCard moveOut={m} />}
     </>
   );
 }
