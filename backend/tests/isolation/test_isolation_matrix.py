@@ -847,6 +847,7 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     # Statements (spec 6c, 6.2): the landlord must be linked to a property of the workspace; a
     # landlord may name only themselves.
     ("GET", "/api/v1/rent/statements/{landlord}", None, "rent.statements"),
+    ("GET", "/api/v1/rent/statements/{landlord}/export", None, "rent.statements"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -1008,6 +1009,12 @@ AGENCY_SCOPED_EXEMPT = {
     # The landlords of the active workspace's properties (spec 6c, 6.2): no record id; a
     # landlord gets only themselves. Tested in test_rent_statements_api.py.
     ("GET", "/api/v1/rent/landlords"),
+    # CSV exports over what the caller can see in the active workspace (spec 6c, 6.3); the
+    # optional property filter goes through the property resolver. Tested in
+    # test_rent_exports_api.py.
+    ("GET", "/api/v1/rent/exports/charges"),
+    ("GET", "/api/v1/rent/exports/payments"),
+    ("GET", "/api/v1/rent/exports/arrears"),
 }
 # Sign-in and session routes: no agency records (part A tests cover them).
 AUTH_EXEMPT = {

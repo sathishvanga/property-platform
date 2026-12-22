@@ -2,15 +2,15 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.auth.deps import Ctx, require
-from app.core.documents import DocumentStore, get_documents
+from app.core.documents import DocumentStore, attachment_header, get_documents
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.core.scanning import Scanner
 from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut
-from app.rent import deductions, deposits, reminder_settings, service, statements
+from app.rent import deductions, deposits, exports, reminder_settings, service, statements
 from app.rent.schemas import (
     AdjustmentIn,
     DeductionIn,
@@ -41,6 +41,19 @@ _manage = require("rent.manage")
 _statements = require("rent.statements")  # D7: statements, the landlord list and exports
 # Per-IP limit on writes, as for the other record writes.
 WRITE_LIMIT = [Depends(rate_limit("rent-write", "rate_limit_auth_per_minute"))]
+# Exports have a bucket of their own, so downloading does not use up the write limit (D19).
+EXPORT_LIMIT = [Depends(rate_limit("rent-export", "rate_limit_auth_per_minute"))]
+CSV_RESPONSE: dict[int | str, dict[str, object]] = {
+    200: {"description": "A CSV file", "content": {"text/csv": {"schema": {"type": "string"}}}}
+}
+
+
+def _csv(content: bytes, filename: str) -> Response:
+    return Response(
+        content,
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": attachment_header(filename), "Cache-Control": "no-store"},
+    )
 
 
 @router.get("/rent", response_model=Page[RentRowOut])
@@ -269,3 +282,73 @@ async def get_statement(
 ) -> StatementOut:
     start, end = statements.period(from_, to, london_today())
     return await statements.build(ctx, landlord_id, start, end)
+
+
+# ---- Exports (spec 6c, 6.3) ------------------------------------------------------------------
+
+
+@router.get(
+    "/rent/statements/{landlord_id}/export",
+    response_class=Response,
+    responses=CSV_RESPONSE,
+    dependencies=EXPORT_LIMIT,
+)
+async def export_statement(
+    landlord_id: UUID,
+    from_: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    ctx: Ctx = Depends(_statements),
+) -> Response:
+    content, name = await exports.statement(ctx, landlord_id, from_=from_, to=to)
+    await ctx.db.commit()
+    return _csv(content, name)
+
+
+@router.get(
+    "/rent/exports/charges",
+    response_class=Response,
+    responses=CSV_RESPONSE,
+    dependencies=EXPORT_LIMIT,
+)
+async def export_charges(
+    from_: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    property_id: UUID | None = None,
+    ctx: Ctx = Depends(_statements),
+) -> Response:
+    content, name = await exports.charges(ctx, from_=from_, to=to, property_id=property_id)
+    await ctx.db.commit()
+    return _csv(content, name)
+
+
+@router.get(
+    "/rent/exports/payments",
+    response_class=Response,
+    responses=CSV_RESPONSE,
+    dependencies=EXPORT_LIMIT,
+)
+async def export_payments(
+    from_: Annotated[date | None, Query(alias="from")] = None,
+    to: date | None = None,
+    property_id: UUID | None = None,
+    ctx: Ctx = Depends(_statements),
+) -> Response:
+    content, name = await exports.payments(ctx, from_=from_, to=to, property_id=property_id)
+    await ctx.db.commit()
+    return _csv(content, name)
+
+
+@router.get(
+    "/rent/exports/arrears",
+    response_class=Response,
+    responses=CSV_RESPONSE,
+    dependencies=EXPORT_LIMIT,
+)
+async def export_arrears(
+    on: date | None = None,
+    property_id: UUID | None = None,
+    ctx: Ctx = Depends(_statements),
+) -> Response:
+    content, name = await exports.arrears(ctx, on=on, property_id=property_id)
+    await ctx.db.commit()
+    return _csv(content, name)
