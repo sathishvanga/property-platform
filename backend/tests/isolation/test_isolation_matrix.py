@@ -33,6 +33,7 @@ from tests.factories import (
     create_notification,
     create_property,
     create_rent_account,
+    create_rent_deduction,
     create_rent_entry,
     create_self_managed_workspace,
     create_tenancy,
@@ -423,6 +424,7 @@ async def _lettings_world(
         engine, agency, rent_tenancy, created_by, effective_on=started
     )
     deposit = await create_deposit(engine, agency, rent_tenancy, created_by, received_on=started)
+    rent_deduction = await create_rent_deduction(engine, agency, prop, created_by)
     return {
         "agency": agency,
         "property": prop,
@@ -449,6 +451,7 @@ async def _lettings_world(
         "rent_tenancy": rent_tenancy,
         "rent_entry": rent_entry,
         "deposit": deposit,
+        "rent_deduction": rent_deduction,
         "version": 1,  # type: ignore[dict-item]  # the report version in paths
     }
 
@@ -827,6 +830,20 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         {"file_ids": ["{evidence}"]},
         "rent.manage",
     ),
+    # Deductions (spec 6c, 6.2): access is the property's.
+    (
+        "POST",
+        "/api/v1/properties/{property}/rent-deductions",
+        {
+            "request_key": "3c9a7e52-0b1d-4f6e-a8c2-5d4e3f2a1b09",
+            "dated_on": "2026-01-01",
+            "category": "repair",
+            "description": "Hi",
+            "amount_pence": 100,
+        },
+        "rent.manage",
+    ),
+    ("POST", "/api/v1/rent-deductions/{rent_deduction}/reverse", {"reason": "Hi"}, "rent.manage"),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/download", None, "issues.view"),
     ("GET", "/api/v1/evidence/{evidence}/thumbnail", None, "issues.view"),
@@ -1256,6 +1273,10 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "(SELECT count(*) FROM evidence_files e WHERE e.deposit_id = d.id) "
         "FROM tenancy_deposits d WHERE d.tenancy_id = :id",
         "rent_tenancy",
+    ),
+    (
+        "SELECT count(*), count(reversed_at) FROM rent_deductions WHERE property_id = :id",
+        "property",
     ),
 ]
 

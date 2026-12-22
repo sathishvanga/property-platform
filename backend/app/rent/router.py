@@ -8,9 +8,11 @@ from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
 from app.core.scanning import Scanner
 from app.evidence.schemas import EvidencePresignIn, EvidencePresignOut
-from app.rent import deposits, reminder_settings, service
+from app.rent import deductions, deposits, reminder_settings, service
 from app.rent.schemas import (
     AdjustmentIn,
+    DeductionIn,
+    DeductionOut,
     DepositFilesIn,
     DepositIn,
     DepositOut,
@@ -208,5 +210,37 @@ async def attach_deposit_files(
 ) -> DepositOut:
     await deposits.attach(ctx, request, tenancy_id, body.file_ids)
     out = await deposits.get(ctx, tenancy_id, _files(request))
+    await ctx.db.commit()
+    return out
+
+
+# ---- Deductions (spec 6c, 6.2) ---------------------------------------------------------------
+
+
+@router.post(
+    "/properties/{property_id}/rent-deductions",
+    response_model=DeductionOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def record_deduction(
+    property_id: UUID, body: DeductionIn, ctx: Ctx = Depends(_manage)
+) -> DeductionOut:
+    deduction_id = await deductions.record(ctx, property_id, body)
+    out = await deductions.deduction_out(ctx, deduction_id)
+    await ctx.db.commit()
+    return out
+
+
+@router.post(
+    "/rent-deductions/{deduction_id}/reverse",
+    response_model=DeductionOut,
+    dependencies=WRITE_LIMIT,
+)
+async def reverse_deduction(
+    deduction_id: UUID, body: ReverseIn, ctx: Ctx = Depends(_manage)
+) -> DeductionOut:
+    await deductions.reverse(ctx, deduction_id, body)
+    out = await deductions.deduction_out(ctx, deduction_id)
     await ctx.db.commit()
     return out

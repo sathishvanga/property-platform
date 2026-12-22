@@ -12,6 +12,7 @@ PaymentMethod = Literal["bank_transfer", "standing_order", "cash", "cheque", "ca
 ChargeStatus = Literal["paid", "part_paid", "due", "overdue"]
 RentFilter = Literal["all", "arrears", "untracked"]
 HeldBy = Literal["scheme", "landlord", "agency"]
+DeductionCategory = Literal["management_fee", "repair", "other"]
 
 
 # Inputs are loose on purpose: the service checks them so the messages match the spec.
@@ -69,6 +70,14 @@ class DepositIn(BaseModel):
     reference: str = Field(default="", max_length=10_000)
     protected_on: date | None = None
     note: str = Field(default="", max_length=10_000)
+
+
+class DeductionIn(BaseModel):
+    request_key: UUID | None = None  # made by the form; a retry sends the same key
+    dated_on: date | None = None
+    category: str = Field(default="", max_length=40)
+    description: str = Field(default="", max_length=10_000)
+    amount_pence: int | None = None
 
 
 class DepositFilesIn(BaseModel):
@@ -204,3 +213,21 @@ class DepositOut(BaseModel):
     can_record: bool
     can_edit: bool
     can_add_files: bool
+
+
+class DeductionOut(BaseModel):
+    """A deduction on landlord statements (spec 6.2). Reversed ones stay, marked."""
+
+    id: UUID
+    property_id: UUID
+    dated_on: date
+    category: DeductionCategory
+    description: str
+    amount_pence: int
+    recorded_by: str
+    recorded_at: datetime
+    reversed: bool
+    reversed_at: datetime | None
+    reversed_by: str | None
+    reversal_reason: str
+    can_reverse: bool
