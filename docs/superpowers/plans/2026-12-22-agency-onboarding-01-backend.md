@@ -5297,6 +5297,7 @@ class AccessOut(BaseModel):
 class AccessEventOut(BaseModel):
     at: datetime
     action: str  # the audit action, e.g. "member.invite"; the app turns it into words
+    role: str | None = None  # for "member.role_change": the role the person was given
     by_name: str
 ```
 
@@ -5479,13 +5480,14 @@ async def access_rows(db: AsyncSession, agency_id: UUID, user_id: UUID) -> list[
 async def access_history(
     db: AsyncSession, agency_id: UUID, membership_ids: list[UUID], limit: int = 50
 ) -> list[Any]:
-    """The audit rows about these memberships, newest first: created_at, action, by_name
-    (empty for an erased or unknown actor). Ids only are stored; the name is joined here."""
+    """The audit rows about these memberships, newest first: created_at, action, to_role
+    (a role change's new role), by_name (empty for an erased or unknown actor). Ids and
+    role keys only are stored; the name is joined here."""
     if not membership_ids:
         return []
     rows = await db.execute(
         text(
-            "SELECT al.created_at, al.action, "
+            "SELECT al.created_at, al.action, al.metadata->>'to' AS to_role, "
             "coalesce(CASE WHEN au.erased_at IS NULL THEN au.full_name END, '') AS by_name "
             "FROM audit_log al LEFT JOIN users au ON au.id = al.actor_user_id "
             "WHERE al.agency_id = :a AND al.outcome = 'allowed' AND al.target_type = 'membership' "
@@ -5528,7 +5530,10 @@ and pass to `PersonOut(...)`, after `applications=[...]`:
             )
             for a in access
         ],
-        history=[AccessEventOut(at=e.created_at, action=e.action, by_name=e.by_name) for e in history],
+        history=[
+            AccessEventOut(at=e.created_at, action=e.action, role=e.to_role, by_name=e.by_name)
+            for e in history
+        ],
 ```
 
 (imports: `UTC`, `datetime`; `invite_expires_at`, `invite_state`; `AccessEventOut`, `AccessOut`).
@@ -7739,7 +7744,7 @@ from app.core.account_email import TEMPLATES
 APP = Path(__file__).resolve().parents[2] / "app"
 BANNED = re.compile(
     r"\b(compliant|compliance|verified|verification|vetted|validated|certified|accredited|"
-    r"trusted|guarantee|guaranteed|legitimate|lawful|legal)\b|\u2014|\u2013",
+    r"regulated|trusted|guarantee|guaranteed|legitimate|lawful|legal)\b|\u2014|\u2013",
     re.IGNORECASE,
 )
 # Identifiers that happen to contain a banned word and are not shown to anyone.
