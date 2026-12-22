@@ -235,6 +235,25 @@ async def test_filters_and_paging(
     assert r.status_code == 422
 
 
+async def test_dates_at_either_end_of_the_calendar_are_never_an_error(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Browser test F1: a bound that cannot be worked out (the day after 31 Dec 9999) is
+    skipped, so any real date gives a list and never a server error."""
+    w = await full_world(issuer, idp, migrator_engine)
+    h = w["staff"]
+    every = [i["id"] for i in (await feed(client, h, limit=50))["items"]]
+    assert every
+    for params in (
+        {"date_to": "9999-12-31"},
+        {"date_from": "0001-01-01"},
+        {"date_from": "0001-01-01", "date_to": "9999-12-31"},
+    ):
+        assert [i["id"] for i in (await feed(client, h, limit=50, **params))["items"]] == every
+    assert (await feed(client, h, date_from="9999-12-31"))["items"] == []
+    assert (await feed(client, h, date_to="0001-01-01"))["items"] == []
+
+
 async def test_property_scope_and_ended_tenancy(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
