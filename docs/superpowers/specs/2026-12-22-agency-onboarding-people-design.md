@@ -438,6 +438,38 @@ Shapes:
 - `ActivityOut`: `items: [{id, at, action, operator_name, target_type, target_id, target_label, reason}]`, `page`, `total`, `total_pages` (50 a page).
 - `AccountLookupIn`: `email`. `AccountOut`: `found` (when false the rest are empty), and when found `user_id`, `full_name`, `last_sign_in_at`, `erased`, `memberships: [{membership_id, workspace_id, workspace_name, workspace_kind, workspace_status, role, state, invited_at, invite_expires_at, since, can_resend}]`.
 
+### 8.3a As built: where the API differs from the tables above
+
+Found while the backend was built (tasks B-6 to B-10). The tables above are the design; these
+lines are what the API does.
+
+- **Two names.** The activity feed already has a shape called `ActivityOut`, and two other
+  modules a `ReasonIn`. The operator's shapes are therefore `OperatorActivityOut` (items:
+  `OperatorActivityItemOut`) and `OperatorReasonIn`. Their fields are as written above.
+- **Activity targets.** `target_type` is `workspace`, `listing`, `user`, `membership` or
+  null. For a listing, `target_id` is its slug (what the operator's listing page opens
+  with), not its internal id. `operator_name` is null for an action taken by command.
+- **Restore** is also refused with 409 "An invite was sent to this person in the last 10
+  minutes." when the row's last invite is that recent, and so is inviting again a person
+  whose invite was cancelled inside those 10 minutes (so cancel and invite cannot be used
+  to send one person email after email). Adding them back without an invite is allowed.
+- **Inviting the same waiting person again** from the invite form inside 10 minutes sends
+  nothing: the answer is still 201 with the same row.
+- **`POST /api/v1/members/invite` in a self-managed workspace** answers 403 "Add a joint
+  landlord from the property's page. Tenants are invited with their tenancy." (9.4 has no
+  Invite button there; the route now agrees). The owner can still resend, remove and
+  restore.
+- **Search boxes** (`GET /people`, `GET /operator/workspaces`): the text is trimmed first;
+  fewer than 2 characters is 422 "Type at least 2 characters to search" on `q`.
+- **Accept** opens the accepted workspace when the session had none open, and lists every
+  accepted workspace in `new_memberships`.
+- **Operator resend** into a suspended workspace is allowed (`can_resend` stays true); the
+  person still cannot accept until the workspace is reinstated (D45). An erased person's
+  row answers 409 "This membership is not waiting for an invite."
+- **Operator history** (`operator_actions`) is ordered by the wall clock, so "Workspace
+  created" always comes before "Admin invited" for an agency the operator made.
+- **Erasure** also empties `users.last_login_at`.
+
 ### 8.4 Messages, verbatim
 
 - 409 on any write in a suspended workspace (type `workspace-suspended`): "This workspace is suspended. You can read your records but cannot change anything."
