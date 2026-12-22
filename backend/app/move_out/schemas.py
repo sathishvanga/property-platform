@@ -137,6 +137,8 @@ class MoveOutOut(BaseModel):
     deposit: DepositReturnOut | None
     # Spec 9, D28: who and when for the managing side and the tenants; landlords get only the
     # date (`updated_on`), so a tenant giving a forwarding address is never shown to them.
+    # `updated_by` is a name for the managing side and a label for tenants (D31): "you",
+    # "Tenant" (another tenant of the tenancy), or "Agent" / "Owner".
     updated_by: str | None
     updated_at: datetime | None
     updated_on: date | None  # Europe/London

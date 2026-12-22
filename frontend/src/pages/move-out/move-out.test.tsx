@@ -358,3 +358,25 @@ test("landlords see only the date of the last change; the managing side sees who
   expect(staff.getByText(/Last changed by Tara Tenant/)).toBeInTheDocument();
   expect(staff.queryByText("Updated 12 Mar 2027")).not.toBeInTheDocument();
 });
+
+test("a tenant reads who really made the last change: themself, another tenant or the agent", async () => {
+  // Browser test F8: the server sends tenants a label, never a name (spec 9, D31).
+  for (const [by, line] of [
+    ["you", "Last changed by you, 12 Mar 2027, 10:00"],
+    ["Tenant", "Last changed by Tenant, 12 Mar 2027, 10:00"],
+    ["Agent", "Last changed by Agent, 12 Mar 2027, 10:00"],
+  ]) {
+    signIn("tenant", tenancyFixture({ ended_on: "2027-04-09", end_reason: "notice_given", renewal_state: "ending", can_manage: false, can_renew: false }));
+    server.use(
+      http.get(`${BASE}/move-out`, () =>
+        HttpResponse.json(
+          moveOutFixture({ ...ENDING, can_edit: false, can_withdraw_notice: false, updated_by: by, updated_at: "2027-03-12T10:00:00Z", updated_on: "2027-03-12" }),
+        ),
+      ),
+    );
+    const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+    const c = await card();
+    expect(c.getByText(line)).toBeInTheDocument();
+    unmount();
+  }
+});
