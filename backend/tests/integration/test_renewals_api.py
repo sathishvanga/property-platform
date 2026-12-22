@@ -649,3 +649,25 @@ async def test_no_return_date_for_a_deposit_carried_over_and_no_notification(
     )
     assert r.status_code == 200, r.text
     assert await _titles(client, w["tenant_h"]) == before
+
+
+async def test_a_tenant_not_on_the_renewal_does_not_see_it(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    from tests.auth_helpers import bearer_for_role
+
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=40)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=325), end)
+    draft = (await _start(client, w, end + timedelta(days=1))).json()["id"]
+    # A tenant added to the current tenancy after the renewal started is not on it.
+    late = await bearer_for_role(issuer, idp, migrator_engine, "tenant", w["agency"])
+    await add_tenancy_tenant(migrator_engine, w["agency"], w["tenancy"], user_id=late["user"])
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+
+    on = (await client.get(url, headers=w["tenant_h"])).json()
+    assert (on["renewal_tenancy_id"], on["renewal_state"]) == (draft, "in_progress")
+    off = (await client.get(url, headers=late["headers"])).json()
+    assert (off["renewal_tenancy_id"], off["renewal_state"]) == (None, "none")
+    staff = await _get(client, w, w["tenancy"])
+    assert (staff["renewal_tenancy_id"], staff["renewal_state"]) == (draft, "in_progress")

@@ -676,10 +676,15 @@ def renewal_state(row: repo.TenancyRow, renewal: tuple[UUID, str] | None, today:
 
 async def _renewal_fields(ctx: Ctx, row: repo.TenancyRow) -> dict[str, object]:
     renewal = await repo.renewal_of(ctx.db, row.id)
+    shown = renewal
+    if renewal is not None and ctx.role_key == "tenant":
+        # A tenant who is not on the renewal is not told about it (its id or its state).
+        on_it = {t.user_id for t in await repo.list_tenants(ctx.db, renewal[0])}
+        shown = renewal if ctx.user_id in on_it else None
     return {
         "renews_tenancy_id": row.renews_tenancy_id,
-        "renewal_tenancy_id": renewal[0] if renewal else None,
-        "renewal_state": renewal_state(row, renewal, london_today()),
+        "renewal_tenancy_id": shown[0] if shown else None,
+        "renewal_state": renewal_state(row, shown, london_today()),
         "archived_at": row.archived_at,
         "can_archive": ctx.has("move_out.manage")
         and row.status == "ended"
