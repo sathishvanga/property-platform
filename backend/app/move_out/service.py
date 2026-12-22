@@ -49,6 +49,7 @@ from app.move_out.schemas import (
 )
 from app.properties.repository import lock_property
 from app.rent import repository as rent_repo
+from app.rent.deposits import carried_over
 from app.rent.deposits import get_row as deposit_row
 from app.rent.service import _no_control_characters
 from app.tenancies import repository as repo
@@ -66,6 +67,7 @@ NOT_OPEN = "Move-out details can be recorded once the tenancy has a last day"
 RENEWED = "This tenancy was renewed: nobody is moving out"
 PURGED = "This move-out record was removed under the retention policy"
 RECORD_DEPOSIT_FIRST = "Record the deposit first"
+CARRIED = "The deposit was carried over to the renewal"
 CHOOSE_GIVEN_BY = "Choose who gave notice"
 GIVE_GIVEN_ON = "Enter the date the notice was given"
 FUTURE_NOTICE = "A notice cannot be dated in the future"
@@ -284,6 +286,9 @@ async def _check(ctx: Ctx, body: MoveOutIn, row: repo.TenancyRow, today: date) -
         deposit = await deposit_row(ctx.db, row.id)
         if deposit is None or deposit.purged_at is not None:
             raise invalid("deposit_returned_on", RECORD_DEPOSIT_FIRST, None)
+        # D4: the deposit now sits on the renewal; it is returned at the final move-out.
+        if await carried_over(ctx.db, row.id):
+            raise invalid("deposit_returned_on", CARRIED, None)
     return values
 
 

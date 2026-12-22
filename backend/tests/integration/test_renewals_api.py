@@ -25,6 +25,7 @@ from tests.factories import (
 )
 from tests.fakes import FakeIdentityProvider
 from tests.integration.test_conversations_api import _world
+from tests.integration.test_move_out_notifications import _titles
 from tests.integration.test_tenancies_api import _membership_status
 from tests.oidc_fakes import FakeIssuer
 
@@ -591,3 +592,44 @@ async def test_an_earlier_end_kept_by_an_active_renewal_cannot_be_changed(
     r = await client.post(url, headers=w["staff"], json=body)
     assert (r.status_code, r.json()["detail"]) == (409, RENEWED_END)
     assert (await _get(client, w, w["tenancy"]))["ended_on"] == moved.isoformat()
+
+
+async def test_no_return_date_for_a_deposit_carried_over_and_no_notification(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """An earlier end is left alone by the renewal (D3), so the old move-out stays open, but
+    its deposit now sits on the renewal (D4): no return date is recorded there."""
+    w = await _world(issuer, idp, migrator_engine)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    await create_deposit(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], received_on=TODAY
+    )
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    body = {"ended_on": (TODAY + timedelta(days=10)).isoformat(), "end_reason": "notice_given"}
+    assert (await client.post(f"{url}/end", headers=w["staff"], json=body)).status_code == 200
+    draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=30))
+    assert (await _activate(client, w, draft)).status_code == 200
+    before = await _titles(client, w["tenant_h"])
+    details = {
+        "move_out_on": None,
+        "keys_returned_on": None,
+        "keys_note": "",
+        "meters_read_on": None,
+        "meter_readings": "",
+        "deposit_response": "agreed",
+        "deposit_returned_on": TODAY.isoformat(),
+        "note": "",
+    }
+    r = await client.put(f"{url}/move-out", headers=w["staff"], json=details)
+    assert r.status_code == 422, r.text
+    [error] = r.json()["errors"]
+    assert (error["loc"][-1], error["msg"]) == (
+        "deposit_returned_on",
+        "The deposit was carried over to the renewal",
+    )
+    assert await _titles(client, w["tenant_h"]) == before
+    r = await client.put(
+        f"{url}/move-out", headers=w["staff"], json=details | {"deposit_returned_on": None}
+    )
+    assert r.status_code == 200, r.text
+    assert await _titles(client, w["tenant_h"]) == before
