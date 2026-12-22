@@ -50,6 +50,7 @@ export const handlers = [
   http.get("*/api/v1/complaints", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/complaints/summary", () => HttpResponse.json({ open: 0, overdue: 0, escalated: 0 })),
   // Inspections (8b): the list, Home cards and the property, tenancy and My tenancy cards.
+  http.get("*/api/v1/activity", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/inspections", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/inspections/summary", () =>
     HttpResponse.json({ upcoming: 0, overdue: 0, awaiting_report: 0, requests: 0, awaiting_acknowledgement: null, replies_outstanding: null }),

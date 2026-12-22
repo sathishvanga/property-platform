@@ -18,6 +18,7 @@ import { readOnlyText } from "../move-out/labels";
 import { MoveOutCard } from "../move-out/MoveOutCard";
 import { ArchiveCard } from "../move-out/MoveOutDialogs";
 import { RenewalCard, showsRenewalCard } from "../move-out/RenewalCard";
+import { TimelineCard } from "../activity/ActivityCards";
 import { termText, useTenancyQuery } from "./queries";
 
 type TenancyOut = components["schemas"]["TenancyOut"];
@@ -104,6 +105,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
         {showsRenewalCard(t) && <RenewalCard tenancy={t} />}
         {can("move_out.view") && (t.status === "active" || t.status === "ended") && <MoveOutCard tenancy={t} />}
         {t.can_archive && !t.archived_at && <ArchiveCard tenancyId={t.id} />}
+        <TimelineCard tenancyId={t.id} />
       </div>
       {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}

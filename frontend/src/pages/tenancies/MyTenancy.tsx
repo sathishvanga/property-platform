@@ -13,6 +13,7 @@ import { MessagesCard } from "../messages/MessagesCard";
 import { TenancyDepositCard } from "../rent/DepositCard";
 import { TenancyRentCard } from "../rent/RentCards";
 import { MoveOutCard } from "../move-out/MoveOutCard";
+import { TimelineCard } from "../activity/ActivityCards";
 import { termText, useMyTenancies, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
@@ -115,6 +116,7 @@ function MyTenancyBody() {
           {can("rent.view") && <TenancyRentCard tenancyId={t.id} />}
           {can("rent.view") && <TenancyDepositCard tenancyId={t.id} />}
           {can("move_out.view") && <MoveOutCard tenancy={t} />}
+          <TimelineCard tenancyId={t.id} />
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

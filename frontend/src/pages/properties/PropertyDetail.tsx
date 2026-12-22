@@ -18,6 +18,7 @@ import { MessagesCard } from "../messages/MessagesCard";
 import { ViewingsCard } from "../viewings/ViewingsCard";
 import { LandlordsCard } from "./LandlordsCard";
 import { PropertyAccessCard } from "./PropertyAccessCard";
+import { TimelineCard } from "../activity/ActivityCards";
 import { usePropertyQuery } from "./queries";
 
 type PropertyOut = components["schemas"]["PropertyOut"];
@@ -117,6 +118,7 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
           />
         )}
         {can("inspections.view") && <PropertyInspectionsCard propertyId={p.id} archived={p.archived_at !== null} />}
+        <TimelineCard propertyId={p.id} />
       </div>
     </div>
   );
