@@ -171,24 +171,68 @@ async def test_a_notice_reaching_into_a_later_tenancy_is_refused_and_not_kept(
     assert seen["notice"] is None
 
 
-async def test_withdrawing_leaves_an_end_changed_since_the_notice(
+async def test_the_end_form_withdraws_a_notice_naming_another_last_day(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
+    """Spec 9, D27: the notice and the scheduled end never disagree."""
     w = await _world(issuer, idp, migrator_engine)
     url = f"/api/v1/tenancies/{w['tenancy']}"
     assert (
         await client.post(f"{url}/notice", headers=w["staff"], json=_notice())
     ).status_code == 201
+    # The same day and reason again: nothing changes, the notice stays.
+    same = (TODAY + timedelta(days=30)).isoformat()
+    r = await client.post(
+        f"{url}/end", headers=w["staff"], json={"ended_on": same, "end_reason": "notice_given"}
+    )
+    assert r.status_code == 200, r.text
+    assert (await client.get(f"{url}/move-out", headers=w["staff"])).json()["notice"] is not None
+
     changed = (TODAY + timedelta(days=40)).isoformat()
     r = await client.post(
         f"{url}/end", headers=w["staff"], json={"ended_on": changed, "end_reason": "surrender"}
     )
     assert r.status_code == 200, r.text
+    out = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert out["notice"] is None and out["can_record_notice"] is True
+    assert (out["last_day"], out["end_reason"]) == (changed, "surrender")
     r = await client.post(f"{url}/notice/withdraw", headers=w["staff"], json={"reason": "Wrong"})
+    assert (r.status_code, r.json()["detail"]) == (409, "This tenancy has no notice to withdraw")
+    [row] = await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")
+    assert row["metadata"]["by_end_form"] is True
+
+    # Cancelling the last day with the End form withdraws a new notice too, and tells people.
+    assert (
+        await client.post(f"{url}/notice", headers=w["staff"], json=_notice())
+    ).status_code == 201
+    r = await client.delete(f"{url}/end", headers=w["staff"])
     assert r.status_code == 200, r.text
-    tenancy = (await client.get(url, headers=w["staff"])).json()
-    assert (tenancy["ended_on"], tenancy["end_reason"]) == (changed, "surrender")
-    blank = await client.post(f"{url}/notice", headers=w["staff"], json=_notice())
-    assert blank.status_code == 201  # a new notice after the withdrawal
+    assert (r.json()["ended_on"], r.json()["end_reason"]) == (None, None)
+    out = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert out["notice"] is None
+    assert len(await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")) == 2
+    titles = (await client.get("/api/v1/notifications", headers=w["tenant_h"])).json()["items"]
+    assert sum("withdrawn" in t["title"] for t in titles) == 2
+
+    r = await client.post(f"{url}/notice", headers=w["staff"], json=_notice())
+    assert r.status_code == 201
     r = await client.post(f"{url}/notice/withdraw", headers=w["staff"], json={"reason": "  "})
     assert r.status_code == 422 and r.json()["errors"][0]["msg"] == "Give a reason"
+
+
+async def test_a_notice_last_day_is_at_most_two_years_ahead(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    url = f"/api/v1/tenancies/{w['tenancy']}/notice"
+    far = TODAY.replace(year=TODAY.year + 2) + timedelta(days=1)
+    r = await client.post(url, headers=w["staff"], json=_notice(last_day=far.isoformat()))
+    assert r.status_code == 422, r.text
+    [error] = r.json()["errors"]
+    assert (error["loc"][-1], error["msg"]) == (
+        "last_day",
+        "The last day cannot be more than 2 years ahead",
+    )
+    edge = far - timedelta(days=1)
+    r = await client.post(url, headers=w["staff"], json=_notice(last_day=edge.isoformat()))
+    assert r.status_code == 201, r.text

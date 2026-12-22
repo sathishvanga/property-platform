@@ -1816,6 +1816,7 @@ async def create_move_out(
     keys_note: str = "",
     meter_readings: str = "",
     updated_at: datetime | None = None,
+    deposit_returned_on: date | None = None,
 ) -> UUID:
     async with engine.begin() as conn:
         await _scoped(conn, agency_id)
@@ -1824,9 +1825,11 @@ async def create_move_out(
                 text(
                     "INSERT INTO move_outs (agency_id, tenancy_id, forwarding_address, "
                     "forwarding_given_on, forwarding_given_by, note, keys_note, meter_readings, "
+                    "deposit_returned_on, "
                     "created_by, updated_by, created_at, updated_at) VALUES (:a, :t, :addr, "
                     "CASE WHEN :addr <> '' THEN CURRENT_DATE END, "
                     "CASE WHEN :addr <> '' THEN CAST(:by AS uuid) END, :note, :keys, :meters, "
+                    ":returned, "
                     ":by, :by, coalesce(CAST(:at AS timestamptz), now()), "
                     "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
                 ),
@@ -1837,6 +1840,7 @@ async def create_move_out(
                     "note": note,
                     "keys": keys_note,
                     "meters": meter_readings,
+                    "returned": deposit_returned_on,
                     "by": created_by,
                     "at": updated_at,
                 },

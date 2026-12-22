@@ -9,6 +9,7 @@ from app.viewings.rules import london_today
 from tests.factories import (
     archive_tenancy,
     audit_rows,
+    create_deposit,
     create_inspection,
 )
 from tests.fakes import FakeIdentityProvider
@@ -129,6 +130,46 @@ async def test_move_out_rules_and_read_only_after_archive(
     )
     out = (await client.get(url, headers=w["staff"])).json()
     assert out["archived"] is True and out["can_edit"] is False and out["can_archive"] is False
+
+
+async def test_the_deposit_return_date_follows_the_last_day(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec 9, D26: never before the last day (so never before the start, nor while the
+    tenancy still runs), never in the future."""
+    w = await _world(issuer, idp, migrator_engine)
+    await create_deposit(migrator_engine, w["agency"], w["tenancy"], w["staff_user"])
+    url = f"/api/v1/tenancies/{w['tenancy']}/move-out"
+    await _ending(client, w)  # active, last day in 20 days
+    r = await client.put(
+        url, headers=w["staff"], json=_details(deposit_returned_on=TODAY.isoformat())
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["msg"] == "The return date cannot be before the tenancy's last day"
+
+    r = await client.post(
+        f"/api/v1/tenancies/{w['tenancy']}/end",
+        headers=w["staff"],
+        json={"ended_on": TODAY.isoformat(), "end_reason": "notice_given"},
+    )
+    assert r.status_code == 200 and r.json()["status"] == "ended"
+    cases = [
+        (TODAY - timedelta(days=1), "The return date cannot be before the tenancy's last day"),
+        (TODAY.replace(year=2020), "The return date cannot be before the tenancy's last day"),
+        (TODAY + timedelta(days=1), "A date cannot be in the future"),
+    ]
+    for day, message in cases:
+        r = await client.put(
+            url, headers=w["staff"], json=_details(deposit_returned_on=day.isoformat())
+        )
+        assert r.status_code == 422, (day, r.text)
+        [error] = r.json()["errors"]
+        assert (error["loc"][-1], error["msg"]) == ("deposit_returned_on", message)
+    r = await client.put(
+        url, headers=w["staff"], json=_details(deposit_returned_on=TODAY.isoformat())
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["deposit"]["returned_on"] == TODAY.isoformat()
 
 
 async def test_the_check_out_inspection_is_linked(

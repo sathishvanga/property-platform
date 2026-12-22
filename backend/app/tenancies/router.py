@@ -5,6 +5,9 @@ from fastapi import APIRouter, Depends, Request, Response
 from app.auth.deps import Ctx, require
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
+from app.move_out import notify
+from app.move_out import service as move_out
+from app.notifications.service import PendingEmail, deliver
 from app.properties.schemas import TenancyStatus
 from app.tenancies import service
 from app.tenancies.schemas import (
@@ -97,23 +100,37 @@ async def activate_tenancy(
     return out
 
 
+async def _follow_end_form(ctx: Ctx, tenancy_id: UUID) -> list[PendingEmail]:
+    """Spec 9, D27: a live notice naming another last day is withdrawn, and told as such."""
+    if not await move_out.follow_end_form(ctx, tenancy_id):
+        return []
+    return await notify.notice_changed(ctx, tenancy_id, notify.NOTICE_WITHDRAWN)
+
+
 @router.post("/{tenancy_id}/end", response_model=TenancyOut)
 async def end_tenancy(
-    tenancy_id: UUID, body: TenancyEndIn, ctx: Ctx = Depends(require("tenancies.manage"))
+    tenancy_id: UUID,
+    body: TenancyEndIn,
+    request: Request,
+    ctx: Ctx = Depends(require("tenancies.manage")),
 ) -> TenancyOut:
     await service.end(ctx, tenancy_id, body)
+    pending = await _follow_end_form(ctx, tenancy_id)
     out = await service.get_tenancy_detail(ctx, tenancy_id)
     await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
     return out
 
 
 @router.delete("/{tenancy_id}/end", response_model=TenancyOut)
 async def cancel_tenancy_end(
-    tenancy_id: UUID, ctx: Ctx = Depends(require("tenancies.manage"))
+    tenancy_id: UUID, request: Request, ctx: Ctx = Depends(require("tenancies.manage"))
 ) -> TenancyOut:
     await service.cancel_end(ctx, tenancy_id)
+    pending = await _follow_end_form(ctx, tenancy_id)
     out = await service.get_tenancy_detail(ctx, tenancy_id)
     await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
     return out
 
 

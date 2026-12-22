@@ -1,4 +1,3 @@
-from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -32,7 +31,8 @@ async def test_a_notice_notifies_tenants_and_landlords_and_a_return_notifies_ten
         json={
             "given_by": "tenant",
             "given_on": TODAY.isoformat(),
-            "last_day": (TODAY + timedelta(days=30)).isoformat(),
+            # Today: the tenancy ends now, so a return date can follow (D26).
+            "last_day": TODAY.isoformat(),
             "note": "Private note",
         },
     )
@@ -64,6 +64,17 @@ async def test_a_notice_notifies_tenants_and_landlords_and_a_return_notifies_ten
         t.startswith("The deposit for ") and t.endswith("is recorded as returned") for t in titles
     )
     assert len(await _titles(client, w["landlord_h"])) == 1  # landlords are not told about returns
+
+    # D26: clearing the date and recording it again tells nobody a second time.
+    told = len(await _titles(client, w["tenant_h"]))
+    for returned_on in (None, TODAY.isoformat()):
+        r = await client.put(
+            f"{url}/move-out",
+            headers=w["staff"],
+            json=details | {"deposit_returned_on": returned_on},
+        )
+        assert r.status_code == 200, r.text
+    assert len(await _titles(client, w["tenant_h"])) == told
 
 
 async def test_the_tenancy_category_has_an_email_switch(

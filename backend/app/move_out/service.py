@@ -77,6 +77,11 @@ LAST_BEFORE_GIVEN = "The last day cannot be before the notice was given"
 LAST_BEFORE_START = "The last day cannot be before the tenancy started"
 MOVE_OUT_BEFORE_START = "The move-out date cannot be before the tenancy started"
 FUTURE_DATE = "A date cannot be in the future"
+RETURNED_BEFORE_LAST_DAY = "The return date cannot be before the tenancy's last day"
+LAST_DAY_TOO_LATE = "The last day cannot be more than 2 years ahead"
+NOTICE_YEARS_AHEAD = 2
+END_CHANGED = "The last day was changed with the End tenancy form"
+END_CANCELLED = "The last day was cancelled with the End tenancy form"
 LENGTH_500 = "Enter up to 500 characters"
 LENGTH_200 = "Enter up to 200 characters"
 GIVE_ADDRESS = "Enter the forwarding address"
@@ -118,6 +123,13 @@ def _past(field: str, value: date | None, today: date) -> date | None:
     if value is not None and value > today:
         raise invalid(field, FUTURE_DATE, value.isoformat())
     return value
+
+
+def _years_after(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year + years)
+    except ValueError:  # 29 February
+        return day.replace(year=day.year + years, day=28)
 
 
 def open_for_move_out(row: repo.TenancyRow) -> bool:
@@ -194,6 +206,8 @@ def _check_notice(ctx: Ctx, body: NoticeIn, row: repo.TenancyRow, today: date) -
         raise invalid("last_day", LAST_BEFORE_GIVEN, body.last_day.isoformat())
     if body.last_day < row.start_date:
         raise invalid("last_day", LAST_BEFORE_START, body.last_day.isoformat())
+    if body.last_day > _years_after(today, NOTICE_YEARS_AHEAD):  # a typing error, say 2099
+        raise invalid("last_day", LAST_DAY_TOO_LATE, body.last_day.isoformat())
     return {
         "given_by": body.given_by,
         "given_on": body.given_on,
@@ -266,10 +280,40 @@ async def withdraw_notice(ctx: Ctx, tenancy_id: UUID, body: ReasonIn) -> UUID:
     return notice.id
 
 
+async def follow_end_form(ctx: Ctx, tenancy_id: UUID) -> bool:
+    """Spec 9, D27: after the End tenancy form changed or cancelled the last day (the caller
+    holds the property and the tenancy), a live notice naming another last day is withdrawn
+    with a fixed reason, so the notice and the scheduled end never disagree. Returns True when
+    a notice was withdrawn (the router then notifies, as for a withdrawal by hand)."""
+    notice = await live_notice(ctx.db, tenancy_id, for_update=True)
+    if notice is None:
+        return False
+    row = await repo.get_tenancy(ctx.db, tenancy_id)
+    if row is None:  # pragma: no cover - the caller just locked it
+        raise NotFound("tenancy not found")
+    if row.ended_on == notice.last_day and row.end_reason == "notice_given":
+        return False
+    await ctx.db.execute(
+        update(TenancyNotice)
+        .where(TenancyNotice.id == notice.id)
+        .values(
+            withdrawn_at=func.now(),
+            withdrawn_by=ctx.user_id,
+            withdrawal_reason=END_CANCELLED if row.ended_on is None else END_CHANGED,
+        )
+    )
+    await _audit(
+        ctx, "move_out.notice_withdraw", tenancy_id, notice_id=str(notice.id), by_end_form=True
+    )
+    return True
+
+
 # ---- The move-out record (D10, D14) ---------------------------------------------------------
 
 
-async def _check(ctx: Ctx, body: MoveOutIn, row: repo.TenancyRow, today: date) -> dict[str, Any]:
+async def _check(
+    ctx: Ctx, body: MoveOutIn, row: repo.TenancyRow, today: date, current: MoveOut | None
+) -> dict[str, Any]:
     if body.move_out_on is not None and body.move_out_on < row.start_date:
         raise invalid("move_out_on", MOVE_OUT_BEFORE_START, body.move_out_on.isoformat())
     values: dict[str, Any] = {
@@ -284,13 +328,21 @@ async def _check(ctx: Ctx, body: MoveOutIn, row: repo.TenancyRow, today: date) -
         "deposit_returned_on": _past("deposit_returned_on", body.deposit_returned_on, today),
         "note": _text("note", body.note, MAX_NOTE, LENGTH_500),
     }
-    if values["deposit_returned_on"] is not None:
+    returned_on = values["deposit_returned_on"]
+    if returned_on is not None:
         deposit = await deposit_row(ctx.db, row.id)
         if deposit is None or deposit.purged_at is not None:
             raise invalid("deposit_returned_on", RECORD_DEPOSIT_FIRST, None)
         # D4: the deposit now sits on the renewal; it is returned at the final move-out.
         if await carried_over(ctx.db, row.id):
             raise invalid("deposit_returned_on", CARRIED, None)
+    if returned_on is not None and (current is None or current.deposit_returned_on != returned_on):
+        # Spec 9, D26: the balance is returned on or after the tenancy's last day, never before
+        # it (so never before the start), and never while the tenancy has no last day.
+        if row.ended_on is None:
+            raise Conflict(NOT_OPEN)
+        if returned_on < row.ended_on:
+            raise invalid("deposit_returned_on", RETURNED_BEFORE_LAST_DAY, returned_on.isoformat())
     return values
 
 
@@ -299,8 +351,8 @@ async def save(ctx: Ctx, tenancy_id: UUID, body: MoveOutIn) -> bool:
     newly recorded (B-6 notifies the tenants then)."""
     row = await tenancies._locked(ctx, tenancy_id)
     writable(row)
-    values = await _check(ctx, body, row, london_today())
     current = await get_row(ctx.db, tenancy_id, for_update=True)
+    values = await _check(ctx, body, row, london_today(), current)
     if current is None:
         changed = [f for f in FIELDS if values[f] not in (None, "", "not_recorded")]
         if not changed:

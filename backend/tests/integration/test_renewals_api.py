@@ -18,6 +18,7 @@ from tests.factories import (
     create_deposit,
     create_deposit_deduction,
     create_membership,
+    create_move_out,
     create_rent_account,
     create_rent_entry,
     create_tenancy,
@@ -444,8 +445,11 @@ async def test_activation_is_refused_while_the_old_deposit_is_being_settled(
         "deposit_returned_on": TODAY.isoformat(),
         "note": "",
     }
-    r = await client.put(f"{url}/move-out", headers=w["staff"], json=details)
-    assert r.status_code == 200, r.text
+    # D26 keeps a return date before the last day out of the API; one recorded before that
+    # rule (or by the operator) still blocks the activation.
+    await create_move_out(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], deposit_returned_on=TODAY
+    )
     r = await _activate(client, w, draft)
     assert (r.status_code, r.json()["detail"]) == (409, SETTLING)
 

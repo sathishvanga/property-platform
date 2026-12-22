@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.deps import Ctx
 from app.cases.people import active_holders, is_active_holder
 from app.notifications.centre import TENANCY_LINK, TITLES
+from app.notifications.models import Notification
 from app.notifications.service import PendingEmail, notify, register_composer
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
@@ -49,7 +50,20 @@ async def notice_changed(ctx: Ctx, tenancy_id: UUID, type_: str) -> list[Pending
 
 
 async def deposit_returned(ctx: Ctx, tenancy_id: UUID) -> list[PendingEmail]:
-    tenants = await current_tenants(ctx.db, ctx.agency_id, tenancy_id)
+    """Once per tenant and tenancy (spec 9, D26): clearing the return date and recording it
+    again tells nobody a second time, and clearing it retracts nothing."""
+    told = set(
+        (
+            await ctx.db.execute(
+                select(Notification.recipient_user_id).where(
+                    Notification.type == DEPOSIT_RETURNED,
+                    Notification.target_type == TARGET,
+                    Notification.target_id == tenancy_id,
+                )
+            )
+        ).scalars()
+    )
+    tenants = [u for u in await current_tenants(ctx.db, ctx.agency_id, tenancy_id) if u not in told]
     return await notify(ctx, tenants, DEPOSIT_RETURNED, CATEGORY, TARGET, tenancy_id)
 
 

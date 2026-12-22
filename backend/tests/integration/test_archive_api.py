@@ -136,7 +136,12 @@ async def test_an_archived_tenancy_offers_no_rent_actions(
         migrator_engine, w["agency"], w["tenancy"], w["staff_user"], first_due_on=START
     )
     entry = await create_rent_entry(
-        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], kind="charge", effective_on=START
+        migrator_engine,
+        w["agency"],
+        w["tenancy"],
+        w["staff_user"],
+        kind="charge",
+        effective_on=START,
     )
     base = f"/api/v1/tenancies/{w['tenancy']}/rent"
     before = (await client.get(base, headers=w["staff"])).json()
