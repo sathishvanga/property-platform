@@ -237,7 +237,7 @@ test("a deposit carried over says so on both tenancies, and the renewal links to
 });
 
 test("a tenant on a renewal is told the deposit was carried over, with no link to the earlier tenancy", async () => {
-  // Browser test F9: tenants are not sent the earlier tenancy's id, only that it was carried over.
+  // Activity browser test F9: tenants are not sent the earlier tenancy's id, only that it was carried over.
   signIn("tenant");
   server.use(
     http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),

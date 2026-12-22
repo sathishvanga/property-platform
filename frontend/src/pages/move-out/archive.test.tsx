@@ -65,7 +65,7 @@ test("a renewed tenancy shows Renewed and its last day cannot be changed or canc
 });
 
 test("a renewed tenancy that already had a scheduled end offers nothing the server refuses", async () => {
-  // Browser test F5: the end was set with the End form for the day before the renewal starts. Once
+  // Activity browser test F5: the end was set with the End form for the day before the renewal starts. Once
   // the renewal is active the old tenancy is renewed like any other, move-out record included.
   signIn(
     "agency_staff",

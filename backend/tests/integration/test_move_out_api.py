@@ -106,9 +106,9 @@ async def test_the_move_out_record_and_who_sees_the_forwarding_address(
 async def test_the_last_change_names_who_really_made_it(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
-    """Browser test F8 (spec 9, D31): a tenant read "Agent" for a change a tenant made. Tenants
-    get labels, never names: "you", "Tenant" (another tenant of the tenancy) or the managing
-    side's label; the managing side gets the name; landlords get neither (D28)."""
+    """Activity browser test F8 (spec 9, D31): a tenant read "Agent" for a change a tenant
+    made. Tenants get labels, never names: "you", "Tenant" (another tenant of the tenancy) or
+    the managing side's label; the managing side gets the name; landlords get neither (D28)."""
     w = await _world(issuer, idp, migrator_engine)
     engine, agency = migrator_engine, w["agency"]
     joint = await create_user(engine, sub="sub-joint-tenant", full_name="Jo Joint")

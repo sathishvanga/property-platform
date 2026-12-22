@@ -144,7 +144,8 @@ async def test_activating_the_renewal_ends_the_old_tenancy_and_carries_the_depos
         await client.get(f"/api/v1/tenancies/{draft['id']}/deposit", headers=w["tenant_h"])
     ).json()
     assert as_tenant["carried_from_tenancy_id"] is None  # no other tenancy's id for tenants
-    # Browser test F9: what the "carried over" sentence needs, for everyone, without the id.
+    # Activity browser test F9: what the "carried over" sentence needs, for everyone, without
+    # the id.
     assert as_tenant["carried_from_earlier_tenancy"] is True
     assert carried["carried_from_earlier_tenancy"] is True
     assert source["carried_from_earlier_tenancy"] is False
@@ -370,9 +371,10 @@ async def test_an_earlier_scheduled_end_is_left_alone(
 async def test_an_end_already_set_for_the_day_before_the_renewal_becomes_renewed(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
-    """Browser test F5 (spec 9, D3): the old tenancy already ends on the day before the renewal
-    starts, set with the End form. It does not end earlier, so the renewal ends it: the reason
-    becomes `renewed`, and the End form, a notice and the move-out record are all refused."""
+    """Activity browser test F5 (spec 9, D3): the old tenancy already ends on the day before
+    the renewal starts, set with the End form. It does not end earlier, so the renewal ends it:
+    the reason becomes `renewed`, and the End form, a notice and the move-out record are all
+    refused."""
     w = await _world(issuer, idp, migrator_engine)
     end = TODAY + timedelta(days=30)
     await _fixed_term(migrator_engine, w, TODAY - timedelta(days=330), end)

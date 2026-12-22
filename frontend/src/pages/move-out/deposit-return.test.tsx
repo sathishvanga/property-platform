@@ -199,7 +199,7 @@ test("the summary of a deposit carried over from the earlier tenancy says so, wi
   expect(s.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/tenancies/t-old");
   staff.unmount();
 
-  // Browser test F9: a tenant is not sent the id, and still reads the sentence.
+  // Activity browser test F9: a tenant is not sent the id, and still reads the sentence.
   signIn("tenant", { ...ENDED, can_edit: false, deposit: { ...carried, can_add_deduction: false } });
   renderWithProviders(<AppRoutes />, { route: "/tenancy" });
   s = await section();

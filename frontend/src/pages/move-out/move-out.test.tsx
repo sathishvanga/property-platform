@@ -284,7 +284,7 @@ test("withdrawn notices are listed as a short history line with dates only", asy
 });
 
 test("withdrawn notices stay visible to the tenant and the landlord when there is no last day", async () => {
-  // Browser test F7: the notice was withdrawn, so the tenancy has no last day and no live notice.
+  // Activity browser test F7: the notice was withdrawn, so the tenancy has no last day and no live notice.
   const WITHDRAWN = "Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027";
   const plain = moveOutFixture({ can_record_notice: false });
   const withdrawn = { ...plain, withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" }] };
@@ -360,7 +360,7 @@ test("landlords see only the date of the last change; the managing side sees who
 });
 
 test("a tenant reads who really made the last change: themself, another tenant or the agent", async () => {
-  // Browser test F8: the server sends tenants a label, never a name (spec 9, D31).
+  // Activity browser test F8: the server sends tenants a label, never a name (spec 9, D31).
   for (const [by, line] of [
     ["you", "Last changed by you, 12 Mar 2027, 10:00"],
     ["Tenant", "Last changed by Tenant, 12 Mar 2027, 10:00"],
