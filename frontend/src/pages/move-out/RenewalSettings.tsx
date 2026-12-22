@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
 import { Button, Card, CheckboxField, FormError, LoadError, Spinner, TextField, useToast } from "@/ui";
-import { RENEWAL_SETTINGS_KEY, useRenewalSettings, type RenewalSettings } from "./queries";
+import { RENEWAL_SETTINGS_KEY, useRenewalSettings, useSendOnce, type RenewalSettings } from "./queries";
 
 const RANGE = "Choose between 14 and 180 days";
 
@@ -13,6 +13,7 @@ function SettingsForm({ settings }: { settings: RenewalSettings }) {
   const [problem, setProblem] = useState<string | undefined>();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const sendOnce = useSendOnce();
   const save = useMutation({
     networkMode: "always",
     mutationFn: async () => unwrap(await api.PUT("/api/v1/renewal-settings", { body: { enabled, lead_days: Number(days.trim()) } })),
@@ -31,7 +32,7 @@ function SettingsForm({ settings }: { settings: RenewalSettings }) {
         const value = /^\d{1,3}$/.test(days.trim()) ? Number(days.trim()) : null;
         const next = value === null || value < 14 || value > 180 ? RANGE : undefined;
         setProblem(next);
-        if (!next) save.mutate();
+        if (!next) sendOnce(save);
       }}
     >
       <p className="text-sm text-body">

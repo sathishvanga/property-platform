@@ -7,7 +7,7 @@ import { formatDate } from "@/lib/format";
 import { toOptions } from "@/lib/labels";
 import { Button, Card, DateField, Dialog, FormError, SelectField, TextArea, TextField, useToast } from "@/ui";
 import { DEPOSIT_RESPONSE_LABELS, MAX_ADDRESS, MAX_KEYS_NOTE, MAX_METER_READINGS, MAX_NOTE } from "./labels";
-import { useRefreshTenancy, type MoveOut } from "./queries";
+import { useRefreshTenancy, useSendOnce, type MoveOut } from "./queries";
 
 type Problems = Record<string, string | undefined>;
 type Response = components["schemas"]["MoveOutIn"]["deposit_response"];
@@ -41,6 +41,7 @@ export function MoveOutDetailsDialog({ moveOut, onClose }: { moveOut: MoveOut; o
   const [note, setNote] = useState(moveOut.note);
   const [problems, setProblems] = useState<Problems>({});
   const refresh = useRefreshTenancy(moveOut.tenancy_id);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const save = useMutation({
     networkMode: "always",
@@ -85,7 +86,7 @@ export function MoveOutDetailsDialog({ moveOut, onClose }: { moveOut: MoveOut; o
             note: note.trim().length > MAX_NOTE ? "Enter up to 500 characters" : undefined,
           };
           setProblems(next);
-          if (Object.values(next).every((v) => v === undefined)) save.mutate();
+          if (Object.values(next).every((v) => v === undefined)) sendOnce(save);
         }}
       >
         <p className="text-sm text-body">Leave anything you have not recorded yet empty. Each save replaces the details shown.</p>
@@ -152,6 +153,7 @@ export function ForwardingDialog({ moveOut, onClose }: { moveOut: MoveOut; onClo
   const [address, setAddress] = useState(moveOut.forwarding?.address ?? "");
   const [problem, setProblem] = useState<string | undefined>();
   const refresh = useRefreshTenancy(moveOut.tenancy_id);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const save = useMutation({
     networkMode: "always",
@@ -179,7 +181,7 @@ export function ForwardingDialog({ moveOut, onClose }: { moveOut: MoveOut; onClo
           e.preventDefault();
           const next = !address.trim() ? "Enter the forwarding address" : address.trim().length > MAX_ADDRESS ? "Enter up to 500 characters" : undefined;
           setProblem(next);
-          if (!next) save.mutate();
+          if (!next) sendOnce(save);
         }}
       >
         <p className="text-sm text-body">
@@ -197,6 +199,7 @@ export function ForwardingDialog({ moveOut, onClose }: { moveOut: MoveOut; onClo
 /** Spec 9, D16 and section 6: archive after a confirmation. Never undone. */
 export function ArchiveDialog({ tenancyId, onClose }: { tenancyId: string; onClose: () => void }) {
   const refresh = useRefreshTenancy(tenancyId);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const archive = useMutation({
     networkMode: "always",
@@ -217,7 +220,7 @@ export function ArchiveDialog({ tenancyId, onClose }: { tenancyId: string; onClo
           <Button type="button" variant="secondary" disabled={archive.isPending} onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="destructive" loading={archive.isPending} onClick={() => archive.mutate()}>
+          <Button variant="destructive" loading={archive.isPending} onClick={() => sendOnce(archive)}>
             Archive
           </Button>
         </>

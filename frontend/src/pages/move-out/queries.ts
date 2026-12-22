@@ -1,4 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
+import { useQuery, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import { unwrap } from "@/api/errors";
 import type { components } from "@/api/schema";
@@ -40,4 +41,15 @@ export function useRenewalSettings(enabled = true) {
     enabled,
     queryFn: async () => unwrap(await api.GET("/api/v1/renewal-settings")),
   });
+}
+
+/** Sends a mutation once however fast the button is clicked: a ref, because state is not updated
+ * until the next render. It opens again when the request settles. */
+export function useSendOnce() {
+  const sending = useRef(false);
+  return (mutation: Pick<UseMutationResult<unknown, Error, void>, "mutate">) => {
+    if (sending.current) return;
+    sending.current = true;
+    mutation.mutate(undefined, { onSettled: () => (sending.current = false) });
+  };
 }

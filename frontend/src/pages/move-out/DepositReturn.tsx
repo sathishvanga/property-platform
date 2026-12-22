@@ -10,7 +10,7 @@ import { HELD_BY_LABELS } from "../rent/deposit";
 import { AMOUNT_MESSAGE, MAX_AMOUNT_PENCE } from "../rent/labels";
 import { newRequestKey } from "../rent/requestKey";
 import { DEDUCTION_CATEGORY_LABELS, DEPOSIT_RESPONSE_LABELS, MAX_DESCRIPTION, MAX_NOTE, NOT_RECORDED, NO_MONEY_MOVES } from "./labels";
-import { useRefreshTenancy, type DepositDeduction, type DepositReturn, type MoveOut } from "./queries";
+import { useRefreshTenancy, useSendOnce, type DepositDeduction, type DepositReturn, type MoveOut } from "./queries";
 
 type Problems = Record<string, string | undefined>;
 const ABOVE = "Deductions cannot be more than the deposit recorded";
@@ -36,6 +36,7 @@ function AddDeductionDialog({ moveOut, deposit, onClose }: { moveOut: MoveOut; d
   const [requestKey] = useState(newRequestKey);
   const [problems, setProblems] = useState<Problems>({});
   const refresh = useRefreshTenancy(moveOut.tenancy_id);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const save = useMutation({
     networkMode: "always",
@@ -73,7 +74,7 @@ function AddDeductionDialog({ moveOut, deposit, onClose }: { moveOut: MoveOut; d
             amount_pence: pence === null || pence < 1 || pence > MAX_AMOUNT_PENCE ? AMOUNT_MESSAGE : pence > room ? ABOVE : undefined,
           };
           setProblems(next);
-          if (Object.values(next).every((v) => v === undefined)) save.mutate();
+          if (Object.values(next).every((v) => v === undefined)) sendOnce(save);
         }}
       >
         <p className="text-sm text-body">
@@ -112,6 +113,7 @@ function ReverseDeductionDialog({ moveOut, line, onClose }: { moveOut: MoveOut; 
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
   const refresh = useRefreshTenancy(moveOut.tenancy_id);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const save = useMutation({
     networkMode: "always",
@@ -138,7 +140,7 @@ function ReverseDeductionDialog({ moveOut, line, onClose }: { moveOut: MoveOut; 
           e.preventDefault();
           const next = !reason.trim() ? "Give a reason" : reason.trim().length > MAX_NOTE ? "Enter up to 500 characters" : undefined;
           setProblem(next);
-          if (!next) save.mutate();
+          if (!next) sendOnce(save);
         }}
       >
         <p className="text-sm text-body">

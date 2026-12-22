@@ -9,7 +9,7 @@ import { MAX_RENT_PENCE, formatDate, penceToPounds, poundsToPence } from "@/lib/
 import { RENT_FREQUENCY_LABELS, toOptions } from "@/lib/labels";
 import { Button, Card, DateField, Dialog, FormError, SelectField, TextField, useToast } from "@/ui";
 import { renewalStateText } from "./labels";
-import { useRefreshTenancy } from "./queries";
+import { useRefreshTenancy, useSendOnce } from "./queries";
 
 type Tenancy = components["schemas"]["TenancyOut"];
 type Problems = Record<string, string | undefined>;
@@ -38,6 +38,7 @@ function RenewalDialog({ tenancy, onClose }: { tenancy: Tenancy; onClose: () => 
   const [frequency, setFrequency] = useState<string>(tenancy.rent_frequency);
   const [problems, setProblems] = useState<Problems>({});
   const refresh = useRefreshTenancy(tenancy.id);
+  const sendOnce = useSendOnce();
   const navigate = useNavigate();
   const toast = useToast();
   const create = useMutation({
@@ -81,7 +82,7 @@ function RenewalDialog({ tenancy, onClose }: { tenancy: Tenancy; onClose: () => 
             rent_pence: pence === null || pence <= 0 || pence > MAX_RENT_PENCE ? "Enter the rent in pounds, like 1850" : undefined,
           };
           setProblems(next);
-          if (Object.values(next).every((v) => v === undefined)) create.mutate();
+          if (Object.values(next).every((v) => v === undefined)) sendOnce(create);
         }}
       >
         <p className="text-sm text-body">

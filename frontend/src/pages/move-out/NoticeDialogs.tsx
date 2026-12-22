@@ -6,7 +6,7 @@ import { useSelfManaged } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
 import { Button, DateField, Dialog, FormError, SelectField, TextArea, useToast } from "@/ui";
 import { MAX_NOTE, NOTICE_NOT_CHECKED, givenByOptions } from "./labels";
-import { useRefreshTenancy, type MoveOut } from "./queries";
+import { useRefreshTenancy, useSendOnce, type MoveOut } from "./queries";
 
 type Problems = Record<string, string | undefined>;
 
@@ -32,6 +32,7 @@ export function RecordNoticeDialog({ moveOut, startDate, onClose }: { moveOut: M
   const [note, setNote] = useState("");
   const [problems, setProblems] = useState<Problems>({});
   const refresh = useRefreshTenancy(moveOut.tenancy_id);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const save = useMutation({
     networkMode: "always",
@@ -76,7 +77,7 @@ export function RecordNoticeDialog({ moveOut, startDate, onClose }: { moveOut: M
             note: note.trim().length > MAX_NOTE ? "Enter up to 500 characters" : undefined,
           };
           setProblems(next);
-          if (Object.values(next).every((v) => v === undefined)) save.mutate();
+          if (Object.values(next).every((v) => v === undefined)) sendOnce(save);
         }}
       >
         <p className="text-sm text-body">
@@ -120,6 +121,7 @@ export function WithdrawNoticeDialog({ moveOut, onClose }: { moveOut: MoveOut; o
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
   const refresh = useRefreshTenancy(moveOut.tenancy_id);
+  const sendOnce = useSendOnce();
   const toast = useToast();
   const save = useMutation({
     networkMode: "always",
@@ -146,7 +148,7 @@ export function WithdrawNoticeDialog({ moveOut, onClose }: { moveOut: MoveOut; o
           e.preventDefault();
           const next = !reason.trim() ? "Give a reason" : reason.trim().length > MAX_NOTE ? "Enter up to 500 characters" : undefined;
           setProblem(next);
-          if (!next) save.mutate();
+          if (!next) sendOnce(save);
         }}
       >
         <p className="text-sm text-body">
