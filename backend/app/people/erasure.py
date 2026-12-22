@@ -13,6 +13,7 @@ Confirmation: the exact current name, or the email (case-insensitive) when the n
 - tenancy invite rows with their email (only drafts have invite rows): invite_full_name and
   invite_email -> ''. The draft then shows "Erased person" and cannot be activated until the
   row is replaced.
+- move-out records of their tenancies: forwarding address -> '' (spec 9, D21).
 - memberships in this agency: removed.
 Agreements are not touched (agreements spec section 8): signer records and every stored file
 stay until the agreement's retention ends, and the person page says until when. A person who is
@@ -47,6 +48,7 @@ from app.core.errors import BadRequest, Conflict, NotFound
 from app.inspections.models import CLOSED_STATUSES
 from app.messages.models import ConversationRead
 from app.messages.retention import conversation_kept_until
+from app.move_out.service import blank_forwarding_for_person
 from app.notifications.models import Notification, NotificationPreference
 from app.people import repository as repo
 from app.tenancies.models import TenancyTenant
@@ -399,6 +401,8 @@ async def erase_person(
         .values(note=None)
     )
     viewings = await blank_viewing_personal_data(ctx.db, Viewing.requester_user_id == user_id)
+    # Spec 9, D21: a forwarding address given for a tenancy of the person goes now.
+    await blank_forwarding_for_person(ctx.db, user_id)
     invites = (
         await ctx.db.execute(
             update(TenancyTenant)

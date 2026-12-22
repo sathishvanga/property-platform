@@ -1605,6 +1605,61 @@
         "title": "CheckOut",
         "type": "object"
       },
+      "CheckOutOut": {
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "inspection_id": {
+            "format": "uuid",
+            "title": "Inspection Id",
+            "type": "string"
+          },
+          "planned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned On"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "shared_with_tenants": {
+            "title": "Shared With Tenants",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "inspection_id",
+          "reference",
+          "status",
+          "planned_on",
+          "completed_at",
+          "shared_with_tenants"
+        ],
+        "title": "CheckOutOut",
+        "type": "object"
+      },
       "CheckTypeOut": {
         "properties": {
           "applies_to": {
@@ -3041,59 +3096,6 @@
         "title": "DecisionOut",
         "type": "object"
       },
-      "DeductionIn": {
-        "properties": {
-          "amount_pence": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Amount Pence"
-          },
-          "category": {
-            "default": "",
-            "maxLength": 40,
-            "title": "Category",
-            "type": "string"
-          },
-          "dated_on": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dated On"
-          },
-          "description": {
-            "default": "",
-            "maxLength": 10000,
-            "title": "Description",
-            "type": "string"
-          },
-          "request_key": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Key"
-          }
-        },
-        "title": "DeductionIn",
-        "type": "object"
-      },
       "DeductionOut": {
         "description": "A deduction on landlord statements (spec 6.2). Reversed ones stay, marked.",
         "properties": {
@@ -3285,6 +3287,81 @@
           "created_at"
         ],
         "title": "DeliveryOut",
+        "type": "object"
+      },
+      "DepositDeductionOut": {
+        "properties": {
+          "amount_pence": {
+            "title": "Amount Pence",
+            "type": "integer"
+          },
+          "can_reverse": {
+            "title": "Can Reverse",
+            "type": "boolean"
+          },
+          "category": {
+            "enum": [
+              "cleaning",
+              "damage",
+              "rent",
+              "missing_items",
+              "other"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          },
+          "reversal_reason": {
+            "title": "Reversal Reason",
+            "type": "string"
+          },
+          "reversed": {
+            "title": "Reversed",
+            "type": "boolean"
+          },
+          "reversed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed At"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "description",
+          "amount_pence",
+          "recorded_by",
+          "recorded_at",
+          "reversed",
+          "reversed_at",
+          "reversal_reason",
+          "can_reverse"
+        ],
+        "title": "DepositDeductionOut",
         "type": "object"
       },
       "DepositFilesIn": {
@@ -3566,6 +3643,131 @@
           "can_add_files"
         ],
         "title": "DepositOut",
+        "type": "object"
+      },
+      "DepositReturnOut": {
+        "properties": {
+          "amount_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pence"
+          },
+          "balance_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Pence"
+          },
+          "can_add_deduction": {
+            "title": "Can Add Deduction",
+            "type": "boolean"
+          },
+          "carried_from_tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carried From Tenancy Id"
+          },
+          "carried_over_to_renewal": {
+            "title": "Carried Over To Renewal",
+            "type": "boolean"
+          },
+          "deductions": {
+            "items": {
+              "$ref": "#/components/schemas/DepositDeductionOut"
+            },
+            "title": "Deductions",
+            "type": "array"
+          },
+          "deductions_pence": {
+            "title": "Deductions Pence",
+            "type": "integer"
+          },
+          "held_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held By"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "rent_unpaid_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rent Unpaid Pence"
+          },
+          "response": {
+            "enum": [
+              "not_recorded",
+              "agreed",
+              "disputed"
+            ],
+            "title": "Response",
+            "type": "string"
+          },
+          "returned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned On"
+          },
+          "scheme_name": {
+            "title": "Scheme Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recorded",
+          "carried_over_to_renewal",
+          "carried_from_tenancy_id",
+          "amount_pence",
+          "held_by",
+          "scheme_name",
+          "deductions",
+          "deductions_pence",
+          "balance_pence",
+          "response",
+          "returned_on",
+          "rent_unpaid_pence",
+          "can_add_deduction"
+        ],
+        "title": "DepositReturnOut",
         "type": "object"
       },
       "DistrictCountOut": {
@@ -4108,6 +4310,61 @@
           "created_at"
         ],
         "title": "FollowUpOut",
+        "type": "object"
+      },
+      "ForwardingIn": {
+        "properties": {
+          "address": {
+            "default": "",
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "title": "ForwardingIn",
+        "type": "object"
+      },
+      "ForwardingOut": {
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "blanked": {
+            "title": "Blanked",
+            "type": "boolean"
+          },
+          "given_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given On"
+          },
+          "kept_until": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kept Until"
+          }
+        },
+        "required": [
+          "address",
+          "given_on",
+          "kept_until",
+          "blanked"
+        ],
+        "title": "ForwardingOut",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -6910,6 +7167,312 @@
         "title": "ModerationOut",
         "type": "object"
       },
+      "MoveOutIn": {
+        "properties": {
+          "deposit_response": {
+            "default": "not_recorded",
+            "enum": [
+              "not_recorded",
+              "agreed",
+              "disputed"
+            ],
+            "title": "Deposit Response",
+            "type": "string"
+          },
+          "deposit_returned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deposit Returned On"
+          },
+          "keys_note": {
+            "default": "",
+            "title": "Keys Note",
+            "type": "string"
+          },
+          "keys_returned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Returned On"
+          },
+          "meter_readings": {
+            "default": "",
+            "title": "Meter Readings",
+            "type": "string"
+          },
+          "meters_read_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meters Read On"
+          },
+          "move_out_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move Out On"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "MoveOutIn",
+        "type": "object"
+      },
+      "MoveOutOut": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "can_archive": {
+            "title": "Can Archive",
+            "type": "boolean"
+          },
+          "can_edit": {
+            "title": "Can Edit",
+            "type": "boolean"
+          },
+          "can_give_address": {
+            "title": "Can Give Address",
+            "type": "boolean"
+          },
+          "can_record_notice": {
+            "title": "Can Record Notice",
+            "type": "boolean"
+          },
+          "can_withdraw_notice": {
+            "title": "Can Withdraw Notice",
+            "type": "boolean"
+          },
+          "check_out": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CheckOutOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "deposit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepositReturnOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "notice_given",
+                  "fixed_term_ended",
+                  "surrender",
+                  "eviction",
+                  "created_in_error",
+                  "other",
+                  "renewed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Reason"
+          },
+          "forwarding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ForwardingOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "keys_note": {
+            "title": "Keys Note",
+            "type": "string"
+          },
+          "keys_returned_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Returned On"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "meter_readings": {
+            "title": "Meter Readings",
+            "type": "string"
+          },
+          "meters_read_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meters Read On"
+          },
+          "move_out_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move Out On"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NoticeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notice_period_days": {
+            "title": "Notice Period Days",
+            "type": "integer"
+          },
+          "open": {
+            "title": "Open",
+            "type": "boolean"
+          },
+          "renewed": {
+            "title": "Renewed",
+            "type": "boolean"
+          },
+          "tenancy_id": {
+            "format": "uuid",
+            "title": "Tenancy Id",
+            "type": "string"
+          },
+          "tenancy_status": {
+            "title": "Tenancy Status",
+            "type": "string"
+          },
+          "today": {
+            "format": "date",
+            "title": "Today",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          }
+        },
+        "required": [
+          "tenancy_id",
+          "tenancy_status",
+          "archived",
+          "last_day",
+          "end_reason",
+          "open",
+          "renewed",
+          "notice",
+          "notice_period_days",
+          "move_out_on",
+          "keys_returned_on",
+          "keys_note",
+          "meters_read_on",
+          "meter_readings",
+          "note",
+          "forwarding",
+          "check_out",
+          "deposit",
+          "updated_by",
+          "updated_at",
+          "today",
+          "can_edit",
+          "can_give_address",
+          "can_record_notice",
+          "can_withdraw_notice",
+          "can_archive"
+        ],
+        "title": "MoveOutOut",
+        "type": "object"
+      },
       "NewComplaintFileIn": {
         "properties": {
           "filename": {
@@ -7016,6 +7579,99 @@
         "title": "NewMembershipOut",
         "type": "object"
       },
+      "NoticeIn": {
+        "description": "Plain strings and optional dates, so the service gives the plan's messages in order.",
+        "properties": {
+          "given_by": {
+            "default": "",
+            "title": "Given By",
+            "type": "string"
+          },
+          "given_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Given On"
+          },
+          "last_day": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Day"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "title": "NoticeIn",
+        "type": "object"
+      },
+      "NoticeOut": {
+        "properties": {
+          "given_by": {
+            "enum": [
+              "tenant",
+              "landlord",
+              "agency"
+            ],
+            "title": "Given By",
+            "type": "string"
+          },
+          "given_on": {
+            "format": "date",
+            "title": "Given On",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_day": {
+            "format": "date",
+            "title": "Last Day",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "recorded_at": {
+            "format": "date-time",
+            "title": "Recorded At",
+            "type": "string"
+          },
+          "recorded_by": {
+            "title": "Recorded By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "given_by",
+          "given_on",
+          "last_day",
+          "note",
+          "recorded_by",
+          "recorded_at"
+        ],
+        "title": "NoticeOut",
+        "type": "object"
+      },
       "NotificationOut": {
         "description": "An in-app entry. `title` and `link` are composed when read (spec D14); `link` is None\nwhen the target no longer exists.",
         "properties": {
@@ -7026,7 +7682,8 @@
               "issues",
               "complaints",
               "inspections",
-              "rent"
+              "rent",
+              "tenancy"
             ],
             "title": "Category",
             "type": "string"
@@ -7077,7 +7734,8 @@
               "complaint",
               "inspection",
               "inspection_summary",
-              "rent"
+              "rent",
+              "tenancy"
             ],
             "title": "Target Type",
             "type": "string"
@@ -8561,7 +9219,8 @@
               "issues",
               "complaints",
               "inspections",
-              "rent"
+              "rent",
+              "tenancy"
             ],
             "title": "Category",
             "type": "string"
@@ -9468,18 +10127,6 @@
         "title": "PublishIn",
         "type": "object"
       },
-      "ReasonIn": {
-        "properties": {
-          "reason": {
-            "default": "",
-            "maxLength": 20000,
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "title": "ReasonIn",
-        "type": "object"
-      },
       "ReceiptOut": {
         "properties": {
           "amount_pence": {
@@ -9726,6 +10373,104 @@
           "enabled_on"
         ],
         "title": "ReminderSettingsOut",
+        "type": "object"
+      },
+      "RenewalIn": {
+        "description": "The terms of the renewal draft (spec D2); tenants and notice period are copied.",
+        "properties": {
+          "end_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Date"
+          },
+          "rent_frequency": {
+            "enum": [
+              "monthly",
+              "weekly"
+            ],
+            "title": "Rent Frequency",
+            "type": "string"
+          },
+          "rent_pence": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000000.0,
+            "title": "Rent Pence",
+            "type": "integer"
+          },
+          "start_date": {
+            "format": "date",
+            "title": "Start Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "rent_pence",
+          "rent_frequency"
+        ],
+        "title": "RenewalIn",
+        "type": "object"
+      },
+      "RenewalSettingsIn": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "lead_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lead Days"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "RenewalSettingsIn",
+        "type": "object"
+      },
+      "RenewalSettingsOut": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "lead_days": {
+            "title": "Lead Days",
+            "type": "integer"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "enabled",
+          "lead_days",
+          "updated_at"
+        ],
+        "title": "RenewalSettingsOut",
         "type": "object"
       },
       "RentAccountOut": {
@@ -11167,6 +11912,10 @@
             ],
             "title": "Agreement Status"
           },
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
           "end_date": {
             "anyOf": [
               {
@@ -11255,7 +12004,8 @@
           "rent_frequency",
           "lead_tenant_name",
           "agreement_status",
-          "ended_on"
+          "ended_on",
+          "archived"
         ],
         "title": "TenancyListItem",
         "type": "object"
@@ -11300,8 +12050,28 @@
             ],
             "title": "Application Id"
           },
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "can_archive": {
+            "title": "Can Archive",
+            "type": "boolean"
+          },
           "can_manage": {
             "title": "Can Manage",
+            "type": "boolean"
+          },
+          "can_renew": {
+            "title": "Can Renew",
             "type": "boolean"
           },
           "cancelled_at": {
@@ -11341,7 +12111,8 @@
                   "surrender",
                   "eviction",
                   "created_in_error",
-                  "other"
+                  "other",
+                  "renewed"
                 ],
                 "type": "string"
               },
@@ -11411,6 +12182,43 @@
             "title": "Property Type",
             "type": "string"
           },
+          "renewal_state": {
+            "enum": [
+              "not_fixed_term",
+              "none",
+              "continuing",
+              "in_progress",
+              "ending",
+              "renewed",
+              "ended"
+            ],
+            "title": "Renewal State",
+            "type": "string"
+          },
+          "renewal_tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renewal Tenancy Id"
+          },
+          "renews_tenancy_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renews Tenancy Id"
+          },
           "rent_frequency": {
             "enum": [
               "monthly",
@@ -11467,7 +12275,13 @@
           "can_manage",
           "agreement_status",
           "cancelled_at",
-          "delete_cancels"
+          "delete_cancels",
+          "renews_tenancy_id",
+          "renewal_tenancy_id",
+          "renewal_state",
+          "archived_at",
+          "can_archive",
+          "can_renew"
         ],
         "title": "TenancyOut",
         "type": "object"
@@ -12407,6 +13221,18 @@
         "title": "CancelIn",
         "type": "object"
       },
+      "app__inspections__schemas__ReasonIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReasonIn",
+        "type": "object"
+      },
       "app__inspections__schemas__ReportOut": {
         "description": "A published version. Photos are listed once in `files` and referred to by id in\n`content`.",
         "properties": {
@@ -12648,6 +13474,109 @@
           "created_at"
         ],
         "title": "ReportOut",
+        "type": "object"
+      },
+      "app__move_out__schemas__DeductionIn": {
+        "properties": {
+          "amount_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pence"
+          },
+          "category": {
+            "default": "",
+            "title": "Category",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Key"
+          }
+        },
+        "title": "DeductionIn",
+        "type": "object"
+      },
+      "app__move_out__schemas__ReasonIn": {
+        "properties": {
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "title": "ReasonIn",
+        "type": "object"
+      },
+      "app__rent__schemas__DeductionIn": {
+        "properties": {
+          "amount_pence": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Pence"
+          },
+          "category": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Category",
+            "type": "string"
+          },
+          "dated_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dated On"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 10000,
+            "title": "Description",
+            "type": "string"
+          },
+          "request_key": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Key"
+          }
+        },
+        "title": "DeductionIn",
         "type": "object"
       },
       "app__viewings__schemas__CancelIn": {
@@ -15430,6 +16359,59 @@
         ]
       }
     },
+    "/api/v1/deposit-deductions/{deduction_id}/reverse": {
+      "post": {
+        "operationId": "reverse_deduction_api_v1_deposit_deductions__deduction_id__reverse_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "deduction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Deduction Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__move_out__schemas__ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reverse Deduction",
+        "tags": [
+          "move-out"
+        ]
+      }
+    },
     "/api/v1/evidence/{file_id}/confirm": {
       "post": {
         "operationId": "confirm_file_api_v1_evidence__file_id__confirm_post",
@@ -16190,7 +17172,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonIn"
+                "$ref": "#/components/schemas/app__inspections__schemas__ReasonIn"
               }
             }
           },
@@ -16296,7 +17278,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonIn"
+                "$ref": "#/components/schemas/app__inspections__schemas__ReasonIn"
               }
             }
           },
@@ -16653,7 +17635,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ReasonIn"
+                "$ref": "#/components/schemas/app__inspections__schemas__ReasonIn"
               }
             }
           },
@@ -19709,7 +20691,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeductionIn"
+                "$ref": "#/components/schemas/app__rent__schemas__DeductionIn"
               }
             }
           },
@@ -20252,6 +21234,66 @@
         "summary": "Sitemap",
         "tags": [
           "marketplace"
+        ]
+      }
+    },
+    "/api/v1/renewal-settings": {
+      "get": {
+        "operationId": "get_renewal_settings_api_v1_renewal_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewalSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Renewal Settings",
+        "tags": [
+          "move-out"
+        ]
+      },
+      "put": {
+        "operationId": "save_renewal_settings_api_v1_renewal_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewalSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RenewalSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Renewal Settings",
+        "tags": [
+          "move-out"
         ]
       }
     },
@@ -21035,6 +22077,22 @@
           },
           {
             "in": "query",
+            "name": "archived",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Archived"
+            }
+          },
+          {
+            "in": "query",
             "name": "limit",
             "required": false,
             "schema": {
@@ -21341,6 +22399,49 @@
         ]
       }
     },
+    "/api/v1/tenancies/{tenancy_id}/archive": {
+      "post": {
+        "operationId": "archive_tenancy_api_v1_tenancies__tenancy_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenancyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Tenancy",
+        "tags": [
+          "move-out"
+        ]
+      }
+    },
     "/api/v1/tenancies/{tenancy_id}/deposit": {
       "get": {
         "operationId": "get_deposit_api_v1_tenancies__tenancy_id__deposit_get",
@@ -21432,6 +22533,59 @@
         "summary": "Save Deposit",
         "tags": [
           "rent"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/deposit/deductions": {
+      "post": {
+        "operationId": "add_deduction_api_v1_tenancies__tenancy_id__deposit_deductions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__move_out__schemas__DeductionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Deduction",
+        "tags": [
+          "move-out"
         ]
       }
     },
@@ -21632,6 +22786,312 @@
         "summary": "End Tenancy",
         "tags": [
           "tenancies"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/move-out": {
+      "get": {
+        "operationId": "get_move_out_api_v1_tenancies__tenancy_id__move_out_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Move Out",
+        "tags": [
+          "move-out"
+        ]
+      },
+      "put": {
+        "operationId": "save_move_out_api_v1_tenancies__tenancy_id__move_out_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoveOutIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Move Out",
+        "tags": [
+          "move-out"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/move-out/forwarding-address": {
+      "put": {
+        "operationId": "give_forwarding_address_api_v1_tenancies__tenancy_id__move_out_forwarding_address_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForwardingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Give Forwarding Address",
+        "tags": [
+          "move-out"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/notice": {
+      "post": {
+        "operationId": "record_notice_api_v1_tenancies__tenancy_id__notice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoticeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Notice",
+        "tags": [
+          "move-out"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/notice/withdraw": {
+      "post": {
+        "operationId": "withdraw_notice_api_v1_tenancies__tenancy_id__notice_withdraw_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__move_out__schemas__ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveOutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Withdraw Notice",
+        "tags": [
+          "move-out"
+        ]
+      }
+    },
+    "/api/v1/tenancies/{tenancy_id}/renewal": {
+      "post": {
+        "operationId": "start_renewal_api_v1_tenancies__tenancy_id__renewal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenancy_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenancy Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenewalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenancyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Renewal",
+        "tags": [
+          "move-out"
         ]
       }
     },

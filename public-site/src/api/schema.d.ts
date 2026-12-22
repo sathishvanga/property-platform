@@ -819,6 +819,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deposit-deductions/{deduction_id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reverse Deduction */
+        post: operations["reverse_deduction_api_v1_deposit_deductions__deduction_id__reverse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evidence/{file_id}/confirm": {
         parameters: {
             query?: never;
@@ -2163,6 +2180,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/renewal-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Renewal Settings */
+        get: operations["get_renewal_settings_api_v1_renewal_settings_get"];
+        /** Save Renewal Settings */
+        put: operations["save_renewal_settings_api_v1_renewal_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rent": {
         parameters: {
             query?: never;
@@ -2439,6 +2474,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenancies/{tenancy_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive Tenancy */
+        post: operations["archive_tenancy_api_v1_tenancies__tenancy_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenancies/{tenancy_id}/deposit": {
         parameters: {
             query?: never;
@@ -2451,6 +2503,23 @@ export interface paths {
         /** Save Deposit */
         put: operations["save_deposit_api_v1_tenancies__tenancy_id__deposit_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/deposit/deductions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Deduction */
+        post: operations["add_deduction_api_v1_tenancies__tenancy_id__deposit_deductions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2504,6 +2573,92 @@ export interface paths {
         post: operations["end_tenancy_api_v1_tenancies__tenancy_id__end_post"];
         /** Cancel Tenancy End */
         delete: operations["cancel_tenancy_end_api_v1_tenancies__tenancy_id__end_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/move-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Move Out */
+        get: operations["get_move_out_api_v1_tenancies__tenancy_id__move_out_get"];
+        /** Save Move Out */
+        put: operations["save_move_out_api_v1_tenancies__tenancy_id__move_out_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/move-out/forwarding-address": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give Forwarding Address */
+        put: operations["give_forwarding_address_api_v1_tenancies__tenancy_id__move_out_forwarding_address_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Notice */
+        post: operations["record_notice_api_v1_tenancies__tenancy_id__notice_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/notice/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Notice */
+        post: operations["withdraw_notice_api_v1_tenancies__tenancy_id__notice_withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Renewal */
+        post: operations["start_renewal_api_v1_tenancies__tenancy_id__renewal_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3374,6 +3529,24 @@ export interface components {
              */
             status: "pending" | "passed" | "failed" | "not_required";
         };
+        /** CheckOutOut */
+        CheckOutOut: {
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Inspection Id
+             * Format: uuid
+             */
+            inspection_id: string;
+            /** Planned On */
+            planned_on: string | null;
+            /** Reference */
+            reference: string;
+            /** Shared With Tenants */
+            shared_with_tenants: boolean;
+            /** Status */
+            status: string;
+        };
         /** CheckTypeOut */
         CheckTypeOut: {
             /**
@@ -3893,25 +4066,6 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
-        /** DeductionIn */
-        DeductionIn: {
-            /** Amount Pence */
-            amount_pence?: number | null;
-            /**
-             * Category
-             * @default
-             */
-            category: string;
-            /** Dated On */
-            dated_on?: string | null;
-            /**
-             * Description
-             * @default
-             */
-            description: string;
-            /** Request Key */
-            request_key?: string | null;
-        };
         /**
          * DeductionOut
          * @description A deduction on landlord statements (spec 6.2). Reversed ones stay, marked.
@@ -4015,6 +4169,38 @@ export interface components {
             /** Type */
             type: string;
         };
+        /** DepositDeductionOut */
+        DepositDeductionOut: {
+            /** Amount Pence */
+            amount_pence: number;
+            /** Can Reverse */
+            can_reverse: boolean;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "cleaning" | "damage" | "rent" | "missing_items" | "other";
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by: string;
+            /** Reversal Reason */
+            reversal_reason: string;
+            /** Reversed */
+            reversed: boolean;
+            /** Reversed At */
+            reversed_at: string | null;
+        };
         /** DepositFilesIn */
         DepositFilesIn: {
             /** File Ids */
@@ -4115,6 +4301,38 @@ export interface components {
             updated_at: string | null;
             /** Updated By */
             updated_by: string | null;
+        };
+        /** DepositReturnOut */
+        DepositReturnOut: {
+            /** Amount Pence */
+            amount_pence: number | null;
+            /** Balance Pence */
+            balance_pence: number | null;
+            /** Can Add Deduction */
+            can_add_deduction: boolean;
+            /** Carried From Tenancy Id */
+            carried_from_tenancy_id: string | null;
+            /** Carried Over To Renewal */
+            carried_over_to_renewal: boolean;
+            /** Deductions */
+            deductions: components["schemas"]["DepositDeductionOut"][];
+            /** Deductions Pence */
+            deductions_pence: number;
+            /** Held By */
+            held_by: string | null;
+            /** Recorded */
+            recorded: boolean;
+            /** Rent Unpaid Pence */
+            rent_unpaid_pence: number | null;
+            /**
+             * Response
+             * @enum {string}
+             */
+            response: "not_recorded" | "agreed" | "disputed";
+            /** Returned On */
+            returned_on: string | null;
+            /** Scheme Name */
+            scheme_name: string;
         };
         /** DistrictCountOut */
         DistrictCountOut: {
@@ -4351,6 +4569,25 @@ export interface components {
              * @enum {string}
              */
             status: "open" | "done";
+        };
+        /** ForwardingIn */
+        ForwardingIn: {
+            /**
+             * Address
+             * @default
+             */
+            address: string;
+        };
+        /** ForwardingOut */
+        ForwardingOut: {
+            /** Address */
+            address: string;
+            /** Blanked */
+            blanked: boolean;
+            /** Given On */
+            given_on: string | null;
+            /** Kept Until */
+            kept_until: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -5332,6 +5569,95 @@ export interface components {
              */
             reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
         };
+        /** MoveOutIn */
+        MoveOutIn: {
+            /**
+             * Deposit Response
+             * @default not_recorded
+             * @enum {string}
+             */
+            deposit_response: "not_recorded" | "agreed" | "disputed";
+            /** Deposit Returned On */
+            deposit_returned_on?: string | null;
+            /**
+             * Keys Note
+             * @default
+             */
+            keys_note: string;
+            /** Keys Returned On */
+            keys_returned_on?: string | null;
+            /**
+             * Meter Readings
+             * @default
+             */
+            meter_readings: string;
+            /** Meters Read On */
+            meters_read_on?: string | null;
+            /** Move Out On */
+            move_out_on?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** MoveOutOut */
+        MoveOutOut: {
+            /** Archived */
+            archived: boolean;
+            /** Can Archive */
+            can_archive: boolean;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Can Give Address */
+            can_give_address: boolean;
+            /** Can Record Notice */
+            can_record_notice: boolean;
+            /** Can Withdraw Notice */
+            can_withdraw_notice: boolean;
+            check_out: components["schemas"]["CheckOutOut"] | null;
+            deposit: components["schemas"]["DepositReturnOut"] | null;
+            /** End Reason */
+            end_reason: ("notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other" | "renewed") | null;
+            forwarding: components["schemas"]["ForwardingOut"] | null;
+            /** Keys Note */
+            keys_note: string;
+            /** Keys Returned On */
+            keys_returned_on: string | null;
+            /** Last Day */
+            last_day: string | null;
+            /** Meter Readings */
+            meter_readings: string;
+            /** Meters Read On */
+            meters_read_on: string | null;
+            /** Move Out On */
+            move_out_on: string | null;
+            /** Note */
+            note: string;
+            notice: components["schemas"]["NoticeOut"] | null;
+            /** Notice Period Days */
+            notice_period_days: number;
+            /** Open */
+            open: boolean;
+            /** Renewed */
+            renewed: boolean;
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+            /** Tenancy Status */
+            tenancy_status: string;
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
+        };
         /** NewComplaintFileIn */
         NewComplaintFileIn: {
             /** Filename */
@@ -5376,6 +5702,58 @@ export interface components {
             role: string;
         };
         /**
+         * NoticeIn
+         * @description Plain strings and optional dates, so the service gives the plan's messages in order.
+         */
+        NoticeIn: {
+            /**
+             * Given By
+             * @default
+             */
+            given_by: string;
+            /** Given On */
+            given_on?: string | null;
+            /** Last Day */
+            last_day?: string | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
+        /** NoticeOut */
+        NoticeOut: {
+            /**
+             * Given By
+             * @enum {string}
+             */
+            given_by: "tenant" | "landlord" | "agency";
+            /**
+             * Given On
+             * Format: date
+             */
+            given_on: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Day
+             * Format: date
+             */
+            last_day: string;
+            /** Note */
+            note: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by: string;
+        };
+        /**
          * NotificationOut
          * @description An in-app entry. `title` and `link` are composed when read (spec D14); `link` is None
          *     when the target no longer exists.
@@ -5385,7 +5763,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent" | "tenancy";
             /**
              * Created At
              * Format: date-time
@@ -5409,7 +5787,7 @@ export interface components {
              * Target Type
              * @enum {string}
              */
-            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary" | "rent";
+            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary" | "rent" | "tenancy";
             /** Title */
             title: string;
             /** Type */
@@ -5870,7 +6248,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent" | "tenancy";
             /** Email Enabled */
             email_enabled: boolean;
         };
@@ -6187,14 +6565,6 @@ export interface components {
              */
             share_with_tenants: boolean;
         };
-        /** ReasonIn */
-        ReasonIn: {
-            /**
-             * Reason
-             * @default
-             */
-            reason: string;
-        };
         /** ReceiptOut */
         ReceiptOut: {
             /** Amount Pence */
@@ -6295,6 +6665,42 @@ export interface components {
             enabled_on: string | null;
             /** Final Days */
             final_days: number;
+        };
+        /**
+         * RenewalIn
+         * @description The terms of the renewal draft (spec D2); tenants and notice period are copied.
+         */
+        RenewalIn: {
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * Rent Frequency
+             * @enum {string}
+             */
+            rent_frequency: "monthly" | "weekly";
+            /** Rent Pence */
+            rent_pence: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+        };
+        /** RenewalSettingsIn */
+        RenewalSettingsIn: {
+            /** Enabled */
+            enabled: boolean;
+            /** Lead Days */
+            lead_days?: number | null;
+        };
+        /** RenewalSettingsOut */
+        RenewalSettingsOut: {
+            /** Enabled */
+            enabled: boolean;
+            /** Lead Days */
+            lead_days: number;
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * RentAccountOut
@@ -6870,6 +7276,8 @@ export interface components {
         TenancyListItem: {
             /** Agreement Status */
             agreement_status: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
+            /** Archived */
+            archived: boolean;
             /** End Date */
             end_date: string | null;
             /** Ended On */
@@ -6914,8 +7322,14 @@ export interface components {
             agreement_status: ("awaiting_agency_upload" | "agency_draft_uploaded" | "awaiting_tenant_signature" | "signed_document_received" | "under_agency_review" | "correction_requested" | "awaiting_other_signature" | "completed" | "cancelled") | null;
             /** Application Id */
             application_id: string | null;
+            /** Archived At */
+            archived_at: string | null;
+            /** Can Archive */
+            can_archive: boolean;
             /** Can Manage */
             can_manage: boolean;
+            /** Can Renew */
+            can_renew: boolean;
             /** Cancelled At */
             cancelled_at: string | null;
             /** Delete Cancels */
@@ -6923,7 +7337,7 @@ export interface components {
             /** End Date */
             end_date: string | null;
             /** End Reason */
-            end_reason: ("notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other") | null;
+            end_reason: ("notice_given" | "fixed_term_ended" | "surrender" | "eviction" | "created_in_error" | "other" | "renewed") | null;
             /** Ended On */
             ended_on: string | null;
             /**
@@ -6952,6 +7366,15 @@ export interface components {
              * @enum {string}
              */
             property_type: "flat" | "house" | "maisonette" | "bungalow" | "studio" | "room" | "other";
+            /**
+             * Renewal State
+             * @enum {string}
+             */
+            renewal_state: "not_fixed_term" | "none" | "continuing" | "in_progress" | "ending" | "renewed" | "ended";
+            /** Renewal Tenancy Id */
+            renewal_tenancy_id: string | null;
+            /** Renews Tenancy Id */
+            renews_tenancy_id: string | null;
             /**
              * Rent Frequency
              * @enum {string}
@@ -7288,6 +7711,14 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** ReasonIn */
+        app__inspections__schemas__ReasonIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /**
          * ReportOut
          * @description A published version. Photos are listed once in `files` and referred to by id in
@@ -7379,6 +7810,50 @@ export interface components {
              * @enum {string}
              */
             reason: "scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other";
+        };
+        /** DeductionIn */
+        app__move_out__schemas__DeductionIn: {
+            /** Amount Pence */
+            amount_pence?: number | null;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Request Key */
+            request_key?: string | null;
+        };
+        /** ReasonIn */
+        app__move_out__schemas__ReasonIn: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** DeductionIn */
+        app__rent__schemas__DeductionIn: {
+            /** Amount Pence */
+            amount_pence?: number | null;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /** Dated On */
+            dated_on?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Request Key */
+            request_key?: string | null;
         };
         /**
          * CancelIn
@@ -9047,6 +9522,41 @@ export interface operations {
             };
         };
     };
+    reverse_deduction_api_v1_deposit_deductions__deduction_id__reverse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deduction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__move_out__schemas__ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     confirm_file_api_v1_evidence__file_id__confirm_post: {
         parameters: {
             query?: never;
@@ -9460,7 +9970,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReasonIn"];
+                "application/json": components["schemas"]["app__inspections__schemas__ReasonIn"];
             };
         };
         responses: {
@@ -9530,7 +10040,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReasonIn"];
+                "application/json": components["schemas"]["app__inspections__schemas__ReasonIn"];
             };
         };
         responses: {
@@ -9767,7 +10277,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReasonIn"];
+                "application/json": components["schemas"]["app__inspections__schemas__ReasonIn"];
             };
         };
         responses: {
@@ -11685,7 +12195,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeductionIn"];
+                "application/json": components["schemas"]["app__rent__schemas__DeductionIn"];
             };
         };
         responses: {
@@ -11923,6 +12433,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SitemapOut"];
+                };
+            };
+        };
+    };
+    get_renewal_settings_api_v1_renewal_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalSettingsOut"];
+                };
+            };
+        };
+    };
+    save_renewal_settings_api_v1_renewal_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenewalSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -12326,6 +12889,7 @@ export interface operations {
             query?: {
                 property_id?: string | null;
                 status?: ("draft" | "active" | "ended" | "cancelled") | null;
+                archived?: boolean | null;
                 limit?: number;
                 cursor?: string | null;
             };
@@ -12545,6 +13109,37 @@ export interface operations {
             };
         };
     };
+    archive_tenancy_api_v1_tenancies__tenancy_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_deposit_api_v1_tenancies__tenancy_id__deposit_get: {
         parameters: {
             query?: never;
@@ -12598,6 +13193,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DepositOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_deduction_api_v1_tenancies__tenancy_id__deposit_deductions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__move_out__schemas__DeductionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
                 };
             };
             /** @description Validation Error */
@@ -12729,6 +13359,212 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TenancyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_move_out_api_v1_tenancies__tenancy_id__move_out_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_move_out_api_v1_tenancies__tenancy_id__move_out_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveOutIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    give_forwarding_address_api_v1_tenancies__tenancy_id__move_out_forwarding_address_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ForwardingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_notice_api_v1_tenancies__tenancy_id__notice_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoticeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_notice_api_v1_tenancies__tenancy_id__notice_withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__move_out__schemas__ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveOutOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_renewal_api_v1_tenancies__tenancy_id__renewal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenewalIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -250,6 +250,11 @@ async def test_cli_purge_applications_runs_as_app_user(
         "rent_reminders_sent": 0,
         "rent_alerts": 0,
         "rent_reminder_emails_failed": 0,
+        "tenancies_archived": 0,
+        "forwarding_addresses_blanked": 0,
+        "move_outs_purged": 0,
+        "renewal_reminders_sent": 0,
+        "renewal_reminder_emails_failed": 0,
         "report_ip_hashes_cleared": 0,
         "reports_deleted": 0,
     }

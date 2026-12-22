@@ -152,3 +152,26 @@ async def test_the_check_out_inspection_is_linked(
     assert out["check_out"]["inspection_id"] == str(inspection)
     assert out["check_out"]["status"] == "scheduled"
     assert out["check_out"]["shared_with_tenants"] is False
+
+
+async def test_erasing_a_tenant_blanks_the_forwarding_address(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    from tests.auth_helpers import bearer_for_role
+    from tests.factories import create_move_out
+
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    await create_move_out(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], forwarding_address=ADDRESS
+    )
+    admin = (await bearer_for_role(issuer, idp, migrator_engine, "agency_admin", w["agency"]))[
+        "headers"
+    ]
+    url = f"/api/v1/tenancies/{w['tenancy']}/move-out"
+    assert (await client.get(url, headers=admin)).json()["forwarding"]["address"] == ADDRESS
+    r = await client.post(
+        f"/api/v1/people/{w['tenant']}/erase", headers=admin, json={"confirm_name": "Tom Tenant"}
+    )
+    assert r.status_code == 200, r.text
+    forwarding = (await client.get(url, headers=admin)).json()["forwarding"]
+    assert forwarding["address"] == "" and forwarding["blanked"] is True

@@ -192,6 +192,12 @@ export function tenancyFixture(overrides: Partial<Schemas["TenancyOut"]> = {}): 
     agreement_status: "completed",
     cancelled_at: null,
     delete_cancels: false,
+    renews_tenancy_id: null,
+    renewal_tenancy_id: null,
+    renewal_state: "none",
+    archived_at: null,
+    can_archive: false,
+    can_renew: true,
     ...overrides,
   };
 }
@@ -209,6 +215,7 @@ export const TENANCY_LIST: Schemas["TenancyListItem"][] = [
     lead_tenant_name: "Sarah Williams",
     agreement_status: "completed",
     ended_on: null,
+    archived: false,
   },
 ];
 

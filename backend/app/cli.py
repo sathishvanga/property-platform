@@ -37,6 +37,8 @@ from app.marketplace.postcodes import PostcodeFileError, import_postcodes
 from app.marketplace.reports import ReportPurge, purge_reports
 from app.marketplace.sync import rebuild_marketplace
 from app.messages.retention import MessagePurge, purge_messages
+from app.move_out.daily import MoveOutJob, run_move_out
+from app.move_out.reminders import RenewalJob, run_renewal_reminders
 from app.people.erasure import RetryRefused, retry_erasure_disable
 from app.people.retention import purge_applications, purge_viewings
 from app.rent.daily import RentJob, run_rent
@@ -231,6 +233,25 @@ async def _purge(
             return await run_reminders(engine, sender, settings.app_base_url)
 
         reminders = await _family("rent-reminders", ReminderJob(), failed, reminders_run())
+        # Renewals and move-out (spec 9): after the rent families, so a tenancy is archived
+        # only after its last charges exist.
+        move_out = await _family(
+            "move-out",
+            MoveOutJob(),
+            failed,
+            run_move_out(
+                engine,
+                archive_days=settings.move_out_archive_days,
+                forwarding_days=settings.move_out_forwarding_days,
+                years=settings.move_out_retention_years,
+            ),
+        )
+
+        async def renewals_run() -> RenewalJob:
+            sender = email or build_email_sender(settings)
+            return await run_renewal_reminders(engine, sender, settings.app_base_url)
+
+        renewals = await _family("renewal-reminders", RenewalJob(), failed, renewals_run())
     print(
         json.dumps(
             {
@@ -254,6 +275,11 @@ async def _purge(
                 "rent_reminders_sent": reminders.reminders_sent,
                 "rent_alerts": reminders.alerts,
                 "rent_reminder_emails_failed": reminders.emails_failed,
+                "tenancies_archived": move_out.archived,
+                "forwarding_addresses_blanked": move_out.forwarding_blanked,
+                "move_outs_purged": move_out.purged,
+                "renewal_reminders_sent": renewals.sent,
+                "renewal_reminder_emails_failed": renewals.emails_failed,
                 "report_ip_hashes_cleared": reports.ip_hashes_cleared,
                 "reports_deleted": reports.reports_deleted,
             }
