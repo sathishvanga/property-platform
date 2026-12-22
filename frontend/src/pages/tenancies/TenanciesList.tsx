@@ -7,6 +7,7 @@ import { formatDate, formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
 import { Badge, Button, Card, EmptyState, LinkRow, LoadError, PageHeader, SelectField, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
+import { RenewalSettingsCard } from "../move-out/RenewalSettings";
 import { endsOnText, termText } from "./queries";
 
 type TenancyListItem = components["schemas"]["TenancyListItem"];
@@ -25,6 +26,7 @@ const SHOW_OPTIONS = [
 ];
 
 function TenanciesListBody() {
+  const { can } = useAuth();
   const [show, setShow] = useState("current");
   const archived = show === "all" ? undefined : show === "archived";
   const list = useCursorList<TenancyListItem>(["tenancies", "all", show], async (cursor) =>
@@ -73,6 +75,7 @@ function TenanciesListBody() {
           )}
         </Card>
       )}
+      {can("move_out.manage") && <RenewalSettingsCard />}
     </div>
   );
 }

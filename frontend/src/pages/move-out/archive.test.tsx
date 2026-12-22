@@ -54,8 +54,8 @@ test("a renewed tenancy shows Renewed and its last day cannot be changed or canc
     tenancyFixture({ ended_on: "2027-11-30", end_reason: "renewed", renewal_state: "renewed", renewal_tenancy_id: "t-next", can_renew: false }),
   );
   renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
-  expect(await screen.findByText("Renewed")).toBeInTheDocument();
-  expect(screen.getByText(/This tenancy was renewed, so its last day is set by the renewal/)).toBeInTheDocument();
+  expect(await screen.findByText(/This tenancy was renewed, so its last day is set by the renewal/)).toBeInTheDocument();
+  expect(screen.getAllByText("Renewed").length).toBe(2); // the end reason and the Renewal card
   expect(screen.queryByRole("button", { name: "Change the last day" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Cancel the scheduled end" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "End tenancy" })).not.toBeInTheDocument();
