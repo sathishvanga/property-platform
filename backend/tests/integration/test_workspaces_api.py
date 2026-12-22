@@ -122,6 +122,12 @@ async def test_lost_race_is_refused_by_the_database(
         {"name": "My properties", "public_label": ""},
         {"name": "x" * 121, "public_label": "Private landlord"},
         {"name": "My properties", "public_label": "x" * 81},
+        # The name rules of spec 12, D3 hold for a self-managed workspace too.
+        {"name": "M", "public_label": "Private landlord"},
+        {"name": "Property Platform Support", "public_label": "Private landlord"},
+        {"name": "My properties", "public_label": "property platform"},
+        {"name": "My properties", "public_label": "https://lets.example"},
+        {"name": "<b>My properties</b>", "public_label": "Private landlord"},
     ],
 )
 async def test_create_validation(
@@ -222,12 +228,20 @@ async def test_owner_updates_name_and_label(
         "/api/v1/workspaces/current", headers=h, json={"public_label": " J. Smith Lettings "}
     )
     assert r.status_code == 200, r.text
-    assert r.json() == {
+    body = r.json()
+    details = body.pop("details")
+    assert body == {
         "id": str(owner["agency"]),
         "name": "My properties",
         "kind": "self_managed",
         "public_label": "J. Smith Lettings",
+        "status": "active",
+        # A name of its own on listings waits for an operator's look (spec 12, D9 and D11).
+        "advertising_status": "waiting",
     }
+    # A self-managed workspace states nothing about itself.
+    assert details["cmp_state"] == "not_recorded" and details["redress_scheme"] is None
+    assert not any(details[f] for f in details if f not in ("cmp_state", "terms_accepted_at"))
     r = await client.patch("/api/v1/workspaces/current", headers=h, json={"name": "Flats"})
     assert r.json()["name"] == "Flats" and r.json()["public_label"] == "J. Smith Lettings"
     rows = await audit_rows(migrator_engine, owner["agency"], "workspace.update")
@@ -239,7 +253,16 @@ async def test_owner_updates_name_and_label(
 
 @pytest.mark.parametrize(
     "body",
-    [{}, {"name": None}, {"name": ""}, {"public_label": "  "}, {"public_label": "x" * 81}],
+    [
+        {},
+        {"name": None},
+        {"name": ""},
+        {"public_label": "  "},
+        {"public_label": "x" * 81},
+        {"name": "Property Platform"},
+        {"public_label": "https://lets.example"},
+        {"public_label": "- Lets"},
+    ],
 )
 async def test_update_validation(
     client: AsyncClient,

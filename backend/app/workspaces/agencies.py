@@ -71,4 +71,4 @@ async def create_agency(ctx: UserCtx, body: AgencyIn, *, terms_version: str) -> 
         target_id=str(agency_id),
         metadata={"membership_id": str(membership_id)},
     )
-    return WorkspaceCreated(await _workspace(ctx.db, agency_id), membership_id)
+    return WorkspaceCreated(await _workspace(ctx.db, agency_id, details=True), membership_id)

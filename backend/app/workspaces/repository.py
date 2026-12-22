@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import exists, select, text, update
+from sqlalchemy import RowMapping, exists, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Agency
@@ -46,6 +46,21 @@ async def get_workspace(db: AsyncSession, agency_id: UUID) -> WorkspaceRow | Non
 
 
 async def update_workspace(db: AsyncSession, agency_id: UUID, values: dict[str, Any]) -> None:
-    """Row-level security lets app_user update only the name and public label of the
-    self-managed workspace it owns and is scoped to."""
+    """Row-level security lets app_user update only its own scoped workspace, and the column
+    grants only its names, contact and scheme details and the checklist date."""
     await db.execute(update(Agency).where(Agency.id == agency_id).values(**values))
+
+
+async def get_agency_row(db: AsyncSession, agency_id: UUID) -> RowMapping | None:
+    """Every column of the workspace as plain values (not the mapped object), so a read after
+    an update also sees what the triggers changed."""
+    return (
+        (await db.execute(select(Agency.__table__).where(Agency.id == agency_id)))
+        .mappings()
+        .one_or_none()
+    )
+
+
+async def request_review(db: AsyncSession, agency_id: UUID) -> None:
+    """Raises DBAPIError (P0001 'not_refused') unless advertising is refused."""
+    await db.execute(text("SELECT request_advertising_review(:a)"), {"a": agency_id})

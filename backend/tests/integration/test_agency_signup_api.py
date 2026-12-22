@@ -70,7 +70,6 @@ async def test_sign_up_makes_the_caller_the_admin_of_a_waiting_agency(
     assert "Hartley" not in str(rows)
 
 
-@pytest.mark.xfail(reason="details arrive in B-5", strict=True)
 async def test_optional_details_are_stored_and_normalised(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:

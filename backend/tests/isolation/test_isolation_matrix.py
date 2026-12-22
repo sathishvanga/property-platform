@@ -1038,6 +1038,12 @@ AGENCY_SCOPED_EXEMPT = {
     # test_workspaces_api.py and by test_workspace_routes_reach_only_the_active_workspace.
     ("GET", "/api/v1/workspaces/current"),
     ("PATCH", "/api/v1/workspaces/current"),
+    # The same row again: the review request and the Get started checklist of the active
+    # membership's workspace (spec 12). Tested in test_workspace_settings_api.py and
+    # test_getting_started_api.py.
+    ("POST", "/api/v1/workspaces/current/advertising-review"),
+    ("GET", "/api/v1/workspaces/current/getting-started"),
+    ("POST", "/api/v1/workspaces/current/getting-started/dismiss"),
     # Counts for the active agency only (viewings.manage, which sees the whole agency anyway).
     # Tested in test_viewings_api.py.
     ("GET", "/api/v1/viewings/summary"),

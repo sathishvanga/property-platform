@@ -1,12 +1,13 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.access import repository as access_repo
 from app.auth.deps import Ctx, UserCtx, get_ctx, require, require_user
 from app.core.account_email import send_account_emails
 from app.core.ratelimit import rate_limit
-from app.workspaces import agencies, service
+from app.workspaces import agencies, getting_started, service
 from app.workspaces.schemas import (
     AgencyIn,
+    GettingStartedOut,
     WorkspaceCreatedOut,
     WorkspaceIn,
     WorkspaceOut,
@@ -39,11 +40,32 @@ async def get_current_workspace(ctx: Ctx = Depends(get_ctx)) -> WorkspaceOut:
 async def update_current_workspace(
     body: WorkspaceUpdate, ctx: Ctx = Depends(require("workspace.manage"))
 ) -> WorkspaceOut:
-    out = await service.update_current_workspace(
-        ctx, name=body.name, public_label=body.public_label
-    )
+    out = await service.update_current_workspace(ctx, body)
     await ctx.db.commit()
     return out
+
+
+@router.post("/current/advertising-review", response_model=WorkspaceOut)
+async def request_advertising_review(
+    ctx: Ctx = Depends(require("workspace.manage")),
+) -> WorkspaceOut:
+    out = await service.request_review(ctx)
+    await ctx.db.commit()
+    return out
+
+
+@router.get("/current/getting-started", response_model=GettingStartedOut)
+async def get_getting_started(
+    ctx: Ctx = Depends(require("workspace.manage")),
+) -> GettingStartedOut:
+    return await getting_started.getting_started(ctx)
+
+
+@router.post("/current/getting-started/dismiss", status_code=204, response_class=Response)
+async def dismiss_getting_started(ctx: Ctx = Depends(require("workspace.manage"))) -> Response:
+    await getting_started.dismiss(ctx)
+    await ctx.db.commit()
+    return Response(status_code=204)
 
 
 agencies_router = APIRouter(prefix="/api/v1/agencies", tags=["workspaces"])

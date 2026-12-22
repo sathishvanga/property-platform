@@ -1,5 +1,6 @@
 import re
-from typing import Annotated, Literal, Self
+from datetime import datetime
+from typing import Literal, Self
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -8,7 +9,6 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
-    StringConstraints,
     ValidationInfo,
     field_validator,
     model_validator,
@@ -18,18 +18,24 @@ from app.access.schemas import AgencyKind
 from app.properties.schemas import normalise_postcode
 from app.workspaces.names import check_name
 
-WorkspaceName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
-]
-PublicLabel = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
-
 
 class WorkspaceIn(BaseModel):
     """Both fields are required: the defaults ("My properties", "Private landlord") are
-    filled in by the app's form, never by the server."""
+    filled in by the app's form, never by the server. The name rules of spec 12, D3 apply to
+    both names in both kinds of workspace."""
 
-    name: WorkspaceName
-    public_label: PublicLabel
+    name: str
+    public_label: str
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        return check_name(v, minimum=2, maximum=120)
+
+    @field_validator("public_label")
+    @classmethod
+    def _check_label(cls, v: str) -> str:
+        return check_name(v, minimum=2, maximum=80)
 
 
 RedressScheme = Literal["tpo", "property_redress", "other"]
@@ -153,21 +159,55 @@ class AgencyIn(AgencyDetails):
         return v
 
 
-class WorkspaceUpdate(BaseModel):
-    """Only the fields sent are changed; at least one, and neither may be null."""
+# Fields that may be sent as null: null clears the scheme.
+CLEARABLE = frozenset({"redress_scheme", "cmp_scheme"})
 
-    model_config = ConfigDict(extra="forbid")
-    name: WorkspaceName | None = None
-    public_label: PublicLabel | None = None
+
+class WorkspaceUpdate(AgencyDetails):
+    """Only the fields sent are changed; at least one. The contact and scheme fields are for
+    agencies only (the service refuses them for a self-managed workspace)."""
+
+    name: str | None = None
+    public_label: str | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str | None) -> str | None:
+        return None if v is None else check_name(v, minimum=2, maximum=120)
+
+    @field_validator("public_label")
+    @classmethod
+    def _check_label(cls, v: str | None) -> str | None:
+        return None if v is None else check_name(v, minimum=2, maximum=80)
 
     @model_validator(mode="after")
     def _at_least_one(self) -> Self:
         if not self.model_fields_set:
-            raise ValueError("Send a name or a public label")
-        nulled = [f for f in self.model_fields_set if getattr(self, f) is None]
+            raise ValueError("Send at least one field to change")
+        nulled = [f for f in self.model_fields_set - CLEARABLE if getattr(self, f) is None]
         if nulled:
             raise ValueError(f"These fields cannot be empty: {', '.join(sorted(nulled))}")
+        if "cmp_scheme" in self.model_fields_set and "cmp_state" not in self.model_fields_set:
+            raise ValueError("Send cmp_state together with cmp_scheme")
         return self
+
+
+class WorkspaceDetailsOut(BaseModel):
+    """Seen only by people who manage the workspace (`workspace.manage`)."""
+
+    advertising_note: str
+    suspension_note: str
+    contact_email: str
+    contact_phone: str
+    office_address: str
+    office_postcode: str
+    redress_scheme: str | None
+    redress_number: str
+    cmp_state: str
+    cmp_scheme: str | None
+    cmp_number: str
+    fees_url: str
+    terms_accepted_at: datetime | None
 
 
 class WorkspaceOut(BaseModel):
@@ -175,6 +215,19 @@ class WorkspaceOut(BaseModel):
     name: str
     kind: AgencyKind
     public_label: str
+    status: str = "active"  # "active" | "suspended"
+    advertising_status: str = "approved"  # "waiting" | "approved" | "refused"
+    details: WorkspaceDetailsOut | None = None
+
+
+class GettingStartedStep(BaseModel):
+    key: str
+    done: bool
+
+
+class GettingStartedOut(BaseModel):
+    dismissed: bool
+    steps: list[GettingStartedStep]
 
 
 class WorkspaceCreatedOut(BaseModel):
