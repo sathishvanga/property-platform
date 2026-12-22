@@ -1,0 +1,245 @@
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.viewings.rules import london_today
+from tests.factories import (
+    _scoped,
+    create_deposit,
+    create_inspection,
+    create_issue,
+    create_move_out,
+    create_notice,
+    create_rent_account,
+    create_rent_entry,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.integration.test_conversations_api import _world
+from tests.oidc_fakes import FakeIssuer
+
+pytestmark = pytest.mark.integration
+TODAY = london_today()
+SECRETS = (
+    "Secret note about the notice",
+    "1 Secret Lane, Leeds LS1 1AA",
+    "Secret leaking tap title",
+    "Secret kitchen description",
+    "Bounced secret reason",
+    "Secret meter 999",
+    "Secret keys note",
+)
+
+
+def uk(d: Any) -> str:
+    return f"{d.day} {d:%b %Y}"
+
+
+async def add_status_change(
+    engine: AsyncEngine, agency: UUID, issue: UUID, author: UUID, to_status: str
+) -> None:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency)
+        await conn.execute(
+            text(
+                "INSERT INTO issue_updates (agency_id, issue_id, author_user_id, kind, "
+                "from_status, to_status) VALUES (:a, :i, :by, 'status_change', 'submitted', :s)"
+            ),
+            {"a": agency, "i": issue, "by": author, "s": to_status},
+        )
+
+
+async def add_agreement_event(
+    engine: AsyncEngine, agency: UUID, tenancy: UUID, action: str, reason: str | None = None
+) -> None:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency)
+        await conn.execute(
+            text(
+                "INSERT INTO agreements (agency_id, tenancy_id, jurisdiction, "
+                "landlord_approval_required) "
+                "SELECT :a, :t, p.jurisdiction, false FROM tenancies t "
+                "JOIN properties p ON p.id = t.property_id WHERE t.id = :t "
+                "AND NOT EXISTS (SELECT 1 FROM agreements WHERE tenancy_id = :t)"
+            ),
+            {"a": agency, "t": tenancy},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO agreement_events (agency_id, agreement_id, action, reason) "
+                "SELECT :a, id, :act, :r FROM agreements WHERE tenancy_id = :t LIMIT 1"
+            ),
+            {"a": agency, "t": tenancy, "act": action, "r": reason},
+        )
+
+
+async def full_world(
+    issuer: FakeIssuer, idp: FakeIdentityProvider, engine: AsyncEngine
+) -> dict[str, Any]:
+    """The `_world` of the conversations tests with one row of every source on the tenancy."""
+    w = await _world(issuer, idp, engine)
+    a, t, staff = w["agency"], w["tenancy"], w["staff_user"]
+    await create_rent_account(engine, a, t, staff)
+    await create_rent_entry(engine, a, t, staff, amount_pence=85000, note="Secret note about rent")
+    await create_rent_entry(engine, a, t, staff, amount_pence=40000)
+    await create_rent_entry(
+        engine,
+        a,
+        t,
+        staff,
+        amount_pence=12345,
+        reversed_at=datetime.now(UTC),
+        reversal_reason="Bounced secret reason",
+    )
+    await create_deposit(engine, a, t, staff, amount_pence=120000)
+    last_day = TODAY + timedelta(days=40)
+    await create_notice(engine, a, t, staff, last_day=last_day, note="Secret note about the notice")
+    await create_move_out(
+        engine,
+        a,
+        t,
+        staff,
+        forwarding_address="1 Secret Lane, Leeds LS1 1AA",
+        keys_note="Secret keys note",
+        meter_readings="Secret meter 999",
+    )
+    issue = await create_issue(
+        engine,
+        a,
+        w["property"],
+        w["tenant"],
+        tenancy_id=t,
+        title="Secret leaking tap title",
+        description="Secret kitchen description",
+    )
+    await add_status_change(engine, a, issue, staff, "in_progress")
+    planned = TODAY + timedelta(days=10)
+    await create_inspection(engine, a, w["property"], staff, tenancy_id=t, planned_on=planned)
+    await create_inspection(
+        engine,
+        a,
+        w["property"],
+        staff,
+        tenancy_id=t,
+        status="requested",
+        requested_by=w["landlord"],
+        request_note="Secret request note",
+    )
+    await add_agreement_event(engine, a, t, "release")
+    await add_agreement_event(engine, a, t, "request_correction", "Secret correction reason")
+    w |= {"issue": issue, "planned": planned, "last_day": last_day}
+    return w
+
+
+async def feed(client: AsyncClient, headers: dict[str, str], **params: Any) -> dict[str, Any]:
+    r = await client.get("/api/v1/activity", headers=headers, params=params)
+    assert r.status_code == 200, r.text
+    out: dict[str, Any] = r.json()
+    return out
+
+
+async def all_items(client: AsyncClient, headers: dict[str, str], **params: Any) -> list[Any]:
+    items: list[Any] = []
+    cursor = None
+    while True:
+        page = await feed(client, headers, **params, **({"cursor": cursor} if cursor else {}))
+        items += page["items"]
+        cursor = page["next_cursor"]
+        if not cursor:
+            return items
+
+
+async def test_staff_see_every_source_in_plain_words(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await full_world(issuer, idp, migrator_engine)
+    r = await client.get(
+        "/api/v1/activity", headers=w["staff"], params={"tenancy_id": str(w["tenancy"])}
+    )
+    assert r.status_code == 200, r.text
+    for secret in (*SECRETS, "Secret note about rent", "Secret request note", "Secret correction"):
+        assert secret not in r.text
+    items = r.json()["items"]
+    texts = {i["text"] for i in items}
+    assert {
+        "Payment of £850.00 recorded",
+        "Payment of £400.00 recorded",
+        "Payment of £123.45 recorded",
+        "Payment of £123.45 reversed",
+        "Deposit of £1,200.00 recorded",
+        f"Notice given by the tenant, last day {uk(w['last_day'])}",
+        "Move-out details recorded",
+        "Issue ISS-00001 reported",
+        "Issue ISS-00001 is now in progress",
+        f"Inspection INS-00001 booked for {uk(w['planned'])}",
+        "Inspection INS-00002 requested",
+        "Agreement sent for signing",
+    } <= texts
+    assert any(t.startswith("Tenancy drafted, starting ") for t in texts)
+    assert any(t.startswith("Tenancy started on ") for t in texts)
+    # Only facts every viewer sees: correction requests are not in the feed.
+    assert not any("correction" in t.lower() for t in texts)
+    assert {i["tenancy_id"] for i in items} == {str(w["tenancy"])}
+    by_text = {i["text"]: i for i in items}
+    assert by_text["Issue ISS-00001 reported"]["link_kind"] == "issue"
+    assert by_text["Issue ISS-00001 reported"]["link_id"] == str(w["issue"])
+    assert by_text["Deposit of £1,200.00 recorded"]["link_kind"] == "rent"
+    assert by_text["Agreement sent for signing"]["link_kind"] == "agreement"
+    assert by_text["Move-out details recorded"]["category"] == "move_out"
+    assert all(i["property_label"] for i in items)
+    occurred = [i["occurred_at"] for i in items]
+    assert occurred == sorted(occurred, reverse=True)
+
+
+async def test_filters_and_paging(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await full_world(issuer, idp, migrator_engine)
+    h = w["staff"]
+    every = (await feed(client, h, limit=50))["items"]
+    paged = await all_items(client, h, limit=2)
+    assert [i["id"] for i in paged] == [i["id"] for i in every]
+    assert len({i["id"] for i in paged}) == len(paged)
+
+    rent = (await feed(client, h, category="rent"))["items"]
+    assert rent and {i["category"] for i in rent} == {"rent"}
+    issues = (await feed(client, h, category="issues"))["items"]
+    assert {i["text"] for i in issues} == {
+        "Issue ISS-00001 is now in progress",
+        "Issue ISS-00001 reported",
+    }
+
+    tomorrow = (TODAY + timedelta(days=1)).isoformat()
+    assert (await feed(client, h, date_from=tomorrow))["items"] == []
+    today = await feed(client, h, date_from=TODAY.isoformat(), date_to=TODAY.isoformat(), limit=50)
+    assert [i["id"] for i in today["items"]] == [i["id"] for i in every]
+    yesterday = (TODAY - timedelta(days=1)).isoformat()
+    assert (await feed(client, h, date_to=yesterday))["items"] == []
+
+    r = await client.get(
+        "/api/v1/activity", headers=h, params={"date_from": tomorrow, "date_to": yesterday}
+    )
+    assert r.status_code == 422
+    [error] = r.json()["errors"]
+    assert error["msg"] == "The start date must be on or before the end date"
+    r = await client.get("/api/v1/activity", headers=h, params={"cursor": "not-a-cursor"})
+    assert r.status_code == 400
+    r = await client.get("/api/v1/activity", headers=h, params={"category": "messages"})
+    assert r.status_code == 422
+
+
+async def test_property_scope_and_ended_tenancy(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    items = (await feed(client, w["staff"], property_id=str(w["property"])))["items"]
+    assert {i["property_id"] for i in items} == {str(w["property"])}
+    ended = [i for i in items if i["text"].startswith("Tenancy ended on ")]
+    assert len(ended) == 1
+    # The landlord's property scope shows the same rows.
+    landlord = (await feed(client, w["landlord_h"], property_id=str(w["property"])))["items"]
+    assert [i["id"] for i in landlord] == [i["id"] for i in items]

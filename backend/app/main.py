@@ -9,6 +9,7 @@ from fastapi.telemetry import TelemetryConfig
 
 from app.access.resources import register_resolver
 from app.access.router import router as access_router
+from app.activity.router import router as activity_router
 from app.agreements.resolver import AgreementResolver
 from app.agreements.router import router as agreements_router
 from app.applications.resolver import ApplicationResolver
@@ -168,6 +169,8 @@ def create_app(
     app.include_router(rent_router)
     app.include_router(move_out_router)
     app.include_router(people_router)
+    # Activity (spec 7b): reads the modules above through their resolvers.
+    app.include_router(activity_router)
     # The notification centre and preferences: own rows only, no resolver.
     app.include_router(notifications_router)
     # Public marketplace and platform operators: no agency scope, no resolver.
