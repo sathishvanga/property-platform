@@ -1,7 +1,8 @@
 """Renewals (spec 9, D1 to D4). A renewal is a new draft tenancy linked to the one it renews;
 it follows the existing agreement and activation rules. Activating it ends the old tenancy the
 day before the new start with the reason `renewed` (scheduled when that day is after today),
-and copies the old deposit record when the new tenancy has none.
+and copies the old deposit record when the new tenancy has none. It is refused while the old
+deposit has live deductions or a return date (they would be stranded on a renewed tenancy).
 
 Lock order (D24): `activate` holds the property and the new (draft) tenancy; this module then
 locks the old tenancy, and `end_for_renewal` the old tenancy's rent account, and the deposit
@@ -10,13 +11,13 @@ copy the old deposit. Nothing else locks two tenancies of one property."""
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import insert
 
 from app.access.service import audit
 from app.auth.deps import Ctx
 from app.core.errors import BadRequest, Conflict, NotFound
-from app.move_out.models import DepositDeduction, MoveOut
 from app.move_out.schemas import RenewalIn
+from app.rent import deposits
 from app.rent.deposits import get_row as deposit_row
 from app.rent.models import TenancyDeposit
 from app.tenancies import repository as repo
@@ -26,6 +27,10 @@ from app.tenancies.service import ARCHIVED, TenantSpec
 NOT_ACTIVE = "Only an active tenancy can be renewed"
 ALREADY = "This tenancy already has a renewal"
 TOO_EARLY = "The renewal must start after the current tenancy started"
+SETTLING = (
+    "The deposit of the tenancy this renews has deductions or a return date recorded. "
+    "Reverse the deductions and clear the return date before activating the renewal."
+)
 KIND = "tenancy"
 
 
@@ -92,6 +97,8 @@ async def previous_for_activation(ctx: Ctx, new: repo.TenancyRow) -> repo.Tenanc
         return None
     if new.start_date <= old.start_date:
         raise Conflict(TOO_EARLY)
+    if await _settling_on_old(ctx, old.id):
+        raise Conflict(SETTLING)
     return old
 
 
@@ -104,24 +111,15 @@ async def end_previous(ctx: Ctx, new: repo.TenancyRow, old: repo.TenancyRow) -> 
     await tenancies.end_for_renewal(ctx.db, old, last, ctx.user_id)
 
 
-async def _settled_on_old(ctx: Ctx, old_id: UUID, deposit_id: UUID) -> bool:
-    """A deduction or a return date already recorded on the old tenancy's deposit: the money is
-    being settled there, so it is not copied (it would be counted twice)."""
-    deductions = (
-        await ctx.db.execute(
-            select(func.count())
-            .select_from(DepositDeduction)
-            .where(
-                DepositDeduction.deposit_id == deposit_id, DepositDeduction.reversed_at.is_(None)
-            )
-        )
-    ).scalar_one()
-    returned = (
-        await ctx.db.execute(
-            select(MoveOut.deposit_returned_on).where(MoveOut.tenancy_id == old_id)
-        )
-    ).scalar_one_or_none()
-    return bool(deductions) or returned is not None
+async def _settling_on_old(ctx: Ctx, old_id: UUID) -> bool:
+    """D4: a live deduction or a return date on the old tenancy's deposit means the money is
+    being settled there. The renewal would end the old tenancy with `renewed`, where no
+    move-out applies, and strand them, so activation is refused until they are undone. Read
+    under the old tenancy's lock, which deductions and move-out saves also take."""
+    if await deposits.returned_on(ctx.db, old_id) is not None:
+        return True
+    deposit = await deposit_row(ctx.db, old_id)
+    return deposit is not None and await deposits.live_deductions_total(ctx.db, deposit.id) > 0
 
 
 async def carry_deposit(ctx: Ctx, old_id: UUID, new_id: UUID) -> bool:
@@ -130,8 +128,6 @@ async def carry_deposit(ctx: Ctx, old_id: UUID, new_id: UUID) -> bool:
     if old is None or old.purged_at is not None:
         return False
     if await deposit_row(ctx.db, new_id) is not None:
-        return False
-    if await _settled_on_old(ctx, old_id, old.id):
         return False
     await ctx.db.execute(
         insert(TenancyDeposit).values(

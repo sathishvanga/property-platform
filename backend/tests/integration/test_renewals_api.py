@@ -30,6 +30,10 @@ from tests.oidc_fakes import FakeIssuer
 
 pytestmark = pytest.mark.integration
 TODAY = london_today()
+SETTLING = (
+    "The deposit of the tenancy this renews has deductions or a return date recorded. "
+    "Reverse the deductions and clear the return date before activating the renewal."
+)
 
 
 async def _fixed_term(engine: AsyncEngine, w: dict[str, Any], start: date, end: date) -> None:
@@ -392,23 +396,64 @@ async def test_only_tenants_with_access_are_copied_and_the_lead_is_kept(
     assert tenants == {(str(w["tenant"]), True), (str(second), False)}
 
 
-async def test_the_deposit_is_not_carried_when_deductions_were_recorded_on_the_old_one(
+async def test_activation_is_refused_while_the_old_deposit_is_being_settled(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
+    """Spec 9, D4: deductions or a return date on the old tenancy's deposit would be stranded
+    once the renewal ends it with `renewed` (no move-out applies then): refused before any
+    change, until the deductions are reversed and the return date is cleared."""
     w = await _world(issuer, idp, migrator_engine)
     await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
     deposit = await create_deposit(
         migrator_engine, w["agency"], w["tenancy"], w["staff_user"], received_on=TODAY
     )
-    await create_deposit_deduction(
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    notice_end = TODAY + timedelta(days=90)
+    r = await client.post(
+        f"{url}/end",
+        headers=w["staff"],
+        json={"ended_on": notice_end.isoformat(), "end_reason": "notice_given"},
+    )
+    assert r.status_code == 200, r.text
+    deduction = await create_deposit_deduction(
         migrator_engine, w["agency"], w["tenancy"], deposit, w["staff_user"]
     )
     draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=61))
+
+    r = await _activate(client, w, draft)
+    assert (r.status_code, r.json()["detail"]) == (409, SETTLING)
+    old = await _get(client, w, w["tenancy"])
+    assert (old["ended_on"], old["end_reason"]) == (notice_end.isoformat(), "notice_given")
+    assert (await _get(client, w, draft))["status"] == "draft"
+
+    r = await client.post(
+        f"/api/v1/deposit-deductions/{deduction}/reverse",
+        headers=w["staff"],
+        json={"reason": "Renewing"},
+    )
+    assert r.status_code == 200, r.text
+    details = {
+        "move_out_on": None,
+        "keys_returned_on": None,
+        "keys_note": "",
+        "meters_read_on": None,
+        "meter_readings": "",
+        "deposit_response": "agreed",
+        "deposit_returned_on": TODAY.isoformat(),
+        "note": "",
+    }
+    r = await client.put(f"{url}/move-out", headers=w["staff"], json=details)
+    assert r.status_code == 200, r.text
+    r = await _activate(client, w, draft)
+    assert (r.status_code, r.json()["detail"]) == (409, SETTLING)
+
+    r = await client.put(
+        f"{url}/move-out", headers=w["staff"], json=details | {"deposit_returned_on": None}
+    )
+    assert r.status_code == 200, r.text
     assert (await _activate(client, w, draft)).status_code == 200
     rows = await audit_rows(migrator_engine, w["agency"], "tenancy.renewed")
-    assert rows[-1]["metadata"]["deposit_carried"] is False
-    carried = (await client.get(f"/api/v1/tenancies/{draft}/deposit", headers=w["staff"])).json()
-    assert carried["recorded"] is False
+    assert rows[-1]["metadata"]["deposit_carried"] is True
 
 
 async def test_a_carried_deposit_received_long_ago_can_still_be_edited(
