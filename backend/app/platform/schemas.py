@@ -104,12 +104,15 @@ class OperatorActionOut(BaseModel):
     emails_failed: int
 
 
-class ReasonIn(BaseModel):
+class OperatorReasonIn(BaseModel):
+    """The spec calls this `ReasonIn`; other modules already have a class of that name, and
+    two classes with one name get long generated names in the API description."""
+
     model_config = ConfigDict(extra="forbid")
     reason: Reason
 
 
-class AdvertisingIn(ReasonIn):
+class AdvertisingIn(OperatorReasonIn):
     decision: Literal["approve", "refuse"]
     # For an approval: the name on listings the operator was shown. Required then.
     public_label: str | None = None
@@ -125,12 +128,12 @@ def _person_name(value: str) -> str:
 PersonName = Annotated[str, AfterValidator(_person_name)]
 
 
-class AdminInviteIn(ReasonIn):
+class AdminInviteIn(OperatorReasonIn):
     email: EmailStr
     full_name: PersonName
 
 
-class OperatorAgencyIn(ReasonIn):
+class OperatorAgencyIn(OperatorReasonIn):
     name: str
     public_label: str
     admin_email: EmailStr
@@ -156,11 +159,11 @@ class OperatorOut(BaseModel):
     is_you: bool
 
 
-class OperatorAddIn(ReasonIn):
+class OperatorAddIn(OperatorReasonIn):
     email: EmailStr
 
 
-class ActivityItemOut(BaseModel):
+class OperatorActivityItemOut(BaseModel):
     id: int
     at: datetime
     action: str
@@ -172,8 +175,10 @@ class ActivityItemOut(BaseModel):
     reason: str | None
 
 
-class ActivityOut(BaseModel):
-    items: list[ActivityItemOut]
+class OperatorActivityOut(BaseModel):
+    """The spec's `ActivityOut`, renamed: the activity feed already has an `ActivityOut`."""
+
+    items: list[OperatorActivityItemOut]
     page: int
     total: int
     total_pages: int

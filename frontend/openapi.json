@@ -1,6 +1,279 @@
 {
   "components": {
     "schemas": {
+      "AccessEventOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "by_name": {
+            "title": "By Name",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "at",
+          "action",
+          "by_name"
+        ],
+        "title": "AccessEventOut",
+        "type": "object"
+      },
+      "AccessOut": {
+        "description": "One role the person holds, or held, in this workspace (spec 12, D28).",
+        "properties": {
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "invited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited At"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_invited",
+              "invited",
+              "invite_expired",
+              "active",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "role",
+          "state",
+          "invited_at",
+          "invite_expires_at",
+          "since"
+        ],
+        "title": "AccessOut",
+        "type": "object"
+      },
+      "AccountLookupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
+        ],
+        "title": "AccountLookupIn",
+        "type": "object"
+      },
+      "AccountMembershipOut": {
+        "properties": {
+          "can_resend": {
+            "title": "Can Resend",
+            "type": "boolean"
+          },
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "invited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited At"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_invited",
+              "invited",
+              "invite_expired",
+              "active",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          },
+          "workspace_kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Workspace Kind",
+            "type": "string"
+          },
+          "workspace_name": {
+            "title": "Workspace Name",
+            "type": "string"
+          },
+          "workspace_status": {
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Workspace Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "workspace_id",
+          "workspace_name",
+          "workspace_kind",
+          "workspace_status",
+          "role",
+          "state",
+          "invited_at",
+          "invite_expires_at",
+          "since",
+          "can_resend"
+        ],
+        "title": "AccountMembershipOut",
+        "type": "object"
+      },
+      "AccountOut": {
+        "description": "Only what answers \"why can this person not get in\" (spec 12, D38).",
+        "properties": {
+          "erased": {
+            "default": false,
+            "title": "Erased",
+            "type": "boolean"
+          },
+          "found": {
+            "title": "Found",
+            "type": "boolean"
+          },
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "last_sign_in_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sign In At"
+          },
+          "memberships": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AccountMembershipOut"
+            },
+            "title": "Memberships",
+            "type": "array"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "found"
+        ],
+        "title": "AccountOut",
+        "type": "object"
+      },
       "AcknowledgedOut": {
         "properties": {
           "acknowledged_at": {
@@ -175,6 +448,256 @@
           }
         },
         "title": "AdjustmentIn",
+        "type": "object"
+      },
+      "AdminInviteIn": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "email",
+          "full_name"
+        ],
+        "title": "AdminInviteIn",
+        "type": "object"
+      },
+      "AdvertiserOut": {
+        "description": "What the advertiser states about itself (spec 12, D29). Never checked by the platform.",
+        "properties": {
+          "cmp_number": {
+            "title": "Cmp Number",
+            "type": "string"
+          },
+          "cmp_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Scheme"
+          },
+          "cmp_state": {
+            "title": "Cmp State",
+            "type": "string"
+          },
+          "fees_url": {
+            "title": "Fees Url",
+            "type": "string"
+          },
+          "is_agent": {
+            "title": "Is Agent",
+            "type": "boolean"
+          },
+          "redress_number": {
+            "title": "Redress Number",
+            "type": "string"
+          },
+          "redress_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Scheme"
+          }
+        },
+        "required": [
+          "is_agent",
+          "redress_scheme",
+          "redress_number",
+          "cmp_state",
+          "cmp_scheme",
+          "cmp_number",
+          "fees_url"
+        ],
+        "title": "AdvertiserOut",
+        "type": "object"
+      },
+      "AdvertisingIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "refuse"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "public_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Label"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "decision"
+        ],
+        "title": "AdvertisingIn",
+        "type": "object"
+      },
+      "AgencyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "accept_terms": {
+            "title": "Accept Terms",
+            "type": "boolean"
+          },
+          "cmp_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Number"
+          },
+          "cmp_scheme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "client_money_protect",
+                  "money_shield",
+                  "propertymark",
+                  "rics",
+                  "safeagent",
+                  "ukala",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Scheme"
+          },
+          "cmp_state": {
+            "default": "not_recorded",
+            "enum": [
+              "not_recorded",
+              "member",
+              "no_client_money"
+            ],
+            "title": "Cmp State",
+            "type": "string"
+          },
+          "contact_email": {
+            "format": "email",
+            "title": "Contact Email",
+            "type": "string"
+          },
+          "contact_phone": {
+            "title": "Contact Phone",
+            "type": "string"
+          },
+          "fees_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees Url"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "office_address": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Address"
+          },
+          "office_postcode": {
+            "title": "Office Postcode",
+            "type": "string"
+          },
+          "public_label": {
+            "title": "Public Label",
+            "type": "string"
+          },
+          "redress_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Number"
+          },
+          "redress_scheme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tpo",
+                  "property_redress",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Scheme"
+          }
+        },
+        "required": [
+          "contact_email",
+          "contact_phone",
+          "office_postcode",
+          "name",
+          "public_label",
+          "accept_terms"
+        ],
+        "title": "AgencyIn",
         "type": "object"
       },
       "AgreementEventOut": {
@@ -4475,6 +4998,45 @@
         "title": "ForwardingOut",
         "type": "object"
       },
+      "GettingStartedOut": {
+        "properties": {
+          "dismissed": {
+            "title": "Dismissed",
+            "type": "boolean"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/GettingStartedStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dismissed",
+          "steps"
+        ],
+        "title": "GettingStartedOut",
+        "type": "object"
+      },
+      "GettingStartedStep": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "done"
+        ],
+        "title": "GettingStartedStep",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -5412,6 +5974,11 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "send_invite": {
+            "default": true,
+            "title": "Send Invite",
+            "type": "boolean"
           }
         },
         "required": [
@@ -6819,11 +7386,21 @@
       },
       "MarketplaceListingOut": {
         "additionalProperties": false,
-        "description": "The full public listing from the copy: spec 5.1 without the internal columns.",
+        "description": "The full public listing, with what its advertiser states (spec 12, D29).",
         "properties": {
           "accepting_applications": {
             "title": "Accepting Applications",
             "type": "boolean"
+          },
+          "advertiser": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvertiserOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "advertiser_label": {
             "title": "Advertiser Label",
@@ -7003,6 +7580,14 @@
             "title": "Operator Permissions",
             "type": "array"
           },
+          "pending_invites": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PendingInviteOut"
+            },
+            "title": "Pending Invites",
+            "type": "array"
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -7013,6 +7598,17 @@
           "role_lost": {
             "title": "Role Lost",
             "type": "boolean"
+          },
+          "support_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Support Email"
           },
           "user": {
             "$ref": "#/components/schemas/UserOut"
@@ -7046,6 +7642,30 @@
             "title": "Full Name",
             "type": "string"
           },
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "invited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited At"
+          },
           "membership_id": {
             "format": "uuid",
             "title": "Membership Id",
@@ -7053,6 +7673,18 @@
           },
           "role": {
             "title": "Role",
+            "type": "string"
+          },
+          "state": {
+            "default": "active",
+            "enum": [
+              "not_invited",
+              "invited",
+              "invite_expired",
+              "active",
+              "removed"
+            ],
+            "title": "State",
             "type": "string"
           },
           "status": {
@@ -7079,6 +7711,11 @@
       },
       "MembershipOut": {
         "properties": {
+          "advertising_status": {
+            "default": "approved",
+            "title": "Advertising Status",
+            "type": "string"
+          },
           "agency_id": {
             "format": "uuid",
             "title": "Agency Id",
@@ -7094,6 +7731,11 @@
           },
           "agency_name": {
             "title": "Agency Name",
+            "type": "string"
+          },
+          "agency_status": {
+            "default": "active",
+            "title": "Agency Status",
             "type": "string"
           },
           "id": {
@@ -8005,6 +8647,240 @@
         "title": "OpeningOut",
         "type": "object"
       },
+      "OperatorActionOut": {
+        "properties": {
+          "emails_failed": {
+            "title": "Emails Failed",
+            "type": "integer"
+          },
+          "emails_sent": {
+            "title": "Emails Sent",
+            "type": "integer"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/OperatorWorkspaceOut"
+          }
+        },
+        "required": [
+          "workspace",
+          "emails_sent",
+          "emails_failed"
+        ],
+        "title": "OperatorActionOut",
+        "type": "object"
+      },
+      "OperatorActivityItemOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "operator_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Name"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Id"
+          },
+          "target_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Label"
+          },
+          "target_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "workspace",
+                  "listing",
+                  "user",
+                  "membership"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Type"
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "action",
+          "operator_name",
+          "target_type",
+          "target_id",
+          "target_label",
+          "reason"
+        ],
+        "title": "OperatorActivityItemOut",
+        "type": "object"
+      },
+      "OperatorActivityOut": {
+        "description": "The spec's `ActivityOut`, renamed: the activity feed already has an `ActivityOut`.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorActivityItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total",
+          "total_pages"
+        ],
+        "title": "OperatorActivityOut",
+        "type": "object"
+      },
+      "OperatorAddIn": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "format": "email",
+            "title": "Email",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "email"
+        ],
+        "title": "OperatorAddIn",
+        "type": "object"
+      },
+      "OperatorAgencyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "admin_email": {
+            "format": "email",
+            "title": "Admin Email",
+            "type": "string"
+          },
+          "admin_full_name": {
+            "title": "Admin Full Name",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "public_label": {
+            "title": "Public Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "name",
+          "public_label",
+          "admin_email",
+          "admin_full_name"
+        ],
+        "title": "OperatorAgencyIn",
+        "type": "object"
+      },
+      "OperatorHistoryOut": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operator_name": {
+            "title": "Operator Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "action",
+          "reason",
+          "operator_name",
+          "created_at"
+        ],
+        "title": "OperatorHistoryOut",
+        "type": "object"
+      },
       "OperatorListingDetailOut": {
         "properties": {
           "listing": {
@@ -8220,6 +9096,494 @@
         "title": "OperatorListingOut",
         "type": "object"
       },
+      "OperatorListingRefOut": {
+        "properties": {
+          "headline": {
+            "title": "Headline",
+            "type": "string"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "town": {
+            "title": "Town",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "headline",
+          "town",
+          "hidden"
+        ],
+        "title": "OperatorListingRefOut",
+        "type": "object"
+      },
+      "OperatorOut": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "granted_at": {
+            "format": "date-time",
+            "title": "Granted At",
+            "type": "string"
+          },
+          "granted_by": {
+            "title": "Granted By",
+            "type": "string"
+          },
+          "is_you": {
+            "title": "Is You",
+            "type": "boolean"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "full_name",
+          "email",
+          "granted_at",
+          "granted_by",
+          "is_you"
+        ],
+        "title": "OperatorOut",
+        "type": "object"
+      },
+      "OperatorPersonOut": {
+        "description": "An admin or the owner of the workspace: the people responsible for it.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_invited",
+              "invited",
+              "invite_expired",
+              "active",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "full_name",
+          "email",
+          "role",
+          "state"
+        ],
+        "title": "OperatorPersonOut",
+        "type": "object"
+      },
+      "OperatorReasonIn": {
+        "additionalProperties": false,
+        "description": "The spec calls this `ReasonIn`; other modules already have a class of that name, and\ntwo classes with one name get long generated names in the API description.",
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "OperatorReasonIn",
+        "type": "object"
+      },
+      "OperatorWorkspaceOut": {
+        "properties": {
+          "active_tenancies": {
+            "title": "Active Tenancies",
+            "type": "integer"
+          },
+          "admins": {
+            "title": "Admins",
+            "type": "integer"
+          },
+          "advertising_note": {
+            "title": "Advertising Note",
+            "type": "string"
+          },
+          "advertising_status": {
+            "enum": [
+              "waiting",
+              "approved",
+              "refused"
+            ],
+            "title": "Advertising Status",
+            "type": "string"
+          },
+          "cmp_number": {
+            "title": "Cmp Number",
+            "type": "string"
+          },
+          "cmp_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Scheme"
+          },
+          "cmp_state": {
+            "title": "Cmp State",
+            "type": "string"
+          },
+          "contact_email": {
+            "title": "Contact Email",
+            "type": "string"
+          },
+          "contact_phone": {
+            "title": "Contact Phone",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fees_url": {
+            "title": "Fees Url",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorHistoryOut"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_team_sign_in": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Team Sign In"
+          },
+          "listings": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorListingRefOut"
+            },
+            "title": "Listings",
+            "type": "array"
+          },
+          "live_listings": {
+            "title": "Live Listings",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "office_address": {
+            "title": "Office Address",
+            "type": "string"
+          },
+          "office_postcode": {
+            "title": "Office Postcode",
+            "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "properties": {
+            "title": "Properties",
+            "type": "integer"
+          },
+          "public_label": {
+            "title": "Public Label",
+            "type": "string"
+          },
+          "redress_number": {
+            "title": "Redress Number",
+            "type": "string"
+          },
+          "redress_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Scheme"
+          },
+          "same_name_workspaces": {
+            "title": "Same Name Workspaces",
+            "type": "integer"
+          },
+          "staff": {
+            "title": "Staff",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "suspension_note": {
+            "title": "Suspension Note",
+            "type": "string"
+          },
+          "terms_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms Accepted At"
+          }
+        },
+        "required": [
+          "advertising_note",
+          "suspension_note",
+          "contact_email",
+          "contact_phone",
+          "office_address",
+          "office_postcode",
+          "redress_scheme",
+          "redress_number",
+          "cmp_state",
+          "cmp_scheme",
+          "cmp_number",
+          "fees_url",
+          "terms_accepted_at",
+          "id",
+          "name",
+          "public_label",
+          "owner_name",
+          "kind",
+          "status",
+          "advertising_status",
+          "created_at",
+          "admins",
+          "staff",
+          "properties",
+          "active_tenancies",
+          "live_listings",
+          "last_team_sign_in",
+          "same_name_workspaces",
+          "people",
+          "listings",
+          "history"
+        ],
+        "title": "OperatorWorkspaceOut",
+        "type": "object"
+      },
+      "OperatorWorkspaceRowOut": {
+        "properties": {
+          "active_tenancies": {
+            "title": "Active Tenancies",
+            "type": "integer"
+          },
+          "admins": {
+            "title": "Admins",
+            "type": "integer"
+          },
+          "advertising_status": {
+            "enum": [
+              "waiting",
+              "approved",
+              "refused"
+            ],
+            "title": "Advertising Status",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_team_sign_in": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Team Sign In"
+          },
+          "live_listings": {
+            "title": "Live Listings",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
+          "properties": {
+            "title": "Properties",
+            "type": "integer"
+          },
+          "public_label": {
+            "title": "Public Label",
+            "type": "string"
+          },
+          "staff": {
+            "title": "Staff",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "public_label",
+          "owner_name",
+          "kind",
+          "status",
+          "advertising_status",
+          "created_at",
+          "admins",
+          "staff",
+          "properties",
+          "active_tenancies",
+          "live_listings",
+          "last_team_sign_in"
+        ],
+        "title": "OperatorWorkspaceRowOut",
+        "type": "object"
+      },
+      "OperatorWorkspacesOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorWorkspaceRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total",
+          "total_pages"
+        ],
+        "title": "OperatorWorkspacesOut",
+        "type": "object"
+      },
       "OutcomeIn": {
         "properties": {
           "note": {
@@ -8247,6 +9611,42 @@
           "outcome"
         ],
         "title": "OutcomeIn",
+        "type": "object"
+      },
+      "OverviewOut": {
+        "properties": {
+          "agencies": {
+            "$ref": "#/components/schemas/StatusCounts"
+          },
+          "landlords": {
+            "$ref": "#/components/schemas/StatusCounts"
+          },
+          "new_30_days": {
+            "title": "New 30 Days",
+            "type": "integer"
+          },
+          "new_7_days": {
+            "title": "New 7 Days",
+            "type": "integer"
+          },
+          "open_report_listings": {
+            "title": "Open Report Listings",
+            "type": "integer"
+          },
+          "waiting_to_advertise": {
+            "title": "Waiting To Advertise",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "agencies",
+          "landlords",
+          "waiting_to_advertise",
+          "open_report_listings",
+          "new_7_days",
+          "new_30_days"
+        ],
+        "title": "OverviewOut",
         "type": "object"
       },
       "Page_ActivityOut_": {
@@ -8946,6 +10346,191 @@
         "title": "PaymentIn",
         "type": "object"
       },
+      "PendingInviteOut": {
+        "description": "An invite the signed-in person has been sent and that has not run out (spec 12, D21).\nOne into a suspended workspace is listed too, and cannot be accepted until the workspace\nis reinstated (D45).",
+        "properties": {
+          "agency_kind": {
+            "enum": [
+              "agency",
+              "self_managed"
+            ],
+            "title": "Agency Kind",
+            "type": "string"
+          },
+          "agency_name": {
+            "title": "Agency Name",
+            "type": "string"
+          },
+          "agency_status": {
+            "default": "active",
+            "enum": [
+              "active",
+              "suspended"
+            ],
+            "title": "Agency Status",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "invited_at": {
+            "format": "date-time",
+            "title": "Invited At",
+            "type": "string"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "agency_name",
+          "agency_kind",
+          "role",
+          "invited_at",
+          "expires_at"
+        ],
+        "title": "PendingInviteOut",
+        "type": "object"
+      },
+      "PeoplePageOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PeopleRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_pages": {
+            "title": "Total Pages",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "total",
+          "total_pages",
+          "pending"
+        ],
+        "title": "PeoplePageOut",
+        "type": "object"
+      },
+      "PeopleRowOut": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "invited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited At"
+          },
+          "is_you": {
+            "title": "Is You",
+            "type": "boolean"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "properties": {
+            "title": "Properties",
+            "type": "integer"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "not_invited",
+              "invited",
+              "invite_expired",
+              "active",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "tenancies": {
+            "title": "Tenancies",
+            "type": "integer"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "user_id",
+          "full_name",
+          "email",
+          "role",
+          "state",
+          "invited_at",
+          "invite_expires_at",
+          "since",
+          "properties",
+          "tenancies",
+          "is_you"
+        ],
+        "title": "PeopleRowOut",
+        "type": "object"
+      },
       "PersonApplicationOut": {
         "properties": {
           "id": {
@@ -9003,6 +10588,14 @@
       "PersonOut": {
         "description": "A person as this agency knows them. Never shows other agencies' data.",
         "properties": {
+          "access": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AccessOut"
+            },
+            "title": "Access",
+            "type": "array"
+          },
           "applications": {
             "items": {
               "$ref": "#/components/schemas/PersonApplicationOut"
@@ -9069,6 +10662,14 @@
           "full_name": {
             "title": "Full Name",
             "type": "string"
+          },
+          "history": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AccessEventOut"
+            },
+            "title": "History",
+            "type": "array"
           },
           "memberships": {
             "items": {
@@ -11454,6 +13055,47 @@
         "title": "RequestOut",
         "type": "object"
       },
+      "ResendPendingIn": {
+        "properties": {
+          "group": {
+            "enum": [
+              "team",
+              "landlords",
+              "tenants"
+            ],
+            "title": "Group",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group"
+        ],
+        "title": "ResendPendingIn",
+        "type": "object"
+      },
+      "ResendPendingOut": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "sent": {
+            "title": "Sent",
+            "type": "integer"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sent",
+          "skipped",
+          "failed"
+        ],
+        "title": "ResendPendingOut",
+        "type": "object"
+      },
       "ResponseIn": {
         "properties": {
           "note": {
@@ -11503,6 +13145,23 @@
           }
         },
         "title": "ReverseIn",
+        "type": "object"
+      },
+      "RoleChangeIn": {
+        "properties": {
+          "role": {
+            "enum": [
+              "agency_admin",
+              "agency_staff"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "RoleChangeIn",
         "type": "object"
       },
       "RoomIn": {
@@ -11910,6 +13569,24 @@
           "net_pence"
         ],
         "title": "StatementPropertyOut",
+        "type": "object"
+      },
+      "StatusCounts": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "suspended": {
+            "title": "Suspended",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "suspended"
+        ],
+        "title": "StatusCounts",
         "type": "object"
       },
       "SwitchMembershipIn": {
@@ -13300,18 +14977,110 @@
         "title": "WorkspaceCreatedOut",
         "type": "object"
       },
+      "WorkspaceDetailsOut": {
+        "description": "Seen only by people who manage the workspace (`workspace.manage`).",
+        "properties": {
+          "advertising_note": {
+            "title": "Advertising Note",
+            "type": "string"
+          },
+          "cmp_number": {
+            "title": "Cmp Number",
+            "type": "string"
+          },
+          "cmp_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Scheme"
+          },
+          "cmp_state": {
+            "title": "Cmp State",
+            "type": "string"
+          },
+          "contact_email": {
+            "title": "Contact Email",
+            "type": "string"
+          },
+          "contact_phone": {
+            "title": "Contact Phone",
+            "type": "string"
+          },
+          "fees_url": {
+            "title": "Fees Url",
+            "type": "string"
+          },
+          "office_address": {
+            "title": "Office Address",
+            "type": "string"
+          },
+          "office_postcode": {
+            "title": "Office Postcode",
+            "type": "string"
+          },
+          "redress_number": {
+            "title": "Redress Number",
+            "type": "string"
+          },
+          "redress_scheme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Scheme"
+          },
+          "suspension_note": {
+            "title": "Suspension Note",
+            "type": "string"
+          },
+          "terms_accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terms Accepted At"
+          }
+        },
+        "required": [
+          "advertising_note",
+          "suspension_note",
+          "contact_email",
+          "contact_phone",
+          "office_address",
+          "office_postcode",
+          "redress_scheme",
+          "redress_number",
+          "cmp_state",
+          "cmp_scheme",
+          "cmp_number",
+          "fees_url",
+          "terms_accepted_at"
+        ],
+        "title": "WorkspaceDetailsOut",
+        "type": "object"
+      },
       "WorkspaceIn": {
-        "description": "Both fields are required: the defaults (\"My properties\", \"Private landlord\") are\nfilled in by the app's form, never by the server.",
+        "description": "Both fields are required: the defaults (\"My properties\", \"Private landlord\") are\nfilled in by the app's form, never by the server. The name rules of spec 12, D3 apply to\nboth names in both kinds of workspace.",
         "properties": {
           "name": {
-            "maxLength": 120,
-            "minLength": 1,
             "title": "Name",
             "type": "string"
           },
           "public_label": {
-            "maxLength": 80,
-            "minLength": 1,
             "title": "Public Label",
             "type": "string"
           }
@@ -13325,6 +15094,21 @@
       },
       "WorkspaceOut": {
         "properties": {
+          "advertising_status": {
+            "default": "approved",
+            "title": "Advertising Status",
+            "type": "string"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceDetailsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -13345,6 +15129,11 @@
           "public_label": {
             "title": "Public Label",
             "type": "string"
+          },
+          "status": {
+            "default": "active",
+            "title": "Status",
+            "type": "string"
           }
         },
         "required": [
@@ -13358,13 +15147,93 @@
       },
       "WorkspaceUpdate": {
         "additionalProperties": false,
-        "description": "Only the fields sent are changed; at least one, and neither may be null.",
+        "description": "Only the fields sent are changed; at least one. The contact and scheme fields are for\nagencies only (the service refuses them for a self-managed workspace).",
         "properties": {
+          "cmp_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Number"
+          },
+          "cmp_scheme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "client_money_protect",
+                  "money_shield",
+                  "propertymark",
+                  "rics",
+                  "safeagent",
+                  "ukala",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp Scheme"
+          },
+          "cmp_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "not_recorded",
+                  "member",
+                  "no_client_money"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cmp State"
+          },
+          "contact_email": {
+            "anyOf": [
+              {
+                "format": "email",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Email"
+          },
+          "contact_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Phone"
+          },
+          "fees_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fees Url"
+          },
           "name": {
             "anyOf": [
               {
-                "maxLength": 120,
-                "minLength": 1,
                 "type": "string"
               },
               {
@@ -13373,11 +15242,32 @@
             ],
             "title": "Name"
           },
+          "office_address": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Address"
+          },
+          "office_postcode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Office Postcode"
+          },
           "public_label": {
             "anyOf": [
               {
-                "maxLength": 80,
-                "minLength": 1,
                 "type": "string"
               },
               {
@@ -13385,6 +15275,34 @@
               }
             ],
             "title": "Public Label"
+          },
+          "redress_number": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Number"
+          },
+          "redress_scheme": {
+            "anyOf": [
+              {
+                "enum": [
+                  "tpo",
+                  "property_redress",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Redress Scheme"
           }
         },
         "title": "WorkspaceUpdate",
@@ -14040,6 +15958,47 @@
         "summary": "List Activity",
         "tags": [
           "activity"
+        ]
+      }
+    },
+    "/api/v1/agencies": {
+      "post": {
+        "operationId": "create_agency_api_v1_agencies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgencyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceCreatedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Agency",
+        "tags": [
+          "workspaces"
         ]
       }
     },
@@ -15415,6 +17374,21 @@
           }
         },
         "summary": "Me",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me/invites/accept": {
+      "post": {
+        "description": "Accept every invite waiting for the signed-in person: exactly what their next sign-in\nwould do (spec 12, D21). There is no decline; an unwanted invite expires. An invite into a\nsuspended workspace is not accepted (D45): when it is the only thing waiting, the answer\nsays so.",
+        "operationId": "accept_invites_api_v1_auth_me_invites_accept_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Accept Invites",
         "tags": [
           "auth"
         ]
@@ -19740,6 +21714,62 @@
         ]
       }
     },
+    "/api/v1/members/leave": {
+      "post": {
+        "description": "A team member removes their own access to the active workspace (spec 12, D26).",
+        "operationId": "leave_api_v1_members_leave_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Leave",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/api/v1/members/resend-pending": {
+      "post": {
+        "operationId": "resend_pending_api_v1_members_resend_pending_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResendPendingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResendPendingOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend Pending",
+        "tags": [
+          "members"
+        ]
+      }
+    },
     "/api/v1/members/{membership_id}": {
       "delete": {
         "operationId": "remove_api_v1_members__membership_id__delete",
@@ -19807,6 +21837,102 @@
           }
         },
         "summary": "Resend",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/api/v1/members/{membership_id}/restore": {
+      "post": {
+        "operationId": "restore_api_v1_members__membership_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Membership Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore",
+        "tags": [
+          "members"
+        ]
+      }
+    },
+    "/api/v1/members/{membership_id}/role": {
+      "post": {
+        "operationId": "change_role_api_v1_members__membership_id__role_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Membership Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Role",
         "tags": [
           "members"
         ]
@@ -19949,6 +22075,126 @@
         "summary": "Read Notification",
         "tags": [
           "notifications"
+        ]
+      }
+    },
+    "/api/v1/operator/accounts/lookup": {
+      "post": {
+        "description": "The email travels in the body, never in the address, so it reaches no access log.",
+        "operationId": "lookup_account_api_v1_operator_accounts_lookup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountLookupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup Account",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/activity": {
+      "get": {
+        "operationId": "get_activity_api_v1_operator_activity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operator",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operator"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActivityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Activity",
+        "tags": [
+          "operator"
         ]
       }
     },
@@ -20188,6 +22434,188 @@
         ]
       }
     },
+    "/api/v1/operator/memberships/{membership_id}/resend-invite": {
+      "post": {
+        "operationId": "resend_invite_api_v1_operator_memberships__membership_id__resend_invite_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Membership Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resend Invite",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/operators": {
+      "get": {
+        "operationId": "list_operators_api_v1_operator_operators_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorOut"
+                  },
+                  "title": "Response List Operators Api V1 Operator Operators Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Operators",
+        "tags": [
+          "operator"
+        ]
+      },
+      "post": {
+        "operationId": "add_operator_api_v1_operator_operators_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorAddIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorOut"
+                  },
+                  "title": "Response Add Operator Api V1 Operator Operators Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Operator",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/operators/{user_id}/remove": {
+      "post": {
+        "operationId": "remove_operator_api_v1_operator_operators__user_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OperatorOut"
+                  },
+                  "title": "Response Remove Operator Api V1 Operator Operators  User Id  Remove Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Operator",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/overview": {
+      "get": {
+        "operationId": "get_overview_api_v1_operator_overview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Overview",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
     "/api/v1/operator/reports": {
       "get": {
         "operationId": "list_report_groups_api_v1_operator_reports_get",
@@ -20230,6 +22658,539 @@
         "summary": "List Report Groups",
         "tags": [
           "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/workspaces": {
+      "get": {
+        "operationId": "list_workspaces_api_v1_operator_workspaces_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 320,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "agency",
+                    "self_managed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "suspended"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "advertising",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "waiting",
+                    "approved",
+                    "refused"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Advertising"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_days",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created Days"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorWorkspacesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Workspaces",
+        "tags": [
+          "operator"
+        ]
+      },
+      "post": {
+        "operationId": "create_agency_api_v1_operator_workspaces_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorAgencyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Agency",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/workspaces/{workspace_id}": {
+      "get": {
+        "operationId": "get_workspace_api_v1_operator_workspaces__workspace_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorWorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Workspace",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/workspaces/{workspace_id}/admins": {
+      "post": {
+        "operationId": "add_admin_api_v1_operator_workspaces__workspace_id__admins_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminInviteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Admin",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/workspaces/{workspace_id}/advertising": {
+      "post": {
+        "operationId": "decide_advertising_api_v1_operator_workspaces__workspace_id__advertising_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdvertisingIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Advertising",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/workspaces/{workspace_id}/reinstate": {
+      "post": {
+        "operationId": "reinstate_api_v1_operator_workspaces__workspace_id__reinstate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reinstate",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/operator/workspaces/{workspace_id}/suspend": {
+      "post": {
+        "operationId": "suspend_api_v1_operator_workspaces__workspace_id__suspend_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorActionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Suspend",
+        "tags": [
+          "operator"
+        ]
+      }
+    },
+    "/api/v1/people": {
+      "get": {
+        "description": "Who has access to the active workspace, one group at a time (spec 12, D16). The Team\ngroup also needs `staff.view`.",
+        "operationId": "list_people_api_v1_people_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "group",
+            "required": true,
+            "schema": {
+              "enum": [
+                "team",
+                "landlords",
+                "tenants"
+              ],
+              "title": "Group",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "not_invited",
+                    "invited",
+                    "invite_expired",
+                    "active",
+                    "removed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 10000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeoplePageOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List People",
+        "tags": [
+          "people"
         ]
       }
     },
@@ -24346,6 +27307,62 @@
           }
         },
         "summary": "Update Current Workspace",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/current/advertising-review": {
+      "post": {
+        "operationId": "request_advertising_review_api_v1_workspaces_current_advertising_review_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Request Advertising Review",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/current/getting-started": {
+      "get": {
+        "operationId": "get_getting_started_api_v1_workspaces_current_getting_started_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GettingStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Getting Started",
+        "tags": [
+          "workspaces"
+        ]
+      }
+    },
+    "/api/v1/workspaces/current/getting-started/dismiss": {
+      "post": {
+        "operationId": "dismiss_getting_started_api_v1_workspaces_current_getting_started_dismiss_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Dismiss Getting Started",
         "tags": [
           "workspaces"
         ]

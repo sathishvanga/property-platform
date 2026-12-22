@@ -26,6 +26,7 @@ from tests.factories import (
     create_property,
     create_tenancy,
     create_user,
+    set_last_login,
 )
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeIssuer
@@ -223,6 +224,7 @@ async def test_erase_blanks_every_listed_field(
 ) -> None:
     agency = admin["agency"]
     p = await _person(migrator_engine, agency)
+    await set_last_login(migrator_engine, p["user"])
     r = await client.post(
         f"/api/v1/people/{p['user']}/erase",
         headers=admin["headers"],
@@ -242,7 +244,10 @@ async def test_erase_blanks_every_listed_field(
     async with migrator_engine.connect() as conn:
         user = (
             await conn.execute(
-                text("SELECT full_name, phone, email::text, erased_at FROM users WHERE id = :u"),
+                text(
+                    "SELECT full_name, phone, email::text, erased_at, last_login_at "
+                    "FROM users WHERE id = :u"
+                ),
                 {"u": p["user"]},
             )
         ).one()
@@ -288,6 +293,7 @@ async def test_erase_blanks_every_listed_field(
             .all()
         )
     assert (user[0], user[1], user[2]) == ("", None, f"erased+{p['user']}@invalid") and user[3]
+    assert user[4] is None  # when they last signed in goes too (spec 12)
     assert {row[0] for row in people} >= {p["joint"], p["as_joint"], p["by_email"]}
     assert all(row[1:] == ("", None, None, None) for row in people)
     for _id, message, pets, reason, erased_at, status in apps:

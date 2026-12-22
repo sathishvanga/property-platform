@@ -2,7 +2,8 @@
 
 Field list blanked by `erase_person`:
 Confirmation: the exact current name, or the email (case-insensitive) when the name is blank.
-- users: full_name -> '', phone -> NULL, email -> 'erased+<id>@invalid', erased_at set.
+- users: full_name -> '', phone -> NULL, email -> 'erased+<id>@invalid', last_login_at ->
+  NULL (when they last signed in is about them too), erased_at set.
 - application_people rows of the person (by user id or matching email): full_name -> '',
   email, employment_status, annual_income_pence -> NULL.
 - applications they lead, via `blank_application_personal_data` (all statuses, including
@@ -441,6 +442,7 @@ async def erase_person(
             full_name="",
             phone=None,
             email=f"erased+{user_id}@invalid",
+            last_login_at=None,
             erased_at=func.now(),
             updated_at=func.now(),
         )

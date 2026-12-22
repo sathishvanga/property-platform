@@ -13,18 +13,18 @@ from app.platform import service
 from app.platform.schemas import (
     AccountLookupIn,
     AccountOut,
-    ActivityOut,
     AdminInviteIn,
     AdvertisingIn,
     AdvertisingStatus,
     OperatorActionOut,
+    OperatorActivityOut,
     OperatorAddIn,
     OperatorAgencyIn,
     OperatorOut,
+    OperatorReasonIn,
     OperatorWorkspaceOut,
     OperatorWorkspacesOut,
     OverviewOut,
-    ReasonIn,
     WorkspaceKind,
     WorkspaceStatus,
 )
@@ -115,7 +115,10 @@ async def decide_advertising(
     "/workspaces/{workspace_id}/suspend", response_model=OperatorActionOut, dependencies=write_limit
 )
 async def suspend(
-    workspace_id: UUID, body: ReasonIn, request: Request, ctx: OperatorCtx = Depends(_manage)
+    workspace_id: UUID,
+    body: OperatorReasonIn,
+    request: Request,
+    ctx: OperatorCtx = Depends(_manage),
 ) -> OperatorActionOut:
     return await _act(request, ctx, workspace_id, "suspend", body.reason)
 
@@ -126,7 +129,10 @@ async def suspend(
     dependencies=write_limit,
 )
 async def reinstate(
-    workspace_id: UUID, body: ReasonIn, request: Request, ctx: OperatorCtx = Depends(_manage)
+    workspace_id: UUID,
+    body: OperatorReasonIn,
+    request: Request,
+    ctx: OperatorCtx = Depends(_manage),
 ) -> OperatorActionOut:
     return await _act(request, ctx, workspace_id, "reinstate", body.reason)
 
@@ -192,20 +198,20 @@ async def add_operator(
     "/operators/{user_id}/remove", response_model=list[OperatorOut], dependencies=write_limit
 )
 async def remove_operator(
-    user_id: UUID, body: ReasonIn, request: Request, ctx: OperatorCtx = Depends(_operators)
+    user_id: UUID, body: OperatorReasonIn, request: Request, ctx: OperatorCtx = Depends(_operators)
 ) -> list[OperatorOut]:
     return await service.remove_operator(
         ctx, request.app.state.email, request.app.state.settings, user_id, reason=body.reason
     )
 
 
-@router.get("/activity", response_model=ActivityOut)
+@router.get("/activity", response_model=OperatorActivityOut)
 async def get_activity(
     action: str | None = None,
     operator: UUID | None = None,
     page: Annotated[int, Query(ge=1, le=10_000)] = 1,
     ctx: OperatorCtx = Depends(_activity),
-) -> ActivityOut:
+) -> OperatorActivityOut:
     if action is not None and action not in service.ACTIVITY_ACTIONS:
         raise field_error("query", "action", msg="Choose an action from the list")
     return await service.activity(ctx, action=action, operator=operator, page=page)

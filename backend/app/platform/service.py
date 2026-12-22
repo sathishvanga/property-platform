@@ -24,9 +24,9 @@ from app.platform import repository as repo
 from app.platform.schemas import (
     AccountMembershipOut,
     AccountOut,
-    ActivityItemOut,
-    ActivityOut,
     OperatorActionOut,
+    OperatorActivityItemOut,
+    OperatorActivityOut,
     OperatorListingRefOut,
     OperatorOut,
     OperatorPersonOut,
@@ -383,7 +383,7 @@ async def remove_operator(
     return out
 
 
-def _activity_item(row: dict[str, Any]) -> ActivityItemOut:
+def _activity_item(row: dict[str, Any]) -> OperatorActivityItemOut:
     """The audit log says `agency`; the console says workspace. A listing is known to the
     operator API by its slug, which the function gives as the label."""
     target_type, target_id = row["target_type"], row["target_id"]
@@ -391,12 +391,12 @@ def _activity_item(row: dict[str, Any]) -> ActivityItemOut:
         target_type = "workspace"
     elif target_type == "listing" and row["target_label"]:
         target_id = row["target_label"]
-    return ActivityItemOut(**(row | {"target_type": target_type, "target_id": target_id}))
+    return OperatorActivityItemOut(**(row | {"target_type": target_type, "target_id": target_id}))
 
 
 async def activity(
     ctx: OperatorCtx, *, action: str | None, operator: UUID | None, page: int
-) -> ActivityOut:
+) -> OperatorActivityOut:
     data = await repo.call(
         ctx.db,
         "SELECT operator_activity(:action, :operator, :lim, :off)",
@@ -405,7 +405,7 @@ async def activity(
         lim=ACTIVITY_PAGE,
         off=(page - 1) * ACTIVITY_PAGE,
     )
-    return ActivityOut(
+    return OperatorActivityOut(
         items=[_activity_item(row) for row in data["items"]],
         page=page,
         total=data["total"],

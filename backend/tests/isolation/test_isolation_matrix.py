@@ -47,7 +47,7 @@ from tests.factories import (
     sync_listing,
     workspace_owner,
 )
-from tests.fakes import FakeIdentityProvider
+from tests.fakes import FakeEmailSender, FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -64,6 +64,10 @@ async def other_agency(migrator_engine: AsyncEngine) -> dict[str, UUID]:
     pending_b = await create_membership(
         migrator_engine, b, await create_user(migrator_engine), "tenant", status="pending"
     )
+    removed_user = await create_user(migrator_engine, full_name="Rhea Removed-B")
+    removed_b = await create_membership(
+        migrator_engine, b, removed_user, "landlord", status="removed"
+    )
     async with migrator_engine.begin() as conn:
         await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(b)})
         await conn.execute(
@@ -73,7 +77,13 @@ async def other_agency(migrator_engine: AsyncEngine) -> dict[str, UUID]:
             ),
             {"a": b, "t": AUDIT_B_TARGET},
         )
-    return {"agency": b, "admin": admin_b, "pending": pending_b}
+    return {
+        "agency": b,
+        "admin": admin_b,
+        "pending": pending_b,
+        "removed": removed_b,
+        "removed_user": removed_user,
+    }
 
 
 @pytest.mark.parametrize("role", ROLES)
@@ -219,6 +229,123 @@ async def test_own_pending_membership_in_other_agency_cannot_be_resent(
     )
     assert r.status_code in (403, 404)
     assert idp.invites_resent == []
+
+
+async def _memberships_of(engine: AsyncEngine, agency: UUID) -> list[tuple[Any, ...]]:
+    async with engine.connect() as conn:
+        rows = await conn.execute(
+            text(
+                "SELECT m.id, m.user_id, m.role_id, m.status, m.invite_sent_at "
+                "FROM memberships m WHERE m.agency_id = :a ORDER BY m.id"
+            ),
+            {"a": agency},
+        )
+        return [tuple(r) for r in rows]
+
+
+@pytest.mark.parametrize("mode", ["cookie", "bearer"])
+@pytest.mark.parametrize("role", ["agency_admin", "agency_staff", "owner_landlord"])
+async def test_member_actions_never_reach_another_agency(
+    role: str,
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+    other_agency: dict[str, UUID],
+) -> None:
+    """Spec 12, section 12: restore, role change, remove, resend and the person page answer
+    404 for another agency's rows (403 where the caller may not use the action at all), and
+    nothing there changes. The caller's own membership in that agency is no way in either."""
+    agency_b = other_agency["agency"]
+    agency_a = await _caller_agency(role, migrator_engine)
+    if mode == "cookie":
+        who = await login_with_role(client, cognito, idp, migrator_engine, role, agency_a)
+        h = {"X-CSRF-Token": who["csrf"]}
+    else:
+        who = await bearer_for_role(issuer, idp, migrator_engine, role, agency_a)
+        client.cookies.clear()
+        h = who["headers"]
+    own_b = await create_membership(
+        migrator_engine, agency_b, who["user"], "landlord", status="removed"
+    )
+    before = await _memberships_of(migrator_engine, agency_b)
+    probes: list[tuple[str, str, Any]] = [
+        ("POST", f"/api/v1/members/{other_agency['removed']}/restore", None),
+        ("POST", f"/api/v1/members/{own_b}/restore", None),
+        ("POST", f"/api/v1/members/{other_agency['admin']}/role", {"role": "agency_staff"}),
+        ("POST", f"/api/v1/members/{other_agency['pending']}/resend-invite", None),
+        ("DELETE", f"/api/v1/members/{other_agency['pending']}", None),
+        ("DELETE", f"/api/v1/members/{other_agency['admin']}", None),
+        ("GET", f"/api/v1/people/{other_agency['removed_user']}", None),
+    ]
+    admin_only = "/role"
+    for method, path, body in probes:
+        r = await client.request(method, path, headers=h, json=body)
+        expected = FORBIDDEN if path.endswith(admin_only) and role != "agency_admin" else NOT_FOUND
+        assert _problem(r) == expected, (role, method, path, r.text)
+    # Resend all pending and leave take no id: they act on the caller's workspace only.
+    for group in ("team", "landlords", "tenants"):
+        r = await client.post("/api/v1/members/resend-pending", json={"group": group}, headers=h)
+        assert r.status_code in (200, 403), (role, group, r.text)
+        if r.status_code == 200:
+            assert r.json() == {"sent": 0, "skipped": 0, "failed": 0}
+    assert await _memberships_of(migrator_engine, agency_b) == before
+    assert idp.invites_resent == [] and outbox.sent == []
+
+
+@pytest.mark.parametrize("mode", ["cookie", "bearer"])
+@pytest.mark.parametrize(
+    "role", ["agency_admin", "agency_staff", "landlord", "tenant", "applicant", "owner_landlord"]
+)
+async def test_the_people_list_never_shows_another_agency(
+    role: str,
+    mode: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+    other_agency: dict[str, UUID],
+) -> None:
+    """Spec 12, D16: every group, every state and a search for a name that only the other
+    agency has. A role without `people.view` (or `staff.view` for the team) gets 403."""
+    agency_b = other_agency["agency"]
+    for member_role, name in (("agency_staff", "Stan Staff-B"), ("tenant", "Tia Tenant-B")):
+        person = await create_user(migrator_engine, full_name=name)
+        await create_membership(migrator_engine, agency_b, person, member_role)
+    b_rows = await _memberships_of(migrator_engine, agency_b)
+    b_ids = {str(r[0]) for r in b_rows} | {str(r[1]) for r in b_rows}
+    agency_a = await _caller_agency(role, migrator_engine)
+    if mode == "cookie":
+        await login_with_role(client, cognito, idp, migrator_engine, role, agency_a)
+        h: dict[str, str] = {}
+    else:
+        bearer = await bearer_for_role(issuer, idp, migrator_engine, role, agency_a)
+        client.cookies.clear()
+        h = bearer["headers"]
+    local = await create_user(migrator_engine, full_name="Lena Local")
+    await create_membership(migrator_engine, agency_a, local, "landlord")
+    permissions = await _role_permissions(migrator_engine, role)
+    if "people.view" in permissions:  # the list is not simply empty
+        own = await client.get("/api/v1/people", params={"group": "landlords"}, headers=h)
+        assert "Lena Local" in [i["full_name"] for i in own.json()["items"]]
+    for group in ("team", "landlords", "tenants"):
+        allowed = "people.view" in permissions and (group != "team" or "staff.view" in permissions)
+        searches: list[dict[str, str]] = [{}, {"state": "removed"}, {"state": "invited"}]
+        searches += [{"q": "-B"}, {"q": "Rhea", "state": "removed"}]
+        for extra in searches:
+            r = await client.get("/api/v1/people", params={"group": group} | extra, headers=h)
+            if not allowed:
+                assert _problem(r) == FORBIDDEN, (role, group, r.text)
+                continue
+            assert r.status_code == 200, (role, group, r.text)
+            seen = {i["membership_id"] for i in r.json()["items"]}
+            seen |= {i["user_id"] for i in r.json()["items"]}
+            assert b_ids.isdisjoint(seen), (role, group, extra)
+            assert "-B" not in r.text
 
 
 async def _bearer_admin(
@@ -1083,7 +1210,9 @@ AGENCY_SCOPED_EXEMPT = {
     ("POST", "/api/v1/members/{}/resend-invite"),
     # People (spec 12, D16, D25, D26): the list reads only the active workspace, and each
     # action finds the membership inside it (404 otherwise) or takes no id at all. Tested in
-    # test_people_list_api.py and test_member_actions_api.py.
+    # test_people_list_api.py and test_member_actions_api.py, and against another agency by
+    # test_member_actions_never_reach_another_agency and
+    # test_the_people_list_never_shows_another_agency.
     ("GET", "/api/v1/people"),
     ("POST", "/api/v1/members/leave"),
     ("POST", "/api/v1/members/resend-pending"),
@@ -1203,6 +1332,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.review",
         "applications.decide",
         "people.view",
+        "people.manage",  # migration 0024
+        "workspace.manage",  # migration 0024: agency settings
         "personal_data.erase",
         "viewings.view",
         "viewings.manage",
@@ -1223,6 +1354,7 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.review",
         "applications.decide",
         "people.view",
+        "people.manage",  # migration 0024: landlords and tenants, never the team
         "viewings.view",
         "viewings.manage",
         "agreements.view",
@@ -1276,6 +1408,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "applications.review",
         "applications.decide",
         "people.view",
+        "people.manage",  # migration 0024
+        "workspace.manage",
         "personal_data.erase",
         "viewings.view",
         "viewings.manage",

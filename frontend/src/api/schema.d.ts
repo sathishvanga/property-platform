@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Agency */
+        post: operations["create_agency_api_v1_agencies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agreements": {
         parameters: {
             query?: never;
@@ -495,6 +512,29 @@ export interface paths {
         get: operations["me_api_v1_auth_me_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me/invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Invites
+         * @description Accept every invite waiting for the signed-in person: exactly what their next sign-in
+         *     would do (spec 12, D21). There is no decline; an unwanted invite expires. An invite into a
+         *     suspended workspace is not accepted (D45): when it is the only thing waiting, the answer
+         *     says so.
+         */
+        post: operations["accept_invites_api_v1_auth_me_invites_accept_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1647,6 +1687,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/members/leave": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Leave
+         * @description A team member removes their own access to the active workspace (spec 12, D26).
+         */
+        post: operations["leave_api_v1_members_leave_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/resend-pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend Pending */
+        post: operations["resend_pending_api_v1_members_resend_pending_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/members/{membership_id}": {
         parameters: {
             query?: never;
@@ -1675,6 +1752,40 @@ export interface paths {
         put?: never;
         /** Resend */
         post: operations["resend_api_v1_members__membership_id__resend_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{membership_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore */
+        post: operations["restore_api_v1_members__membership_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/members/{membership_id}/role": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Role */
+        post: operations["change_role_api_v1_members__membership_id__role_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1743,6 +1854,43 @@ export interface paths {
         put?: never;
         /** Read Notification */
         post: operations["read_notification_api_v1_notifications__notification_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/accounts/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lookup Account
+         * @description The email travels in the body, never in the address, so it reaches no access log.
+         */
+        post: operations["lookup_account_api_v1_operator_accounts_lookup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Activity */
+        get: operations["get_activity_api_v1_operator_activity_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1834,6 +1982,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operator/memberships/{membership_id}/resend-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resend Invite */
+        post: operations["resend_invite_api_v1_operator_memberships__membership_id__resend_invite_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Operators */
+        get: operations["list_operators_api_v1_operator_operators_get"];
+        put?: never;
+        /** Add Operator */
+        post: operations["add_operator_api_v1_operator_operators_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/operators/{user_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Operator */
+        post: operations["remove_operator_api_v1_operator_operators__user_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Overview */
+        get: operations["get_overview_api_v1_operator_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operator/reports": {
         parameters: {
             query?: never;
@@ -1843,6 +2060,130 @@ export interface paths {
         };
         /** List Report Groups */
         get: operations["list_report_groups_api_v1_operator_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workspaces */
+        get: operations["list_workspaces_api_v1_operator_workspaces_get"];
+        put?: never;
+        /** Create Agency */
+        post: operations["create_agency_api_v1_operator_workspaces_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/workspaces/{workspace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workspace */
+        get: operations["get_workspace_api_v1_operator_workspaces__workspace_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/workspaces/{workspace_id}/admins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Admin */
+        post: operations["add_admin_api_v1_operator_workspaces__workspace_id__admins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/workspaces/{workspace_id}/advertising": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Advertising */
+        post: operations["decide_advertising_api_v1_operator_workspaces__workspace_id__advertising_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/workspaces/{workspace_id}/reinstate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reinstate */
+        post: operations["reinstate_api_v1_operator_workspaces__workspace_id__reinstate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operator/workspaces/{workspace_id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Suspend */
+        post: operations["suspend_api_v1_operator_workspaces__workspace_id__suspend_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List People
+         * @description Who has access to the active workspace, one group at a time (spec 12, D16). The Team
+         *     group also needs `staff.view`.
+         */
+        get: operations["list_people_api_v1_people_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2959,10 +3300,177 @@ export interface paths {
         patch: operations["update_current_workspace_api_v1_workspaces_current_patch"];
         trace?: never;
     };
+    "/api/v1/workspaces/current/advertising-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Advertising Review */
+        post: operations["request_advertising_review_api_v1_workspaces_current_advertising_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/current/getting-started": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Getting Started */
+        get: operations["get_getting_started_api_v1_workspaces_current_getting_started_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/current/getting-started/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Getting Started */
+        post: operations["dismiss_getting_started_api_v1_workspaces_current_getting_started_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessEventOut */
+        AccessEventOut: {
+            /** Action */
+            action: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** By Name */
+            by_name: string;
+            /** Role */
+            role?: string | null;
+        };
+        /**
+         * AccessOut
+         * @description One role the person holds, or held, in this workspace (spec 12, D28).
+         */
+        AccessOut: {
+            /** Invite Expires At */
+            invite_expires_at: string | null;
+            /** Invited At */
+            invited_at: string | null;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            /** Role */
+            role: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_invited" | "invited" | "invite_expired" | "active" | "removed";
+        };
+        /** AccountLookupIn */
+        AccountLookupIn: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+        };
+        /** AccountMembershipOut */
+        AccountMembershipOut: {
+            /** Can Resend */
+            can_resend: boolean;
+            /** Invite Expires At */
+            invite_expires_at: string | null;
+            /** Invited At */
+            invited_at: string | null;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            /** Role */
+            role: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_invited" | "invited" | "invite_expired" | "active" | "removed";
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Workspace Kind
+             * @enum {string}
+             */
+            workspace_kind: "agency" | "self_managed";
+            /** Workspace Name */
+            workspace_name: string;
+            /**
+             * Workspace Status
+             * @enum {string}
+             */
+            workspace_status: "active" | "suspended";
+        };
+        /**
+         * AccountOut
+         * @description Only what answers "why can this person not get in" (spec 12, D38).
+         */
+        AccountOut: {
+            /**
+             * Erased
+             * @default false
+             */
+            erased: boolean;
+            /** Found */
+            found: boolean;
+            /** Full Name */
+            full_name?: string | null;
+            /** Last Sign In At */
+            last_sign_in_at?: string | null;
+            /**
+             * Memberships
+             * @default []
+             */
+            memberships: components["schemas"]["AccountMembershipOut"][];
+            /** User Id */
+            user_id?: string | null;
+        };
         /** AcknowledgedOut */
         AcknowledgedOut: {
             /**
@@ -3043,6 +3551,86 @@ export interface components {
             note: string;
             /** Request Key */
             request_key?: string | null;
+        };
+        /** AdminInviteIn */
+        AdminInviteIn: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * AdvertiserOut
+         * @description What the advertiser states about itself (spec 12, D29). Never checked by the platform.
+         */
+        AdvertiserOut: {
+            /** Cmp Number */
+            cmp_number: string;
+            /** Cmp Scheme */
+            cmp_scheme: string | null;
+            /** Cmp State */
+            cmp_state: string;
+            /** Fees Url */
+            fees_url: string;
+            /** Is Agent */
+            is_agent: boolean;
+            /** Redress Number */
+            redress_number: string;
+            /** Redress Scheme */
+            redress_scheme: string | null;
+        };
+        /** AdvertisingIn */
+        AdvertisingIn: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "refuse";
+            /** Public Label */
+            public_label?: string | null;
+            /** Reason */
+            reason: string;
+        };
+        /** AgencyIn */
+        AgencyIn: {
+            /** Accept Terms */
+            accept_terms: boolean;
+            /** Cmp Number */
+            cmp_number?: string | null;
+            /** Cmp Scheme */
+            cmp_scheme?: ("client_money_protect" | "money_shield" | "propertymark" | "rics" | "safeagent" | "ukala" | "other") | null;
+            /**
+             * Cmp State
+             * @default not_recorded
+             * @enum {string}
+             */
+            cmp_state: "not_recorded" | "member" | "no_client_money";
+            /**
+             * Contact Email
+             * Format: email
+             */
+            contact_email: string;
+            /** Contact Phone */
+            contact_phone: string;
+            /** Fees Url */
+            fees_url?: string | null;
+            /** Name */
+            name: string;
+            /** Office Address */
+            office_address?: string | null;
+            /** Office Postcode */
+            office_postcode: string;
+            /** Public Label */
+            public_label: string;
+            /** Redress Number */
+            redress_number?: string | null;
+            /** Redress Scheme */
+            redress_scheme?: ("tpo" | "property_redress" | "other") | null;
         };
         /** AgreementEventOut */
         AgreementEventOut: {
@@ -4654,6 +5242,20 @@ export interface components {
             /** Kept Until */
             kept_until: string | null;
         };
+        /** GettingStartedOut */
+        GettingStartedOut: {
+            /** Dismissed */
+            dismissed: boolean;
+            /** Steps */
+            steps: components["schemas"]["GettingStartedStep"][];
+        };
+        /** GettingStartedStep */
+        GettingStartedStep: {
+            /** Done */
+            done: boolean;
+            /** Key */
+            key: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -4943,6 +5545,11 @@ export interface components {
              * @enum {string}
              */
             role: "agency_admin" | "agency_staff" | "landlord" | "tenant";
+            /**
+             * Send Invite
+             * @default true
+             */
+            send_invite: boolean;
         };
         /** IssueFileIn */
         IssueFileIn: {
@@ -5432,11 +6039,12 @@ export interface components {
         };
         /**
          * MarketplaceListingOut
-         * @description The full public listing from the copy: spec 5.1 without the internal columns.
+         * @description The full public listing, with what its advertiser states (spec 12, D29).
          */
         MarketplaceListingOut: {
             /** Accepting Applications */
             accepting_applications: boolean;
+            advertiser?: components["schemas"]["AdvertiserOut"] | null;
             /** Advertiser Label */
             advertiser_label: string;
             /** Apply Path */
@@ -5503,10 +6111,17 @@ export interface components {
             new_memberships: components["schemas"]["NewMembershipOut"][];
             /** Operator Permissions */
             operator_permissions: string[];
+            /**
+             * Pending Invites
+             * @default []
+             */
+            pending_invites: components["schemas"]["PendingInviteOut"][];
             /** Permissions */
             permissions: string[];
             /** Role Lost */
             role_lost: boolean;
+            /** Support Email */
+            support_email?: string | null;
             user: components["schemas"]["UserOut"];
         };
         /** MemberOut */
@@ -5520,6 +6135,10 @@ export interface components {
             email: string;
             /** Full Name */
             full_name: string;
+            /** Invite Expires At */
+            invite_expires_at?: string | null;
+            /** Invited At */
+            invited_at?: string | null;
             /**
              * Membership Id
              * Format: uuid
@@ -5527,6 +6146,12 @@ export interface components {
             membership_id: string;
             /** Role */
             role: string;
+            /**
+             * State
+             * @default active
+             * @enum {string}
+             */
+            state: "not_invited" | "invited" | "invite_expired" | "active" | "removed";
             /** Status */
             status: string;
             /**
@@ -5537,6 +6162,11 @@ export interface components {
         };
         /** MembershipOut */
         MembershipOut: {
+            /**
+             * Advertising Status
+             * @default approved
+             */
+            advertising_status: string;
             /**
              * Agency Id
              * Format: uuid
@@ -5549,6 +6179,11 @@ export interface components {
             agency_kind: "agency" | "self_managed";
             /** Agency Name */
             agency_name: string;
+            /**
+             * Agency Status
+             * @default active
+             */
+            agency_status: string;
             /**
              * Id
              * Format: uuid
@@ -5911,6 +6546,95 @@ export interface components {
              */
             kind: "owed" | "credit";
         };
+        /** OperatorActionOut */
+        OperatorActionOut: {
+            /** Emails Failed */
+            emails_failed: number;
+            /** Emails Sent */
+            emails_sent: number;
+            workspace: components["schemas"]["OperatorWorkspaceOut"];
+        };
+        /** OperatorActivityItemOut */
+        OperatorActivityItemOut: {
+            /** Action */
+            action: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Id */
+            id: number;
+            /** Operator Name */
+            operator_name: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Target Id */
+            target_id: string | null;
+            /** Target Label */
+            target_label: string | null;
+            /** Target Type */
+            target_type: ("workspace" | "listing" | "user" | "membership") | null;
+        };
+        /**
+         * OperatorActivityOut
+         * @description The spec's `ActivityOut`, renamed: the activity feed already has an `ActivityOut`.
+         */
+        OperatorActivityOut: {
+            /** Items */
+            items: components["schemas"]["OperatorActivityItemOut"][];
+            /** Page */
+            page: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** OperatorAddIn */
+        OperatorAddIn: {
+            /**
+             * Email
+             * Format: email
+             */
+            email: string;
+            /** Reason */
+            reason: string;
+        };
+        /** OperatorAgencyIn */
+        OperatorAgencyIn: {
+            /**
+             * Admin Email
+             * Format: email
+             */
+            admin_email: string;
+            /** Admin Full Name */
+            admin_full_name: string;
+            /** Name */
+            name: string;
+            /** Public Label */
+            public_label: string;
+            /** Reason */
+            reason: string;
+        };
+        /** OperatorHistoryOut */
+        OperatorHistoryOut: {
+            /** Action */
+            action: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Operator Name */
+            operator_name: string;
+            /** Reason */
+            reason: string;
+        };
         /** OperatorListingDetailOut */
         OperatorListingDetailOut: {
             listing: components["schemas"]["OperatorListingOut"] | null;
@@ -5982,6 +6706,206 @@ export interface components {
             /** Town */
             town: string;
         };
+        /** OperatorListingRefOut */
+        OperatorListingRefOut: {
+            /** Headline */
+            headline: string;
+            /** Hidden */
+            hidden: boolean;
+            /** Slug */
+            slug: string;
+            /** Town */
+            town: string;
+        };
+        /** OperatorOut */
+        OperatorOut: {
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Granted At
+             * Format: date-time
+             */
+            granted_at: string;
+            /** Granted By */
+            granted_by: string;
+            /** Is You */
+            is_you: boolean;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * OperatorPersonOut
+         * @description An admin or the owner of the workspace: the people responsible for it.
+         */
+        OperatorPersonOut: {
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /** Role */
+            role: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_invited" | "invited" | "invite_expired" | "active" | "removed";
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * OperatorReasonIn
+         * @description The spec calls this `ReasonIn`; other modules already have a class of that name, and
+         *     two classes with one name get long generated names in the API description.
+         */
+        OperatorReasonIn: {
+            /** Reason */
+            reason: string;
+        };
+        /** OperatorWorkspaceOut */
+        OperatorWorkspaceOut: {
+            /** Active Tenancies */
+            active_tenancies: number;
+            /** Admins */
+            admins: number;
+            /** Advertising Note */
+            advertising_note: string;
+            /**
+             * Advertising Status
+             * @enum {string}
+             */
+            advertising_status: "waiting" | "approved" | "refused";
+            /** Cmp Number */
+            cmp_number: string;
+            /** Cmp Scheme */
+            cmp_scheme: string | null;
+            /** Cmp State */
+            cmp_state: string;
+            /** Contact Email */
+            contact_email: string;
+            /** Contact Phone */
+            contact_phone: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Fees Url */
+            fees_url: string;
+            /** History */
+            history: components["schemas"]["OperatorHistoryOut"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agency" | "self_managed";
+            /** Last Team Sign In */
+            last_team_sign_in: string | null;
+            /** Listings */
+            listings: components["schemas"]["OperatorListingRefOut"][];
+            /** Live Listings */
+            live_listings: number;
+            /** Name */
+            name: string;
+            /** Office Address */
+            office_address: string;
+            /** Office Postcode */
+            office_postcode: string;
+            /** Owner Name */
+            owner_name: string | null;
+            /** People */
+            people: components["schemas"]["OperatorPersonOut"][];
+            /** Properties */
+            properties: number;
+            /** Public Label */
+            public_label: string;
+            /** Redress Number */
+            redress_number: string;
+            /** Redress Scheme */
+            redress_scheme: string | null;
+            /** Same Name Workspaces */
+            same_name_workspaces: number;
+            /** Staff */
+            staff: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "suspended";
+            /** Suspension Note */
+            suspension_note: string;
+            /** Terms Accepted At */
+            terms_accepted_at: string | null;
+        };
+        /** OperatorWorkspaceRowOut */
+        OperatorWorkspaceRowOut: {
+            /** Active Tenancies */
+            active_tenancies: number;
+            /** Admins */
+            admins: number;
+            /**
+             * Advertising Status
+             * @enum {string}
+             */
+            advertising_status: "waiting" | "approved" | "refused";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agency" | "self_managed";
+            /** Last Team Sign In */
+            last_team_sign_in: string | null;
+            /** Live Listings */
+            live_listings: number;
+            /** Name */
+            name: string;
+            /** Owner Name */
+            owner_name: string | null;
+            /** Properties */
+            properties: number;
+            /** Public Label */
+            public_label: string;
+            /** Staff */
+            staff: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "suspended";
+        };
+        /** OperatorWorkspacesOut */
+        OperatorWorkspacesOut: {
+            /** Items */
+            items: components["schemas"]["OperatorWorkspaceRowOut"][];
+            /** Page */
+            page: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
         /** OutcomeIn */
         OutcomeIn: {
             /** Note */
@@ -5991,6 +6915,19 @@ export interface components {
              * @enum {string}
              */
             outcome: "attended" | "no_show";
+        };
+        /** OverviewOut */
+        OverviewOut: {
+            agencies: components["schemas"]["StatusCounts"];
+            landlords: components["schemas"]["StatusCounts"];
+            /** New 30 Days */
+            new_30_days: number;
+            /** New 7 Days */
+            new_7_days: number;
+            /** Open Report Listings */
+            open_report_listings: number;
+            /** Waiting To Advertise */
+            waiting_to_advertise: number;
         };
         /** Page[ActivityOut] */
         Page_ActivityOut_: {
@@ -6172,6 +7109,96 @@ export interface components {
             /** Request Key */
             request_key?: string | null;
         };
+        /**
+         * PendingInviteOut
+         * @description An invite the signed-in person has been sent and that has not run out (spec 12, D21).
+         *     One into a suspended workspace is listed too, and cannot be accepted until the workspace
+         *     is reinstated (D45).
+         */
+        PendingInviteOut: {
+            /**
+             * Agency Kind
+             * @enum {string}
+             */
+            agency_kind: "agency" | "self_managed";
+            /** Agency Name */
+            agency_name: string;
+            /**
+             * Agency Status
+             * @default active
+             * @enum {string}
+             */
+            agency_status: "active" | "suspended";
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Invited At
+             * Format: date-time
+             */
+            invited_at: string;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            /** Role */
+            role: string;
+        };
+        /** PeoplePageOut */
+        PeoplePageOut: {
+            /** Items */
+            items: components["schemas"]["PeopleRowOut"][];
+            /** Page */
+            page: number;
+            /** Pending */
+            pending: number;
+            /** Total */
+            total: number;
+            /** Total Pages */
+            total_pages: number;
+        };
+        /** PeopleRowOut */
+        PeopleRowOut: {
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /** Invite Expires At */
+            invite_expires_at: string | null;
+            /** Invited At */
+            invited_at: string | null;
+            /** Is You */
+            is_you: boolean;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            /** Properties */
+            properties: number;
+            /** Role */
+            role: string;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "not_invited" | "invited" | "invite_expired" | "active" | "removed";
+            /** Tenancies */
+            tenancies: number;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /** PersonApplicationOut */
         PersonApplicationOut: {
             /**
@@ -6202,6 +7229,11 @@ export interface components {
          * @description A person as this agency knows them. Never shows other agencies' data.
          */
         PersonOut: {
+            /**
+             * Access
+             * @default []
+             */
+            access: components["schemas"]["AccessOut"][];
             /** Applications */
             applications: components["schemas"]["PersonApplicationOut"][];
             /** Can Erase */
@@ -6221,6 +7253,11 @@ export interface components {
             erased: boolean;
             /** Full Name */
             full_name: string;
+            /**
+             * History
+             * @default []
+             */
+            history: components["schemas"]["AccessEventOut"][];
             /** Memberships */
             memberships: components["schemas"]["PersonMembershipOut"][];
             /** Phone */
@@ -7074,6 +8111,23 @@ export interface components {
             /** Requested By Name */
             requested_by_name: string;
         };
+        /** ResendPendingIn */
+        ResendPendingIn: {
+            /**
+             * Group
+             * @enum {string}
+             */
+            group: "team" | "landlords" | "tenants";
+        };
+        /** ResendPendingOut */
+        ResendPendingOut: {
+            /** Failed */
+            failed: number;
+            /** Sent */
+            sent: number;
+            /** Skipped */
+            skipped: number;
+        };
         /** ResponseIn */
         ResponseIn: {
             /**
@@ -7099,6 +8153,14 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** RoleChangeIn */
+        RoleChangeIn: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "agency_admin" | "agency_staff";
         };
         /** RoomIn */
         RoomIn: {
@@ -7287,6 +8349,13 @@ export interface components {
             received_pence: number;
             /** Shared */
             shared: boolean;
+        };
+        /** StatusCounts */
+        StatusCounts: {
+            /** Active */
+            active: number;
+            /** Suspended */
+            suspended: number;
         };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
@@ -7766,9 +8835,42 @@ export interface components {
             workspace: components["schemas"]["WorkspaceOut"];
         };
         /**
+         * WorkspaceDetailsOut
+         * @description Seen only by people who manage the workspace (`workspace.manage`).
+         */
+        WorkspaceDetailsOut: {
+            /** Advertising Note */
+            advertising_note: string;
+            /** Cmp Number */
+            cmp_number: string;
+            /** Cmp Scheme */
+            cmp_scheme: string | null;
+            /** Cmp State */
+            cmp_state: string;
+            /** Contact Email */
+            contact_email: string;
+            /** Contact Phone */
+            contact_phone: string;
+            /** Fees Url */
+            fees_url: string;
+            /** Office Address */
+            office_address: string;
+            /** Office Postcode */
+            office_postcode: string;
+            /** Redress Number */
+            redress_number: string;
+            /** Redress Scheme */
+            redress_scheme: string | null;
+            /** Suspension Note */
+            suspension_note: string;
+            /** Terms Accepted At */
+            terms_accepted_at: string | null;
+        };
+        /**
          * WorkspaceIn
          * @description Both fields are required: the defaults ("My properties", "Private landlord") are
-         *     filled in by the app's form, never by the server.
+         *     filled in by the app's form, never by the server. The name rules of spec 12, D3 apply to
+         *     both names in both kinds of workspace.
          */
         WorkspaceIn: {
             /** Name */
@@ -7778,6 +8880,12 @@ export interface components {
         };
         /** WorkspaceOut */
         WorkspaceOut: {
+            /**
+             * Advertising Status
+             * @default approved
+             */
+            advertising_status: string;
+            details?: components["schemas"]["WorkspaceDetailsOut"] | null;
             /**
              * Id
              * Format: uuid
@@ -7792,16 +8900,42 @@ export interface components {
             name: string;
             /** Public Label */
             public_label: string;
+            /**
+             * Status
+             * @default active
+             */
+            status: string;
         };
         /**
          * WorkspaceUpdate
-         * @description Only the fields sent are changed; at least one, and neither may be null.
+         * @description Only the fields sent are changed; at least one. The contact and scheme fields are for
+         *     agencies only (the service refuses them for a self-managed workspace).
          */
         WorkspaceUpdate: {
+            /** Cmp Number */
+            cmp_number?: string | null;
+            /** Cmp Scheme */
+            cmp_scheme?: ("client_money_protect" | "money_shield" | "propertymark" | "rics" | "safeagent" | "ukala" | "other") | null;
+            /** Cmp State */
+            cmp_state?: ("not_recorded" | "member" | "no_client_money") | null;
+            /** Contact Email */
+            contact_email?: string | null;
+            /** Contact Phone */
+            contact_phone?: string | null;
+            /** Fees Url */
+            fees_url?: string | null;
             /** Name */
             name?: string | null;
+            /** Office Address */
+            office_address?: string | null;
+            /** Office Postcode */
+            office_postcode?: string | null;
             /** Public Label */
             public_label?: string | null;
+            /** Redress Number */
+            redress_number?: string | null;
+            /** Redress Scheme */
+            redress_scheme?: ("tpo" | "property_redress" | "other") | null;
         };
         /** CancelIn */
         app__agreements__schemas__CancelIn: {
@@ -8061,6 +9195,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ActivityOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agency_api_v1_agencies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgencyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceCreatedOut"];
                 };
             };
             /** @description Validation Error */
@@ -8892,6 +10059,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MeOut"];
                 };
+            };
+        };
+    };
+    accept_invites_api_v1_auth_me_invites_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11471,6 +12656,57 @@ export interface operations {
             };
         };
     };
+    leave_api_v1_members_leave_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resend_pending_api_v1_members_resend_pending_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResendPendingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResendPendingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     remove_api_v1_members__membership_id__delete: {
         parameters: {
             query?: never;
@@ -11517,6 +12753,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_api_v1_members__membership_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_role_api_v1_members__membership_id__role_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -11617,6 +12919,72 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    lookup_account_api_v1_operator_accounts_lookup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountLookupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_activity_api_v1_operator_activity_get: {
+        parameters: {
+            query?: {
+                action?: string | null;
+                operator?: string | null;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorActivityOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -11792,6 +13160,143 @@ export interface operations {
             };
         };
     };
+    resend_invite_api_v1_operator_memberships__membership_id__resend_invite_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_operators_api_v1_operator_operators_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorOut"][];
+                };
+            };
+        };
+    };
+    add_operator_api_v1_operator_operators_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorAddIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_operator_api_v1_operator_operators__user_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_overview_api_v1_operator_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
+                };
+            };
+        };
+    };
     list_report_groups_api_v1_operator_reports_get: {
         parameters: {
             query?: {
@@ -11810,6 +13315,280 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportGroupsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workspaces_api_v1_operator_workspaces_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                kind?: ("agency" | "self_managed") | null;
+                status?: ("active" | "suspended") | null;
+                advertising?: ("waiting" | "approved" | "refused") | null;
+                created_days?: number | null;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorWorkspacesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agency_api_v1_operator_workspaces_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorAgencyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_api_v1_operator_workspaces__workspace_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorWorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_admin_api_v1_operator_workspaces__workspace_id__admins_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminInviteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_advertising_api_v1_operator_workspaces__workspace_id__advertising_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvertisingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reinstate_api_v1_operator_workspaces__workspace_id__reinstate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    suspend_api_v1_operator_workspaces__workspace_id__suspend_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_people_api_v1_people_get: {
+        parameters: {
+            query: {
+                group: "team" | "landlords" | "tenants";
+                q?: string | null;
+                state?: ("not_invited" | "invited" | "invite_expired" | "active" | "removed") | null;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeoplePageOut"];
                 };
             };
             /** @description Validation Error */
@@ -14298,6 +16077,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    request_advertising_review_api_v1_workspaces_current_advertising_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+        };
+    };
+    get_getting_started_api_v1_workspaces_current_getting_started_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GettingStartedOut"];
+                };
+            };
+        };
+    };
+    dismiss_getting_started_api_v1_workspaces_current_getting_started_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
