@@ -1740,3 +1740,163 @@ async def create_rent_deduction(
             )
         ).scalar_one()
     return deduction_id
+
+
+# ---- Renewals and move-out (sub-project 9) ----
+
+
+async def archive_tenancy(
+    engine: AsyncEngine, agency_id: UUID, tenancy_id: UUID, *, by: UUID | None = None
+) -> None:
+    """Mark an ended tenancy archived, as the app or the job does (memberships untouched)."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text("UPDATE tenancies SET archived_at = now(), archived_by = :by WHERE id = :t"),
+            {"t": tenancy_id, "by": by},
+        )
+
+
+async def link_renewal(
+    engine: AsyncEngine, agency_id: UUID, tenancy_id: UUID, renews_tenancy_id: UUID
+) -> None:
+    """Make `tenancy_id` the renewal of `renews_tenancy_id` (the link is set once)."""
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text("UPDATE tenancies SET renews_tenancy_id = :r WHERE id = :t"),
+            {"t": tenancy_id, "r": renews_tenancy_id},
+        )
+
+
+async def create_notice(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    recorded_by: UUID,
+    *,
+    given_by: str = "tenant",
+    given_on: date | None = None,
+    last_day: date | None = None,
+    note: str = "",
+    withdrawn_reason: str = "",
+) -> UUID:
+    """A notice row only: it does not touch the tenancy's scheduled end."""
+    given = given_on or date.today()
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        notice_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO tenancy_notices (agency_id, tenancy_id, given_by, given_on, "
+                    "last_day, note, recorded_by) VALUES (:a, :t, :g, :on, :last, :note, :by) "
+                    "RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "t": tenancy_id,
+                    "g": given_by,
+                    "on": given,
+                    "last": last_day or given + timedelta(days=30),
+                    "note": note,
+                    "by": recorded_by,
+                },
+            )
+        ).scalar_one()
+        if withdrawn_reason:
+            await conn.execute(
+                text(
+                    "UPDATE tenancy_notices SET withdrawn_at = now(), withdrawn_by = :by, "
+                    "withdrawal_reason = :r WHERE id = :n"
+                ),
+                {"n": notice_id, "by": recorded_by, "r": withdrawn_reason},
+            )
+    return notice_id
+
+
+async def create_move_out(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    created_by: UUID,
+    *,
+    forwarding_address: str = "",
+    note: str = "",
+    keys_note: str = "",
+    meter_readings: str = "",
+    updated_at: datetime | None = None,
+) -> UUID:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        move_out_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO move_outs (agency_id, tenancy_id, forwarding_address, "
+                    "forwarding_given_on, forwarding_given_by, note, keys_note, meter_readings, "
+                    "created_by, updated_by, created_at, updated_at) VALUES (:a, :t, :addr, "
+                    "CASE WHEN :addr <> '' THEN CURRENT_DATE END, "
+                    "CASE WHEN :addr <> '' THEN CAST(:by AS uuid) END, :note, :keys, :meters, "
+                    ":by, :by, coalesce(CAST(:at AS timestamptz), now()), "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "t": tenancy_id,
+                    "addr": forwarding_address,
+                    "note": note,
+                    "keys": keys_note,
+                    "meters": meter_readings,
+                    "by": created_by,
+                    "at": updated_at,
+                },
+            )
+        ).scalar_one()
+    return move_out_id
+
+
+async def create_deposit_deduction(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    tenancy_id: UUID,
+    deposit_id: UUID,
+    created_by: UUID,
+    *,
+    category: str = "cleaning",
+    description: str = "End of tenancy clean",
+    amount_pence: int = 15000,
+    created_at: datetime | None = None,
+    reversed_at: datetime | None = None,
+    reversal_reason: str = "",
+) -> UUID:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        deduction_id: UUID = (
+            await conn.execute(
+                text(
+                    "INSERT INTO deposit_deductions (agency_id, tenancy_id, deposit_id, category, "
+                    "description, amount_pence, request_key, created_by, created_at) VALUES "
+                    "(:a, :t, :d, :c, :desc, :amt, :key, :by, "
+                    "coalesce(CAST(:at AS timestamptz), now())) RETURNING id"
+                ),
+                {
+                    "a": agency_id,
+                    "t": tenancy_id,
+                    "d": deposit_id,
+                    "c": category,
+                    "desc": description,
+                    "amt": amount_pence,
+                    "key": uuid.uuid4(),
+                    "by": created_by,
+                    "at": created_at,
+                },
+            )
+        ).scalar_one()
+        if reversed_at is not None:
+            await conn.execute(
+                text(
+                    "UPDATE deposit_deductions SET reversed_at = :at, reversed_by = :by, "
+                    "reversal_reason = :r WHERE id = :d"
+                ),
+                {"d": deduction_id, "at": reversed_at, "by": created_by, "r": reversal_reason},
+            )
+    return deduction_id

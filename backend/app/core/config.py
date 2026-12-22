@@ -98,6 +98,12 @@ class Settings(BaseSettings):
     # Rent (spec 6a, section 7): references, notes and reasons are blanked this many years after
     # the later of the tenancy's end and the last entry. Subject to legal advice.
     rent_retention_years: int = Field(6, ge=1, le=50)
+    # Renewals and move-out (spec 9, D13, D16, D19): an ended tenancy is archived this many days
+    # after its last day; a forwarding address is blanked this many days after it; move-out
+    # notes, notice notes and deposit deduction text are blanked this many years after the end.
+    move_out_archive_days: int = Field(180, ge=30, le=3650)
+    move_out_forwarding_days: int = Field(365, ge=30, le=3650)
+    move_out_retention_years: int = Field(6, ge=1, le=50)
 
     db_pool_size: int = Field(5, ge=1, le=50)
     db_max_overflow: int = Field(5, ge=0, le=50)

@@ -27,6 +27,7 @@ END_REASONS = (
     "eviction",
     "created_in_error",
     "other",
+    "renewed",  # set only by activating a renewal (spec D3), never offered in the end form
 )
 
 
@@ -61,6 +62,12 @@ class Tenancy(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Sub-project 9: the tenancy this one renews (D1), and the archive flag (D16).
+    renews_tenancy_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    archived_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
 
 
 def last_day() -> ColumnElement[date]:

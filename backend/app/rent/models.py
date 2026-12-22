@@ -173,6 +173,8 @@ class TenancyDeposit(Base):
     updated_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Sub-project 9 (D4): copied from the tenancy this one renews when the renewal started.
+    carried_from_tenancy_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
 
 
 class RentDeduction(Base):

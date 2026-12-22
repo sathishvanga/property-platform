@@ -15,6 +15,7 @@ from app.issues import models as issues_models
 from app.listings import models as listings_models
 from app.marketplace import models as marketplace_models
 from app.messages import models as messages_models
+from app.move_out import models as move_out_models
 from app.notifications import models as notifications_models
 from app.properties import models as properties_models
 from app.rent import models as rent_models
@@ -34,6 +35,7 @@ __all__ = [
     "listings_models",
     "marketplace_models",
     "messages_models",
+    "move_out_models",
     "notifications_models",
     "properties_models",
     "rent_models",
