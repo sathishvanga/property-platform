@@ -182,7 +182,7 @@ function FinanceContent() {
         <EmptyState title="No landlords yet" text="Statements appear once a landlord is linked to a property." />
       ) : (
         <>
-          <Card title="Statement">
+          <Card title="Statement" className="print:hidden">
             <div className="grid gap-3 sm:grid-cols-3 print:hidden">
               {can("rent.manage") && (
                 <SelectField

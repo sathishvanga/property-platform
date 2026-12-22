@@ -48,7 +48,7 @@ export function ExportsCard() {
   });
   const problems = kind === "arrears" ? (on > today ? { on: "Choose a date on or before today" } : {}) : periodProblems(from, to, today);
   return (
-    <Card title="Exports">
+    <Card title="Exports" className="print:hidden">
       <div className="space-y-3">
         <SelectField label="What to export" name="kind" value={kind} onChange={(v) => setKind(v as Kind)} options={KINDS} />
         {kind === "arrears" ? (

@@ -119,3 +119,16 @@ test("the Rent page links to landlord statements and exports", async () => {
 test("the landlord type is the statement's landlord list item", () => {
   expectTypeOf<Landlord>().toEqualTypeOf<components["schemas"]["StatementLandlordOut"]>();
 });
+
+test("only the statement prints: the filters card and the Exports card are hidden from print", async () => {
+  signIn("agency_staff");
+  server.use(
+    http.get("*/api/v1/rent/landlords", () => HttpResponse.json([landlordFixture()])),
+    http.get("*/api/v1/rent/statements/:id", () => HttpResponse.json(statementFixture())),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/finance" });
+  await screen.findByText("This statement is a record. It does not mean money has been sent.");
+  expect(screen.getByRole("region", { name: "Statement" })).toHaveClass("print:hidden");
+  expect(screen.getByRole("region", { name: "Exports" })).toHaveClass("print:hidden");
+  expect(screen.getByRole("region", { name: "All properties" })).not.toHaveClass("print:hidden");
+});
