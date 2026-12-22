@@ -109,3 +109,10 @@ test("staff without move-out management see no reminder settings", async () => {
   await screen.findByText(TENANCY_LIST[0].property_address);
   expect(screen.queryByRole("region", { name: "Renewal reminders" })).not.toBeInTheDocument();
 });
+
+test("a rolling tenancy with no fixed end date has no Renewal card", async () => {
+  signIn(tenancyFixture({ end_date: null, renewal_state: "not_fixed_term", can_renew: false }));
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  await screen.findByRole("region", { name: "Rent" }).catch(() => screen.findAllByText("Active"));
+  expect(screen.queryByRole("region", { name: "Renewal" })).not.toBeInTheDocument();
+});

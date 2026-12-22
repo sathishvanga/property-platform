@@ -151,7 +151,7 @@ export function RenewalCard({ tenancy }: { tenancy: Tenancy }) {
   );
 }
 
-/** Active tenancies, tenancies ended by a renewal and renewals themselves. */
+/** Active tenancies with a fixed end date, tenancies ended by a renewal and renewals themselves. */
 export function showsRenewalCard(t: Tenancy): boolean {
-  return t.status === "active" || t.end_reason === "renewed" || (t.renews_tenancy_id !== null && t.status !== "cancelled");
+  return (t.status === "active" && t.end_date !== null) || t.end_reason === "renewed" || (t.renews_tenancy_id !== null && t.status !== "cancelled");
 }
