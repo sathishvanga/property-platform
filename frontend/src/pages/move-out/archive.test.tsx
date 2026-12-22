@@ -34,7 +34,10 @@ test("an archived tenancy shows a badge and the read-only line, and offers no ch
   renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
   expect(await screen.findByText("Archived")).toBeInTheDocument();
   expect(screen.getByText("Archived on 01 Feb 2027. This tenancy is read-only.")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Archive tenancy" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Record notice" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Edit move-out details" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Forwarding address" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Start a renewal" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "End tenancy" })).not.toBeInTheDocument();
 });
