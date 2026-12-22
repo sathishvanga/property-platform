@@ -31,7 +31,8 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
   });
 
   const server = fieldErrors(invite.error);
-  const nameError = noName ? "Enter their full name" : server.full_name;
+  // The hint stays only while the name is still empty (O1).
+  const nameError = noName && !fullName.trim() ? "Enter their full name" : server.full_name;
   const emailError = server.email?.replace(/^value is not a valid email address: /, "Enter a valid email address. ");
 
   const submit = (e: FormEvent) => {
