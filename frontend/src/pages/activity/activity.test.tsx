@@ -5,7 +5,7 @@ import { AppRoutes } from "@/routes";
 import { meFixture, propertyFixture, TENANCY_LIST, tenancyFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
-import { activityLink } from "./links";
+import { activityLink, CATEGORY_OPTIONS } from "./links";
 import type { ActivityItem } from "./queries";
 
 const BANNED = /compliant|\bvalid\b|\blegal\b|statutory|lawful|deadline|\u2014|\u2013/i;
@@ -227,7 +227,8 @@ test("links per role and plain wording", () => {
   expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "owner")).toBe("/tenancies/t");
   expect(activityLink({ link_kind: "rent", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/payments?tenancy=t");
   expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/tenancy?tenancy=t");
-  for (const label of ["All types", "Tenancies", "Rent and deposits", "Notices and move-out", "Issues", "Inspections", "Agreements"]) {
+  expect(CATEGORY_OPTIONS.length).toBe(7);
+  for (const { label } of CATEGORY_OPTIONS) {
     expect(label).not.toMatch(BANNED);
   }
 });
