@@ -59,6 +59,7 @@ test("a 422 on saving a deduction shows the server's message", async () => {
   const deposit: Schemas["DepositReturnOut"] = {
     recorded: true,
     carried_over_to_renewal: false,
+    carried_from_earlier_tenancy: false,
     carried_from_tenancy_id: null,
     amount_pence: 120000,
     held_by: "scheme",

@@ -23,7 +23,6 @@ from app.rent import deposits
 from app.rent import repository as rent_repo
 from app.rent.deposits import DepositRow
 from app.rent.deposits import get_row as deposit_row
-from app.rent.models import TenancyDeposit
 from app.rent.service import _amount, _request_key
 from app.tenancies import repository as repo
 from app.tenancies import service as tenancies
@@ -48,15 +47,6 @@ async def _live_total(ctx: Ctx, deposit_id: UUID) -> int:
 async def _carried_over(ctx: Ctx, tenancy_id: UUID) -> bool:
     """D4: this tenancy's deposit record was copied to its renewal."""
     return await deposits.carried_over(ctx.db, tenancy_id)
-
-
-async def _carried_from(ctx: Ctx, tenancy_id: UUID) -> UUID | None:
-    found = await ctx.db.execute(
-        select(TenancyDeposit.carried_from_tenancy_id).where(
-            TenancyDeposit.tenancy_id == tenancy_id
-        )
-    )
-    return found.scalar_one_or_none()
 
 
 async def _locked_deposit(ctx: Ctx, tenancy_id: UUID) -> tuple[repo.TenancyRow, DepositRow]:
@@ -213,10 +203,14 @@ async def summary(
         and returned is None
     )
     total = sum(d.amount_pence for d in lines if d.reversed_at is None)
+    carried_from = deposit.carried_from_tenancy_id if deposit else None
     return DepositReturnOut(
         recorded=deposit is not None,
         carried_over_to_renewal=carried,
-        carried_from_tenancy_id=await _carried_from(ctx, row.id) if deposit else None,
+        carried_from_earlier_tenancy=carried_from is not None,
+        # Not for tenants (D25), as on the Deposit card: one added on the renewal was never on
+        # the earlier tenancy.
+        carried_from_tenancy_id=carried_from if ctx.role_key != "tenant" else None,
         amount_pence=deposit.amount_pence if deposit else None,
         held_by=deposit.held_by if deposit else None,
         scheme_name=deposit.scheme_name if deposit else "",

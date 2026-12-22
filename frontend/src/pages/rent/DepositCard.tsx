@@ -242,12 +242,18 @@ export function TenancyDepositCard({ tenancyId }: { tenancyId: string }) {
               Carried over to the renewal
             </p>
           )}
-          {d.carried_from_tenancy_id && (
+          {/* Everyone is told; the link is for those sent the earlier tenancy's id (not tenants). */}
+          {d.carried_from_earlier_tenancy && (
             <p className="text-sm text-body">
-              Carried over from the tenancy this renews, where the certificate files stay.{" "}
-              <Link className="font-semibold text-primary" to={`/tenancies/${d.carried_from_tenancy_id}`}>
-                Open the earlier tenancy
-              </Link>
+              <span>Carried over from the tenancy this renews, where the certificate files stay.</span>
+              {d.carried_from_tenancy_id && (
+                <>
+                  {" "}
+                  <Link className="font-semibold text-primary" to={`/tenancies/${d.carried_from_tenancy_id}`}>
+                    Open the earlier tenancy
+                  </Link>
+                </>
+              )}
             </p>
           )}
           {d.files.length > 0 && <FileGallery files={d.files} label="Certificate files" />}

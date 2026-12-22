@@ -393,6 +393,7 @@ async def get(
         else earliest_received(tenancy),
         files=[evidence.to_out(f) for f in stored],
         carried_to_renewal=row is not None and await carried_over(ctx.db, tenancy_id),
+        carried_from_earlier_tenancy=row is not None and row.carried_from_tenancy_id is not None,
         # Not for tenants: one added on the renewal was never on the earlier tenancy.
         carried_from_tenancy_id=(
             row.carried_from_tenancy_id if row and ctx.role_key != "tenant" else None

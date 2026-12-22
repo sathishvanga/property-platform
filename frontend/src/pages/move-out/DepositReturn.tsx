@@ -203,12 +203,17 @@ export function DepositReturnCard({ moveOut }: { moveOut: MoveOut }) {
                 ...(d.scheme_name ? [{ label: "Scheme", value: d.scheme_name }] : []),
               ]}
             />
-            {d.carried_from_tenancy_id && (
+            {d.carried_from_earlier_tenancy && (
               <p className="text-xs text-body">
-                <span>Carried over from the tenancy this one renews.</span>{" "}
-                <Link className="font-semibold text-primary underline" to={`/tenancies/${d.carried_from_tenancy_id}`}>
-                  Open it
-                </Link>
+                <span>Carried over from the tenancy this one renews.</span>
+                {d.carried_from_tenancy_id && (
+                  <>
+                    {" "}
+                    <Link className="font-semibold text-primary underline" to={`/tenancies/${d.carried_from_tenancy_id}`}>
+                      Open it
+                    </Link>
+                  </>
+                )}
               </p>
             )}
             <h3 className="text-sm font-semibold text-navy">Proposed deductions</h3>

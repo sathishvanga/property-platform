@@ -3567,6 +3567,10 @@
             "title": "Can Record",
             "type": "boolean"
           },
+          "carried_from_earlier_tenancy": {
+            "title": "Carried From Earlier Tenancy",
+            "type": "boolean"
+          },
           "carried_from_tenancy_id": {
             "anyOf": [
               {
@@ -3735,6 +3739,7 @@
           "earliest_received_on",
           "files",
           "carried_to_renewal",
+          "carried_from_earlier_tenancy",
           "carried_from_tenancy_id",
           "can_record",
           "can_edit",
@@ -3769,6 +3774,10 @@
           },
           "can_add_deduction": {
             "title": "Can Add Deduction",
+            "type": "boolean"
+          },
+          "carried_from_earlier_tenancy": {
+            "title": "Carried From Earlier Tenancy",
             "type": "boolean"
           },
           "carried_from_tenancy_id": {
@@ -3853,6 +3862,7 @@
         "required": [
           "recorded",
           "carried_over_to_renewal",
+          "carried_from_earlier_tenancy",
           "carried_from_tenancy_id",
           "amount_pence",
           "held_by",

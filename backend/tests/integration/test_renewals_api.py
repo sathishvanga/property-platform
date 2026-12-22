@@ -144,6 +144,24 @@ async def test_activating_the_renewal_ends_the_old_tenancy_and_carries_the_depos
         await client.get(f"/api/v1/tenancies/{draft['id']}/deposit", headers=w["tenant_h"])
     ).json()
     assert as_tenant["carried_from_tenancy_id"] is None  # no other tenancy's id for tenants
+    # Browser test F9: what the "carried over" sentence needs, for everyone, without the id.
+    assert as_tenant["carried_from_earlier_tenancy"] is True
+    assert carried["carried_from_earlier_tenancy"] is True
+    assert source["carried_from_earlier_tenancy"] is False
+
+    # The same on the renewal's deposit return summary, once it has a last day.
+    body = {"ended_on": (end + timedelta(days=40)).isoformat(), "end_reason": "notice_given"}
+    r = await client.post(f"/api/v1/tenancies/{draft['id']}/end", headers=w["staff"], json=body)
+    assert r.status_code == 200, r.text
+    for headers, shown in ((w["staff"], str(w["tenancy"])), (w["landlord_h"], str(w["tenancy"]))):
+        r = await client.get(f"/api/v1/tenancies/{draft['id']}/move-out", headers=headers)
+        summary = r.json()["deposit"]
+        assert summary["carried_from_earlier_tenancy"] is True
+        assert summary["carried_from_tenancy_id"] == shown
+    r = await client.get(f"/api/v1/tenancies/{draft['id']}/move-out", headers=w["tenant_h"])
+    summary = r.json()["deposit"]
+    assert summary["carried_from_earlier_tenancy"] is True
+    assert summary["carried_from_tenancy_id"] is None
     rows = await audit_rows(migrator_engine, w["agency"], "tenancy.renewed")
     assert rows[-1]["metadata"] == {
         "renewed_tenancy_id": str(w["tenancy"]),

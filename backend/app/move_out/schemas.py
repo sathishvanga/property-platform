@@ -102,7 +102,8 @@ class DepositDeductionOut(BaseModel):
 class DepositReturnOut(BaseModel):
     recorded: bool
     carried_over_to_renewal: bool
-    carried_from_tenancy_id: UUID | None
+    carried_from_earlier_tenancy: bool
+    carried_from_tenancy_id: UUID | None  # never for tenants (spec 9, D25)
     amount_pence: int | None
     held_by: str | None
     scheme_name: str

@@ -228,9 +228,27 @@ test("a deposit carried over says so on both tenancies, and the renewal links to
   expect(card.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   unmount();
 
-  server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ carried_from_tenancy_id: "t-old" }))));
+  server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ carried_from_earlier_tenancy: true, carried_from_tenancy_id: "t-old" }))));
   renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
   const renewal = await depositCard();
   expect(await renewal.findByRole("link", { name: "Open the earlier tenancy" })).toHaveAttribute("href", "/tenancies/t-old");
+  expect(renewal.getByText(/Carried over from the tenancy this renews, where the certificate files stay\./)).toBeInTheDocument();
   expect(renewal.queryByText("Carried over to the renewal")).not.toBeInTheDocument();
+});
+
+test("a tenant on a renewal is told the deposit was carried over, with no link to the earlier tenancy", async () => {
+  // Browser test F9: tenants are not sent the earlier tenancy's id, only that it was carried over.
+  signIn("tenant");
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
+    http.get(DEPOSIT, () =>
+      HttpResponse.json(depositFixture({ carried_from_earlier_tenancy: true, carried_from_tenancy_id: null, can_edit: false, can_add_files: false, unprotected_notice: false, updated_by: "Agent" })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  const card = await depositCard();
+  expect(await card.findByText("Carried over from the tenancy this renews, where the certificate files stay.")).toBeInTheDocument();
+  expect(card.queryByRole("link")).not.toBeInTheDocument();
+  expect(card.queryByText("Carried over to the renewal")).not.toBeInTheDocument();
 });
