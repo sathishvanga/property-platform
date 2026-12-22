@@ -454,11 +454,13 @@ async def link(
     record_id: UUID,
     update_id: UUID | None,
     settings: Settings | None = None,
+    tenancy_id: UUID | None = None,
 ) -> int:
     """Link staged files to a record (and, for record types with updates, the update that adds
     them; spec 8a 7.1, 8b 7.3): each must be the caller's own, staged for the same record type
     and property, linked to no record, not purged, and `clean` or `pending`; the per-call and
-    per-record limits come from the subject. Returns the number linked."""
+    per-record limits come from the subject. When `tenancy_id` is given (deposit files), each file
+    must also have been staged for that tenancy. Returns the number linked."""
     entry = subject(subject_type)
     limits = entry.limits(settings)
     ids = list(dict.fromkeys(file_ids))
@@ -482,6 +484,16 @@ async def link(
         and f.purged_at is None
         and f.scan_status in ("pending", "clean")
     ]
+    if tenancy_id is not None and usable:
+        staged_for = {
+            r[0]: r[1]
+            for r in await ctx.db.execute(
+                select(EvidenceFile.id, EvidenceFile.tenancy_id).where(
+                    EvidenceFile.id.in_([f.id for f in usable])
+                )
+            )
+        }
+        usable = [f for f in usable if staged_for.get(f.id) == tenancy_id]
     if len(usable) != len(ids):
         raise invalid("file_ids", NOT_USABLE, None)
     existing = (

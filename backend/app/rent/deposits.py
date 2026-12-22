@@ -376,6 +376,7 @@ async def attach(ctx: Ctx, request: Request, tenancy_id: UUID, file_ids: list[UU
         record_id=deposit.id,
         update_id=None,
         settings=request.app.state.settings,
+        tenancy_id=tenancy_id,
     )
     if count:
         await _audit(ctx, "rent.deposit_files", tenancy_id, deposit_id=str(deposit.id), files=count)

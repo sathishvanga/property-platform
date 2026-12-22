@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.cases.retention import purge_cases
-from tests.factories import audit_rows, create_deposit, create_evidence
+from tests.factories import audit_rows, create_deposit, create_evidence, create_tenancy
 from tests.fakes import FakeDocumentStore, FakeIdentityProvider
 from tests.integration.test_conversations_api import _exec, _world
 from tests.integration.test_evidence_api import PDF, confirm, stage
@@ -116,6 +116,42 @@ async def test_file_limits_and_unusable_files(
     assert r.json()["errors"][0]["msg"] == "This deposit already has the maximum of 10 files"
     out = (await client.get(f"/api/v1/tenancies/{w['tenancy']}/deposit", headers=w["staff"])).json()
     assert len(out["files"]) == 10 and out["can_add_files"] is False
+
+
+async def test_a_file_staged_for_one_tenancy_cannot_be_attached_to_another_on_the_same_property(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await create_deposit(migrator_engine, w["agency"], w["tenancy"], w["staff_user"])
+    earlier = await create_tenancy(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        status="ended",
+        start_date=date(2020, 1, 1),
+        end_date=date(2020, 12, 31),
+    )
+    await create_deposit(migrator_engine, w["agency"], earlier, w["staff_user"])
+    mine = await create_evidence(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        w["staff_user"],
+        subject_type="deposit",
+        tenancy_id=w["tenancy"],
+        content_type="application/pdf",
+    )
+    r = await client.post(
+        f"/api/v1/tenancies/{earlier}/deposit/files",
+        headers=w["staff"],
+        json={"file_ids": [str(mine)]},
+    )
+    assert r.status_code == 422, r.text
+    assert r.json()["errors"][0]["msg"] == "One of the attached files cannot be used"
+    assert (await _attach(client, w, [mine])).status_code == 200
 
 
 async def test_the_staged_purge_never_deletes_a_linked_deposit_file(
