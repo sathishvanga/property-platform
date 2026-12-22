@@ -392,7 +392,9 @@ async def test_rotated_token_is_saved_even_if_the_request_is_cancelled(
     sid = await _expiring_session(app, admin, cognito)
     c.cookies.set("session", sid)
     task = asyncio.ensure_future(c.get("/probe/view"))
-    await asyncio.sleep(0.1)
+    # Cancel once the refresh has reached the token endpoint (a fixed sleep cancelled the
+    # request before it got there on a cold start, so nothing was rotated to be saved).
+    await asyncio.wait_for(cognito.refresh_started.wait(), timeout=10)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

@@ -79,6 +79,8 @@ class FakeCognito:
         # Replaces the refresh response: return a Response or raise an httpx error.
         self.refresh_fault: Callable[[], httpx.Response] | None = None
         self.token_calls = 0
+        # Set when a refresh reaches the token endpoint (before any `refresh_delay`).
+        self.refresh_started = asyncio.Event()
 
     def authorize(
         self,
@@ -127,6 +129,7 @@ class FakeCognito:
                     },
                 )
             if form["grant_type"] == "refresh_token":
+                self.refresh_started.set()
                 if self.refresh_delay:
                     await asyncio.sleep(self.refresh_delay)
                 if self.refresh_fault is not None:
