@@ -28,7 +28,12 @@ from app.rent import deductions
 from app.rent import repository as repo
 from app.rent.models import MAX_STATEMENT_MONTHS, RentEntry
 from app.rent.schedule import nth_due
-from app.rent.schemas import LandlordOut, StatementOut, StatementPaymentOut, StatementPropertyOut
+from app.rent.schemas import (
+    StatementLandlordOut,
+    StatementOut,
+    StatementPaymentOut,
+    StatementPropertyOut,
+)
 from app.tenancies.models import Tenancy
 
 LANDLORD_NOT_FOUND = "landlord not found"
@@ -59,7 +64,7 @@ def period(from_: date | None, to: date | None, today: date) -> tuple[date, date
     return start, end
 
 
-async def landlords(ctx: Ctx) -> list[LandlordOut]:
+async def landlords(ctx: Ctx) -> list[StatementLandlordOut]:
     """Everyone linked to a property of the workspace (row-level security) for the managing
     side; only the caller for a landlord."""
     stmt = (
@@ -76,7 +81,7 @@ async def landlords(ctx: Ctx) -> list[LandlordOut]:
     if not ctx.has("rent.manage"):
         stmt = stmt.where(PropertyLandlord.user_id == ctx.user_id)
     return [
-        LandlordOut(user_id=r[0], name=display_name(r[1], erased=r[2]), properties=r[3])
+        StatementLandlordOut(user_id=r[0], name=display_name(r[1], erased=r[2]), properties=r[3])
         for r in await ctx.db.execute(stmt)
     ]
 

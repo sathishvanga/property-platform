@@ -218,7 +218,10 @@ async def _purge(
         ended = await _family("tenancies", 0, failed, run_scheduled_ends(engine))
         # Rent (spec 6a): the day's charges, then the retention blanking.
         rent = await _family(
-            "rent", RentJob(), failed, run_rent(engine, years=settings.rent_retention_years)
+            "rent",
+            RentJob(),
+            failed,
+            run_rent(engine, years=settings.rent_retention_years, store=store),
         )
 
         # Rent reminders (spec 6b): after the day's charges exist. The email sender is built
@@ -246,6 +249,8 @@ async def _purge(
                 "tenancies_ended": ended,
                 "rent_charges_created": rent.charges_created,
                 "rent_accounts_purged": rent.accounts_purged,
+                "rent_deposits_purged": rent.deposits_purged,
+                "rent_deductions_purged": rent.deductions_purged,
                 "rent_reminders_sent": reminders.reminders_sent,
                 "rent_alerts": reminders.alerts,
                 "rent_reminder_emails_failed": reminders.emails_failed,

@@ -18,7 +18,6 @@ from app.rent.schemas import (
     DepositFilesIn,
     DepositIn,
     DepositOut,
-    LandlordOut,
     PaymentIn,
     ReceiptOut,
     ReminderPauseIn,
@@ -31,6 +30,7 @@ from app.rent.schemas import (
     RentSetupIn,
     RentSummaryOut,
     ReverseIn,
+    StatementLandlordOut,
     StatementOut,
 )
 from app.viewings.rules import london_today
@@ -268,8 +268,8 @@ async def reverse_deduction(
 # ---- Landlord statements (spec 6c, 6.2) ------------------------------------------------------
 
 
-@router.get("/rent/landlords", response_model=list[LandlordOut])
-async def list_landlords(ctx: Ctx = Depends(_statements)) -> list[LandlordOut]:
+@router.get("/rent/landlords", response_model=list[StatementLandlordOut])
+async def list_landlords(ctx: Ctx = Depends(_statements)) -> list[StatementLandlordOut]:
     return await statements.landlords(ctx)
 
 

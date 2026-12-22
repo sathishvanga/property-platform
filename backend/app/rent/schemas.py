@@ -233,7 +233,7 @@ class DeductionOut(BaseModel):
     can_reverse: bool
 
 
-class LandlordOut(BaseModel):
+class StatementLandlordOut(BaseModel):
     user_id: UUID
     name: str  # "Erased person" once erased
     properties: int  # properties of this workspace the person is linked to now

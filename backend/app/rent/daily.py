@@ -11,6 +11,12 @@ transaction per agency:
    re-checks the rule, blanks every entry's reference, note and reversal reason and the note
    of a reminder pause (6b), and keeps the rows, amounts and dates. Purged accounts are
    read-only.
+3. Deposits and deductions (spec 6c, section 7): a deposit is purged once its tenancy ended
+   before the cut-off and neither the record nor any of its files changed since; its files are
+   deleted first (a storage failure, or no store, leaves it for the next run), then the
+   reference and the note are blanked. A deduction is purged once it was recorded, and reversed
+   if it was, before the cut-off: the description and the reason are blanked. Amounts, dates
+   and rows stay.
 
 Idempotent. Audit rows hold counts only."""
 
@@ -21,12 +27,20 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from app.cases.retention import _audit_counts, _cutoff
+from app.cases.retention import _audit_counts, _cutoff, _purge_files
 from app.core.db import set_db_scope
+from app.core.documents import DocumentStore
 from app.core.maintenance import each_agency, raise_if_failed
+from app.evidence.models import EvidenceFile
 from app.rent import repository as repo
 from app.rent.charges import charge_limit, create_charges
-from app.rent.models import TRACKABLE_STATUSES, RentAccount, RentEntry
+from app.rent.models import (
+    TRACKABLE_STATUSES,
+    RentAccount,
+    RentDeduction,
+    RentEntry,
+    TenancyDeposit,
+)
 from app.tenancies.models import Tenancy
 from app.viewings.rules import london_today
 
@@ -35,10 +49,14 @@ from app.viewings.rules import london_today
 class RentJob:
     charges_created: int = 0
     accounts_purged: int = 0
+    deposits_purged: int = 0
+    deductions_purged: int = 0
 
     def add(self, other: "RentJob") -> None:
         self.charges_created += other.charges_created
         self.accounts_purged += other.accounts_purged
+        self.deposits_purged += other.deposits_purged
+        self.deductions_purged += other.deductions_purged
 
 
 async def charge_tenancy(
@@ -152,7 +170,82 @@ async def _purge_account(db: AsyncSession, tenancy_id: UUID, cutoff: datetime) -
     return len(blanked.all())
 
 
-async def rent_agency(db: AsyncSession, agency_id: UUID, *, now: datetime, years: int) -> RentJob:
+def _deposit_expired(cutoff: datetime) -> ColumnElement[bool]:
+    """The retention rule for one deposit (no join)."""
+    ended = exists().where(
+        Tenancy.id == TenancyDeposit.tenancy_id,
+        Tenancy.status == "ended",
+        Tenancy.ended_on < cutoff.date(),
+    )
+    recent_file = exists().where(
+        EvidenceFile.deposit_id == TenancyDeposit.id, EvidenceFile.created_at >= cutoff
+    )
+    return and_(
+        TenancyDeposit.purged_at.is_(None),
+        TenancyDeposit.updated_at < cutoff,
+        ended,
+        ~recent_file,
+    )
+
+
+async def _purge_deposits(
+    db: AsyncSession, store: DocumentStore | None, cutoff: datetime
+) -> tuple[int, int]:
+    """(deposits purged, files deleted). Each deposit is locked, then checked again in a second
+    statement (see `_purge_account`)."""
+    candidates = (
+        await db.execute(
+            select(TenancyDeposit.id).where(_deposit_expired(cutoff)).order_by(TenancyDeposit.id)
+        )
+    ).scalars()
+    purged = files = 0
+    for deposit_id in list(candidates):
+        await db.execute(
+            select(TenancyDeposit.id).where(TenancyDeposit.id == deposit_id).with_for_update()
+        )
+        still = await db.execute(
+            select(TenancyDeposit.id).where(
+                TenancyDeposit.id == deposit_id, _deposit_expired(cutoff)
+            )
+        )
+        if still.scalar_one_or_none() is None:
+            continue
+        deleted = await _purge_files(db, store, EvidenceFile.deposit_id == deposit_id, "deposits")
+        if deleted is None:  # storage failed or is not set up: retried on the next run
+            continue
+        await db.execute(
+            update(TenancyDeposit)
+            .where(TenancyDeposit.id == deposit_id)
+            .values(reference="", note="", purged_at=func.now())
+        )
+        purged += 1
+        files += deleted
+    return purged, files
+
+
+async def _purge_deductions(db: AsyncSession, cutoff: datetime) -> int:
+    """One statement: a reversal committed meanwhile is seen when the row is re-checked."""
+    done = await db.execute(
+        update(RentDeduction)
+        .where(
+            RentDeduction.purged_at.is_(None),
+            RentDeduction.created_at < cutoff,
+            or_(RentDeduction.reversed_at.is_(None), RentDeduction.reversed_at < cutoff),
+        )
+        .values(description="", reversal_reason="", purged_at=func.now())
+        .returning(RentDeduction.id)
+    )
+    return len(done.all())
+
+
+async def rent_agency(
+    db: AsyncSession,
+    agency_id: UUID,
+    *,
+    now: datetime,
+    years: int,
+    store: DocumentStore | None = None,
+) -> RentJob:
     await set_db_scope(db, agency_id=agency_id)
     today = london_today(now)
     created = 0
@@ -176,16 +269,30 @@ async def rent_agency(db: AsyncSession, agency_id: UUID, *, now: datetime, years
         await _audit_counts(
             db, agency_id, "rent.purge", accounts_purged=purged, entries_blanked=blanked
         )
-    return RentJob(created, purged)
+    deposits, files = await _purge_deposits(db, store, cutoff)
+    if deposits:
+        await _audit_counts(
+            db, agency_id, "rent.deposit_purge", deposits_purged=deposits, files_deleted=files
+        )
+    deducted = await _purge_deductions(db, cutoff)
+    if deducted:
+        await _audit_counts(db, agency_id, "rent.deduction_purge", deductions_purged=deducted)
+    return RentJob(created, purged, deposits, deducted)
 
 
-async def run_rent(engine: AsyncEngine, *, years: int, now: datetime | None = None) -> RentJob:
+async def run_rent(
+    engine: AsyncEngine,
+    *,
+    years: int,
+    now: datetime | None = None,
+    store: DocumentStore | None = None,
+) -> RentJob:
     """One transaction per agency; returns the totals. Raises `PurgeIncomplete` (after the
-    other agencies ran) if any agency failed."""
+    other agencies ran) if any agency failed. Without a store, deposits with files wait."""
     moment = now or datetime.now(UTC)
 
     async def work(db: AsyncSession, agency_id: UUID) -> RentJob:
-        return await rent_agency(db, agency_id, now=moment, years=years)
+        return await rent_agency(db, agency_id, now=moment, years=years, store=store)
 
     done, failed = await each_agency(engine, "rent", work)
     total = RentJob()

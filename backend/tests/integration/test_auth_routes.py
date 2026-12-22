@@ -63,6 +63,7 @@ async def test_invited_landlord_logs_in_and_membership_activates(
         "properties.manage_own",
         "properties.set_approval",
         "properties.view",
+        "rent.statements",
         "rent.view",
         "tenancies.view",
         "viewings.view",

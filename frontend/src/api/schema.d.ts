@@ -2027,6 +2027,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/properties/{property_id}/rent-deductions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record Deduction */
+        post: operations["record_deduction_api_v1_properties__property_id__rent_deductions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/listings/{slug}": {
         parameters: {
             query?: never;
@@ -2163,6 +2180,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/rent-deductions/{deduction_id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reverse Deduction */
+        post: operations["reverse_deduction_api_v1_rent_deductions__deduction_id__reverse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rent/entries/{entry_id}/reverse": {
         parameters: {
             query?: never;
@@ -2174,6 +2208,74 @@ export interface paths {
         put?: never;
         /** Reverse Entry */
         post: operations["reverse_entry_api_v1_rent_entries__entry_id__reverse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/exports/arrears": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Arrears */
+        get: operations["export_arrears_api_v1_rent_exports_arrears_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/exports/charges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Charges */
+        get: operations["export_charges_api_v1_rent_exports_charges_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/exports/payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Payments */
+        get: operations["export_payments_api_v1_rent_exports_payments_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/landlords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Landlords */
+        get: operations["list_landlords_api_v1_rent_landlords_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2208,6 +2310,40 @@ export interface paths {
         get: operations["get_reminder_settings_api_v1_rent_reminder_settings_get"];
         /** Save Reminder Settings */
         put: operations["save_reminder_settings_api_v1_rent_reminder_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/statements/{landlord_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Statement */
+        get: operations["get_statement_api_v1_rent_statements__landlord_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/rent/statements/{landlord_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Statement */
+        get: operations["export_statement_api_v1_rent_statements__landlord_id__export_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2297,6 +2433,58 @@ export interface paths {
         get: operations["get_tenancy_agreement_api_v1_tenancies__tenancy_id__agreement_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/deposit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Deposit */
+        get: operations["get_deposit_api_v1_tenancies__tenancy_id__deposit_get"];
+        /** Save Deposit */
+        put: operations["save_deposit_api_v1_tenancies__tenancy_id__deposit_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/deposit/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach Deposit Files */
+        post: operations["attach_deposit_files_api_v1_tenancies__tenancy_id__deposit_files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenancies/{tenancy_id}/deposit/files/presign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Presign Deposit File */
+        post: operations["presign_deposit_file_api_v1_tenancies__tenancy_id__deposit_files_presign_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3705,6 +3893,72 @@ export interface components {
             /** Reason */
             reason: string | null;
         };
+        /** DeductionIn */
+        DeductionIn: {
+            /** Amount Pence */
+            amount_pence?: number | null;
+            /**
+             * Category
+             * @default
+             */
+            category: string;
+            /** Dated On */
+            dated_on?: string | null;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Request Key */
+            request_key?: string | null;
+        };
+        /**
+         * DeductionOut
+         * @description A deduction on landlord statements (spec 6.2). Reversed ones stay, marked.
+         */
+        DeductionOut: {
+            /** Amount Pence */
+            amount_pence: number;
+            /** Can Reverse */
+            can_reverse: boolean;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "management_fee" | "repair" | "other";
+            /**
+             * Dated On
+             * Format: date
+             */
+            dated_on: string;
+            /** Description */
+            description: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Recorded By */
+            recorded_by: string;
+            /** Reversal Reason */
+            reversal_reason: string;
+            /** Reversed */
+            reversed: boolean;
+            /** Reversed At */
+            reversed_at: string | null;
+            /** Reversed By */
+            reversed_by: string | null;
+        };
         /**
          * DeliveryLineOut
          * @description One recipient of one message, for the managing side (D11): never an address.
@@ -3760,6 +4014,103 @@ export interface components {
             status: "sent" | "failed" | "skipped" | "suppressed";
             /** Type */
             type: string;
+        };
+        /** DepositFilesIn */
+        DepositFilesIn: {
+            /** File Ids */
+            file_ids: string[];
+        };
+        /**
+         * DepositIn
+         * @description Spec 6c, 6.1. Loose on purpose: the service checks it so the messages match the plan.
+         */
+        DepositIn: {
+            /** Amount Pence */
+            amount_pence?: number | null;
+            /**
+             * Held By
+             * @default
+             */
+            held_by: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Protected On */
+            protected_on?: string | null;
+            /** Received On */
+            received_on?: string | null;
+            /**
+             * Reference
+             * @default
+             */
+            reference: string;
+            /**
+             * Scheme Name
+             * @default
+             */
+            scheme_name: string;
+        };
+        /**
+         * DepositOut
+         * @description A tenancy's deposit record (spec 6.1). Every field is None (text empty) until recorded.
+         *     `unprotected_notice` ("Not recorded as protected") is for the managing side only; no
+         *     deadline or compliance statement exists anywhere.
+         */
+        DepositOut: {
+            /** Amount Pence */
+            amount_pence: number | null;
+            /** Can Add Files */
+            can_add_files: boolean;
+            /** Can Edit */
+            can_edit: boolean;
+            /** Can Record */
+            can_record: boolean;
+            /**
+             * Earliest Received On
+             * Format: date
+             */
+            earliest_received_on: string;
+            /** Files */
+            files: components["schemas"]["FileOut"][];
+            /** Held By */
+            held_by: ("scheme" | "landlord" | "agency") | null;
+            /** Note */
+            note: string;
+            /** Protected On */
+            protected_on: string | null;
+            /** Purged */
+            purged: boolean;
+            /** Received On */
+            received_on: string | null;
+            /** Recorded */
+            recorded: boolean;
+            /** Reference */
+            reference: string;
+            /** Scheme Name */
+            scheme_name: string;
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+            /**
+             * Tenancy Status
+             * @enum {string}
+             */
+            tenancy_status: "draft" | "active" | "ended" | "cancelled";
+            /**
+             * Today
+             * Format: date
+             */
+            today: string;
+            /** Unprotected Notice */
+            unprotected_notice: boolean;
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By */
+            updated_by: string | null;
         };
         /** DistrictCountOut */
         DistrictCountOut: {
@@ -6341,6 +6692,115 @@ export interface components {
             include: "rooms" | "rooms_and_notes";
             /** Revision */
             revision: number;
+        };
+        /** StatementLandlordOut */
+        StatementLandlordOut: {
+            /** Name */
+            name: string;
+            /** Properties */
+            properties: number;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * StatementOut
+         * @description A landlord statement (spec 6.2), worked out when opened and never saved. It is a record:
+         *     it does not mean money has been sent.
+         */
+        StatementOut: {
+            /** Can Add Deduction */
+            can_add_deduction: boolean;
+            /** Deductions Pence */
+            deductions_pence: number;
+            /**
+             * Landlord Id
+             * Format: uuid
+             */
+            landlord_id: string;
+            /** Landlord Name */
+            landlord_name: string;
+            /** Net Pence */
+            net_pence: number;
+            /**
+             * Period From
+             * Format: date
+             */
+            period_from: string;
+            /**
+             * Period To
+             * Format: date
+             */
+            period_to: string;
+            /**
+             * Produced At
+             * Format: date-time
+             */
+            produced_at: string;
+            /** Properties */
+            properties: components["schemas"]["StatementPropertyOut"][];
+            /** Received Pence */
+            received_pence: number;
+            /** Workspace Name */
+            workspace_name: string;
+        };
+        /**
+         * StatementPaymentOut
+         * @description Rent received on a statement: never the payment's reference or a note (D14).
+         */
+        StatementPaymentOut: {
+            /** Amount Pence */
+            amount_pence: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Lead Tenant Name */
+            lead_tenant_name: string | null;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "bank_transfer" | "standing_order" | "cash" | "cheque" | "card" | "other";
+            /** Receipt Number */
+            receipt_number: string;
+            /**
+             * Received On
+             * Format: date
+             */
+            received_on: string;
+            /** Reversed */
+            reversed: boolean;
+            /**
+             * Tenancy Id
+             * Format: uuid
+             */
+            tenancy_id: string;
+        };
+        /** StatementPropertyOut */
+        StatementPropertyOut: {
+            /** Address */
+            address: string;
+            /** Deductions */
+            deductions: components["schemas"]["DeductionOut"][];
+            /** Deductions Pence */
+            deductions_pence: number;
+            /** Net Pence */
+            net_pence: number;
+            /** Payments */
+            payments: components["schemas"]["StatementPaymentOut"][];
+            /**
+             * Property Id
+             * Format: uuid
+             */
+            property_id: string;
+            /** Received Pence */
+            received_pence: number;
+            /** Shared */
+            shared: boolean;
         };
         /** SwitchMembershipIn */
         SwitchMembershipIn: {
@@ -11210,6 +11670,41 @@ export interface operations {
             };
         };
     };
+    record_deduction_api_v1_properties__property_id__rent_deductions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                property_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeductionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeductionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_public_listing_api_v1_public_listings__slug__get: {
         parameters: {
             query?: never;
@@ -11462,6 +11957,41 @@ export interface operations {
             };
         };
     };
+    reverse_deduction_api_v1_rent_deductions__deduction_id__reverse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deduction_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReverseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeductionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reverse_entry_api_v1_rent_entries__entry_id__reverse_post: {
         parameters: {
             query?: never;
@@ -11493,6 +12023,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_arrears_api_v1_rent_exports_arrears_get: {
+        parameters: {
+            query?: {
+                on?: string | null;
+                property_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_charges_api_v1_rent_exports_charges_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                property_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_payments_api_v1_rent_exports_payments_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+                property_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_landlords_api_v1_rent_landlords_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementLandlordOut"][];
                 };
             };
         };
@@ -11568,6 +12216,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReminderSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_statement_api_v1_rent_statements__landlord_id__get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                landlord_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_statement_api_v1_rent_statements__landlord_id__export_get: {
+        parameters: {
+            query?: {
+                from?: string | null;
+                to?: string | null;
+            };
+            header?: never;
+            path: {
+                landlord_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A CSV file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description Validation Error */
@@ -11812,6 +12528,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgreementOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_deposit_api_v1_tenancies__tenancy_id__deposit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepositOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_deposit_api_v1_tenancies__tenancy_id__deposit_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepositIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepositOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    attach_deposit_files_api_v1_tenancies__tenancy_id__deposit_files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepositFilesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepositOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    presign_deposit_file_api_v1_tenancies__tenancy_id__deposit_files_presign_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenancy_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EvidencePresignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidencePresignOut"];
                 };
             };
             /** @description Validation Error */

@@ -15,6 +15,7 @@ def _row(subject_type: str, **ids: object) -> FileRow:
         "issue_update_id": None,
         "complaint_update_id": None,
         "inspection_id": None,
+        "deposit_id": None,
         **ids,
     }
     return FileRow(
