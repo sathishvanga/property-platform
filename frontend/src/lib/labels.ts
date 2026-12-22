@@ -45,7 +45,13 @@ export const END_REASON_LABELS: Record<string, string> = {
   eviction: "Eviction",
   created_in_error: "Created in error",
   other: "Other",
+  renewed: "Renewed",
 };
+
+/** The reasons a person may choose in the end form: `renewed` is set only by a renewal (spec 9, D3). */
+export const END_FORM_REASONS: Record<string, string> = Object.fromEntries(
+  Object.entries(END_REASON_LABELS).filter(([value]) => value !== "renewed"),
+);
 
 export const EMPLOYMENT_STATUS_LABELS: Record<string, string> = {
   employed: "Employed",

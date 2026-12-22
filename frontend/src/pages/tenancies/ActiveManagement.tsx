@@ -3,9 +3,8 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
-import { useWorkspaceWords } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
-import { END_REASON_LABELS, toOptions } from "@/lib/labels";
+import { END_FORM_REASONS, toOptions } from "@/lib/labels";
 import { Button, Card, DateField, Dialog, FormError, SelectField, TextField, useFocusFirstError, useToast } from "@/ui";
 import { RENT_KEY } from "../rent/queries";
 import { useRefresh } from "./queries";
@@ -114,10 +113,20 @@ function LeadCard({ tenancy }: { tenancy: TenancyOut }) {
 }
 
 function EndCard({ tenancy }: { tenancy: TenancyOut }) {
-  const words = useWorkspaceWords();
   const scheduled = tenancy.ended_on;
   const [open, setOpen] = useState<"end" | "cancel" | null>(null);
   const close = () => setOpen(null);
+  // Spec 9, D3: a renewal sets the last day. The end form must not move it, and it cannot be cancelled here.
+  if (tenancy.end_reason === "renewed" && scheduled) {
+    return (
+      <Card title="Scheduled end">
+        <p className="text-sm text-body">
+          <strong className="text-navy">Ends on {formatDate(scheduled)}.</strong> This tenancy was renewed, so its last day is set by the renewal and
+          cannot be changed here. Rent is charged up to and including that day.
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card title={scheduled ? "Scheduled end" : "End the tenancy"}>
       {scheduled ? (
@@ -133,7 +142,7 @@ function EndCard({ tenancy }: { tenancy: TenancyOut }) {
         </>
       ) : (
         <>
-          <p className="text-sm text-body">Tenants lose access after the last day when they have no other active tenancy {words.withUs}.</p>
+          <p className="text-sm text-body">Tenants keep access to an ended tenancy until it is archived.</p>
           <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setOpen("end")}>End tenancy</Button>
         </>
       )}
@@ -151,7 +160,6 @@ function useRefreshWithRent(tenancy: TenancyOut) {
 }
 
 function EndDialog({ tenancy, onClose }: { tenancy: TenancyOut; onClose: () => void }) {
-  const words = useWorkspaceWords();
   const toast = useToast();
   const refresh = useRefreshWithRent(tenancy);
   const formRef = useRef<HTMLFormElement>(null);
@@ -192,10 +200,10 @@ function EndDialog({ tenancy, onClose }: { tenancy: TenancyOut; onClose: () => v
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <p className="font-semibold text-navy">
           A last day after today can be changed or cancelled until it has passed. Today or an earlier day ends the tenancy now: that
-          can't be undone, and tenants who have no other active tenancy {words.withUs} lose access straight away.
+          can't be undone. Tenants keep access to the ended tenancy until it is archived.
         </p>
         <DateField label="Last day of the tenancy" name="ended_on" value={endedOn} onChange={setEndedOn} min={tenancy.start_date} error={errors.ended_on} required />
-        <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={[{ value: "", label: "Choose a reason" }, ...toOptions(END_REASON_LABELS)]} error={errors.end_reason} required />
+        <SelectField label="Reason" name="end_reason" value={reason} onChange={setReason} options={[{ value: "", label: "Choose a reason" }, ...toOptions(END_FORM_REASONS)]} error={errors.end_reason} required />
         <FormError error={end.error} fallback="Could not end the tenancy" />
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>

@@ -1,4 +1,5 @@
 import { http, HttpResponse } from "msw";
+import { moveOutFixture } from "./fixtures";
 
 export const handlers = [
   http.get("*/api/v1/auth/me", () =>
@@ -80,6 +81,11 @@ export const handlers = [
       earliest_received_on: "2026-01-01", files: [], can_record: false, can_edit: false, can_add_files: false,
     }),
   ),
+  // Renewals and move-out (9): no last day, nothing recorded; reminders on at 60 days.
+  http.get("*/api/v1/tenancies/:tenancyId/move-out", ({ params }) =>
+    HttpResponse.json(moveOutFixture({ tenancy_id: String(params.tenancyId), can_record_notice: false })),
+  ),
+  http.get("*/api/v1/renewal-settings", () => HttpResponse.json({ enabled: true, lead_days: 60, updated_at: null })),
   http.get("*/api/v1/rent", () => HttpResponse.json({ items: [], next_cursor: null })),
   // Rent reminders (6b): off with the default timings.
   http.get("*/api/v1/rent/reminder-settings", () =>

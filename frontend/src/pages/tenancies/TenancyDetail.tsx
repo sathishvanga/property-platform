@@ -14,6 +14,7 @@ import { TenancyDepositCard } from "../rent/DepositCard";
 import { TenancyRentCard } from "../rent/RentCards";
 import { ActiveManagement } from "./ActiveManagement";
 import { DraftManagement } from "./DraftManagement";
+import { readOnlyText } from "../move-out/labels";
 import { termText, useTenancyQuery } from "./queries";
 
 type TenancyOut = components["schemas"]["TenancyOut"];
@@ -60,7 +61,11 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
   return (
     <div className="space-y-4">
       <PageHeader back={`/properties/${t.property_id}`} title={addressParts[0]} subtitle={[addressParts.slice(1).join(", "), termText(t, formatDate)].filter(Boolean).join(" · ")} />
-      <StatusBadge status={t.status} />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusBadge status={t.status} />
+        {t.archived_at && <Badge tone="gray">Archived</Badge>}
+      </div>
+      {t.archived_at && <p className="text-sm font-semibold text-navy">{readOnlyText(t.archived_at)}</p>}
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Tenancy details">
           <KeyValue

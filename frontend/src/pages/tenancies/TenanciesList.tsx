@@ -1,10 +1,11 @@
+import { useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Badge, Button, Card, EmptyState, LinkRow, LoadError, PageHeader, SelectField, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { endsOnText, termText } from "./queries";
 
@@ -16,19 +17,35 @@ export function TenanciesList() {
   return <TenanciesListBody />;
 }
 
+/** Spec 9, section 6: Current, Archived, All. "Current" is every tenancy not archived. */
+const SHOW_OPTIONS = [
+  { value: "current", label: "Current" },
+  { value: "archived", label: "Archived" },
+  { value: "all", label: "All" },
+];
+
 function TenanciesListBody() {
-  const list = useCursorList<TenancyListItem>(["tenancies", "all"], async (cursor) =>
-    unwrap(await api.GET("/api/v1/tenancies", { params: { query: { cursor: cursor ?? undefined, limit: 25 } } })),
+  const [show, setShow] = useState("current");
+  const archived = show === "all" ? undefined : show === "archived";
+  const list = useCursorList<TenancyListItem>(["tenancies", "all", show], async (cursor) =>
+    unwrap(await api.GET("/api/v1/tenancies", { params: { query: { cursor: cursor ?? undefined, limit: 25, archived } } })),
   );
   return (
     <div className="space-y-4">
       <PageHeader title="Tenancies" />
+      <div className="md:max-w-xs">
+        <SelectField label="Show" name="show" value={show} onChange={setShow} options={SHOW_OPTIONS} />
+      </div>
       {list.isLoading ? (
         <Spinner />
       ) : list.error && list.items.length === 0 ? (
         <LoadError error={list.error} thing="list of tenancies" onRetry={list.refetch} />
       ) : list.items.length === 0 ? (
-        <EmptyState title="No tenancies yet" text="Approving an application creates a draft tenancy. You can also create one from a property's page." />
+        show === "archived" ? (
+          <EmptyState title="No archived tenancies" text="An ended tenancy is archived by hand, or automatically some months after its last day." />
+        ) : (
+          <EmptyState title="No tenancies yet" text="Approving an application creates a draft tenancy. You can also create one from a property's page." />
+        )
       ) : (
         <Card className="p-2 md:p-3">
           <ul className="divide-y divide-surface">
@@ -39,7 +56,7 @@ function TenanciesListBody() {
                   icon="file"
                   title={t.property_address}
                   lines={[t.lead_tenant_name ?? "No lead tenant yet", termText(t, formatDate), endsOnText(t, formatDate), formatRent(t.rent_pence, t.rent_frequency)].filter((line): line is string => line !== null)}
-                  badge={<StatusBadge status={t.status} />}
+                  badge={t.archived ? <Badge tone="gray">Archived</Badge> : <StatusBadge status={t.status} />}
                 />
               </li>
             ))}

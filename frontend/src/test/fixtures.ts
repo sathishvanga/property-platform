@@ -12,6 +12,7 @@ const AGENCY_PERMS = [
   "issues.view", "issues.update", "issues.manage", "complaints.view", "complaints.manage",
   "inspections.view", "inspections.manage",
   "rent.view", "rent.manage", "rent.statements",
+  "move_out.view", "move_out.manage",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -30,12 +31,14 @@ const PERMS: Record<Role, string[]> = {
     "issues.view", "issues.update", "complaints.view",
     "inspections.view", "inspections.request", "inspections.respond",
     "rent.view", "rent.statements",
+    "move_out.view",
   ],
   tenant: [
     "agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use",
     "issues.view", "issues.report", "complaints.view", "complaints.raise",
     "inspections.view", "inspections.respond",
     "rent.view",
+    "move_out.view", "move_out.give_address",
   ],
   applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view", "messages.use"],
 };
@@ -198,6 +201,39 @@ export function tenancyFixture(overrides: Partial<Schemas["TenancyOut"]> = {}): 
     archived_at: null,
     can_archive: false,
     can_renew: true,
+    ...overrides,
+  };
+}
+
+/** The move-out answer of `t-riverside` while it is active with no last day (spec 9, B-4, B-5). */
+export function moveOutFixture(overrides: Partial<Schemas["MoveOutOut"]> = {}): Schemas["MoveOutOut"] {
+  return {
+    tenancy_id: "t-riverside",
+    tenancy_status: "active",
+    archived: false,
+    last_day: null,
+    end_reason: null,
+    open: false,
+    renewed: false,
+    notice: null,
+    notice_period_days: 30,
+    move_out_on: null,
+    keys_returned_on: null,
+    keys_note: "",
+    meters_read_on: null,
+    meter_readings: "",
+    note: "",
+    forwarding: null,
+    check_out: null,
+    deposit: null,
+    updated_by: null,
+    updated_at: null,
+    today: "2027-03-10",
+    can_edit: false,
+    can_give_address: false,
+    can_record_notice: true,
+    can_withdraw_notice: false,
+    can_archive: false,
     ...overrides,
   };
 }

@@ -43,7 +43,7 @@ export function TenanciesCard({ property }: { property: PropertyOut }) {
                     </span>
                   )}
                 </span>
-                <StatusBadge status={t.status} />
+                {t.archived ? <Badge tone="gray">Archived</Badge> : <StatusBadge status={t.status} />}
               </>
             );
             return (

@@ -547,7 +547,7 @@ test("ending a tenancy has no preselected reason and says it is final", async ()
   renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
   await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
-  expect(within(dialog).getByText(/ends the tenancy now: that can't be undone, and tenants who have no other active tenancy/)).toBeInTheDocument();
+  expect(within(dialog).getByText(/ends the tenancy now: that can't be undone. Tenants keep access to the ended tenancy until it is archived./)).toBeInTheDocument();
   expect(within(dialog).getByLabelText("Reason")).toHaveValue("");
   fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2026-12-01" } });
   await userEvent.click(within(dialog).getByRole("button", { name: "End tenancy" }));
