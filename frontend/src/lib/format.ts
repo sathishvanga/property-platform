@@ -95,3 +95,9 @@ export function todayIso(now: Date = new Date()): string {
   const d = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${m}-${d}`;
 }
+
+/** Today's calendar date in London, the date the server uses for "not in the future" checks. */
+export function londonTodayIso(now: Date = new Date()): string {
+  const parts = Object.fromEntries(LONDON.formatToParts(now).map((p) => [p.type, p.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+}

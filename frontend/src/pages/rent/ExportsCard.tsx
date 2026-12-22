@@ -3,7 +3,7 @@ import { useState } from "react";
 import { api } from "@/api/client";
 import { unwrap } from "@/api/errors";
 import { download, filenameOf, problemMessage } from "@/lib/download";
-import { todayIso } from "@/lib/format";
+import { londonTodayIso } from "@/lib/format";
 import { Button, Card, DateField, SelectField, useToast } from "@/ui";
 import { monthStart, periodProblems } from "./statements";
 
@@ -32,7 +32,7 @@ async function fetchExport(kind: Kind, from: string, to: string, on: string) {
 /** CSV files of what the caller can already see (spec 6.3): the workspace, or a landlord's own
  * properties. Each download is audited by the server. */
 export function ExportsCard() {
-  const today = todayIso();
+  const today = londonTodayIso();
   const [kind, setKind] = useState<Kind>("charges");
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);

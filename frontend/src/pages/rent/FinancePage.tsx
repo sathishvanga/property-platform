@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { errorText } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
-import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
+import { formatDate, formatDateTime, formatMoney, londonTodayIso } from "@/lib/format";
 import { Forbidden } from "@/pages/Forbidden";
 import { Badge, Button, Card, DateField, EmptyState, KeyValue, PageHeader, SelectField, Spinner } from "@/ui";
 import { problemMessage } from "@/lib/download";
@@ -155,7 +155,7 @@ export function FinancePage() {
 
 function FinanceContent() {
   const { can } = useAuth();
-  const today = todayIso();
+  const today = londonTodayIso();
   const [landlord, setLandlord] = useState("");
   const [from, setFrom] = useState(monthStart(today));
   const [to, setTo] = useState(today);

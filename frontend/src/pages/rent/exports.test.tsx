@@ -75,3 +75,38 @@ test("the statement downloads as CSV for its landlord and period", async () => {
   await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
   expect(save.mock.calls[0][1]).toBe("landlord-statement-2027-03-01-to-2027-03-10.csv");
 });
+
+describe("London date", () => {
+  const zone = process.env.TZ;
+  beforeEach(() => {
+    process.env.TZ = "Asia/Kolkata";
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // 00:30 on 6 Dec in India, 19:00 on 5 Dec in London.
+    vi.setSystemTime(new Date("2026-12-05T19:00:00Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  test("the export defaults and date limits use London's date, not the browser's", async () => {
+    signIn("agency_staff");
+    const asked: string[] = [];
+    server.use(
+      http.get("*/api/v1/rent/exports/payments", ({ request }) => {
+        asked.push(new URL(request.url).searchParams.toString());
+        return csv("rent-payments.csv");
+      }),
+    );
+    vi.spyOn(download, "save").mockImplementation(() => {});
+    renderWithProviders(<AppRoutes />, { route: "/finance" });
+    const card = within(await screen.findByRole("region", { name: "Exports" }));
+    expect(card.getByLabelText("To")).toHaveValue("2026-12-05");
+    expect(card.getByLabelText("To")).toHaveAttribute("max", "2026-12-05");
+    await userEvent.selectOptions(card.getByLabelText("What to export"), "payments");
+    await userEvent.click(card.getByRole("button", { name: "Download CSV" }));
+    await vi.waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toBe("from=2026-12-01&to=2026-12-05");
+  });
+});

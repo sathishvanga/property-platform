@@ -1,4 +1,4 @@
-import { formatDate, formatDateTime, formatMoney, formatRent, formatTime, londonToIso, penceToPounds, poundsToPence, todayIso } from "./format";
+import { formatDate, formatDateTime, formatMoney, formatRent, formatTime, londonToIso, londonTodayIso, penceToPounds, poundsToPence, todayIso } from "./format";
 
 test("londonToIso adds the London offset of that day", () => {
   expect(londonToIso("2027-01-14", "10:30")).toBe("2027-01-14T10:30:00+00:00");
@@ -75,4 +75,11 @@ test("formatDate returns impossible date-only values unchanged", () => {
   expect(formatDate("2026-13-45")).toBe("2026-13-45");
   expect(formatDate("2026-02-30")).toBe("2026-02-30");
   expect(formatDate("2026-00-10")).toBe("2026-00-10");
+});
+
+test("londonTodayIso is London's date whatever the browser's zone", () => {
+  // 00:30 on 6 Dec in India (IST) is still 5 Dec in London.
+  expect(londonTodayIso(new Date("2026-12-05T19:00:00Z"))).toBe("2026-12-05");
+  // BST: 23:30 UTC on 30 Jun is already 1 Jul in London.
+  expect(londonTodayIso(new Date("2026-06-30T23:30:00Z"))).toBe("2026-07-01");
 });
