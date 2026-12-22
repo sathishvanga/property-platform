@@ -4,6 +4,7 @@ only this agency's rows are seen; other agencies are reached only through the bo
 
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import exists, func, or_, select, text
@@ -357,3 +358,57 @@ async def owns_workspace_with_properties(db: AsyncSession, agency_id: UUID, user
 async def led_application_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
     stmt = select(Application.id).where(Application.lead_user_id == user_id)
     return list((await db.execute(stmt)).scalars())
+
+
+# The audit actions that make up a person's access history (spec 12, D28).
+ACCESS_ACTIONS = (
+    "member.invite",
+    "member.resend_invite",
+    "membership.activate",
+    "member.remove",
+    "member.restore",
+    "member.role_change",
+    "member.leave",
+)
+
+
+async def access_rows(db: AsyncSession, agency_id: UUID, user_id: UUID) -> list[Any]:
+    """The person's memberships in this agency, every role and every status: id, role,
+    status, invite_sent_at, status_changed_at."""
+    rows = await db.execute(
+        text(
+            "SELECT m.id, r.key AS role, m.status, m.invite_sent_at, m.status_changed_at "
+            "FROM memberships m JOIN roles r ON r.id = m.role_id "
+            "WHERE m.agency_id = :a AND m.user_id = :u ORDER BY r.id, m.id"
+        ),
+        {"a": agency_id, "u": user_id},
+    )
+    return list(rows)
+
+
+async def access_history(
+    db: AsyncSession, agency_id: UUID, membership_ids: list[UUID], limit: int = 50
+) -> list[Any]:
+    """The audit rows about these memberships, newest first: created_at, action, to_role
+    (a role change's new role), by_name (empty for an erased or unknown actor). Ids and
+    role keys only are stored; the name is joined here."""
+    if not membership_ids:
+        return []
+    rows = await db.execute(
+        text(
+            "SELECT al.created_at, al.action, al.metadata->>'to' AS to_role, "
+            "coalesce(CASE WHEN au.erased_at IS NULL THEN au.full_name END, '') AS by_name "
+            "FROM audit_log al LEFT JOIN users au ON au.id = al.actor_user_id "
+            "WHERE al.agency_id = :a AND al.outcome = 'allowed' "
+            "AND al.target_type = 'membership' "
+            "AND al.target_id = ANY(:ids) AND al.action = ANY(:actions) "
+            "ORDER BY al.created_at DESC, al.id DESC LIMIT :lim"
+        ),
+        {
+            "a": agency_id,
+            "ids": [str(i) for i in membership_ids],
+            "actions": list(ACCESS_ACTIONS),
+            "lim": limit,
+        },
+    )
+    return list(rows)

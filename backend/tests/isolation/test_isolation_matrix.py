@@ -1033,6 +1033,14 @@ AGENCY_SCOPED_EXEMPT = {
     ("POST", "/api/v1/members/invite"),
     ("DELETE", "/api/v1/members/{}"),
     ("POST", "/api/v1/members/{}/resend-invite"),
+    # People (spec 12, D16, D25, D26): the list reads only the active workspace, and each
+    # action finds the membership inside it (404 otherwise) or takes no id at all. Tested in
+    # test_people_list_api.py and test_member_actions_api.py.
+    ("GET", "/api/v1/people"),
+    ("POST", "/api/v1/members/leave"),
+    ("POST", "/api/v1/members/resend-pending"),
+    ("POST", "/api/v1/members/{}/restore"),
+    ("POST", "/api/v1/members/{}/role"),
     ("POST", "/api/v1/auth/switch-membership"),
     # "current" reads and edits only the active membership's agency. Tested in
     # test_workspaces_api.py and by test_workspace_routes_reach_only_the_active_workspace.

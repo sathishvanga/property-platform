@@ -195,9 +195,16 @@ async def list_user_memberships(session: AsyncSession, user_id: UUID) -> list[Me
     return [MembershipRow(*r) for r in rows]
 
 
-async def get_membership(session: AsyncSession, membership_id: UUID) -> MembershipRow | None:
+async def get_membership(
+    session: AsyncSession, membership_id: UUID, *, for_update: bool = False
+) -> MembershipRow | None:
+    """`for_update` locks the membership row until the transaction ends, so two requests
+    acting on it at once (two resends, a resend and a restore) take turns."""
+    lock = " FOR UPDATE OF m" if for_update else ""
     row = (
-        await session.execute(text(_MEMBERSHIP_SELECT + " WHERE m.id = :id"), {"id": membership_id})
+        await session.execute(
+            text(_MEMBERSHIP_SELECT + " WHERE m.id = :id" + lock), {"id": membership_id}
+        )
     ).one_or_none()
     return MembershipRow(*row) if row else None
 

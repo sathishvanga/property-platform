@@ -1,8 +1,10 @@
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.access.schemas import InviteState
 from app.applications.schemas import ApplicationStatus
 from app.properties.schemas import MembershipStatusOut, TenancyStatus
 
@@ -36,6 +38,24 @@ class PersonApplicationOut(BaseModel):
     status: ApplicationStatus
 
 
+class AccessOut(BaseModel):
+    """One role the person holds, or held, in this workspace (spec 12, D28)."""
+
+    membership_id: UUID
+    role: str
+    state: InviteState
+    invited_at: datetime | None
+    invite_expires_at: datetime | None
+    since: datetime  # when the current state began
+
+
+class AccessEventOut(BaseModel):
+    at: datetime
+    action: str  # the audit action, e.g. "member.invite"; the app turns it into words
+    role: str | None = None  # for "member.role_change": the role the person was given
+    by_name: str  # empty when the person who did it has been erased
+
+
 class PersonOut(BaseModel):
     """A person as this agency knows them. Never shows other agencies' data."""
 
@@ -54,6 +74,32 @@ class PersonOut(BaseModel):
     # Data that erasure keeps, in plain words, e.g. "A signed agreement must be kept until
     # 1 March 2033" (agreements spec section 8). None when nothing is kept.
     erase_notice: str | None
+    # Every role in this workspace with its invite state, and what happened to them (D28).
+    access: list[AccessOut] = []
+    history: list[AccessEventOut] = []
+
+
+class PeopleRowOut(BaseModel):
+    membership_id: UUID
+    user_id: UUID
+    full_name: str  # empty when the person's data was erased
+    email: str
+    role: str
+    state: InviteState
+    invited_at: datetime | None
+    invite_expires_at: datetime | None
+    since: datetime  # when the current state began
+    properties: int  # landlords: properties they are a landlord of
+    tenancies: int  # tenants: tenancies they are on
+    is_you: bool
+
+
+class PeoplePageOut(BaseModel):
+    items: list[PeopleRowOut]
+    page: int
+    total: int
+    total_pages: int
+    pending: int  # people in this group who are Invited or Invite expired
 
 
 class EraseIn(BaseModel):

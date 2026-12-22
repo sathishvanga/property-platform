@@ -181,8 +181,10 @@ async def _idp_errors() -> AsyncIterator[None]:
         raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
 
 
-async def _membership_in_agency(ctx: "Ctx", membership_id: UUID) -> repo.MembershipRow:
-    m = await repo.get_membership(ctx.db, membership_id)
+async def _membership_in_agency(
+    ctx: "Ctx", membership_id: UUID, *, for_update: bool = False
+) -> repo.MembershipRow:
+    m = await repo.get_membership(ctx.db, membership_id, for_update=for_update)
     # RLS also shows the caller's own memberships in other agencies; never act on those here.
     if m is None or m.agency_id != ctx.agency_id or m.status == MembershipStatus.removed:
         raise NotFound("member not found")
@@ -280,12 +282,12 @@ async def invite_member(
         if team_role is not None and team_role != role_key:
             raise Conflict(invites.ON_TEAM_MESSAGE)
     rules = ctx.invite_rules
+    recent = held is not None and invites.sent_recently(held[1], rules.resend_gap_minutes)
+    if send_invite and recent and held is not None and held[0] == MembershipStatus.removed:
+        # An invite that was cancelled a moment ago: the same brake as on Restore.
+        raise Conflict(invites.too_soon_message(rules.resend_gap_minutes))
     settled = held is not None and (
-        held[0] == MembershipStatus.active
-        or (
-            held[0] == MembershipStatus.pending
-            and invites.sent_recently(held[1], rules.resend_gap_minutes)
-        )
+        held[0] == MembershipStatus.active or (held[0] == MembershipStatus.pending and recent)
     )
     send = send_invite and not settled
     if send:
@@ -335,13 +337,9 @@ async def invite_member(
     return member
 
 
-async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:
-    """Send (or send for the first time) the invite of a pending membership and start its
-    days again (spec 12, D22). The caller audits."""
-    rules = ctx.invite_rules
-    if invites.sent_recently(m.invite_sent_at, rules.resend_gap_minutes):
-        raise Conflict(invites.too_soon_message(rules.resend_gap_minutes))
-    await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
+async def deliver_invite(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:
+    """Send the invite of a membership by the right path and start its days again. No gap or
+    cap check: the callers do those."""
     person = await repo.invitee_by_id(ctx.db, m.user_id)
     if person is None or person.erased:
         raise NotFound("member not found")
@@ -350,8 +348,18 @@ async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.Membershi
     await repo.mark_invite_sent(ctx.db, m.id)
 
 
+async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:
+    """Send (or send for the first time) one invite and start its days again (spec 12, D22).
+    The caller holds the row's lock and audits."""
+    rules = ctx.invite_rules
+    if invites.sent_recently(m.invite_sent_at, rules.resend_gap_minutes):
+        raise Conflict(invites.too_soon_message(rules.resend_gap_minutes))
+    await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
+    await deliver_invite(ctx, idp, m)
+
+
 async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) -> None:
-    m = await _membership_in_agency(ctx, membership_id)
+    m = await _membership_in_agency(ctx, membership_id, for_update=True)
     invites.require_row_permission(ctx, m.role_key, "staff.invite")
     if m.status != MembershipStatus.pending:
         raise Conflict("only pending invitations can be resent")
@@ -411,8 +419,11 @@ async def lock_agency_members(ctx: "Ctx") -> None:
 
 
 async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
+    """Remove access, or cancel an invite (the same action on a pending row). Who may: by the
+    row's role (spec 12, D27)."""
     await lock_agency_members(ctx)
     m = await _membership_in_agency(ctx, membership_id)
+    invites.require_row_permission(ctx, m.role_key, "staff.remove")
     if (
         m.status == MembershipStatus.active
         and ADMIN_FLOOR_PERMISSION in await repo.permissions_for_role(ctx.db, m.role_key)

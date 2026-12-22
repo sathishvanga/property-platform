@@ -1,12 +1,19 @@
+from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
+from app.access.invites import invite_expires_at, invite_state
+from app.access.schemas import InviteState
 from app.auth.deps import Ctx
 from app.core.config import Settings
 from app.core.display import display_email, display_name
 from app.core.errors import NotFound
 from app.people import repository as repo
 from app.people.erasure import erase_blockers, erase_confirm_with, erase_notice
+from app.people.listing import since
 from app.people.schemas import (
+    AccessEventOut,
+    AccessOut,
     PersonApplicationOut,
     PersonMembershipOut,
     PersonOut,
@@ -22,6 +29,9 @@ async def get_person_detail(ctx: Ctx, user_id: UUID, settings: Settings) -> Pers
         raise NotFound("person not found")
     erased = user.erased_at is not None
     blockers = await erase_blockers(ctx, user)
+    access = await repo.access_rows(ctx.db, ctx.agency_id, user_id)
+    history = await repo.access_history(ctx.db, ctx.agency_id, [a.id for a in access])
+    now, days = datetime.now(UTC), ctx.invite_rules.valid_days
     return PersonOut(
         user_id=user.id,
         full_name=display_name(user.full_name, erased=erased),
@@ -44,4 +54,21 @@ async def get_person_detail(ctx: Ctx, user_id: UUID, settings: Settings) -> Pers
         erase_blockers=blockers,
         erase_confirm_with=erase_confirm_with(user),
         erase_notice=await erase_notice(ctx.db, user_id, settings),
+        access=[
+            AccessOut(
+                membership_id=a.id,
+                role=a.role,
+                state=cast(
+                    InviteState, invite_state(a.status, a.invite_sent_at, now=now, valid_days=days)
+                ),
+                invited_at=a.invite_sent_at if a.status == "pending" else None,
+                invite_expires_at=invite_expires_at(a.status, a.invite_sent_at, days),
+                since=since(a),
+            )
+            for a in access
+        ],
+        history=[
+            AccessEventOut(at=e.created_at, action=e.action, role=e.to_role, by_name=e.by_name)
+            for e in history
+        ],
     )

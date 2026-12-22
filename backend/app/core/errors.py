@@ -115,6 +115,12 @@ def _plain(error: Any) -> str:
     return str(error["msg"])
 
 
+def field_error(*loc: str, msg: str) -> RequestValidationError:
+    """A 422 for one field, in the same shape as a schema validation error. For the few rules
+    a route checks itself, so the app can show the message under the field."""
+    return RequestValidationError([{"loc": loc, "msg": msg, "type": "value_error"}])
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ProblemError)
     async def _problem(_: Request, exc: ProblemError) -> JSONResponse:

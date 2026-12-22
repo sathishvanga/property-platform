@@ -40,6 +40,23 @@ class MemberOut(BaseModel):
     invite_expires_at: datetime | None = None
 
 
+class RoleChangeIn(BaseModel):
+    role: Literal["agency_admin", "agency_staff"]
+
+
+PeopleGroup = Literal["team", "landlords", "tenants"]
+
+
+class ResendPendingIn(BaseModel):
+    group: PeopleGroup
+
+
+class ResendPendingOut(BaseModel):
+    sent: int
+    skipped: int  # sent to inside the last 10 minutes
+    failed: int  # the daily cap was reached or the email could not be sent
+
+
 class AuditOut(BaseModel):
     id: int
     actor_user_id: UUID | None

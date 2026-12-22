@@ -19,6 +19,12 @@ if TYPE_CHECKING:
 
 TEAM_ROLES = frozenset({"agency_admin", "agency_staff"})
 PEOPLE_ROLES = frozenset({"landlord", "tenant"})
+# The three groups of People (spec 12, D16) and the roles each one lists.
+GROUP_ROLES = {
+    "team": ["agency_admin", "agency_staff"],
+    "landlords": ["landlord"],
+    "tenants": ["tenant"],
+}
 DAILY_CAP_MESSAGE = (
     "Your workspace has sent the most invites allowed in one day. Try again tomorrow."
 )

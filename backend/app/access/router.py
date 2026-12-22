@@ -5,21 +5,33 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from app.access import members, service
 from app.access import repository as repo
-from app.access import service
 from app.access.invites import (
     invite_expires_at,
     invite_state,
     require_row_permission,
     send_queued_invite_emails,
 )
-from app.access.schemas import AuditOut, InviteIn, InviteState, MemberOut
-from app.auth.deps import Ctx, require
-from app.core.errors import BadRequest
+from app.access.schemas import (
+    AuditOut,
+    InviteIn,
+    InviteState,
+    MemberOut,
+    ResendPendingIn,
+    ResendPendingOut,
+    RoleChangeIn,
+)
+from app.auth.deps import Ctx, get_ctx, require
+from app.core.errors import BadRequest, Forbidden
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit, decode_cursor, encode_cursor
 from app.core.ratelimit import rate_limit
 
 router = APIRouter(prefix="/api/v1", tags=["members"])
+NO_INVITE_IN_OWN_WORKSPACE = (
+    "Add a joint landlord from the property's page. Tenants are invited with their tenancy."
+)
+_auth_limit = rate_limit("auth", "rate_limit_auth_per_minute")
 
 
 def _uuid_cursor(cursor: str | None) -> tuple[datetime, str] | None:
@@ -92,6 +104,10 @@ async def invite(
 ) -> MemberOut:
     # Who may invite which role (spec 12, D27): the team is an admin matter.
     require_row_permission(ctx, body.role, "staff.invite")
+    if ctx.agency_kind == "self_managed":
+        # Spec 12, 6.2: the owner manages the people already there; a joint landlord comes in
+        # with a property and a tenant with a tenancy.
+        raise Forbidden(NO_INVITE_IN_OWN_WORKSPACE)
     member = await service.invite_member(
         ctx,
         request.app.state.idp,
@@ -120,8 +136,69 @@ async def resend(
     return Response(status_code=204)
 
 
+@router.post(
+    "/members/leave",
+    status_code=204,
+    response_class=Response,
+    dependencies=[Depends(_auth_limit)],
+)
+async def leave(ctx: Ctx = Depends(get_ctx)) -> Response:
+    """A team member removes their own access to the active workspace (spec 12, D26)."""
+    await members.leave(ctx)
+    await ctx.db.commit()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/members/resend-pending",
+    response_model=ResendPendingOut,
+    dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
+)
+async def resend_pending(
+    body: ResendPendingIn,
+    request: Request,
+    ctx: Ctx = Depends(require("staff.invite", "people.manage")),
+) -> ResendPendingOut:
+    out = await members.resend_pending(ctx, request.app.state.idp, body.group)
+    _, undelivered = await commit_and_send(ctx, request)
+    # A platform email that could not be handed to the sender was not sent after all.
+    return ResendPendingOut(
+        sent=out.sent - undelivered, skipped=out.skipped, failed=out.failed + undelivered
+    )
+
+
+@router.post(
+    "/members/{membership_id}/restore",
+    response_model=MemberOut,
+    dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
+)
+async def restore(
+    membership_id: UUID,
+    request: Request,
+    ctx: Ctx = Depends(require("staff.invite", "people.manage")),
+) -> MemberOut:
+    member = await members.restore_member(ctx, request.app.state.idp, membership_id)
+    await commit_and_send(ctx, request)
+    return member_out(member, ctx.invite_rules.valid_days)
+
+
+@router.post(
+    "/members/{membership_id}/role",
+    response_model=MemberOut,
+    dependencies=[Depends(_auth_limit)],
+)
+async def change_role(
+    membership_id: UUID, body: RoleChangeIn, ctx: Ctx = Depends(require("staff.invite"))
+) -> MemberOut:
+    member = await members.change_role(ctx, membership_id, body.role)
+    await ctx.db.commit()
+    return member_out(member, ctx.invite_rules.valid_days)
+
+
 @router.delete("/members/{membership_id}", status_code=204, response_class=Response)
-async def remove(membership_id: UUID, ctx: Ctx = Depends(require("staff.remove"))) -> Response:
+async def remove(
+    membership_id: UUID, ctx: Ctx = Depends(require("staff.remove", "people.manage"))
+) -> Response:
     await service.remove_member(ctx, membership_id)
     await ctx.db.commit()
     return Response(status_code=204)
