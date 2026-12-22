@@ -372,11 +372,12 @@ async def give_address(ctx: Ctx, tenancy_id: UUID, body: ForwardingIn) -> None:
     await _audit(ctx, "move_out.forwarding", tenancy_id, change="given")
 
 
-async def blank_forwarding_for_person(db: AsyncSession, user_id: UUID) -> int:
+async def blank_forwarding_for_person(ctx: Ctx, user_id: UUID) -> int:
     """At erasure (D21): blank the forwarding address of every move-out of a tenancy the person
-    is a tenant of, in the caller's transaction and workspace scope."""
+    is a tenant of, in the caller's transaction and workspace scope; one audit row per tenancy
+    (D20, ids only)."""
     of_person = select(TenancyTenant.tenancy_id).where(TenancyTenant.user_id == user_id)
-    done = await db.execute(
+    done = await ctx.db.execute(
         update(MoveOut)
         .where(MoveOut.tenancy_id.in_(of_person), MoveOut.forwarding_address != "")
         .values(
@@ -385,9 +386,12 @@ async def blank_forwarding_for_person(db: AsyncSession, user_id: UUID) -> int:
             forwarding_given_by=None,
             forwarding_blanked_at=func.now(),
         )
-        .returning(MoveOut.id)
+        .returning(MoveOut.tenancy_id)
     )
-    return len(done.all())
+    blanked = sorted(done.scalars().all())
+    for tenancy_id in blanked:
+        await _audit(ctx, "move_out.forwarding", tenancy_id, change="blanked")
+    return len(blanked)
 
 
 def kept_until(last_day: date | None) -> date | None:

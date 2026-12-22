@@ -402,7 +402,7 @@ async def erase_person(
     )
     viewings = await blank_viewing_personal_data(ctx.db, Viewing.requester_user_id == user_id)
     # Spec 9, D21: a forwarding address given for a tenancy of the person goes now.
-    await blank_forwarding_for_person(ctx.db, user_id)
+    await blank_forwarding_for_person(ctx, user_id)
     invites = (
         await ctx.db.execute(
             update(TenancyTenant)
