@@ -40,20 +40,25 @@ def money(pence: int | None) -> str:
     return f"£{value // 100:,}.{value % 100:02d}"
 
 
+# One full sentence per issue status; `{ref}` is the issue's reference.
 ISSUE_STATUSES = {
-    "submitted": "submitted",
-    "under_review": "under review",
-    "action_being_arranged": "having action arranged",
-    "in_progress": "in progress",
-    "awaiting_completion": "awaiting completion",
-    "resolved": "resolved",
-    "reopened": "reopened",
+    "submitted": "Issue {ref} submitted",
+    "under_review": "Issue {ref} is under review",
+    "action_being_arranged": "Action is being arranged for issue {ref}",
+    "in_progress": "Work on issue {ref} is in progress",
+    "awaiting_completion": "Issue {ref} is awaiting completion",
+    "resolved": "Issue {ref} resolved",
+    "reopened": "Issue {ref} reopened",
 }
 GIVEN_BY = {"tenant": "the tenant", "landlord": "the landlord", "agency": "the agency"}
 
 
+def _issue_ref(r: ActivityRow) -> str:
+    return format_reference("issue", r.ref_no or 0)
+
+
 def _issue(r: ActivityRow) -> str:
-    return f"Issue {format_reference('issue', r.ref_no or 0)}"
+    return f"Issue {_issue_ref(r)}"
 
 
 def _inspection(r: ActivityRow) -> str:
@@ -61,7 +66,7 @@ def _inspection(r: ActivityRow) -> str:
 
 
 def _issue_status(r: ActivityRow) -> str:
-    return f"{_issue(r)} is now {ISSUE_STATUSES.get(r.status or '', 'updated')}"
+    return ISSUE_STATUSES.get(r.status or "", "Issue {ref} updated").format(ref=_issue_ref(r))
 
 
 def _activated(r: ActivityRow) -> str:

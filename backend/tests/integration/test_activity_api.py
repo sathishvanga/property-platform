@@ -175,7 +175,7 @@ async def test_staff_see_every_source_in_plain_words(
         f"Notice given by the tenant, last day {uk(w['last_day'])}",
         "Move-out details recorded",
         "Issue ISS-00001 reported",
-        "Issue ISS-00001 is now in progress",
+        "Work on issue ISS-00001 is in progress",
         f"Inspection INS-00001 booked for {uk(w['planned'])}",
         "Inspection INS-00002 requested",
         "Agreement sent for signing",
@@ -210,7 +210,7 @@ async def test_filters_and_paging(
     assert rent and {i["category"] for i in rent} == {"rent"}
     issues = (await feed(client, h, category="issues"))["items"]
     assert {i["text"] for i in issues} == {
-        "Issue ISS-00001 is now in progress",
+        "Work on issue ISS-00001 is in progress",
         "Issue ISS-00001 reported",
     }
 

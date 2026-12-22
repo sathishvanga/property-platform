@@ -5,6 +5,7 @@ from uuid import uuid4
 import pytest
 
 from app.activity.wording import KINDS, ActivityRow, text_for
+from app.issues.models import ISSUE_STATUSES
 
 BANNED = ("compliant", "valid", "legal", "statutory", "lawful", "deadline")
 
@@ -46,7 +47,6 @@ def test_exact_sentences() -> None:
         text_for(_row("move_out", "notice", status="tenant"))
         == "Notice given by the tenant, last day 12 Mar 2027"
     )
-    assert text_for(_row("issues", "status")) == "Issue ISS-00012 is now in progress"
     assert text_for(_row("issues", "reported")) == "Issue ISS-00012 reported"
     assert (
         text_for(_row("inspections", "scheduled", ref_no=3))
@@ -73,3 +73,21 @@ def test_activation_before_the_start_date_says_starting() -> None:
     summer = datetime(2027, 6, 30, 23, 30, tzinfo=UTC)
     on_the_day = _row("tenancy", "activated", occurred_at=summer, on_date=date(2027, 7, 1))
     assert text_for(on_the_day) == "Tenancy started on 01 Jul 2027"
+
+
+ISSUE_SENTENCES = {
+    "submitted": "Issue ISS-00012 submitted",
+    "under_review": "Issue ISS-00012 is under review",
+    "action_being_arranged": "Action is being arranged for issue ISS-00012",
+    "in_progress": "Work on issue ISS-00012 is in progress",
+    "awaiting_completion": "Issue ISS-00012 is awaiting completion",
+    "resolved": "Issue ISS-00012 resolved",
+    "reopened": "Issue ISS-00012 reopened",
+}
+
+
+def test_every_issue_status_is_one_full_sentence() -> None:
+    assert set(ISSUE_SENTENCES) == set(ISSUE_STATUSES)
+    for status, sentence in ISSUE_SENTENCES.items():
+        assert text_for(_row("issues", "status", status=status)) == sentence
+    assert text_for(_row("issues", "status", status="nope")) == "Issue ISS-00012 updated"
