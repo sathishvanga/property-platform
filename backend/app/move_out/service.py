@@ -201,6 +201,8 @@ def _check_notice(ctx: Ctx, body: NoticeIn, row: repo.TenancyRow, today: date) -
 
 
 async def record_notice(ctx: Ctx, tenancy_id: UUID, body: NoticeIn) -> UUID:
+    """Record the notice and set the scheduled end; the router sends the notifications
+    (`notify.notice_changed`) and commits."""
     row = await tenancies._locked(ctx, tenancy_id)
     tenancies.refuse_archived(row)
     values = _check_notice(ctx, body, row, london_today())

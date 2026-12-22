@@ -81,7 +81,14 @@ TITLES = {
     "rent.due_soon": "Rent is due soon for {address}",
     "rent.unpaid": "We have not recorded a rent payment for {address}",
     "rent.arrears": "Rent for {address} is due and not recorded as received",
+    # Spec 9, section 7: the address only, never a date, an amount or a person.
+    "tenancy.renewal_due": "The fixed term of the tenancy at {address} ends soon",
+    "tenancy.renewal_due_tenant": "Your fixed term at {address} ends soon",
+    "tenancy.notice_recorded": "A notice to end the tenancy at {address} has been recorded",
+    "tenancy.notice_withdrawn": "A notice to end the tenancy at {address} has been withdrawn",
+    "tenancy.deposit_returned": "The deposit for {address} is recorded as returned",
 }
+TENANCY_LINK = "/tenancies/{id}"
 RENT_LINK = "/tenancies/{id}/rent"
 # Where each case target opens in the app.
 CASE_LINKS = {
@@ -134,6 +141,13 @@ async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, 
             .where(Tenancy.id.in_(ids["rent"]), RentAccount.purged_at.is_(None))
         )
         found.update({t_id: (address, None) for t_id, address in rents})
+    if ids["tenancy"]:  # renewals and move-out (spec 9): the tenancy itself
+        tenancies = await ctx.db.execute(
+            select(Tenancy.id, property_address_expr())
+            .join(Property, Property.id == Tenancy.property_id)
+            .where(Tenancy.id.in_(ids["tenancy"]))
+        )
+        found.update({t_id: (address, None) for t_id, address in tenancies})
     return found
 
 
@@ -153,6 +167,8 @@ def _title_and_link(
         return (f"{title}: {subject}" if subject else title), f"/messages/{row.target_id}"
     if row.target_type == "rent":
         return title, RENT_LINK.format(id=row.target_id)
+    if row.target_type == "tenancy":
+        return title, TENANCY_LINK.format(id=row.target_id)
     return title, "/agreements"
 
 

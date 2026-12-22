@@ -141,3 +141,14 @@ class DeductionIn(BaseModel):
     category: str = ""
     description: str = ""
     amount_pence: int | None = None
+
+
+class RenewalSettingsIn(BaseModel):
+    enabled: bool
+    lead_days: int | None = None
+
+
+class RenewalSettingsOut(BaseModel):
+    enabled: bool
+    lead_days: int
+    updated_at: datetime | None

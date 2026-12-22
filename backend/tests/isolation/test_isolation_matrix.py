@@ -1025,6 +1025,10 @@ OPERATOR_ROUTES = {(m, p.split("?")[0].replace("{slug}", "{}")) for m, p, _ in O
 # operator without a membership must get 403 on all of them.
 AGENCY_SCOPED_EXEMPT = {
     ("GET", "/api/v1/audit"),
+    # The active workspace's renewal reminder settings (spec 9, D5). Tested in
+    # test_renewal_settings_api.py.
+    ("GET", "/api/v1/renewal-settings"),
+    ("PUT", "/api/v1/renewal-settings"),
     ("GET", "/api/v1/members"),
     ("POST", "/api/v1/members/invite"),
     ("DELETE", "/api/v1/members/{}"),

@@ -281,6 +281,7 @@ async def test_preferences_default_on_are_per_person_audited_and_validated(
             {"category": "complaints", "email_enabled": True},
             {"category": "inspections", "email_enabled": True},
             {"category": "rent", "email_enabled": True},
+            {"category": "tenancy", "email_enabled": True},
         ]
     }
     r = await client.put(

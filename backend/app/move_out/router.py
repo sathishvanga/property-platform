@@ -2,11 +2,12 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.auth.deps import Ctx, require
 from app.core.ratelimit import rate_limit
-from app.move_out import archive, deductions, renewals, service
+from app.move_out import archive, deductions, notify, renewals, service
+from app.move_out import settings as renewal_settings
 from app.move_out.schemas import (
     DeductionIn,
     ForwardingIn,
@@ -15,7 +16,10 @@ from app.move_out.schemas import (
     NoticeIn,
     ReasonIn,
     RenewalIn,
+    RenewalSettingsIn,
+    RenewalSettingsOut,
 )
+from app.notifications.service import deliver
 from app.tenancies import service as tenancies
 from app.tenancies.schemas import TenancyOut
 
@@ -53,16 +57,6 @@ async def get_move_out(tenancy_id: UUID, ctx: Ctx = Depends(_view)) -> MoveOutOu
     return await service.get(ctx, tenancy_id)
 
 
-@router.put("/tenancies/{tenancy_id}/move-out", response_model=MoveOutOut, dependencies=WRITE_LIMIT)
-async def save_move_out(
-    tenancy_id: UUID, body: MoveOutIn, ctx: Ctx = Depends(_manage)
-) -> MoveOutOut:
-    await service.save(ctx, tenancy_id, body)
-    out = await service.get(ctx, tenancy_id)
-    await ctx.db.commit()
-    return out
-
-
 @router.put(
     "/tenancies/{tenancy_id}/move-out/forwarding-address",
     response_model=MoveOutOut,
@@ -74,35 +68,6 @@ async def give_forwarding_address(
     ctx: Ctx = Depends(require("move_out.give_address", "move_out.manage")),
 ) -> MoveOutOut:
     await service.give_address(ctx, tenancy_id, body)
-    out = await service.get(ctx, tenancy_id)
-    await ctx.db.commit()
-    return out
-
-
-@router.post(
-    "/tenancies/{tenancy_id}/notice",
-    response_model=MoveOutOut,
-    status_code=201,
-    dependencies=WRITE_LIMIT,
-)
-async def record_notice(
-    tenancy_id: UUID, body: NoticeIn, ctx: Ctx = Depends(_manage)
-) -> MoveOutOut:
-    await service.record_notice(ctx, tenancy_id, body)
-    out = await service.get(ctx, tenancy_id)
-    await ctx.db.commit()
-    return out
-
-
-@router.post(
-    "/tenancies/{tenancy_id}/notice/withdraw",
-    response_model=MoveOutOut,
-    dependencies=WRITE_LIMIT,
-)
-async def withdraw_notice(
-    tenancy_id: UUID, body: ReasonIn, ctx: Ctx = Depends(_manage)
-) -> MoveOutOut:
-    await service.withdraw_notice(ctx, tenancy_id, body)
     out = await service.get(ctx, tenancy_id)
     await ctx.db.commit()
     return out
@@ -134,4 +99,63 @@ async def reverse_deduction(
     tenancy_id = await deductions.reverse(ctx, deduction_id, body)
     out = await service.get(ctx, tenancy_id)
     await ctx.db.commit()
+    return out
+
+
+@router.get("/renewal-settings", response_model=RenewalSettingsOut)
+async def get_renewal_settings(ctx: Ctx = Depends(_manage)) -> RenewalSettingsOut:
+    return await renewal_settings.get_settings(ctx)
+
+
+@router.put("/renewal-settings", response_model=RenewalSettingsOut, dependencies=WRITE_LIMIT)
+async def save_renewal_settings(
+    body: RenewalSettingsIn, ctx: Ctx = Depends(_manage)
+) -> RenewalSettingsOut:
+    out = await renewal_settings.save_settings(ctx, body)
+    await ctx.db.commit()
+    return out
+
+
+@router.put("/tenancies/{tenancy_id}/move-out", response_model=MoveOutOut, dependencies=WRITE_LIMIT)
+async def save_move_out(
+    tenancy_id: UUID, body: MoveOutIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> MoveOutOut:
+    returned = await service.save(ctx, tenancy_id, body)
+    pending = await notify.deposit_returned(ctx, tenancy_id) if returned else []
+    out = await service.get(ctx, tenancy_id)
+    await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
+    return out
+
+
+@router.post(
+    "/tenancies/{tenancy_id}/notice",
+    response_model=MoveOutOut,
+    status_code=201,
+    dependencies=WRITE_LIMIT,
+)
+async def record_notice(
+    tenancy_id: UUID, body: NoticeIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> MoveOutOut:
+    await service.record_notice(ctx, tenancy_id, body)
+    pending = await notify.notice_changed(ctx, tenancy_id, notify.NOTICE_RECORDED)
+    out = await service.get(ctx, tenancy_id)
+    await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
+    return out
+
+
+@router.post(
+    "/tenancies/{tenancy_id}/notice/withdraw",
+    response_model=MoveOutOut,
+    dependencies=WRITE_LIMIT,
+)
+async def withdraw_notice(
+    tenancy_id: UUID, body: ReasonIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> MoveOutOut:
+    await service.withdraw_notice(ctx, tenancy_id, body)
+    pending = await notify.notice_changed(ctx, tenancy_id, notify.NOTICE_WITHDRAWN)
+    out = await service.get(ctx, tenancy_id)
+    await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
     return out
