@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
-import { meFixture, propertyFixture, TENANCY_LIST, tenancyFixture } from "@/test/fixtures";
+import { agreementFixture, agreementListItem, meFixture, propertyFixture, TENANCY_LIST, tenancyFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 import { activityLink, CATEGORY_OPTIONS } from "./links";
@@ -138,6 +138,101 @@ test("the tenant's My tenancy timeline links to their own pages", async () => {
   expect(card.textContent ?? "").not.toMatch(BANNED);
 });
 
+test("a deposit line opens the page that has the Deposit card", async () => {
+  const deposit = item({ id: "deposit:1", text: "Deposit recorded", link_kind: "tenancy" });
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
+    http.get("*/api/v1/activity", () => HttpResponse.json({ items: [deposit], next_cursor: null })),
+  );
+  as("landlord");
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/activity" });
+  expect(await screen.findByRole("link", { name: "Open: Deposit recorded" })).toHaveAttribute("href", "/tenancies/t-riverside");
+  unmount();
+  as("tenant");
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  const card = await screen.findByRole("region", { name: "Activity" });
+  expect(await within(card).findByRole("link", { name: "Open: Deposit recorded" })).toHaveAttribute("href", "/tenancy?tenancy=t-riverside");
+});
+
+test("a tenant's line opens its own tenancy, and has no link when they have no page for it", async () => {
+  as("tenant");
+  const first = TENANCY_LIST[0];
+  const ended = { ...first, id: "t-old", status: "ended" as const, ended_on: "2026-11-30", property_address: "9 Old Road, Leeds LS1 1AA" };
+  const draft = { ...first, id: "t-draft", status: "draft" as const };
+  const line = (id: string, text: string, tenancy: string, link_kind: ActivityItem["link_kind"] = "tenancy") =>
+    item({ id, text, tenancy_id: tenancy, link_id: tenancy, link_kind, category: link_kind === "rent" ? "rent" : "tenancy" });
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: [first, ended, draft], next_cursor: null })),
+    http.get("*/api/v1/tenancies/:id", ({ params }) => HttpResponse.json(tenancyFixture({ id: String(params.id), can_manage: false }))),
+    http.get("*/api/v1/activity", ({ request }) => {
+      if (new URL(request.url).searchParams.get("tenancy_id")) return HttpResponse.json({ items: [], next_cursor: null });
+      return HttpResponse.json({
+        items: [
+          line("tenancy:old:ended", "Tenancy ended on 30 Nov 2026", "t-old"),
+          line("rent:old:payment", "Payment of £700.00 recorded", "t-old", "rent"),
+          line("tenancy:draft:created", "Tenancy drafted, starting 01 Jan 2027", "t-draft"),
+          line("deposit:gone", "Deposit recorded", "t-cancelled"),
+          line("rent:gone:payment", "Payment of £1.00 recorded", "t-cancelled", "rent"),
+        ],
+        next_cursor: null,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/activity" });
+  expect(await screen.findByRole("link", { name: "Open: Tenancy ended on 30 Nov 2026" })).toHaveAttribute("href", "/tenancy?tenancy=t-old");
+  expect(screen.getByRole("link", { name: "Open: Payment of £700.00 recorded" })).toHaveAttribute("href", "/payments?tenancy=t-old");
+  // A draft or cancelled tenancy is not on My tenancy or Payments: the line stays, as plain text.
+  for (const text of ["Tenancy drafted, starting 01 Jan 2027", "Deposit recorded", "Payment of £1.00 recorded"]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: `Open: ${text}` })).not.toBeInTheDocument();
+  }
+  await user.click(screen.getByRole("link", { name: "Open: Tenancy ended on 30 Nov 2026" }));
+  expect(await screen.findByLabelText("Tenancy")).toHaveValue("t-old");
+});
+
+test("a tenant's agreement line opens that agreement: on My tenancy, or in the full Agreements list", async () => {
+  as("tenant");
+  const agreement = (tenancy: string, text: string) =>
+    item({ id: `agreement:${tenancy}`, category: "agreements", text, tenancy_id: tenancy, link_kind: "agreement", link_id: `ag-${tenancy}` });
+  const asked: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
+    http.get("*/api/v1/tenancies/:id/agreement", ({ params }) =>
+      HttpResponse.json(
+        agreementFixture({ id: `ag-${String(params.id)}`, tenancy_id: String(params.id), status: params.id === "t-riverside" ? "completed" : "cancelled" }),
+      ),
+    ),
+    http.get("*/api/v1/agreements", ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get("include_closed"));
+      return HttpResponse.json({
+        items: [
+          agreementListItem({ status: "completed" }),
+          agreementListItem({ id: "ag-t-gone", tenancy_id: "t-gone", status: "cancelled", property_address: "9 Old Road, Leeds LS1 1AA" }),
+        ],
+        next_cursor: null,
+      });
+    }),
+    http.get("*/api/v1/activity", ({ request }) => {
+      if (new URL(request.url).searchParams.get("tenancy_id")) return HttpResponse.json({ items: [], next_cursor: null });
+      return HttpResponse.json({ items: [agreement("t-riverside", "Agreement completed"), agreement("t-gone", "Agreement cancelled")], next_cursor: null });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithProviders(<AppRoutes />, { route: "/activity" });
+  // The tenancy is on My tenancy, whose "Your agreement" card shows that one agreement.
+  expect(await screen.findByRole("link", { name: "Open: Agreement completed" })).toHaveAttribute("href", "/tenancy?tenancy=t-riverside");
+  // A cancelled draft is not: the Agreements page lists every agreement of theirs, closed ones too.
+  const cancelled = screen.getByRole("link", { name: "Open: Agreement cancelled" });
+  expect(cancelled).toHaveAttribute("href", "/agreements");
+  await user.click(cancelled);
+  const section = await screen.findByRole("region", { name: "9 Old Road, Leeds LS1 1AA" });
+  expect(await within(section).findByText("This agreement was cancelled. The agent or landlord will tell you what happens next.")).toBeInTheDocument();
+  expect(asked).toEqual(["true"]);
+});
+
 test("My tenancy opens the tenancy named by ?tenancy= when the tenant is on it", async () => {
   as("tenant");
   const first = TENANCY_LIST[0];
@@ -225,8 +320,19 @@ test("links per role and plain wording", () => {
   }
   expect(activityLink({ link_kind: "inspection", link_id: "x", tenancy_id: null }, "landlord")).toBe("/inspections/x");
   expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "owner")).toBe("/tenancies/t");
-  expect(activityLink({ link_kind: "rent", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/payments?tenancy=t");
-  expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/tenancy?tenancy=t");
+  const mine = new Set(["t"]);
+  expect(activityLink({ link_kind: "rent", link_id: "t", tenancy_id: "t" }, "tenant", mine)).toBe("/payments?tenancy=t");
+  expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "tenant", mine)).toBe("/tenancy?tenancy=t");
+  // No page of the tenant shows a tenancy that is not on My tenancy (a draft, a cancelled one), and
+  // nothing is linked before their tenancies are known.
+  for (const known of [mine, undefined]) {
+    expect(activityLink({ link_kind: "rent", link_id: "x", tenancy_id: "x" }, "tenant", known)).toBeNull();
+    expect(activityLink({ link_kind: "tenancy", link_id: "x", tenancy_id: "x" }, "tenant", known)).toBeNull();
+  }
+  expect(activityLink({ link_kind: "issue", link_id: "i", tenancy_id: "x" }, "tenant", mine)).toBe("/issues/i");
+  expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, "tenant", mine)).toBe("/tenancy?tenancy=t");
+  expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "x" }, "tenant", mine)).toBe("/agreements");
+  expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, "applicant", mine)).toBe("/agreements");
   expect(CATEGORY_OPTIONS.length).toBe(7);
   for (const { label } of CATEGORY_OPTIONS) {
     expect(label).not.toMatch(BANNED);

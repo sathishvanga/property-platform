@@ -446,7 +446,7 @@ and an inspection.
    No line names a person, quotes a note, a forwarding address, an issue title or a reason.
 4. As the landlord, **Home** and **Activity** list only their properties, including "Inspection INS-... requested".
 5. As the tenant, **Home** has no Recent activity; **My tenancy** has an **Activity** card for their tenancy only, with
-   no "requested" inspection lines. **Open** on a payment goes to **Payments**, on a tenancy line to **My tenancy**.
+   no "requested" inspection lines. **Open** on a payment goes to **Payments**, on a tenancy or deposit line to **My tenancy**.
 6. Signed out, `curl -i localhost:8000/api/v1/activity` answers 401. As the tenant, adding
    `?property_id=<their property>` answers 404.
 

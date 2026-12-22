@@ -90,6 +90,7 @@ TEMPLATES: dict[tuple[str, str], Callable[[ActivityRow], str]] = {
     ("rent", "payment"): lambda r: f"Payment of {money(r.amount_pence)} recorded",
     ("rent", "payment_reversed"): lambda r: f"Payment of {money(r.amount_pence)} reversed",
     ("rent", "deposit"): lambda r: "Deposit recorded",
+    ("rent", "deposit_carried"): lambda r: "Deposit carried over from the previous tenancy",
     ("move_out", "notice"): _notice,
     ("move_out", "notice_withdrawn"): lambda r: "Notice withdrawn",
     ("move_out", "move_out"): lambda r: "Move-out details recorded",
@@ -104,6 +105,8 @@ TEMPLATES: dict[tuple[str, str], Callable[[ActivityRow], str]] = {
     ("inspections", "shared"): lambda r: f"{_inspection(r)} report shared with tenants",
     ("agreements", "upload_unsigned"): lambda r: "Agreement draft uploaded",
     ("agreements", "release"): lambda r: "Agreement sent for signing",
+    ("agreements", "upload_signed"): lambda r: "Signed agreement uploaded",
+    ("agreements", "upload_other_signature"): lambda r: "Signed agreement uploaded",
     ("agreements", "complete"): lambda r: "Agreement completed",
     ("agreements", "cancel"): lambda r: "Agreement cancelled",
 }

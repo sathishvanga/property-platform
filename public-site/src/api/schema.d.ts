@@ -4312,6 +4312,8 @@ export interface components {
             can_edit: boolean;
             /** Can Record */
             can_record: boolean;
+            /** Carried From Earlier Tenancy */
+            carried_from_earlier_tenancy: boolean;
             /** Carried From Tenancy Id */
             carried_from_tenancy_id: string | null;
             /** Carried To Renewal */
@@ -4371,6 +4373,8 @@ export interface components {
             balance_pence: number | null;
             /** Can Add Deduction */
             can_add_deduction: boolean;
+            /** Carried From Earlier Tenancy */
+            carried_from_earlier_tenancy: boolean;
             /** Carried From Tenancy Id */
             carried_from_tenancy_id: string | null;
             /** Carried Over To Renewal */

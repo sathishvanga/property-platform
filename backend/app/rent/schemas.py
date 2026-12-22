@@ -214,7 +214,9 @@ class DepositOut(BaseModel):
     files: list[FileOut]
     # Spec 9, D4: copied to the renewal (this card then says "Carried over to the renewal"),
     # or copied from the tenancy this one renews (whose record keeps the certificate files).
+    # Everyone is told that it was carried over; the earlier tenancy's id is not for tenants.
     carried_to_renewal: bool
+    carried_from_earlier_tenancy: bool
     carried_from_tenancy_id: UUID | None
     can_record: bool
     can_edit: bool

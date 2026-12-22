@@ -81,6 +81,9 @@ FUTURE_DATE = "A date cannot be in the future"
 RETURNED_BEFORE_LAST_DAY = "The return date cannot be before the tenancy's last day"
 LAST_DAY_TOO_LATE = "The last day cannot be more than 2 years ahead"
 NOTICE_YEARS_AHEAD = 2
+# What a tenant reads after "Last changed by" for a tenant's change (D31).
+CHANGED_BY_YOU = "you"
+CHANGED_BY_TENANT = "Tenant"
 END_CHANGED = "The last day was changed with the End tenancy form"
 END_CANCELLED = "The last day was cancelled with the End tenancy form"
 LENGTH_500 = "Enter up to 500 characters"
@@ -476,6 +479,22 @@ async def _name(ctx: Ctx, user_id: UUID | None) -> str | None:
     return (await rent_repo.user_names(ctx.db, {user_id})).get(user_id, "")
 
 
+async def _changed_by(ctx: Ctx, tenancy_id: UUID, user_id: UUID | None) -> str | None:
+    """Who changed the move-out record last (spec 9, D28 and D31). The managing side reads the
+    name. A tenant reads a label, never a name, and one that says who it really was: "you" for
+    their own change, "Tenant" for another tenant of the tenancy (the forwarding address is a
+    tenant's one change), otherwise the managing side's label."""
+    if user_id is None:
+        return None
+    if ctx.role_key != "tenant":
+        return (await rent_repo.user_names(ctx.db, {user_id})).get(user_id, "")
+    if user_id == ctx.user_id:
+        return CHANGED_BY_YOU
+    if await is_tenant_of(ctx.db, tenancy_id, user_id):
+        return CHANGED_BY_TENANT
+    return managing_label(ctx)
+
+
 async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
     from app.move_out import deductions  # noqa: PLC0415 - it builds on this module
 
@@ -538,7 +557,9 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
         if check_out
         else None,
         deposit=deposit,
-        updated_by=await _name(ctx, record.updated_by) if record and full else None,
+        updated_by=await _changed_by(ctx, tenancy_id, record.updated_by)
+        if record and full
+        else None,
         updated_at=record.updated_at if record and full else None,
         updated_on=record.updated_at.astimezone(LONDON).date() if record else None,
         today=london_today(),

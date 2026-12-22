@@ -87,6 +87,19 @@ function itemRows(m: MoveOut, tenancy: Tenancy) {
   ];
 }
 
+/** Spec 9, D28 and D30: notices that were withdrawn, dates only, for everyone who sees the card. */
+function WithdrawnNotices({ m }: { m: MoveOut }) {
+  if (m.withdrawn_notices.length === 0) return null;
+  return (
+    <p className="text-xs text-body">
+      Withdrawn notices:{" "}
+      {m.withdrawn_notices
+        .map((n) => `given ${formatDate(n.given_on)}, last day ${formatDate(n.last_day)}, withdrawn ${formatDate(n.withdrawn_on)}`)
+        .join("; ")}
+    </p>
+  );
+}
+
 /** Spec 9, D10 to D13 and D22: the Move-out card, then the Deposit return card beside it. */
 export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
   const { role } = useAuth();
@@ -109,14 +122,19 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
       </Card>
     );
   }
-  // Before a last day there is nothing to show anyone but the managing side, who can record a notice.
-  if (!m.renewed && !m.open && !m.archived && m.tenancy_status === "active" && !m.notice && !m.can_record_notice) return null;
+  // Before a last day there is nothing to show anyone but the managing side, who can record a
+  // notice; unless a notice was withdrawn, which everyone who sees the tenancy may read (D30).
+  const nothingYet = !m.renewed && !m.open && !m.archived && m.tenancy_status === "active" && !m.notice && !m.can_record_notice;
+  if (nothingYet && m.withdrawn_notices.length === 0) return null;
   const unshared = m.check_out !== null && m.check_out.status === "completed" && !m.check_out.shared_with_tenants;
   return (
     <>
       <Card title="Move-out">
         {m.renewed ? (
-          <p className="text-sm text-body">This tenancy was renewed: nobody is moving out.</p>
+          <div className="space-y-3">
+            <p className="text-sm text-body">This tenancy was renewed: nobody is moving out.</p>
+            <WithdrawnNotices m={m} />
+          </div>
         ) : (
           <div className="space-y-3">
             {m.notice ? (
@@ -129,14 +147,7 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
             ) : (
               <p className="text-sm text-body">No notice recorded</p>
             )}
-            {m.withdrawn_notices.length > 0 && (
-              <p className="text-xs text-body">
-                Withdrawn notices:{" "}
-                {m.withdrawn_notices
-                  .map((n) => `given ${formatDate(n.given_on)}, last day ${formatDate(n.last_day)}, withdrawn ${formatDate(n.withdrawn_on)}`)
-                  .join("; ")}
-              </p>
-            )}
+            <WithdrawnNotices m={m} />
             {(m.open || m.archived || m.tenancy_status === "ended") && <KeyValue rows={itemRows(m, tenancy)} />}
             {unshared && !tenantView && (
               <p className="text-sm">

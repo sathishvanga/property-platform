@@ -111,10 +111,12 @@ async def previous_for_activation(ctx: Ctx, new: repo.TenancyRow) -> repo.Tenanc
 
 
 async def end_previous(ctx: Ctx, new: repo.TenancyRow, old: repo.TenancyRow) -> None:
-    """D3: the old tenancy's last day becomes the day before the new start, unless it already
-    ends on or before that day."""
+    """D3: the old tenancy's last day becomes the day before the new start, with the reason
+    `renewed`. One that already ends earlier is left alone. One that already ends on that very
+    day keeps the day and takes the reason, so it is a renewed tenancy like any other (its
+    end, a notice and the move-out record are closed), not a move-out nobody is making."""
     last = new.start_date - timedelta(days=1)
-    if old.ended_on is not None and old.ended_on <= last:
+    if old.ended_on is not None and old.ended_on < last:
         return
     await tenancies.end_for_renewal(ctx.db, old, last, ctx.user_id)
 

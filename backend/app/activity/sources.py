@@ -18,6 +18,7 @@ from sqlalchemy import (
     Select,
     Text,
     and_,
+    case,
     cast,
     func,
     literal,
@@ -60,7 +61,16 @@ INSPECTION_KINDS = (
     "published",
     "shared",
 )
-AGREEMENT_ACTIONS = ("upload_unsigned", "release", "complete", "cancel")
+# The steps every viewer of the agreement sees, plus a signed copy coming in (a tenant's or
+# another party's), which the feed shows to all of them as one nameless line (spec D20).
+AGREEMENT_ACTIONS = (
+    "upload_unsigned",
+    "release",
+    "upload_signed",
+    "upload_other_signature",
+    "complete",
+    "cancel",
+)
 # A source's view permission (spec D2).
 PERMISSIONS = {
     "tenancy": "tenancies.view",
@@ -184,10 +194,16 @@ def rent_sources(ctx: Ctx) -> list[Select[Any]]:
         id_=_id("deposit", TenancyDeposit.id),
         at=TenancyDeposit.created_at,
         category="rent",
-        kind="deposit",
+        # A renewal's deposit is a copy of the earlier tenancy's record: carried over, not
+        # recorded (the row's own marker, set only by the renewal activation).
+        kind=case(
+            (TenancyDeposit.carried_from_tenancy_id.is_not(None), "deposit_carried"),
+            else_="deposit",
+        ),
         property_id=Tenancy.property_id,
         tenancy_id=Tenancy.id,
-        link_kind="rent",
+        # The Deposit card is on the tenancy page (My tenancy for a tenant), not the rent page.
+        link_kind="tenancy",
         link_id=Tenancy.id,
     )
     deposit = (

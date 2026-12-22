@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.viewings.rules import london_today
 from tests.factories import (
     _scoped,
+    complete_agreement,
     create_deposit,
     create_inspection,
     create_issue,
@@ -21,6 +22,7 @@ from tests.factories import (
 )
 from tests.fakes import FakeIdentityProvider
 from tests.integration.test_conversations_api import _world
+from tests.integration.test_renewals_api import _fixed_term, _start
 from tests.oidc_fakes import FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -188,7 +190,12 @@ async def test_staff_see_every_source_in_plain_words(
     by_text = {i["text"]: i for i in items}
     assert by_text["Issue ISS-00001 reported"]["link_kind"] == "issue"
     assert by_text["Issue ISS-00001 reported"]["link_id"] == str(w["issue"])
-    assert by_text["Deposit recorded"]["link_kind"] == "rent"
+    # The deposit line opens the tenancy, where the Deposit card is (browser test F2), and
+    # still counts as "Rent and deposits".
+    deposit = by_text["Deposit recorded"]
+    assert (deposit["category"], deposit["link_kind"]) == ("rent", "tenancy")
+    assert deposit["link_id"] == str(w["tenancy"])
+    assert by_text["Payment of £850.00 recorded"]["link_kind"] == "rent"
     # The deposit amount can be edited later, so the line never shows it (review ruling R4).
     assert "1,200.00" not in r.text
     assert by_text["Agreement sent for signing"]["link_kind"] == "agreement"
@@ -235,6 +242,25 @@ async def test_filters_and_paging(
     assert r.status_code == 422
 
 
+async def test_dates_at_either_end_of_the_calendar_are_never_an_error(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Browser test F1: a bound that cannot be worked out (the day after 31 Dec 9999) is
+    skipped, so any real date gives a list and never a server error."""
+    w = await full_world(issuer, idp, migrator_engine)
+    h = w["staff"]
+    every = [i["id"] for i in (await feed(client, h, limit=50))["items"]]
+    assert every
+    for params in (
+        {"date_to": "9999-12-31"},
+        {"date_from": "0001-01-01"},
+        {"date_from": "0001-01-01", "date_to": "9999-12-31"},
+    ):
+        assert [i["id"] for i in (await feed(client, h, limit=50, **params))["items"]] == every
+    assert (await feed(client, h, date_from="9999-12-31"))["items"] == []
+    assert (await feed(client, h, date_to="0001-01-01"))["items"] == []
+
+
 async def test_property_scope_and_ended_tenancy(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
@@ -246,6 +272,28 @@ async def test_property_scope_and_ended_tenancy(
     # The landlord's property scope shows the same rows.
     landlord = (await feed(client, w["landlord_h"], property_id=str(w["property"])))["items"]
     assert [i["id"] for i in landlord] == [i["id"] for i in items]
+
+
+async def test_a_deposit_carried_over_to_a_renewal_is_not_called_recorded(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Browser test F4: activating a renewal copies the deposit record; nothing was recorded."""
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=10)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=355), end)
+    await create_deposit(migrator_engine, w["agency"], w["tenancy"], w["staff_user"])
+    renewal = (await _start(client, w, end + timedelta(days=1))).json()["id"]
+    await complete_agreement(migrator_engine, w["agency"], UUID(renewal))
+    r = await client.post(f"/api/v1/tenancies/{renewal}/activate", headers=w["staff"])
+    assert r.status_code == 200, r.text
+
+    carried = "Deposit carried over from the previous tenancy"
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        new = (await feed(client, headers, tenancy_id=renewal, category="rent"))["items"]
+        assert [i["text"] for i in new] == [carried]
+        assert (new[0]["link_kind"], new[0]["link_id"]) == ("tenancy", renewal)
+        old = (await feed(client, headers, tenancy_id=str(w["tenancy"]), category="rent"))["items"]
+        assert [i["text"] for i in old] == ["Deposit recorded"]
 
 
 SAME_MOMENT = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
@@ -314,3 +362,56 @@ async def test_each_source_is_limited_before_the_merge(
     # One LIMIT per branch plus the final one, each branch ordered newest first.
     assert sql.count("LIMIT") == branches + 1
     assert sql.count("DESC") >= 2 * (branches + 1)
+
+
+async def test_a_signed_copy_upload_is_one_line_inside_the_agreements_page_limit(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """A signed copy (a tenant's or another party's) gives "Signed agreement uploaded" to
+    everyone who sees the agreement, from the same limited source as the other agreement lines
+    (spec D1, D20). Steps only the people involved see stay out."""
+    w = await _world(issuer, idp, migrator_engine)
+    a, t = w["agency"], w["tenancy"]
+    await add_agreement_event(migrator_engine, a, t, "release")
+    for _ in range(6):
+        await add_agreement_event(migrator_engine, a, t, "upload_signed")
+    await add_agreement_event(migrator_engine, a, t, "upload_other_signature")
+    for hidden in ("download", "start_review", "accept", "upload_executed"):
+        await add_agreement_event(migrator_engine, a, t, hidden)
+    await add_agreement_event(migrator_engine, a, t, "request_correction", "Secret correction")
+    await add_agreement_event(migrator_engine, a, w["other_tenancy"], "upload_signed")
+
+    expected = ["Signed agreement uploaded"] * 7 + ["Agreement sent for signing"]
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        r = await client.get(
+            "/api/v1/activity", headers=headers, params={"tenancy_id": str(t), "limit": 50}
+        )
+        assert r.status_code == 200 and "Secret correction" not in r.text
+        lines = [i for i in r.json()["items"] if i["category"] == "agreements"]
+        assert sorted(i["text"] for i in lines) == sorted(expected)
+        assert {(i["link_kind"], i["tenancy_id"]) for i in lines} == {("agreement", str(t))}
+    # Another tenancy's tenant sees only their own agreement's line.
+    other = (await feed(client, w["other_tenant_h"], category="agreements"))["items"]
+    assert [(i["text"], i["tenancy_id"]) for i in other] == [
+        ("Signed agreement uploaded", str(w["other_tenancy"]))
+    ]
+
+    # Still one limited source: a page of 3 reads 4 agreement rows, and paging walks them all.
+    seen: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        if "agreement_events" in statement and "LIMIT" in statement:
+            seen.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        first = await feed(client, w["staff"], category="agreements", tenancy_id=str(t), limit=3)
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+    [sql] = seen
+    assert sql.count(" UNION ALL ") == 0  # the agreements type is a single source
+    assert sql.count("LIMIT") == 2  # that source, then the merged page
+    assert len(first["items"]) == 3 and first["next_cursor"]
+    paged = await all_items(client, w["staff"], category="agreements", tenancy_id=str(t), limit=3)
+    assert sorted(i["text"] for i in paged) == sorted(expected)
+    assert len({i["id"] for i in paged}) == len(expected)

@@ -42,6 +42,10 @@ def test_every_kind_is_one_plain_line(category: str, kind: str) -> None:
 def test_exact_sentences() -> None:
     assert text_for(_row("tenancy", "ended")) == "Tenancy ended on 12 Mar 2027"
     assert text_for(_row("rent", "deposit")) == "Deposit recorded"
+    assert (
+        text_for(_row("rent", "deposit_carried"))
+        == "Deposit carried over from the previous tenancy"
+    )
     assert text_for(_row("rent", "payment", amount_pence=85000)) == "Payment of £850.00 recorded"
     assert (
         text_for(_row("move_out", "notice", status="tenant"))
@@ -53,6 +57,8 @@ def test_exact_sentences() -> None:
         == "Inspection INS-00003 booked for 12 Mar 2027"
     )
     assert text_for(_row("agreements", "release")) == "Agreement sent for signing"
+    for kind in ("upload_signed", "upload_other_signature"):
+        assert text_for(_row("agreements", kind)) == "Signed agreement uploaded"
 
 
 def test_unknown_kind_is_a_programming_error() -> None:

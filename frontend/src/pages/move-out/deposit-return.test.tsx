@@ -32,6 +32,7 @@ const REVERSED: Schemas["DepositDeductionOut"] = {
 const DEPOSIT: Schemas["DepositReturnOut"] = {
   recorded: true,
   carried_over_to_renewal: false,
+  carried_from_earlier_tenancy: false,
   carried_from_tenancy_id: null,
   amount_pence: 120000,
   held_by: "scheme",
@@ -187,6 +188,23 @@ test("a deposit carried over to a renewal shows a line instead of the summary", 
   expect(s.getByText("Carried over to the renewal.")).toBeInTheDocument();
   expect(s.queryByText("Balance to return (as recorded)")).not.toBeInTheDocument();
   expect(s.queryByRole("button")).not.toBeInTheDocument();
+});
+
+test("the summary of a deposit carried over from the earlier tenancy says so, with a link only for those sent the id", async () => {
+  const carried = { ...DEPOSIT, carried_from_earlier_tenancy: true, deductions: [], deductions_pence: 0, balance_pence: 120000 };
+  signIn("agency_staff", { ...ENDED, deposit: { ...carried, carried_from_tenancy_id: "t-old" } });
+  const staff = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  let s = await section();
+  expect(s.getByText("Carried over from the tenancy this one renews.")).toBeInTheDocument();
+  expect(s.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/tenancies/t-old");
+  staff.unmount();
+
+  // Activity browser test F9: a tenant is not sent the id, and still reads the sentence.
+  signIn("tenant", { ...ENDED, can_edit: false, deposit: { ...carried, can_add_deduction: false } });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  s = await section();
+  expect(s.getByText("Carried over from the tenancy this one renews.")).toBeInTheDocument();
+  expect(s.queryByRole("link", { name: "Open it" })).not.toBeInTheDocument();
 });
 
 test("no deposit recorded says so", async () => {

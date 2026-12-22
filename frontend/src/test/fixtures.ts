@@ -1144,6 +1144,7 @@ export function depositFixture(overrides: Partial<Schemas["DepositOut"]> = {}): 
     earliest_received_on: "2026-01-01",
     files: [],
     carried_to_renewal: false,
+    carried_from_earlier_tenancy: false,
     carried_from_tenancy_id: null,
     can_record: false,
     can_edit: true,

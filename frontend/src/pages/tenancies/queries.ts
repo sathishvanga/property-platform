@@ -12,9 +12,10 @@ export function useTenancyQuery(tenancyId: string, enabled = true) {
 }
 
 /** My tenancy (spec 9, D12 and D22): active tenancies first, then ended ones not yet archived; earliest first. */
-export function useMyTenancies() {
+export function useMyTenancies(enabled = true) {
   return useQuery({
     queryKey: ["tenancies", { mine: true, archived: false }],
+    enabled,
     queryFn: async () => {
       const page = unwrap(await api.GET("/api/v1/tenancies", { params: { query: { archived: false, limit: 25 } } }));
       const shown = page.items.filter((t) => t.status === "active" || t.status === "ended");

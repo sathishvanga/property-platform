@@ -1,6 +1,6 @@
 """The activity feed (spec D1): a read model over rows modules already keep, newest first."""
 
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -20,8 +20,14 @@ from app.viewings.rules import LONDON
 DATE_ORDER = "The start date must be on or before the end date"
 
 
-def _london_midnight(day: date) -> datetime:
-    return datetime.combine(day, time(0), LONDON)
+def _london_midnight(day: date, add_days: int = 0) -> datetime | None:
+    """The instant a London day starts, or None when it cannot be worked out: the day after
+    31 Dec 9999 does not exist. The caller then leaves that bound out, which gives the same
+    answer, since nothing can lie beyond the end of the calendar."""
+    try:
+        return datetime.combine(day + timedelta(days=add_days), time(0), LONDON).astimezone(UTC)
+    except (OverflowError, ValueError):
+        return None
 
 
 async def list_activity(
@@ -48,6 +54,10 @@ async def list_activity(
     selects = selects_for(ctx, category)
     if not selects:
         return Page(items=[], next_cursor=None)
+    # Whole London days, inclusive (spec D8): from the start of `date_from` to the start of
+    # the day after `date_to`.
+    starts_at = _london_midnight(date_from) if date_from else None
+    ends_before = _london_midnight(date_to, add_days=1) if date_to else None
 
     def page_of(source: Any) -> Any:
         """One source narrowed by scope, dates and cursor, newest first, at most one page
@@ -58,10 +68,10 @@ async def list_activity(
             conds.append(b.c.property_id == property_id)
         if tenancy_id is not None:
             conds.append(b.c.tenancy_id == tenancy_id)
-        if date_from is not None:
-            conds.append(b.c.occurred_at >= _london_midnight(date_from))
-        if date_to is not None:
-            conds.append(b.c.occurred_at < _london_midnight(date_to + timedelta(days=1)))
+        if starts_at is not None:
+            conds.append(b.c.occurred_at >= starts_at)
+        if ends_before is not None:
+            conds.append(b.c.occurred_at < ends_before)
         if after is not None:
             conds.append(
                 tuple_(b.c.occurred_at, b.c.id) < tuple_(literal(after[0]), literal(after[1]))
