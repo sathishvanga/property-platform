@@ -4,7 +4,9 @@ import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatDateTime, formatMoney, todayIso } from "@/lib/format";
 import { Forbidden } from "@/pages/Forbidden";
 import { Badge, Button, Card, DateField, EmptyState, KeyValue, PageHeader, SelectField, Spinner } from "@/ui";
+import { problemMessage } from "@/lib/download";
 import { DeductionDialog, ReverseDeductionDialog } from "./DeductionDialogs";
+import { ExportsCard, useStatementDownload } from "./ExportsCard";
 import { METHOD_LABELS } from "./labels";
 import {
   CATEGORY_LABELS,
@@ -129,8 +131,22 @@ function StatementView({ s, today, onDownload }: { s: Statement; today: string; 
   );
 }
 
-/** Landlord statements (spec 6.2), worked out when opened and printed through the browser. The
- * exports card is added in F-3. */
+function StatementWithDownload({ s, today, landlord, from, to }: { s: Statement; today: string; landlord: string; from: string; to: string }) {
+  const csv = useStatementDownload(landlord, from, to);
+  return (
+    <div className="space-y-2">
+      <StatementView s={s} today={today} onDownload={() => csv.mutate()} />
+      {csv.isError && (
+        <p role="alert" className="text-sm font-medium text-red-700">
+          {problemMessage(csv.error, "Could not download the statement")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Landlord statements (spec 6.2), worked out when opened and printed through the browser, and
+ * the CSV exports (spec 6.3). */
 export function FinancePage() {
   const { can } = useAuth();
   // Checked before the page mounts, so a user without the permission never asks for a statement.
@@ -191,8 +207,9 @@ function FinanceContent() {
               </Button>
             </div>
           ) : (
-            <StatementView s={statement.data} today={today} />
+            <StatementWithDownload s={statement.data} today={today} landlord={landlord} from={from} to={to} />
           )}
+          <ExportsCard />
         </>
       )}
     </div>
