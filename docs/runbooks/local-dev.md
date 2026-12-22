@@ -391,8 +391,10 @@ and downloads their statement. This is the live check for sub-project 6c; agents
    amounts in pounds. Record a payment whose reference starts with `=` first if you want to see it kept as text.
 7. As the landlord, open **Finance**: only their own statement shows, with no **Add a deduction**; **Download as CSV**
    saves it, and **Print** opens the browser's print dialog.
-8. In the audit log (as the admin), the actions `rent.deposit`, `rent.deposit_files`, `rent.deduction`,
-   `rent.deduction_reverse` and `rent.export` are listed, none of them with a reference, a note or a description.
+8. The audit log is not shown in the app yet (Activity says "Coming soon"), so check it in the database:
+   `docker compose exec postgres psql -U app_migrator pp -c "select action, outcome, metadata from audit_log where action like 'rent.%' order by id desc limit 20"`.
+   The actions `rent.deposit`, `rent.deposit_files`, `rent.deduction`, `rent.deduction_reverse` and `rent.export` are
+   listed, none of them with a reference, a note or a description in `metadata`.
 
 ## Using the dev S3 bucket from your laptop
 
