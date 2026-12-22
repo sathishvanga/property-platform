@@ -155,10 +155,14 @@ test("the tenancy page shows that tenancy's timeline", async () => {
 });
 
 test("links per role and plain wording", () => {
-  expect(activityLink({ link_kind: "agreement", link_id: "a" }, "tenant")).toBe("/agreements");
-  expect(activityLink({ link_kind: "inspection", link_id: "x" }, "landlord")).toBe("/inspections/x");
-  expect(activityLink({ link_kind: "tenancy", link_id: "t" }, "owner")).toBe("/tenancies/t");
-  expect(activityLink({ link_kind: "rent", link_id: "t" }, "tenant")).toBe("/payments");
+  expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, "tenant")).toBe("/agreements");
+  for (const group of ["agency", "owner", "landlord"] as const) {
+    expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, group)).toBe("/tenancies/t");
+    expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: null }, group)).toBe("/agreements");
+  }
+  expect(activityLink({ link_kind: "inspection", link_id: "x", tenancy_id: null }, "landlord")).toBe("/inspections/x");
+  expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "owner")).toBe("/tenancies/t");
+  expect(activityLink({ link_kind: "rent", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/payments");
   for (const label of ["All types", "Tenancies", "Rent and deposits", "Notices and move-out", "Issues", "Inspections", "Agreements"]) {
     expect(label).not.toMatch(BANNED);
   }
