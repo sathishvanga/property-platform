@@ -35,7 +35,11 @@ export function activityLink(
       return `/inspections/${item.link_id}`;
     case "agreement":
       // The managing side and landlords work on an agreement from its tenancy page, as the
-      // agreements list does; tenants and applicants sign from the agreements page.
-      return !tenant && group !== "applicant" && item.tenancy_id ? `/tenancies/${item.tenancy_id}` : "/agreements";
+      // agreements list does. A tenant's My tenancy shows the one agreement of a tenancy it
+      // lists; otherwise tenants and applicants get the agreements page, which lists every
+      // agreement of theirs in every state, completed and cancelled ones too (spec D18).
+      if (!item.tenancy_id || group === "applicant") return "/agreements";
+      if (tenant) return myTenancies?.has(item.tenancy_id) ? `/tenancy?tenancy=${item.tenancy_id}` : "/agreements";
+      return `/tenancies/${item.tenancy_id}`;
   }
 }
