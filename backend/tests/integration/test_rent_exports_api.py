@@ -196,3 +196,24 @@ async def test_the_statement_export_is_refused_at_the_cap_before_building(
     assert r.json()["errors"][0]["msg"] == exports.TOO_MANY_ROWS
     assert lines > 2
     assert len(await audit_rows(migrator_engine, w["agency"], "rent.export")) == 1  # only the first
+
+
+async def test_a_malformed_date_names_the_field_in_plain_words(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await statement_world(issuer, idp, migrator_engine)
+    base = "/api/v1/rent"
+    cases = [
+        (f"{base}/statements/{w['landlord']}", "from", "20"),
+        (f"{base}/statements/{w['landlord']}", "to", "not-a-date"),
+        (f"{base}/statements/{w['landlord']}/export", "from", "2027-13-45"),
+        (f"{base}/exports/charges", "to", "x"),
+        (f"{base}/exports/payments", "from", "01/02/2027"),
+        (f"{base}/exports/arrears", "on", "tomorrow"),
+    ]
+    for url, field, value in cases:
+        r = await client.get(url, headers=w["staff"], params={field: value})
+        assert r.status_code == 422, (url, field, r.text)
+        error = r.json()["errors"][0]
+        assert error["loc"] == ["query", field]
+        assert error["msg"] == f"Enter '{field}' as a date like 2027-03-31 (year-month-day)", error

@@ -1,4 +1,5 @@
 import logging
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -99,6 +100,14 @@ TRY_AGAIN = "Someone else changed this at the same time. Please try again."
 _HTTP_TYPES = {404: ("not-found", "Not found"), 405: ("method-not-allowed", "Method not allowed")}
 
 
+def _plain(error: Any) -> str:
+    """A malformed date in the query string says which one and how to write it, not the validator's wording."""
+    loc = error["loc"]
+    if loc and loc[0] == "query" and str(error.get("type", "")).startswith("date_"):
+        return f"Enter '{loc[-1]}' as a date like 2027-03-31 (year-month-day)"
+    return str(error["msg"])
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ProblemError)
     async def _problem(_: Request, exc: ProblemError) -> JSONResponse:
@@ -106,7 +115,7 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(_: Request, exc: RequestValidationError) -> JSONResponse:
-        errors = [{"loc": list(e["loc"]), "msg": e["msg"]} for e in exc.errors()]
+        errors = [{"loc": list(e["loc"]), "msg": _plain(e)} for e in exc.errors()]
         return problem_response(
             422, "validation-error", "Invalid request", extra={"errors": errors}
         )
