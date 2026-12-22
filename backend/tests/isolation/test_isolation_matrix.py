@@ -509,6 +509,17 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ("PATCH", "/api/v1/tenancies/{tenancy}", {"rent_pence": 120000}, "tenancies.manage"),
     ("POST", "/api/v1/tenancies/{tenancy}/archive", None, "move_out.manage"),
     (
+        "POST",
+        "/api/v1/tenancies/{tenancy}/renewal",
+        {
+            "start_date": "2030-01-01",
+            "end_date": None,
+            "rent_pence": 100000,
+            "rent_frequency": "monthly",
+        },
+        "tenancies.manage",
+    ),
+    (
         "PUT",
         "/api/v1/tenancies/{tenancy}/tenants",
         {"tenants": [{"user_id": "{tenant}", "is_lead": True}]},

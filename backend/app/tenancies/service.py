@@ -124,8 +124,10 @@ async def create_draft_tenancy(
     notice_period_days: int,
     tenants: list[TenantSpec],
     application_id: UUID | None = None,
+    renews_tenancy_id: UUID | None = None,
 ) -> UUID:
-    """Create a draft tenancy with its tenants. Locks the property row; refuses archived ones."""
+    """Create a draft tenancy with its tenants. Locks the property row; refuses archived ones.
+    `renews_tenancy_id` links a renewal (spec 9, D1)."""
     prop = await get_property_for_update(ctx, property_id)
     if prop.archived_at is not None:
         raise Conflict("This property is archived")
@@ -143,6 +145,7 @@ async def create_draft_tenancy(
             "rent_pence": rent_pence,
             "rent_frequency": rent_frequency,
             "notice_period_days": notice_period_days,
+            "renews_tenancy_id": renews_tenancy_id,
         },
     )
     await _insert_tenants(ctx, tenancy_id, tenants)
@@ -262,7 +265,13 @@ def _public_keys(closed: list[repo.ClosedListing]) -> list[str]:
 
 async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> ActivationResult:
     """Validate everything first, then send all invites, then write. A refused invite commits
-    the session (its own denied audit row), so no tenancy writes may precede any invite."""
+    the session (its own denied audit row), so no tenancy writes may precede any invite.
+
+    A renewal (spec 9, D3, D4) also locks the tenancy it renews, after this one (D24); that
+    tenancy's end is written after the invites and before `mark_active`, and the deposit is
+    copied after it."""
+    from app.move_out import renewals  # noqa: PLC0415 - import cycle
+
     row = await _locked(ctx, tenancy_id)
     if row.status != "draft":
         raise Conflict("Only a draft tenancy can be activated")
@@ -285,12 +294,16 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
     user_ids = [t.user_id for t in tenants if t.user_id is not None]
     if set(user_ids) - await repo.agency_member_ids(ctx.db, ctx.agency_id, user_ids):
         raise Conflict("Remove people who no longer have access before activating")
+    # Spec 9, D3: the tenancy this one renews ends the day before it starts (below, after the
+    # invites), so it is left out of this pre-check; the database constraint still holds.
+    previous = await renewals.previous_for_activation(ctx, row)
     if await repo.active_overlap_exists(
         ctx.db,
         property_id=row.property_id,
         start=row.start_date,
         end=row.end_date,
         exclude_id=tenancy_id,
+        renewed_id=previous.id if previous else None,
     ):
         raise Conflict(OVERLAP_MESSAGE)
 
@@ -330,6 +343,8 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
             )
             granted += 1
 
+    if previous is not None:
+        await renewals.end_previous(ctx, row, previous)
     try:
         async with ctx.db.begin_nested():
             await repo.mark_active(ctx.db, tenancy_id, ctx.user_id)
@@ -355,6 +370,8 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
             target_id=str(c.id),
             metadata={"reason": "tenancy_activated", "tenancy_id": str(tenancy_id)},
         )
+    if previous is not None:
+        await renewals.after_activation(ctx, tenancy_id, previous)
     await _audit(
         ctx,
         "tenancy.activate",
@@ -448,6 +465,29 @@ async def finish(
     )
 
 
+async def end_for_renewal(
+    db: AsyncSession, old: repo.TenancyRow, last: date, actor: UUID | None
+) -> None:
+    """Spec 9, D3: end the renewed tenancy on `last` with the reason `renewed`, as `end()`
+    does: scheduled when `last` is after today (UK), at once otherwise. The caller holds the
+    property and both tenancies, and has checked that `last` is before any current last day."""
+    if last <= london_today():
+        await finish(db, old, ended_on=last, end_reason="renewed", actor=actor)
+        return
+    await repo.set_scheduled_end(db, old.id, last, "renewed")
+    await _apply_last_day(db, old, last, actor)
+    await audit(
+        db,
+        agency_id=old.agency_id,
+        actor_user_id=actor,
+        action="tenancy.schedule_end",
+        outcome="allowed",
+        target_type=KIND,
+        target_id=str(old.id),
+        metadata={"end_reason": "renewed", "ended_on": last.isoformat()},
+    )
+
+
 async def _runs_into_another(ctx: Ctx, row: repo.TenancyRow, last: date | None) -> bool:
     return await repo.active_overlap_exists(
         ctx.db, property_id=row.property_id, start=row.start_date, end=last, exclude_id=row.id
@@ -492,6 +532,11 @@ async def cancel_end(ctx: Ctx, tenancy_id: UUID) -> None:
     if row.status != "active" or row.ended_on is None:
         raise Conflict(NOT_SCHEDULED)
     if await _runs_into_another(ctx, row, row.end_date):
+        raise Conflict(CANCEL_OVERLAPS)
+    # Spec 9, D3: once its renewal is active, the tenancy must end before it (otherwise rent
+    # would run on both after the fixed term).
+    renewal = await repo.renewal_of(ctx.db, row.id)
+    if row.end_reason == "renewed" or (renewal is not None and renewal[1] != "draft"):
         raise Conflict(CANCEL_OVERLAPS)
     await repo.set_scheduled_end(ctx.db, tenancy_id, None, None)
     await _apply_last_day(ctx.db, row, None, ctx.user_id)

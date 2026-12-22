@@ -226,14 +226,21 @@ async def erased_user_ids(db: AsyncSession, user_ids: list[UUID]) -> set[UUID]:
 
 
 async def active_overlap_exists(
-    db: AsyncSession, *, property_id: UUID, start: date, end: date | None, exclude_id: UUID
+    db: AsyncSession,
+    *,
+    property_id: UUID,
+    start: date,
+    end: date | None,
+    exclude_id: UUID,
+    renewed_id: UUID | None = None,
 ) -> bool:
     """Same rule as the `tenancies_no_overlap` constraint (inclusive ranges, NULL end = open).
-    `end` is the last day of the tenancy being checked."""
+    `end` is the last day of the tenancy being checked; `renewed_id` (spec 9, D3) is the
+    tenancy a renewal ends, left out here."""
     conditions = [
         Tenancy.property_id == property_id,
         Tenancy.status == "active",
-        Tenancy.id != exclude_id,
+        Tenancy.id.not_in([i for i in (exclude_id, renewed_id) if i is not None]),
         or_(last_day().is_(None), last_day() >= start),
     ]
     if end is not None:

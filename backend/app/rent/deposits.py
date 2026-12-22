@@ -138,8 +138,16 @@ def _text(field: str, value: str, limit: int, message: str, *, multiline: bool =
     return value
 
 
-def check(ctx: Ctx, body: DepositIn, tenancy: repo.TenancyFacts, today: date) -> dict[str, Any]:
-    """The stored values of a save; raises the plan's 422s, in form order."""
+def check(
+    ctx: Ctx,
+    body: DepositIn,
+    tenancy: repo.TenancyFacts,
+    today: date,
+    stored_received: date | None = None,
+) -> dict[str, Any]:
+    """The stored values of a save; raises the plan's 422s, in form order. `stored_received` is
+    the date already on record: kept unchanged, it is not checked against the earliest date (a
+    deposit carried over to a renewal keeps its first date, spec 9, D4)."""
     amount = _amount("amount_pence", body.amount_pence)
     received = body.received_on
     if received is None:
@@ -147,7 +155,7 @@ def check(ctx: Ctx, body: DepositIn, tenancy: repo.TenancyFacts, today: date) ->
     if received > today:
         raise invalid("received_on", FUTURE_RECEIVED, received.isoformat())
     earliest = earliest_received(tenancy)
-    if received < earliest:
+    if received < earliest and received != stored_received:
         raise invalid(
             "received_on",
             DATE_TOO_EARLY.format(f"{earliest.day} {earliest:%b %Y}"),
@@ -239,7 +247,8 @@ async def save(ctx: Ctx, tenancy_id: UUID, body: DepositIn) -> None:
     found = await repo.tenancy_facts(ctx.db, tenancy_id)
     if found is None:  # pragma: no cover - the resolver just saw it
         raise NotFound(f"{TENANCY} not found")
-    values = check(ctx, body, found, london_today())
+    stored = await get_row(ctx.db, tenancy_id)
+    values = check(ctx, body, found, london_today(), stored.received_on if stored else None)
     locked = await lock(ctx, tenancy_id)
     if locked.tenancy.status not in TRACKABLE_STATUSES:
         raise Conflict(NOT_RECORDABLE)
@@ -332,7 +341,9 @@ async def get(
         updated_by=await _updated_by(ctx, row.updated_by) if row else None,
         updated_at=row.updated_at if row else None,
         today=london_today(),
-        earliest_received_on=earliest_received(tenancy),
+        earliest_received_on=min(earliest_received(tenancy), row.received_on)
+        if row
+        else earliest_received(tenancy),
         files=[evidence.to_out(f) for f in stored],
         can_record=manage and recordable and row is None and not tenancy.archived,
         can_edit=editable,
