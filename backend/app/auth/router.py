@@ -3,6 +3,7 @@ import logging
 import re
 import secrets
 import time
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -10,8 +11,9 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
+from app.access.invites import SUSPENDED_INVITE_MESSAGE, invite_state
 from app.access.models import MembershipStatus
-from app.access.service import audit, load_active_membership
+from app.access.service import activate_invites, audit, load_active_membership
 from app.auth.deps import AuthState, current_auth, get_store
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, new_pkce
 from app.auth.schemas import (
@@ -19,6 +21,7 @@ from app.auth.schemas import (
     MembershipOut,
     MeOut,
     NewMembershipOut,
+    PendingInviteOut,
     SwitchMembershipIn,
     UserOut,
 )
@@ -26,7 +29,7 @@ from app.auth.service import finish_login
 from app.auth.sessions import OAUTH_STATE_TTL, SessionData, SessionStore, hash_binding
 from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
-from app.core.errors import BadRequest, Forbidden, Unauthorized
+from app.core.errors import BadRequest, Forbidden, Unauthorized, WorkspaceSuspended
 from app.core.ratelimit import rate_limit
 from app.marketplace.operators import is_operator, operator_permissions
 
@@ -150,7 +153,9 @@ async def _finish_callback(
         log.warning("login failed", extra={"fields": {"reason": type(exc).__name__}})
         return _app_redirect(settings, "/?login_error=failed")
 
-    outcome = await finish_login(db, id_claims=id_claims)
+    outcome = await finish_login(
+        db, id_claims=id_claims, invite_valid_days=settings.invite_valid_days
+    )
     await db.commit()
     if outcome.refused or outcome.user_id is None:
         return _app_redirect(settings, "/?login_error=failed")
@@ -202,11 +207,9 @@ async def me(
     user = await repo.get_user(db, auth.user_id)
     if user is None:
         raise Unauthorized()
-    memberships = [
-        m
-        for m in await repo.list_user_memberships(db, auth.user_id)
-        if m.status == MembershipStatus.active
-    ]
+    every = await repo.list_user_memberships(db, auth.user_id)
+    memberships = [m for m in every if m.status == MembershipStatus.active]
+    valid_days = _settings(request).invite_valid_days
     permissions: list[str] = []
     active_membership_id: UUID | None = None
     if auth.membership_id:
@@ -244,7 +247,32 @@ async def me(
         ],
         operator_permissions=sorted(await operator_permissions(db, auth.user_id)),
         support_email=_settings(request).support_email or None,
+        pending_invites=[
+            PendingInviteOut(
+                membership_id=m.id,
+                agency_name=m.agency_name,
+                agency_kind=m.agency_kind,
+                role=m.role_key,
+                invited_at=m.invite_sent_at,
+                expires_at=m.invite_sent_at + timedelta(days=valid_days),
+                agency_status=m.agency_status,
+            )
+            for m in _open_invites(every, valid_days)
+            if m.invite_sent_at is not None
+        ],
     )
+
+
+def _open_invites(
+    memberships: list[repo.MembershipRow], valid_days: int
+) -> list[repo.MembershipRow]:
+    """The person's invites that have been sent and have not run out."""
+    now = datetime.now(UTC)
+    return [
+        m
+        for m in memberships
+        if invite_state(m.status, m.invite_sent_at, now=now, valid_days=valid_days) == "invited"
+    ]
 
 
 @router.post("/me/notices/dismiss", status_code=204, response_class=Response)
@@ -254,6 +282,50 @@ async def dismiss_notices(
     # Bearer clients have no session, so there is nothing to clear.
     if auth.session is not None and auth.session_id is not None:
         auth.session.new_membership_ids = []
+        if not await store.save(auth.session_id, auth.session):
+            raise Unauthorized()
+    return Response(status_code=204)
+
+
+@router.post(
+    "/me/invites/accept",
+    status_code=204,
+    response_class=Response,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
+async def accept_invites(
+    request: Request,
+    auth: AuthState = Depends(current_auth),
+    store: SessionStore = Depends(get_store),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Accept every invite waiting for the signed-in person: exactly what their next sign-in
+    would do (spec 12, D21). There is no decline; an unwanted invite expires. An invite into a
+    suspended workspace is not accepted (D45): when it is the only thing waiting, the answer
+    says so."""
+    valid_days = _settings(request).invite_valid_days
+    activated = [
+        m_id for m_id, _ in await activate_invites(db, auth.user_id, valid_days=valid_days)
+    ]
+    every = await repo.list_user_memberships(db, auth.user_id)
+    if not activated:
+        if any(m.agency_status == "suspended" for m in _open_invites(every, valid_days)):
+            raise WorkspaceSuspended(SUSPENDED_INVITE_MESSAGE)
+        return Response(status_code=204)
+    await db.commit()
+    if auth.session is not None and auth.session_id is not None:
+        # The "You now have access" notice names each one (spec 12, 9.9).
+        auth.session.new_membership_ids = [
+            *auth.session.new_membership_ids,
+            *(str(m_id) for m_id in activated),
+        ]
+        working = {m.id for m in every if m.status == MembershipStatus.active} - set(activated)
+        if auth.membership_id not in working:
+            # Nothing was open (the no-access screen, or a role that has ended): open the
+            # accepted workspace, as the next sign-in would.
+            accepted = [m for m in every if m.id in activated]
+            chosen = next((m for m in accepted if m.role_key != "applicant"), accepted[0])
+            auth.session.active_membership_id = str(chosen.id)
         if not await store.save(auth.session_id, auth.session):
             raise Unauthorized()
     return Response(status_code=204)

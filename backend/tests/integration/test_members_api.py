@@ -1,4 +1,6 @@
 import uuid
+from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 import pytest
 from botocore.exceptions import ClientError
@@ -6,8 +8,8 @@ from httpx import AsyncClient, Response
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.auth_helpers import login_with_role
-from tests.factories import create_membership, create_user
-from tests.fakes import FakeIdentityProvider
+from tests.factories import create_membership, create_user, set_invite_sent
+from tests.fakes import FakeEmailSender, FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito
 
 pytestmark = pytest.mark.integration
@@ -39,11 +41,21 @@ async def test_admin_invites_lists_resends_and_removes(
         json={"email": "new.landlord@example.com", "full_name": "New Landlord", "role": "landlord"},
     )
     assert again.status_code == 201 and again.json()["membership_id"] == invited["membership_id"]
+    # Spec 12, D22: the second invite and a resend inside 10 minutes send nothing more.
+    assert idp.invites_resent == []
 
     listed = (await client.get("/api/v1/members")).json()
     assert {m["membership_id"] for m in listed["items"]} >= {invited["membership_id"]}
 
-    r = await client.post(f"/api/v1/members/{invited['membership_id']}/resend-invite", headers=h)
+    resend = f"/api/v1/members/{invited['membership_id']}/resend-invite"
+    assert (await client.post(resend, headers=h)).status_code == 409
+    await set_invite_sent(
+        migrator_engine,
+        admin["agency"],
+        UUID(invited["membership_id"]),
+        datetime.now(UTC) - timedelta(minutes=11),
+    )
+    r = await client.post(resend, headers=h)
     assert r.status_code == 204 and idp.invites_resent == ["new.landlord@example.com"]
 
     r = await client.delete(f"/api/v1/members/{invited['membership_id']}", headers=h)
@@ -84,20 +96,24 @@ async def test_cannot_remove_last_admin(
     assert r.status_code == 409 and r.json()["type"] == "conflict"
 
 
-async def test_staff_can_list_but_not_invite(
+async def test_staff_can_list_but_not_invite_the_team(
     client: AsyncClient,
     cognito: FakeCognito,
     idp: FakeIdentityProvider,
     migrator_engine: AsyncEngine,
 ) -> None:
+    """Spec 12, D27: who is on the team stays an admin matter; staff hold `people.manage`,
+    which covers landlords and tenants (test_invites.py has the allowed side)."""
     staff = await login_with_role(client, cognito, idp, migrator_engine, "agency_staff")
     assert (await client.get("/api/v1/members")).status_code == 200
-    r = await client.post(
-        "/api/v1/members/invite",
-        headers={"X-CSRF-Token": staff["csrf"]},
-        json={"email": "x@example.com", "full_name": "X", "role": "tenant"},
-    )
-    assert r.status_code == 403
+    for role in ("agency_admin", "agency_staff"):
+        r = await client.post(
+            "/api/v1/members/invite",
+            headers={"X-CSRF-Token": staff["csrf"]},
+            json={"email": "x@example.com", "full_name": "X", "role": role},
+        )
+        assert r.status_code == 403, role
+    assert idp.users == {}
 
 
 async def test_tenant_cannot_list_members(
@@ -191,7 +207,7 @@ async def test_idp_failure_is_503_and_creates_nothing(
 ) -> None:
     admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
 
-    async def boom(*_: object) -> None:
+    async def boom(*_: object, **__: object) -> None:
         raise ClientError(
             {"Error": {"Code": "InternalErrorException", "Message": "secret@x"}}, "op"
         )
@@ -207,27 +223,47 @@ async def test_idp_failure_is_503_and_creates_nothing(
     assert "x@example.com" not in {m["email"] for m in listed["items"]}
 
 
-async def test_permanent_idp_errors_on_resend_are_409(
+async def test_permanent_idp_error_on_resend_is_409(
     client: AsyncClient,
     cognito: FakeCognito,
     idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
     migrator_engine: AsyncEngine,
 ) -> None:
+    """The provider no longer has the account: 409 and nothing is recorded as sent. An account
+    that has set its own password cannot be sent a temporary one, so since spec 12 (D19) it
+    gets the platform's invite email instead of a refusal."""
     admin = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
     h = {"X-CSRF-Token": admin["csrf"]}
+    email = f"resend-{uuid.uuid4().hex[:8]}@example.test"
     pending = await create_membership(
-        migrator_engine, admin["agency"], await create_user(migrator_engine), "tenant", "pending"
+        migrator_engine,
+        admin["agency"],
+        await create_user(migrator_engine, email=email),
+        "tenant",
+        "pending",
     )
-    for code in ("UnsupportedUserStateException", "UserNotFoundException"):
-        err = {"Error": {"Code": code, "Message": "secret@x aws text"}}
+    long_ago = datetime.now(UTC) - timedelta(hours=1)
+    await set_invite_sent(migrator_engine, admin["agency"], pending, long_ago)
+    real_resend = idp.resend_invite
 
-        async def boom(*_: object, err: dict[str, dict[str, str]] = err) -> None:
-            raise ClientError(err, "op")  # type: ignore[arg-type]
+    async def boom(*_: object) -> None:
+        raise ClientError(
+            {"Error": {"Code": "UserNotFoundException", "Message": "secret@x aws text"}}, "op"
+        )
 
-        idp.resend_invite = boom  # type: ignore[method-assign,assignment]
-        r = await client.post(f"/api/v1/members/{pending}/resend-invite", headers=h)
-        assert r.status_code == 409 and r.json()["type"] == "conflict", r.text
-        assert "secret" not in r.text and "aws text" not in r.text
+    idp.resend_invite = boom  # type: ignore[method-assign,assignment]
+    r = await client.post(f"/api/v1/members/{pending}/resend-invite", headers=h)
+    assert r.status_code == 409 and r.json()["type"] == "conflict", r.text
+    assert "secret" not in r.text and "aws text" not in r.text
+    assert outbox.sent == []
+
+    idp.resend_invite = real_resend  # type: ignore[method-assign]
+    idp.resend_unsupported.add(email)
+    r = await client.post(f"/api/v1/members/{pending}/resend-invite", headers=h)
+    assert r.status_code == 204, r.text
+    assert [e.to for e in outbox.of_type("access.invite")] == [email]
+    assert idp.invites_resent == []
 
 
 async def test_can_remove_admin_when_another_exists(

@@ -21,7 +21,9 @@ class LoginOutcome:
     new_membership_ids: list[UUID] = field(default_factory=list)
 
 
-async def finish_login(db: AsyncSession, *, id_claims: dict[str, Any]) -> LoginOutcome:
+async def finish_login(
+    db: AsyncSession, *, id_claims: dict[str, Any], invite_valid_days: int = 7
+) -> LoginOutcome:
     try:
         result = await complete_login(
             db,
@@ -29,6 +31,7 @@ async def finish_login(db: AsyncSession, *, id_claims: dict[str, Any]) -> LoginO
             email=str(id_claims["email"]),
             full_name=str(id_claims.get("name", "")),
             email_verified=id_claims.get("email_verified") in (True, "true"),
+            invite_valid_days=invite_valid_days,
         )
     except (EmailOwnedByAnotherIdentity, UnverifiedNewIdentity) as exc:
         reason = (

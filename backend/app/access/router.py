@@ -1,12 +1,19 @@
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 
 from app.access import repository as repo
 from app.access import service
-from app.access.schemas import AuditOut, InviteIn, MemberOut
+from app.access.invites import (
+    invite_expires_at,
+    invite_state,
+    require_row_permission,
+    send_queued_invite_emails,
+)
+from app.access.schemas import AuditOut, InviteIn, InviteState, MemberOut
 from app.auth.deps import Ctx, require
 from app.core.errors import BadRequest
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit, decode_cursor, encode_cursor
@@ -35,7 +42,8 @@ def _int_cursor(cursor: str | None) -> tuple[datetime, str] | None:
     return ts, id_
 
 
-def _member_out(m: repo.MemberRow) -> MemberOut:
+def member_out(m: repo.MemberRow, valid_days: int) -> MemberOut:
+    state = invite_state(m.status, m.invite_sent_at, now=datetime.now(UTC), valid_days=valid_days)
     return MemberOut(
         membership_id=m.membership_id,
         user_id=m.user_id,
@@ -44,6 +52,17 @@ def _member_out(m: repo.MemberRow) -> MemberOut:
         role=m.role_key,
         status=m.status,
         created_at=m.created_at,
+        state=cast(InviteState, state),
+        invited_at=m.invite_sent_at if m.status == "pending" else None,
+        invite_expires_at=invite_expires_at(m.status, m.invite_sent_at, valid_days),
+    )
+
+
+async def commit_and_send(ctx: Ctx, request: Request) -> tuple[int, int]:
+    """Commit, then send the platform's invite emails the service queued: (sent, failed)."""
+    await ctx.db.commit()
+    return await send_queued_invite_emails(
+        ctx.db, request.app.state.email, request.app.state.settings.app_base_url
     )
 
 
@@ -58,7 +77,8 @@ async def list_members(
     more = len(rows) > lim
     rows = rows[:lim]
     next_cursor = encode_cursor(rows[-1].created_at, str(rows[-1].membership_id)) if more else None
-    return Page[MemberOut](items=[_member_out(r) for r in rows], next_cursor=next_cursor)
+    valid_days = ctx.invite_rules.valid_days
+    return Page[MemberOut](items=[member_out(r, valid_days) for r in rows], next_cursor=next_cursor)
 
 
 @router.post(
@@ -68,17 +88,20 @@ async def list_members(
     dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
 )
 async def invite(
-    body: InviteIn, request: Request, ctx: Ctx = Depends(require("staff.invite"))
+    body: InviteIn, request: Request, ctx: Ctx = Depends(require("staff.invite", "people.manage"))
 ) -> MemberOut:
+    # Who may invite which role (spec 12, D27): the team is an admin matter.
+    require_row_permission(ctx, body.role, "staff.invite")
     member = await service.invite_member(
         ctx,
         request.app.state.idp,
         email=str(body.email),
         full_name=body.full_name,
         role_key=body.role,
+        send_invite=body.send_invite,
     )
-    await ctx.db.commit()
-    return _member_out(member)
+    await commit_and_send(ctx, request)
+    return member_out(member, ctx.invite_rules.valid_days)
 
 
 @router.post(
@@ -88,10 +111,12 @@ async def invite(
     dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
 )
 async def resend(
-    membership_id: UUID, request: Request, ctx: Ctx = Depends(require("staff.invite"))
+    membership_id: UUID,
+    request: Request,
+    ctx: Ctx = Depends(require("staff.invite", "people.manage")),
 ) -> Response:
     await service.resend_invite(ctx, request.app.state.idp, membership_id)
-    await ctx.db.commit()
+    await commit_and_send(ctx, request)
     return Response(status_code=204)
 
 

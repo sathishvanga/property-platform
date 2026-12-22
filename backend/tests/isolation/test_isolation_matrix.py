@@ -1100,6 +1100,8 @@ AUTH_EXEMPT = {
     ("POST", "/api/v1/auth/logout"),
     ("GET", "/api/v1/auth/me"),
     ("POST", "/api/v1/auth/me/notices/dismiss"),
+    # Activates the caller's own pending invites (spec 12, D21). Tested in test_invites.py.
+    ("POST", "/api/v1/auth/me/invites/accept"),
 }
 # Global reference data, public lookups by slug, and sign-in-only routes that make the caller
 # an applicant or the owner of a new workspace by design (tested in their own task files).

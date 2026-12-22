@@ -33,6 +33,28 @@ async def test_create_user_new(stubbed: tuple[CognitoIdentityProvider, Stubber])
     assert created.sub == "sub-1" and created.existed is False
 
 
+async def test_create_user_without_an_invite_sends_no_email(
+    stubbed: tuple[CognitoIdentityProvider, Stubber],
+) -> None:
+    """Spec 12, D24: a landlord added without an invite gets an identity and no message. The
+    stub refuses any other parameter, so `DesiredDeliveryMediums` is known to be absent."""
+    idp, stub = stubbed
+    stub.add_response(
+        "admin_create_user",
+        {"User": {"Username": "u", "Attributes": [{"Name": "sub", "Value": "sub-2"}]}},
+        {
+            "UserPoolId": "eu-west-2_pool",
+            "Username": "a@b.test",
+            "UserAttributes": ANY,
+            "MessageAction": "SUPPRESS",
+        },
+    )
+    with stub:
+        created = await idp.create_user("a@b.test", "A B", send_invite=False)
+    assert created.sub == "sub-2" and created.existed is False
+    stub.assert_no_pending_responses()
+
+
 async def test_create_user_existing_looks_up_sub(
     stubbed: tuple[CognitoIdentityProvider, Stubber],
 ) -> None:

@@ -41,6 +41,8 @@ class MemberRow:
     role_key: str
     status: str
     created_at: datetime
+    invite_sent_at: datetime | None = None
+    status_changed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -200,14 +202,23 @@ async def get_membership(session: AsyncSession, membership_id: UUID) -> Membersh
     return MembershipRow(*row) if row else None
 
 
-async def activate_pending(session: AsyncSession, user_id: UUID) -> list[tuple[UUID, UUID]]:
-    """Activate the user's pending memberships; returns (membership_id, agency_id) pairs."""
+async def activate_pending(
+    session: AsyncSession, user_id: UUID, valid_days: int
+) -> list[tuple[UUID, UUID]]:
+    """Activate the user's invites that have not expired; returns (membership_id, agency_id)
+    pairs. A row with no `invite_sent_at` was added without an invite and is left alone
+    (spec 12, D24). An invite into a suspended workspace is left pending: it waits for the
+    workspace to be reinstated and can still expire meanwhile (spec 12, D45)."""
     rows = await session.execute(
         text(
-            "UPDATE memberships SET status = 'active', updated_at = now() "
-            "WHERE user_id = :u AND status = 'pending' RETURNING id, agency_id"
+            "UPDATE memberships m SET status = 'active', updated_at = now() "
+            "FROM agencies a "
+            "WHERE a.id = m.agency_id AND a.status = 'active' "
+            "AND m.user_id = :u AND m.status = 'pending' "
+            "AND m.invite_sent_at > now() - make_interval(days => :days) "
+            "RETURNING m.id, m.agency_id"
         ),
-        {"u": user_id},
+        {"u": user_id, "days": valid_days},
     )
     return [(r[0], r[1]) for r in rows]
 
@@ -224,24 +235,41 @@ async def permissions_for_role(session: AsyncSession, role_key: str) -> frozense
 
 
 async def upsert_membership(
-    session: AsyncSession, *, agency_id: UUID, user_id: UUID, role_key: str, invited_by: UUID | None
+    session: AsyncSession,
+    *,
+    agency_id: UUID,
+    user_id: UUID,
+    role_key: str,
+    invited_by: UUID | None,
+    sent: bool = True,
 ) -> MembershipRow:
+    """Insert the membership as pending, or bring a removed one back as pending. `sent` says
+    an invite goes out now, which starts its days; without it a new or returning row is "not
+    invited" (spec 12, D24) and a waiting one keeps the time of its last invite. An active
+    membership is left as it is."""
     membership_id = (
         await session.execute(
             text(
                 """
-                INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by)
-                VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), 'pending', :by)
+                INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by,
+                                         invite_sent_at)
+                VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), 'pending', :by,
+                        CASE WHEN CAST(:sent AS boolean) THEN now() END)
                 ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
                   status = CASE WHEN memberships.status = 'removed' THEN 'pending'
                                 ELSE memberships.status END,
                   removed_by_retention = false,
                   invited_by = EXCLUDED.invited_by,
+                  invite_sent_at = CASE
+                    WHEN memberships.status = 'active' THEN memberships.invite_sent_at
+                    WHEN CAST(:sent AS boolean) THEN now()
+                    WHEN memberships.status = 'removed' THEN NULL
+                    ELSE memberships.invite_sent_at END,
                   updated_at = now()
                 RETURNING id
                 """
             ),
-            {"a": agency_id, "u": user_id, "r": role_key, "by": invited_by},
+            {"a": agency_id, "u": user_id, "r": role_key, "by": invited_by, "sent": sent},
         )
     ).scalar_one()
     row = await get_membership(session, membership_id)
@@ -338,7 +366,8 @@ async def list_members(
     rows = await session.execute(
         text(
             f"""
-            SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at
+            SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at,
+                   m.invite_sent_at, m.status_changed_at
             FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
             WHERE m.agency_id = :a AND m.status <> 'removed' {keyset}
             ORDER BY m.created_at, m.id LIMIT :lim
@@ -353,7 +382,8 @@ async def get_member(session: AsyncSession, membership_id: UUID) -> MemberRow | 
     row = (
         await session.execute(
             text(
-                "SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at "
+                "SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at, "
+                "m.invite_sent_at, m.status_changed_at "
                 "FROM memberships m JOIN users u ON u.id = m.user_id "
                 "JOIN roles r ON r.id = m.role_id WHERE m.id = :id"
             ),
@@ -423,3 +453,76 @@ async def get_user_by_sub(session: AsyncSession, sub: str) -> UserRow | None:
         )
     ).one_or_none()
     return UserRow(*row) if row else None
+
+
+@dataclass(frozen=True)
+class Invitee:
+    id: UUID
+    email: str
+    full_name: str
+    erased: bool
+    signed_in_before: bool
+
+
+_INVITEE_SELECT = (
+    "SELECT id, email, full_name, erased_at IS NOT NULL, last_login_at IS NOT NULL FROM users "
+)
+
+
+async def invitee_by_email(session: AsyncSession, email: str) -> Invitee | None:
+    row = (
+        await session.execute(text(_INVITEE_SELECT + "WHERE email = :e"), {"e": email})
+    ).one_or_none()
+    return Invitee(*row) if row else None
+
+
+async def invitee_by_id(session: AsyncSession, user_id: UUID) -> Invitee | None:
+    row = (
+        await session.execute(text(_INVITEE_SELECT + "WHERE id = :u"), {"u": user_id})
+    ).one_or_none()
+    return Invitee(*row) if row else None
+
+
+async def touch_last_login(session: AsyncSession, user_id: UUID) -> None:
+    await session.execute(
+        text("UPDATE users SET last_login_at = now() WHERE id = :u"), {"u": user_id}
+    )
+
+
+async def mark_invite_sent(session: AsyncSession, membership_id: UUID) -> None:
+    await session.execute(
+        text("UPDATE memberships SET invite_sent_at = now(), updated_at = now() WHERE id = :m"),
+        {"m": membership_id},
+    )
+
+
+async def team_role_of(session: AsyncSession, agency_id: UUID, user_id: UUID) -> str | None:
+    """The team role (admin or staff) the person holds or is invited to in this agency."""
+    role: str | None = (
+        await session.execute(
+            text(
+                "SELECT r.key FROM memberships m JOIN roles r ON r.id = m.role_id "
+                "WHERE m.agency_id = :a AND m.user_id = :u AND m.status <> 'removed' "
+                "AND r.key IN ('agency_admin', 'agency_staff') LIMIT 1"
+            ),
+            {"a": agency_id, "u": user_id},
+        )
+    ).scalar_one_or_none()
+    return role
+
+
+async def membership_invite(
+    session: AsyncSession, agency_id: UUID, user_id: UUID, role_key: str
+) -> tuple[str, datetime | None] | None:
+    """(status, invite_sent_at) of the person's membership with this role, if there is one."""
+    row = (
+        await session.execute(
+            text(
+                "SELECT m.status, m.invite_sent_at FROM memberships m "
+                "JOIN roles r ON r.id = m.role_id "
+                "WHERE m.agency_id = :a AND m.user_id = :u AND r.key = :r"
+            ),
+            {"a": agency_id, "u": user_id, "r": role_key},
+        )
+    ).one_or_none()
+    return (row[0], row[1]) if row else None

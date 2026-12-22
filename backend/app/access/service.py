@@ -9,6 +9,7 @@ from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access import invites
 from app.access import repository as repo
 from app.access.models import MembershipStatus
 from app.access.repository import ADMIN_FLOOR_PERMISSION
@@ -55,7 +56,13 @@ class ActiveMembership:
 
 
 async def complete_login(
-    session: AsyncSession, *, sub: str, email: str, full_name: str, email_verified: bool = False
+    session: AsyncSession,
+    *,
+    sub: str,
+    email: str,
+    full_name: str,
+    email_verified: bool = False,
+    invite_valid_days: int = 7,
 ) -> LoginResult:
     """The only path that refreshes profile fields from identity-provider claims."""
     user = await repo.find_or_create_user(
@@ -64,19 +71,8 @@ async def complete_login(
     user = await repo.refresh_profile(
         session, user.id, email=email, full_name=full_name, email_verified=email_verified
     )
-    await set_db_scope(session, user_id=user.id)
-    activated = await repo.activate_pending(session, user.id)
-    for membership_id, agency_id in activated:
-        await set_db_scope(session, agency_id=agency_id)
-        await audit(
-            session,
-            agency_id=agency_id,
-            actor_user_id=user.id,
-            action="membership.activate",
-            outcome="allowed",
-            target_type="membership",
-            target_id=str(membership_id),
-        )
+    await repo.touch_last_login(session, user.id)
+    activated = await activate_invites(session, user.id, valid_days=invite_valid_days)
     memberships = [
         m
         for m in await repo.list_user_memberships(session, user.id)
@@ -85,6 +81,28 @@ async def complete_login(
     return LoginResult(
         user=user, memberships=memberships, activated=[m_id for m_id, _ in activated]
     )
+
+
+async def activate_invites(
+    session: AsyncSession, user_id: UUID, *, valid_days: int
+) -> list[tuple[UUID, UUID]]:
+    """Turn the person's unexpired invites into access: at sign-in and for the Accept button
+    (spec 12, D21). Returns (membership_id, agency_id) pairs. Leaves the session scoped to the
+    last agency written to."""
+    await set_db_scope(session, user_id=user_id)
+    activated = await repo.activate_pending(session, user_id, valid_days)
+    for membership_id, agency_id in activated:
+        await set_db_scope(session, agency_id=agency_id)
+        await audit(
+            session,
+            agency_id=agency_id,
+            actor_user_id=user_id,
+            action="membership.activate",
+            outcome="allowed",
+            target_type="membership",
+            target_id=str(membership_id),
+        )
+    return activated
 
 
 async def load_active_membership(
@@ -179,13 +197,102 @@ def identity_matches_email(created: CreatedUser, email: str) -> bool:
     )
 
 
-async def invite_member(
-    ctx: "Ctx", idp: IdentityProvider, *, email: str, full_name: str, role_key: str
-) -> repo.MemberRow:
-    email = email.strip().lower()
+async def provider_resend(idp: IdentityProvider, email: str) -> bool:
+    """True when the provider sent a new temporary password. False when the identity has
+    already chosen its own password: the provider cannot invite it again, so the caller sends
+    the platform's email instead."""
     async with _idp_errors():
-        created = await idp.create_user(email, full_name)
+        try:
+            await idp.resend_invite(email)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") == "UnsupportedUserStateException":
+                return False
+            raise
+    return True
+
+
+@dataclass(frozen=True)
+class ResolvedInvitee:
+    user_id: UUID
+    existing_identity: bool
+    by_platform: bool  # the platform's invite email is owed: send it after the commit
+
+
+class IdentityMismatch(Exception):
+    """The provider holds this email for an identity that must not be attached: its email is
+    unverified or differs from the invited address."""
+
+
+async def resolve_invitee(
+    db: AsyncSession, idp: IdentityProvider, *, email: str, full_name: str, send: bool
+) -> ResolvedInvitee:
+    """Find or create the person behind an invited email and start the right delivery
+    (spec 12, D19). Used by every invite, the workspace's and the operator's.
+
+    - Signed in before: no provider call; the platform's email is owed.
+    - Never seen: the provider creates the identity and emails a temporary password (or
+      nothing when `send` is false).
+    - Known to the provider but never signed in here: the provider is asked for a new
+      temporary password; if it cannot (the identity chose its own password), the platform's
+      email is owed."""
+    known = await repo.invitee_by_email(db, email)
+    if known is not None and known.signed_in_before:
+        return ResolvedInvitee(known.id, existing_identity=True, by_platform=send)
+    async with _idp_errors():
+        created = await idp.create_user(email, full_name, send_invite=send)
     if not identity_matches_email(created, email):
+        raise IdentityMismatch
+    user = await repo.find_or_create_user(
+        db, sub=created.sub, email=email, full_name=full_name, email_verified=True
+    )
+    by_platform = created.existed and send and not await provider_resend(idp, email)
+    return ResolvedInvitee(user.id, existing_identity=created.existed, by_platform=by_platform)
+
+
+async def invite_member(
+    ctx: "Ctx",
+    idp: IdentityProvider,
+    *,
+    email: str,
+    full_name: str,
+    role_key: str,
+    send_invite: bool = True,
+) -> repo.MemberRow:
+    """The one function every workspace invite passes through: the members route, the
+    landlord on the property form and tenancy activation (spec 12, D19 to D24). The platform's
+    email, when owed, is queued until the commit (`invites.send_queued_invite_emails`).
+    `send_invite=False` adds the person with no email.
+
+    Nothing is sent to someone who already has this access, or who was sent this invite
+    inside the resend gap (D22): the form cannot be used to send one person email after
+    email."""
+    email = email.strip().lower()
+    if role_key in invites.TEAM_ROLES:
+        # Two invites of one person to the two team roles at the same moment must not both
+        # pass the check below: the lock every membership change of the agency takes.
+        await lock_agency_members(ctx)
+    known = await repo.invitee_by_email(ctx.db, email)
+    held = (
+        await repo.membership_invite(ctx.db, ctx.agency_id, known.id, role_key) if known else None
+    )
+    if known and role_key in invites.TEAM_ROLES:
+        team_role = await repo.team_role_of(ctx.db, ctx.agency_id, known.id)
+        if team_role is not None and team_role != role_key:
+            raise Conflict(invites.ON_TEAM_MESSAGE)
+    rules = ctx.invite_rules
+    settled = held is not None and (
+        held[0] == MembershipStatus.active
+        or (
+            held[0] == MembershipStatus.pending
+            and invites.sent_recently(held[1], rules.resend_gap_minutes)
+        )
+    )
+    send = send_invite and not settled
+    if send:
+        await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
+    try:
+        person = await resolve_invitee(ctx.db, idp, email=email, full_name=full_name, send=send)
+    except IdentityMismatch:
         # Never attach an agency invite to an identity whose provider email is unverified or
         # differs from the invited address.
         await audit(
@@ -197,16 +304,16 @@ async def invite_member(
             metadata={"reason": "existing_identity_email_mismatch"},
         )
         await ctx.db.commit()
-        raise Conflict("This email can't be invited right now")
-    user = await repo.find_or_create_user(
-        ctx.db, sub=created.sub, email=email, full_name=full_name, email_verified=True
-    )
+        raise Conflict("This email can't be invited right now") from None
+    if person.by_platform:
+        invites.queue_invite_email(ctx.db, email)
     m = await repo.upsert_membership(
         ctx.db,
         agency_id=ctx.agency_id,
-        user_id=user.id,
+        user_id=person.user_id,
         role_key=role_key,
         invited_by=ctx.user_id,
+        sent=send,
     )
     await audit(
         ctx.db,
@@ -216,7 +323,11 @@ async def invite_member(
         outcome="allowed",
         target_type="membership",
         target_id=str(m.id),
-        metadata={"role": role_key, "existing_identity": created.existed},
+        metadata={
+            "role": role_key,
+            "existing_identity": person.existing_identity,
+            "sent": send,
+        },
     )
     member = await repo.get_member(ctx.db, m.id)
     if member is None:  # pragma: no cover - row was just written in this transaction
@@ -224,15 +335,27 @@ async def invite_member(
     return member
 
 
+async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:
+    """Send (or send for the first time) the invite of a pending membership and start its
+    days again (spec 12, D22). The caller audits."""
+    rules = ctx.invite_rules
+    if invites.sent_recently(m.invite_sent_at, rules.resend_gap_minutes):
+        raise Conflict(invites.too_soon_message(rules.resend_gap_minutes))
+    await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
+    person = await repo.invitee_by_id(ctx.db, m.user_id)
+    if person is None or person.erased:
+        raise NotFound("member not found")
+    if person.signed_in_before or not await provider_resend(idp, person.email):
+        invites.queue_invite_email(ctx.db, person.email)
+    await repo.mark_invite_sent(ctx.db, m.id)
+
+
 async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) -> None:
     m = await _membership_in_agency(ctx, membership_id)
+    invites.require_row_permission(ctx, m.role_key, "staff.invite")
     if m.status != MembershipStatus.pending:
         raise Conflict("only pending invitations can be resent")
-    user = await repo.get_user(ctx.db, m.user_id)
-    if user is None:  # pragma: no cover - FK guarantees the user exists
-        raise NotFound("member not found")
-    async with _idp_errors():
-        await idp.resend_invite(user.email)
+    await send_invite_again(ctx, idp, m)
     await audit(
         ctx.db,
         agency_id=ctx.agency_id,
@@ -241,6 +364,7 @@ async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) 
         outcome="allowed",
         target_type="membership",
         target_id=str(m.id),
+        metadata={"sent": True},
     )
 
 
@@ -277,12 +401,17 @@ async def remove_role_membership(
     return removed is not None
 
 
-async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
-    # Serialize removals per agency so two concurrent removals cannot each see "another admin
-    # remains" and together leave the agency with none. Released at commit/rollback.
+async def lock_agency_members(ctx: "Ctx") -> None:
+    """The per-agency lock every change to who is on the team takes first, so two requests at
+    once cannot each see "another admin remains" (or "no other team role") and together break
+    the rule. Released at commit or rollback."""
     await ctx.db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:a, 0))"), {"a": str(ctx.agency_id)}
     )
+
+
+async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
+    await lock_agency_members(ctx)
     m = await _membership_in_agency(ctx, membership_id)
     if (
         m.status == MembershipStatus.active

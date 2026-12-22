@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
+from app.access.invites import send_queued_invite_emails
 from app.auth.deps import Ctx, require
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
@@ -24,6 +25,14 @@ _invite_limit = Depends(rate_limit("invite", "rate_limit_invite_per_minute"))
 # Adding and editing: agency-wide, or a landlord for their own properties (the resolver keeps
 # them to those). Archiving and landlord changes stay with `properties.manage` alone.
 _manage_or_own = require("properties.manage", "properties.manage_own")
+
+
+async def _send_invite_emails(ctx: Ctx, request: Request) -> None:
+    """After the commit: the platform's invite email for a landlord who has signed in before
+    (spec 12, D19)."""
+    await send_queued_invite_emails(
+        ctx.db, request.app.state.email, request.app.state.settings.app_base_url
+    )
 
 
 @router.get("", response_model=Page[PropertyListItem])
@@ -52,6 +61,7 @@ async def create_property(
     property_id = await service.create_property(ctx, request.app.state.idp, body)
     out = await service.get_property_detail(ctx, property_id)
     await ctx.db.commit()
+    await _send_invite_emails(ctx, request)
     return out
 
 
@@ -118,6 +128,7 @@ async def add_landlord(
     await service.add_landlord(ctx, request.app.state.idp, property_id, body)
     out = await service.get_property_detail(ctx, property_id)
     await ctx.db.commit()
+    await _send_invite_emails(ctx, request)
     return out
 
 

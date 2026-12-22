@@ -18,7 +18,9 @@ class CreatedUser:
 
 
 class IdentityProvider(Protocol):
-    async def create_user(self, email: str, full_name: str) -> CreatedUser: ...
+    async def create_user(
+        self, email: str, full_name: str, *, send_invite: bool = True
+    ) -> CreatedUser: ...
     async def resend_invite(self, email: str) -> None: ...
     async def disable_user(self, sub: str) -> None: ...
 
@@ -40,7 +42,13 @@ class CognitoIdentityProvider:
         result: dict[str, Any] = await asyncio.to_thread(getattr(self._client, op), **kwargs)
         return result
 
-    async def create_user(self, email: str, full_name: str) -> CreatedUser:
+    async def create_user(
+        self, email: str, full_name: str, *, send_invite: bool = True
+    ) -> CreatedUser:
+        # Added without an invite (spec 12, D24): the identity exists, no email goes.
+        delivery: dict[str, Any] = (
+            {"DesiredDeliveryMediums": ["EMAIL"]} if send_invite else {"MessageAction": "SUPPRESS"}
+        )
         try:
             r = await self._call(
                 "admin_create_user",
@@ -51,7 +59,7 @@ class CognitoIdentityProvider:
                     {"Name": "email_verified", "Value": "true"},
                     {"Name": "name", "Value": full_name},
                 ],
-                DesiredDeliveryMediums=["EMAIL"],
+                **delivery,
             )
             return CreatedUser(sub=_sub(r["User"]["Attributes"]), existed=False, email=email)
         except ClientError as exc:

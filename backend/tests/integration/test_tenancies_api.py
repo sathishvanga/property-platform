@@ -22,10 +22,11 @@ from tests.factories import (
     create_tenancy,
     create_user,
     marketplace_row,
+    set_last_login,
     set_user_erased,
     sync_listing,
 )
-from tests.fakes import FakeIdentityProvider, FakeMediaStore
+from tests.fakes import FakeEmailSender, FakeIdentityProvider, FakeMediaStore
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -309,6 +310,35 @@ async def test_activate_invites_grants_and_closes_listing(
     close = (await audit_rows(migrator_engine, agency, "listing.close"))[-1]
     assert close["target_id"] == str(listing)
     assert close["metadata"] == {"reason": "tenancy_activated", "tenancy_id": str(tenancy)}
+
+
+async def test_activation_emails_an_invited_tenant_who_already_has_an_account(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    migrator_engine: AsyncEngine,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+) -> None:
+    """Spec 12, D19: of two invited tenants, the one who has signed in before gets the
+    platform's email after the commit and the new one gets the provider's."""
+    agency = staff["agency"]
+    prop = await create_property(migrator_engine, agency)
+    known, new = (f"tenant-{uuid4().hex[:10]}@example.com" for _ in range(2))
+    await set_last_login(migrator_engine, await create_user(migrator_engine, email=known))
+    tenancy = await create_tenancy(migrator_engine, agency, prop, start_date=START)
+    await add_tenancy_tenant(
+        migrator_engine, agency, tenancy, invite_full_name="Kay", invite_email=known, is_lead=True
+    )
+    await add_tenancy_tenant(
+        migrator_engine, agency, tenancy, invite_full_name="Nell", invite_email=new
+    )
+    await complete_agreement(migrator_engine, agency, tenancy)
+    r = await client.post(f"/api/v1/tenancies/{tenancy}/activate", headers=staff["h"])
+    assert r.status_code == 200, r.text
+    assert [e.to for e in outbox.of_type("access.invite")] == [known]
+    assert list(idp.users) == [new] and idp.invites_resent == []
+    invited = await audit_rows(migrator_engine, agency, "member.invite")
+    assert [a["metadata"]["sent"] for a in invited] == [True, True]
 
 
 async def test_activate_removes_the_closed_listing_from_the_marketplace(

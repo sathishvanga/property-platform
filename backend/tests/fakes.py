@@ -15,8 +15,12 @@ class FakeIdentityProvider:
         self.existing_attrs: dict[str, tuple[str, bool]] = {}
         self.disabled: list[str] = []
         self.disable_failures = 0  # the next N disable_user calls raise ClientError
+        self.invites_suppressed: list[str] = []  # identities created with no email sent
+        self.resend_unsupported: set[str] = set()  # emails whose identity set its own password
 
-    async def create_user(self, email: str, full_name: str) -> CreatedUser:
+    async def create_user(
+        self, email: str, full_name: str, *, send_invite: bool = True
+    ) -> CreatedUser:
         key = email.lower()
         if key in self.users:
             stored, verified = self.existing_attrs.get(key, (key, True))
@@ -24,9 +28,16 @@ class FakeIdentityProvider:
                 sub=self.users[key], existed=True, email=stored, email_verified=verified
             )
         self.users[key] = f"sub-{uuid.uuid4()}"
+        if not send_invite:
+            self.invites_suppressed.append(key)
         return CreatedUser(sub=self.users[key], existed=False)
 
     async def resend_invite(self, email: str) -> None:
+        if email.lower() in self.resend_unsupported:
+            raise ClientError(
+                {"Error": {"Code": "UnsupportedUserStateException", "Message": "fake"}},
+                "AdminCreateUser",
+            )
         self.invites_resent.append(email.lower())
 
     async def disable_user(self, sub: str) -> None:

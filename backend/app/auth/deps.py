@@ -5,7 +5,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from fastapi import Depends, Request
@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
+from app.access.invites import InviteRules
 from app.access.service import audit, load_active_membership
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, OidcTransientError, RefreshRejected
 from app.auth.sessions import SessionData, SessionStore
@@ -77,6 +78,8 @@ class Ctx:
     permissions: frozenset[str]
     db: AsyncSession
     auth: AuthState
+    # The invite settings (spec 12, D18, D22, D23), so the services need no settings object.
+    invite_rules: InviteRules = field(default_factory=InviteRules)
 
     def has(self, permission: str) -> bool:
         return permission in self.permissions
@@ -314,6 +317,7 @@ async def get_ctx(
     if info is not None:
         info.user_id = str(auth.user_id)
         info.agency_id = str(active.agency_id)
+    settings = request.app.state.settings
     return Ctx(
         user_id=auth.user_id,
         agency_id=active.agency_id,
@@ -324,6 +328,11 @@ async def get_ctx(
         permissions=active.permissions,
         db=db,
         auth=auth,
+        invite_rules=InviteRules(
+            valid_days=settings.invite_valid_days,
+            daily_cap=settings.invite_daily_cap,
+            resend_gap_minutes=settings.invite_resend_gap_minutes,
+        ),
     )
 
 
@@ -334,7 +343,8 @@ async def require_user(
     """Any valid session or bearer token, with or without a membership.
 
     A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
-    `/auth/me/notices/dismiss`, `POST /workspaces` (creates the caller's own workspace),
+    `/auth/me/notices/dismiss`, `/auth/me/invites/accept` (the caller's own invites),
+    `POST /workspaces` and `POST /agencies` (each creates the caller's own workspace),
     `/apply/{slug}` and `/viewings/request/{slug}` (both make the caller an applicant of the
     listing's agency), and `GET /check-types` (global data, no personal data); every agency
     route uses `require(...)`. The DB scope carries the user only, so row-level security hides all

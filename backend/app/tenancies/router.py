@@ -2,6 +2,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 
+from app.access.invites import send_queued_invite_emails
 from app.auth.deps import Ctx, require
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
@@ -96,6 +97,10 @@ async def activate_tenancy(
     result = await service.activate(ctx, request.app.state.idp, tenancy_id)
     out = await service.get_tenancy_detail(ctx, tenancy_id)
     await ctx.db.commit()
+    # The platform's invite email for tenants who have signed in before (spec 12, D19).
+    await send_queued_invite_emails(
+        ctx.db, request.app.state.email, request.app.state.settings.app_base_url
+    )
     await service.remove_public_objects(request.app.state.media, result.public_keys)
     return out
 

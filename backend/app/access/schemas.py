@@ -1,18 +1,30 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 
 # Roles an admin may invite. owner_landlord and applicant are never invited.
 RoleKey = Literal["agency_admin", "agency_staff", "landlord", "tenant"]
 AgencyKind = Literal["agency", "self_managed"]
 
 
+# What People shows for a row (spec 12, section 5.3).
+InviteState = Literal["not_invited", "invited", "invite_expired", "active", "removed"]
+
+
 class InviteIn(BaseModel):
     email: EmailStr
     full_name: str = Field(min_length=1, max_length=200)
     role: RoleKey
+    # False adds a landlord with no email; "Send invite" later starts the 7 days (spec 12, D24).
+    send_invite: bool = True
+
+    @model_validator(mode="after")
+    def _only_landlords_without_invite(self) -> Self:
+        if not self.send_invite and self.role != "landlord":
+            raise ValueError("Only a landlord can be added without an invite")
+        return self
 
 
 class MemberOut(BaseModel):
@@ -23,6 +35,9 @@ class MemberOut(BaseModel):
     role: str
     status: str
     created_at: datetime
+    state: InviteState = "active"
+    invited_at: datetime | None = None
+    invite_expires_at: datetime | None = None
 
 
 class AuditOut(BaseModel):

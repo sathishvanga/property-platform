@@ -1,3 +1,5 @@
+from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -28,6 +30,20 @@ class NewMembershipOut(BaseModel):
     role: str
 
 
+class PendingInviteOut(BaseModel):
+    """An invite the signed-in person has been sent and that has not run out (spec 12, D21).
+    One into a suspended workspace is listed too, and cannot be accepted until the workspace
+    is reinstated (D45)."""
+
+    membership_id: UUID
+    agency_name: str
+    agency_kind: AgencyKind
+    role: str
+    invited_at: datetime
+    expires_at: datetime
+    agency_status: Literal["active", "suspended"] = "active"
+
+
 class MeOut(BaseModel):
     user: UserOut
     memberships: list[MembershipOut]
@@ -41,6 +57,8 @@ class MeOut(BaseModel):
     operator_permissions: list[str]
     # Where "contact support" points (spec 12, D42); null when the platform has not set one.
     support_email: str | None = None
+    # Invites waiting for the person to press Accept (spec 12, D21).
+    pending_invites: list[PendingInviteOut] = []
 
 
 class SwitchMembershipIn(BaseModel):

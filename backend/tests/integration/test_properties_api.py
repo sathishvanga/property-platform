@@ -17,9 +17,10 @@ from tests.factories import (
     create_property,
     create_tenancy,
     create_user,
+    set_last_login,
     set_user_erased,
 )
-from tests.fakes import FakeIdentityProvider
+from tests.fakes import FakeEmailSender, FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -103,6 +104,36 @@ async def test_create_with_invited_landlord(
     landlord = r.json()["landlords"][0]
     assert landlord["membership_status"] == "pending" and landlord["full_name"] == "New Owner"
     assert "new.owner@example.com" in idp.users
+
+
+async def test_an_invited_landlord_with_an_account_gets_the_platform_email(
+    client: AsyncClient,
+    staff: dict[str, Any],
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D19: a person who has signed in before is invited with no provider call and
+    is emailed by the platform after the property is saved; so is a landlord added later."""
+    first, second = (f"owner-{uuid4().hex[:10]}@example.com" for _ in range(2))
+    for email in (first, second):
+        await set_last_login(migrator_engine, await create_user(migrator_engine, email=email))
+    r = await client.post(
+        "/api/v1/properties",
+        headers=staff["h"],
+        json=_body({"invite": {"email": first, "full_name": "Known Owner"}}),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["landlords"][0]["membership_status"] == "pending"
+    assert [e.to for e in outbox.of_type("access.invite")] == [first]
+    added = await client.post(
+        f"/api/v1/properties/{r.json()['id']}/landlords",
+        headers=staff["h"],
+        json={"invite": {"email": second, "full_name": "Joint Owner"}},
+    )
+    assert added.status_code == 201, added.text
+    assert [e.to for e in outbox.of_type("access.invite")] == [first, second]
+    assert idp.users == {} and idp.invites_resent == []
 
 
 @pytest.mark.parametrize("who", ["tenant_member", "other_agency_landlord", "unknown"])
