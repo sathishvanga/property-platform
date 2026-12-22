@@ -171,7 +171,7 @@ async def test_staff_see_every_source_in_plain_words(
         "Payment of £400.00 recorded",
         "Payment of £123.45 recorded",
         "Payment of £123.45 reversed",
-        "Deposit of £1,200.00 recorded",
+        "Deposit recorded",
         f"Notice given by the tenant, last day {uk(w['last_day'])}",
         "Move-out details recorded",
         "Issue ISS-00001 reported",
@@ -188,7 +188,9 @@ async def test_staff_see_every_source_in_plain_words(
     by_text = {i["text"]: i for i in items}
     assert by_text["Issue ISS-00001 reported"]["link_kind"] == "issue"
     assert by_text["Issue ISS-00001 reported"]["link_id"] == str(w["issue"])
-    assert by_text["Deposit of £1,200.00 recorded"]["link_kind"] == "rent"
+    assert by_text["Deposit recorded"]["link_kind"] == "rent"
+    # The deposit amount can be edited later, so the line never shows it (review ruling R4).
+    assert "1,200.00" not in r.text
     assert by_text["Agreement sent for signing"]["link_kind"] == "agreement"
     assert by_text["Move-out details recorded"]["category"] == "move_out"
     assert all(i["property_label"] for i in items)

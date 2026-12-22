@@ -89,7 +89,7 @@ TEMPLATES: dict[tuple[str, str], Callable[[ActivityRow], str]] = {
     ("tenancy", "archived"): lambda r: "Tenancy archived",
     ("rent", "payment"): lambda r: f"Payment of {money(r.amount_pence)} recorded",
     ("rent", "payment_reversed"): lambda r: f"Payment of {money(r.amount_pence)} reversed",
-    ("rent", "deposit"): lambda r: f"Deposit of {money(r.amount_pence)} recorded",
+    ("rent", "deposit"): lambda r: "Deposit recorded",
     ("move_out", "notice"): _notice,
     ("move_out", "notice_withdrawn"): lambda r: "Notice withdrawn",
     ("move_out", "move_out"): lambda r: "Move-out details recorded",

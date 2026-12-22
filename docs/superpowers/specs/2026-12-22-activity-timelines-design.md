@@ -36,7 +36,7 @@ Out of scope, recorded here so nobody waits for them:
 | D11 | **Scopes are one endpoint:** `GET /api/v1/activity` with optional `property_id` or `tenancy_id`. A property scope needs the caller to see the property (404 otherwise, so a tenant gets 404); a tenancy scope needs the caller to see the tenancy (404 otherwise). Type filter `category` is one of `tenancy`, `rent`, `move_out`, `issues`, `inspections`, `agreements`. | One query path to secure and test. | None expected. |
 | D12 | **Where it appears:** Home "Recent activity" for agency staff and admins, owners and landlords (tenants have My tenancy and its timeline; applicants have nothing to show). The Activity page is added to the owner's menu too (agency and landlord menus already list it). | The brief asks for landlord and agency; owners are the managing side of a self-managed workspace. | Showing Home activity to tenants: one condition. |
 | D13 | **Small fixes bundled in this branch** (found in the 9 review): O1 the invite dialog's "Enter their full name" error clears as soon as a name is typed; O2 a tenancy with a scheduled or actual end shows that day as its end ("1 Jan 2026 to 12 Mar 2027") and never "periodic" or "Periodic (no fixed end)" beside "Ends on"; O3 the rent ledger marks a charge that replaces a reversed charge for the same date with a **Restored** badge and the line "Charged again after the earlier charge for this date was reversed", and the reversed one keeps its Reversed badge. Both lines stay visible. | O3: hiding the reversed pair would hide a real ledger entry and its reason; a label is the simplest honest view and needs no backend change. | O3: if the owner prefers hiding reversed charges, a filter toggle: small. |
-| D14 | **Review rulings (2026-12-23).** R1 each source is limited to one page before the merge (see D1). R2 an activation before the start date reads "Tenancy activated, starting 01 Jan 2027"; on or after it, "Tenancy started on 01 Jan 2027" (London date of the event). R3 each issue status has its own full sentence (section 5); an unknown status reads "Issue ISS-00012 updated". | R2: the old line claimed a start that had not happened. | None expected. |
+| D14 | **Review rulings (2026-12-23).** R1 each source is limited to one page before the merge (see D1). R2 an activation before the start date reads "Tenancy activated, starting 01 Jan 2027"; on or after it, "Tenancy started on 01 Jan 2027" (London date of the event). R3 each issue status has its own full sentence (section 5); an unknown status reads "Issue ISS-00012 updated". R4 the deposit line is "Deposit recorded" with no amount, because the amount is live and can be edited, which would rewrite history. | R2: the old line claimed a start that had not happened. | None expected. |
 
 ## 3. Sources
 
@@ -72,7 +72,7 @@ ActivityOut { id, occurred_at, category, text, property_id, property_label, tena
 | tenancy archived | Tenancy archived |
 | payment | Payment of £850.00 recorded |
 | payment reversed | Payment of £850.00 reversed |
-| deposit | Deposit of £1,200.00 recorded |
+| deposit | Deposit recorded (no amount: the deposit amount can be edited later, R4) |
 | notice | Notice given by the tenant, last day 12 Mar 2027 (landlord, agency) |
 | notice withdrawn | Notice withdrawn |
 | move_out | Move-out details recorded |

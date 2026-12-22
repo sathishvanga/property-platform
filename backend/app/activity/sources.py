@@ -187,7 +187,6 @@ def rent_sources(ctx: Ctx) -> list[Select[Any]]:
         kind="deposit",
         property_id=Tenancy.property_id,
         tenancy_id=Tenancy.id,
-        amount=TenancyDeposit.amount_pence,
         link_kind="rent",
         link_id=Tenancy.id,
     )
