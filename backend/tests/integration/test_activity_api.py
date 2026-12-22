@@ -4,7 +4,8 @@ from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.viewings.rules import london_today
@@ -243,3 +244,71 @@ async def test_property_scope_and_ended_tenancy(
     # The landlord's property scope shows the same rows.
     landlord = (await feed(client, w["landlord_h"], property_id=str(w["property"])))["items"]
     assert [i["id"] for i in landlord] == [i["id"] for i in items]
+
+
+SAME_MOMENT = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
+TIMESTAMPS = (
+    ("rent_entries", "created_at"),
+    ("rent_entries", "reversed_at"),
+    ("tenancy_deposits", "created_at"),
+    ("tenancy_notices", "recorded_at"),
+    ("move_outs", "created_at"),
+    ("issue_updates", "created_at"),
+    ("inspection_updates", "created_at"),
+    ("agreement_events", "created_at"),
+    ("tenancies", "created_at"),
+    ("tenancies", "activated_at"),
+)
+
+
+async def test_paging_is_exact_when_many_events_share_one_moment(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await full_world(issuer, idp, migrator_engine)
+    a, t, staff = w["agency"], w["tenancy"], w["staff_user"]
+    for pence in range(1000, 1012):
+        await create_rent_entry(migrator_engine, a, t, staff, amount_pence=pence)
+    async with migrator_engine.begin() as conn:
+        await _scoped(conn, a)
+        # The append-only triggers refuse edits; this test only moves times.
+        await conn.execute(text("SET LOCAL session_replication_role = replica"))
+        for table, column in TIMESTAMPS:
+            await conn.execute(
+                text(f"UPDATE {table} SET {column} = :at WHERE {column} IS NOT NULL"),  # noqa: S608
+                {"at": SAME_MOMENT},
+            )
+    h = w["staff"]
+    every = (await feed(client, h, tenancy_id=str(t), limit=50))["items"]
+    tied = [i for i in every if i["occurred_at"].startswith("2026-12-01T09:30")]
+    assert len({i["category"] for i in tied}) >= 5 and len(tied) >= 25
+    tied_ids = [i["id"] for i in tied]
+    assert tied_ids == sorted(tied_ids, reverse=True)
+    for size in (1, 3, 7):
+        paged = await all_items(client, h, tenancy_id=str(t), limit=size)
+        ids = [i["id"] for i in paged]
+        assert len(ids) == len(set(ids)), size  # no repeats
+        assert ids == [i["id"] for i in every], size  # no gaps, same order
+
+
+async def test_each_source_is_limited_before_the_merge(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec D1: a request reads about one page per source, not the whole workspace."""
+    w = await full_world(issuer, idp, migrator_engine)
+    seen: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_args: Any) -> None:
+        if "agreement_events" in statement and "inspection_updates" in statement:
+            seen.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", capture)
+    try:
+        await feed(client, w["staff"], limit=5, date_from=TODAY.isoformat())
+    finally:
+        event.remove(Engine, "before_cursor_execute", capture)
+    [sql] = seen
+    branches = sql.count(" UNION ALL ") + 1
+    assert branches >= 10
+    # One LIMIT per branch plus the final one, each branch ordered newest first.
+    assert sql.count("LIMIT") == branches + 1
+    assert sql.count("DESC") >= 2 * (branches + 1)

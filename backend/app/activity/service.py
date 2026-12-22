@@ -48,24 +48,39 @@ async def list_activity(
     selects = selects_for(ctx, category)
     if not selects:
         return Page(items=[], next_cursor=None)
-    feed = union_all(*selects).subquery("feed")
-    c = feed.c
-    stmt: Any = select(*(c[name] for name in COLUMNS), Property.address_line1).join(
-        Property, Property.id == c.property_id
-    )
-    if property_id is not None:
-        stmt = stmt.where(c.property_id == property_id)
-    if tenancy_id is not None:
-        stmt = stmt.where(c.tenancy_id == tenancy_id)
-    if date_from is not None:
-        stmt = stmt.where(c.occurred_at >= _london_midnight(date_from))
-    if date_to is not None:
-        stmt = stmt.where(c.occurred_at < _london_midnight(date_to + timedelta(days=1)))
-    if after is not None:
-        stmt = stmt.where(
-            tuple_(c.occurred_at, c.id) < tuple_(literal(after[0]), literal(after[1]))
+
+    def page_of(source: Any) -> Any:
+        """One source narrowed by scope, dates and cursor, newest first, at most one page
+        (spec D1): the merge below then sorts a few pages, never the whole workspace."""
+        b = source.subquery()
+        conds: list[Any] = []
+        if property_id is not None:
+            conds.append(b.c.property_id == property_id)
+        if tenancy_id is not None:
+            conds.append(b.c.tenancy_id == tenancy_id)
+        if date_from is not None:
+            conds.append(b.c.occurred_at >= _london_midnight(date_from))
+        if date_to is not None:
+            conds.append(b.c.occurred_at < _london_midnight(date_to + timedelta(days=1)))
+        if after is not None:
+            conds.append(
+                tuple_(b.c.occurred_at, b.c.id) < tuple_(literal(after[0]), literal(after[1]))
+            )
+        return (
+            select(*(b.c[name] for name in COLUMNS))
+            .where(*conds)
+            .order_by(b.c.occurred_at.desc(), b.c.id.desc())
+            .limit(limit + 1)
         )
-    stmt = stmt.order_by(c.occurred_at.desc(), c.id.desc()).limit(limit + 1)
+
+    feed = union_all(*(page_of(s) for s in selects)).subquery("feed")
+    c = feed.c
+    stmt: Any = (
+        select(*(c[name] for name in COLUMNS), Property.address_line1)
+        .join(Property, Property.id == c.property_id)
+        .order_by(c.occurred_at.desc(), c.id.desc())
+        .limit(limit + 1)
+    )
     rows = (await ctx.db.execute(stmt)).all()
     more = len(rows) > limit
     items = []
