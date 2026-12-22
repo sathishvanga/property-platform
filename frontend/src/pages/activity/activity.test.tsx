@@ -138,6 +138,23 @@ test("the tenant's My tenancy timeline links to their own pages", async () => {
   expect(card.textContent ?? "").not.toMatch(BANNED);
 });
 
+test("a deposit line opens the page that has the Deposit card", async () => {
+  const deposit = item({ id: "deposit:1", text: "Deposit recorded", link_kind: "tenancy" });
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
+    http.get("*/api/v1/activity", () => HttpResponse.json({ items: [deposit], next_cursor: null })),
+  );
+  as("landlord");
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/activity" });
+  expect(await screen.findByRole("link", { name: "Open: Deposit recorded" })).toHaveAttribute("href", "/tenancies/t-riverside");
+  unmount();
+  as("tenant");
+  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  const card = await screen.findByRole("region", { name: "Activity" });
+  expect(await within(card).findByRole("link", { name: "Open: Deposit recorded" })).toHaveAttribute("href", "/tenancy?tenancy=t-riverside");
+});
+
 test("My tenancy opens the tenancy named by ?tenancy= when the tenant is on it", async () => {
   as("tenant");
   const first = TENANCY_LIST[0];

@@ -187,7 +187,8 @@ def rent_sources(ctx: Ctx) -> list[Select[Any]]:
         kind="deposit",
         property_id=Tenancy.property_id,
         tenancy_id=Tenancy.id,
-        link_kind="rent",
+        # The Deposit card is on the tenancy page (My tenancy for a tenant), not the rent page.
+        link_kind="tenancy",
         link_id=Tenancy.id,
     )
     deposit = (

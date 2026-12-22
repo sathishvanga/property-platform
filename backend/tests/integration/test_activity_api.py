@@ -188,7 +188,12 @@ async def test_staff_see_every_source_in_plain_words(
     by_text = {i["text"]: i for i in items}
     assert by_text["Issue ISS-00001 reported"]["link_kind"] == "issue"
     assert by_text["Issue ISS-00001 reported"]["link_id"] == str(w["issue"])
-    assert by_text["Deposit recorded"]["link_kind"] == "rent"
+    # The deposit line opens the tenancy, where the Deposit card is (browser test F2), and
+    # still counts as "Rent and deposits".
+    deposit = by_text["Deposit recorded"]
+    assert (deposit["category"], deposit["link_kind"]) == ("rent", "tenancy")
+    assert deposit["link_id"] == str(w["tenancy"])
+    assert by_text["Payment of £850.00 recorded"]["link_kind"] == "rent"
     # The deposit amount can be edited later, so the line never shows it (review ruling R4).
     assert "1,200.00" not in r.text
     assert by_text["Agreement sent for signing"]["link_kind"] == "agreement"
