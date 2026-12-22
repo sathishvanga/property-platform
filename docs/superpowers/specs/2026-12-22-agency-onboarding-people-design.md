@@ -156,6 +156,15 @@ Sources:
 | D43 | `seed-agency` stays only as a local development seed and refuses to run unless `PP_ENV=local`. It leaves the runbooks as a way to onboard anyone. | The test harness and local setup use it; nothing else should. | A developer who seeded a shared environment by command must now use the console. |
 | D44 | The migration is `0024_agency_onboarding` and the new permission ids are 50 to 55. **If the activity-timelines branch has taken 0024 or any of those ids when this is built, the builder renumbers (0025, and ids from the next free one) and changes nothing else.** | Two branches are being built side by side. | None if the builder checks `alembic heads` and the permissions table first, which task B-1 tells them to. |
 
+### 3.6 Rulings made while building
+
+Made by the coordinator on 2026-12-23, while tasks B-6 to B-10 were built.
+
+| # | Decision | Why | Cost if wrong |
+|---|---|---|---|
+| D45 | **An invite into a suspended workspace waits.** Sign-in does not activate it and says nothing: it stays pending and can still run out after its 7 days. **Accept** answers 409 (type `workspace-suspended`) with "This workspace is suspended, so the invite cannot be accepted yet. You can accept it once the workspace is reinstated." when such an invite is the only thing waiting; invites into working workspaces are accepted as usual in the same call. After the workspace is reinstated the same invite is accepted normally, by sign-in or by Accept, while it is still inside its valid days. `MeOut.pending_invites` lists the invite with `agency_status: "suspended"` so the app can say why. Sending, resending and cancelling invites in a suspended workspace are already refused by the write guard (D14). | Accepting is a write in the workspace (it changes who has access), and D14 says a suspended workspace accepts none. The Accept route sits outside the request context that enforces D14, so it needs its own rule. | A person invited just before a suspension cannot get in to read anything until the workspace is reinstated; the invite may run out meanwhile and must then be sent again. |
+| D46 | **An operator cannot refuse advertising for a workspace that advertises as "Private landlord".** For a self-managed workspace whose name on listings is exactly `Private landlord` (compared trimmed, without case, as the trigger does), the refuse action answers 409 with "This workspace advertises as Private landlord, which needs no review, so there is nothing to refuse. Suspend the workspace if it must stop advertising." Approve and refuse work as designed for every other name. | By D9 and D11 that name needs no look and is approved automatically, so a refusal could be undone by renaming away and back. A refusal that does not hold is worse than none; suspension is the tool that does. | An operator who wants to stop one private landlord advertising, without stopping their other work, cannot; taking down the listings (reports) and suspension remain. |
+
 ## 4. User journeys
 
 ### 4.1 Agency founder
@@ -373,7 +382,7 @@ All unsafe methods on cookie sessions need the `X-CSRF-Token` header, as today. 
 | `POST /api/v1/members/{id}/role` | `staff.invite` and `staff.remove` | `MemberOut` (the new membership) | 404; 409 not an active team member; 409 already that role; 409 last admin |
 | `POST /api/v1/members/leave` | Any team member | 204 | 409 not a team role; 409 last admin |
 | `GET /api/v1/auth/me` | Signed in (existing) | `MeOut`, memberships now carry `agency_status` and `advertising_status`; new `pending_invites` | - |
-| `POST /api/v1/auth/me/invites/accept` | Signed in | 204 | - |
+| `POST /api/v1/auth/me/invites/accept` | Signed in | 204 | 409 `workspace-suspended` when the only invite waiting is into a suspended workspace (D45) |
 
 Shapes (new or changed fields):
 
@@ -389,7 +398,7 @@ Shapes (new or changed fields):
 - `RoleChangeIn`: `role` (`agency_admin` or `agency_staff`).
 - `PersonOut` gains `access: [{membership_id, role, state, invited_at, invite_expires_at, since}]` and `history: [{at, action, role, by_name}]` (newest first, at most 50): `action` is the audit action and `role` is the new role of a role change; the app turns them into the words of 9.5. An admin added by an operator has no workspace-scoped audit row, so their history starts at "Joined".
 - `MemberOut` gains `state`, `invited_at` and `invite_expires_at`.
-- `MeOut.pending_invites: [{membership_id, agency_name, agency_kind, role, invited_at, expires_at}]`; `MeOut.support_email` (null when no address is set, D42).
+- `MeOut.pending_invites: [{membership_id, agency_name, agency_kind, role, invited_at, expires_at, agency_status}]` (`agency_status` is `active` or `suspended`, D45); `MeOut.support_email` (null when no address is set, D42).
 
 A step is done when: `details`, the contact email, phone and office postcode are filled, a redress scheme is recorded, client money protection is not "not recorded" and a fees link is recorded; `team`, a second team member exists (not removed); `landlord`, a landlord exists (not removed); `property`, a property exists; `tenancy`, a tenancy has been made active; `listing`, a listing has been published.
 
@@ -407,7 +416,7 @@ All under `/api/v1/operator`, through `require_operator(key)`.
 | `GET /workspaces?q=&kind=&status=&advertising=&created_days=&page=` | `platform.workspaces.view` | `OperatorWorkspacesOut` | 422 |
 | `GET /workspaces/{workspace_id}` | `platform.workspaces.view` | `OperatorWorkspaceOut` | 404 |
 | `POST /workspaces` | `platform.workspaces.manage` | 201 `OperatorActionOut` | 422; 409 "This email can't be invited right now" |
-| `POST /workspaces/{workspace_id}/advertising` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change`; 409 `out-of-date` |
+| `POST /workspaces/{workspace_id}/advertising` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change`; 409 `out-of-date`; 409 refusing a workspace that advertises as "Private landlord" (D46) |
 | `POST /workspaces/{workspace_id}/suspend` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change` |
 | `POST /workspaces/{workspace_id}/reinstate` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change` |
 | `POST /workspaces/{workspace_id}/admins` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 already an admin; 409 not an agency |
@@ -436,9 +445,10 @@ Shapes:
 - 409 `agency-limit`: "You have already set up 3 agencies with this account. Contact support if you need another."
 - 409 invites: "Your workspace has sent the most invites allowed in one day. Try again tomorrow."; "An invite was sent to this person in the last 10 minutes."; "This person is already on the team. Change their role instead."; "This person's data has been erased, so their access cannot be restored."; "Only access that was removed can be restored."
 - 409 roles: "An agency must keep at least one active admin." (existing rule, this wording on the new routes); "Only an active team member's role can be changed."; "This person already has that role."; "Only team members can leave. Ask the agency to remove your access."
+- 409 accepting an invite (type `workspace-suspended`, D45): "This workspace is suspended, so the invite cannot be accepted yet. You can accept it once the workspace is reinstated."
 - 409 review: "Your agency is not waiting on a decision you can ask about."
 - 400 on `PATCH /api/v1/workspaces/current` for a self-managed workspace: "Only an agency has contact and scheme details".
-- 409 operator: "Nothing to change: the workspace is already in that state." (`no-change`); "The name shown on listings changed while you were reading. Reload and look again." (`out-of-date`); "This person is already an admin of this agency."; "Only an agency can be given an admin."; "No account uses this email. The person must sign in once first."; "This person is already an operator."; "You cannot remove yourself."; "The last operator cannot be removed."; "This membership is not waiting for an invite."
+- 409 operator: "Nothing to change: the workspace is already in that state." (`no-change`); "The name shown on listings changed while you were reading. Reload and look again." (`out-of-date`); "This person is already an admin of this agency."; "Only an agency can be given an admin."; "No account uses this email. The person must sign in once first."; "This person is already an operator."; "You cannot remove yourself."; "The last operator cannot be removed."; "This membership is not waiting for an invite."; "This workspace advertises as Private landlord, which needs no review, so there is nothing to refuse. Suspend the workspace if it must stop advertising." (D46)
 - 422: "Enter the agency's name"; "Enter between 2 and 120 characters" (`name`); "Enter between 2 and 80 characters" (`public_label`); "Use letters, numbers, spaces and & ' . , ( ) / + - only"; "Start the name with a letter or a number"; "A name cannot include the platform's name"; "Enter an email address"; "Enter a phone number of 7 to 20 digits"; "Enter a full UK postcode"; "Choose a scheme"; "Enter up to 40 characters"; "Enter a link that starts with https://"; "You must agree to the terms to continue"; "Only a landlord can be added without an invite"; "Give a reason of at least 10 characters"; "Enter up to 500 characters"; "Type at least 2 characters to search"; "Choose 7 or 30 days" (`created_days`).
 
 ## 9. Screens
