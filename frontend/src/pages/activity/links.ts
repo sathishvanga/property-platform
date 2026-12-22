@@ -12,14 +12,14 @@ export const CATEGORY_OPTIONS: { value: "" | ActivityItem["category"]; label: st
 ];
 
 /** Where an activity line opens, for the viewer's role (spec D7): tenants have their own pages
- * for their tenancy and rent. */
+ * for their tenancy and rent, opened on the line's tenancy with `?tenancy=`. */
 export function activityLink(item: Pick<ActivityItem, "link_kind" | "link_id" | "tenancy_id">, group: RoleGroup): string {
   const tenant = group === "tenant";
   switch (item.link_kind) {
     case "tenancy":
-      return tenant ? "/tenancy" : `/tenancies/${item.link_id}`;
+      return tenant ? `/tenancy?tenancy=${item.link_id}` : `/tenancies/${item.link_id}`;
     case "rent":
-      return tenant ? "/payments" : `/tenancies/${item.link_id}/rent`;
+      return tenant ? `/payments?tenancy=${item.link_id}` : `/tenancies/${item.link_id}/rent`;
     case "issue":
       return `/issues/${item.link_id}`;
     case "inspection":

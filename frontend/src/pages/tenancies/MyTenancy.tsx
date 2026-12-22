@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { errorText } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
@@ -28,7 +29,11 @@ function MyTenancyBody() {
   const [selected, setSelected] = useState("");
   const list = useMyTenancies();
   const items = list.data ?? [];
-  const tenancyId = selected || items[0]?.id || "";
+  const [params] = useSearchParams();
+  // An activity link names the tenancy (`?tenancy=`); one the tenant is not on is ignored.
+  const asked = params.get("tenancy");
+  const fromLink = items.find((i) => i.id === asked)?.id;
+  const tenancyId = selected || fromLink || items[0]?.id || "";
   const detail = useTenancyQuery(tenancyId, items.length > 0);
 
   if (list.isPending) return <Spinner />;

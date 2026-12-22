@@ -132,10 +132,25 @@ test("the tenant's My tenancy timeline links to their own pages", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/tenancy" });
   const card = await screen.findByRole("region", { name: "Activity" });
-  expect(await within(card).findByRole("link", { name: "Open: Payment of £850.00 recorded" })).toHaveAttribute("href", "/payments");
-  expect(within(card).getByRole("link", { name: "Open: Tenancy started on 01 Dec 2026" })).toHaveAttribute("href", "/tenancy");
+  expect(await within(card).findByRole("link", { name: "Open: Payment of £850.00 recorded" })).toHaveAttribute("href", "/payments?tenancy=t-riverside");
+  expect(within(card).getByRole("link", { name: "Open: Tenancy started on 01 Dec 2026" })).toHaveAttribute("href", "/tenancy?tenancy=t-riverside");
   expect(scope).toBe("t-riverside");
   expect(card.textContent ?? "").not.toMatch(BANNED);
+});
+
+test("My tenancy opens the tenancy named by ?tenancy= when the tenant is on it", async () => {
+  as("tenant");
+  const first = TENANCY_LIST[0];
+  const two = [first, { ...first, id: "t-second", property_address: "2 Second Street, Leeds LS1 1AA" }];
+  server.use(
+    http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: two, next_cursor: null })),
+    http.get("*/api/v1/tenancies/:id", ({ params }) => HttpResponse.json(tenancyFixture({ id: String(params.id), can_manage: false }))),
+  );
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancy?tenancy=t-second" });
+  expect(await screen.findByLabelText("Tenancy")).toHaveValue("t-second");
+  unmount();
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?tenancy=t-not-mine" });
+  expect(await screen.findByLabelText("Tenancy")).toHaveValue("t-riverside");
 });
 
 test("the tenancy page shows that tenancy's timeline", async () => {
@@ -162,7 +177,8 @@ test("links per role and plain wording", () => {
   }
   expect(activityLink({ link_kind: "inspection", link_id: "x", tenancy_id: null }, "landlord")).toBe("/inspections/x");
   expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "owner")).toBe("/tenancies/t");
-  expect(activityLink({ link_kind: "rent", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/payments");
+  expect(activityLink({ link_kind: "rent", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/payments?tenancy=t");
+  expect(activityLink({ link_kind: "tenancy", link_id: "t", tenancy_id: "t" }, "tenant")).toBe("/tenancy?tenancy=t");
   for (const label of ["All types", "Tenancies", "Rent and deposits", "Notices and move-out", "Issues", "Inspections", "Agreements"]) {
     expect(label).not.toMatch(BANNED);
   }
