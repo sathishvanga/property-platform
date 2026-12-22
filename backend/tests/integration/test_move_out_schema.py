@@ -19,7 +19,6 @@ from tests.factories import (
     create_rent_entry,
     create_tenancy,
     create_user,
-    link_renewal,
 )
 from tests.rls_helpers import assert_agency_isolated, forced_rls_tables
 
@@ -239,18 +238,45 @@ async def test_renewal_link_rules_and_the_renewed_end_reason(
         migrator_engine, a["agency"], prop, status="active", start_date=START
     )
     first = await create_tenancy(
-        migrator_engine, a["agency"], prop, start_date=START + timedelta(days=400)
+        migrator_engine,
+        a["agency"],
+        prop,
+        start_date=START + timedelta(days=400),
+        renews_tenancy_id=old,
     )
+    with pytest.raises(IntegrityError, match="tenancies_one_renewal"):
+        await create_tenancy(
+            migrator_engine,
+            a["agency"],
+            prop,
+            start_date=START + timedelta(days=400),
+            renews_tenancy_id=old,
+        )
     second = await create_tenancy(
         migrator_engine, a["agency"], prop, start_date=START + timedelta(days=400)
     )
-    await link_renewal(migrator_engine, a["agency"], first, old)
-    with pytest.raises(IntegrityError, match="tenancies_one_renewal"):
-        await link_renewal(migrator_engine, a["agency"], second, old)
-    with pytest.raises(DBAPIError, match="a renewal link is set once"):
-        await link_renewal(migrator_engine, a["agency"], first, second)
+    third = await create_tenancy(
+        migrator_engine, a["agency"], prop, start_date=START + timedelta(days=400)
+    )
+    link = "UPDATE tenancies SET renews_tenancy_id = :r WHERE id = :t"
+    # The link is set when the tenancy is created and never changes: not from empty to a
+    # value, not to another value, not back to empty.
+    for tenancy, renews in ((second, third), (first, second), (first, None)):
+        with pytest.raises(DBAPIError, match="a renewal link is set when the tenancy is created"):
+            await _exec(migrator_engine, a["agency"], link, t=tenancy, r=renews)
     with pytest.raises(IntegrityError, match="tenancies_renews_other"):
-        await link_renewal(migrator_engine, a["agency"], second, second)
+        own = uuid4()
+        await _exec(
+            migrator_engine,
+            a["agency"],
+            "INSERT INTO tenancies (id, agency_id, property_id, status, start_date, rent_pence, "
+            "rent_frequency, notice_period_days, renews_tenancy_id) "
+            "VALUES (:i, :a, :p, 'draft', :s, 1, 'monthly', 30, :i)",
+            i=own,
+            a=a["agency"],
+            p=prop,
+            s=START + timedelta(days=400),
+        )
     await _exec(
         migrator_engine,
         a["agency"],

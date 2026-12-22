@@ -111,9 +111,9 @@ UPGRADE = [
            OR NEW.end_reason IS DISTINCT FROM OLD.end_reason) THEN
         RAISE EXCEPTION 'an archived tenancy stays archived' USING ERRCODE = 'check_violation';
       END IF;
-      IF OLD.renews_tenancy_id IS NOT NULL
-         AND NEW.renews_tenancy_id IS DISTINCT FROM OLD.renews_tenancy_id THEN
-        RAISE EXCEPTION 'a renewal link is set once' USING ERRCODE = 'check_violation';
+      IF NEW.renews_tenancy_id IS DISTINCT FROM OLD.renews_tenancy_id THEN
+        RAISE EXCEPTION 'a renewal link is set when the tenancy is created'
+          USING ERRCODE = 'check_violation';
       END IF;
       RETURN NEW;
     END

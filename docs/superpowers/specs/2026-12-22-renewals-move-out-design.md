@@ -71,7 +71,7 @@ Agency-owned tables follow the house rules: `agency_id`, forced row-level securi
 ### 4.1 Changes to `tenancies`
 
 - `renews_tenancy_id uuid`, foreign key `(agency_id, renews_tenancy_id)` to `tenancies (agency_id, id)`; check `renews_tenancy_id <> id`; unique index `tenancies_one_renewal` on `renews_tenancy_id` where `renews_tenancy_id IS NOT NULL AND status <> 'cancelled'`.
-- `archived_at timestamptz`, `archived_by uuid REFERENCES users (id)` (null when the job archived it); check `tenancies_archived`: `archived_at IS NULL OR status = 'ended'`; trigger `tenancies_archive_guard`: an archived tenancy stays archived (archive fields set once, status never changes again).
+- `archived_at timestamptz`, `archived_by uuid REFERENCES users (id)` (null when the job archived it); check `tenancies_archived`: `archived_at IS NULL OR status = 'ended'`; trigger `tenancies_archive_guard`: an archived tenancy stays archived (archive fields set once, status never changes again), and `renews_tenancy_id` is set only when the tenancy is inserted (never changed by an update, not even from empty).
 - The end reason check gains `renewed`.
 
 ### 4.2 `tenancy_deposits` (6c)

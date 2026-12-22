@@ -192,6 +192,7 @@ async def create_tenancy(
     notice_period_days: int = 30,
     application_id: UUID | None = None,
     approval_required: bool = False,
+    renews_tenancy_id: UUID | None = None,
 ) -> UUID:
     start = start_date or date.today()
     async with engine.begin() as conn:
@@ -201,10 +202,11 @@ async def create_tenancy(
                 text(
                     "INSERT INTO tenancies (agency_id, property_id, application_id, status, "
                     "start_date, end_date, rent_pence, rent_frequency, notice_period_days, "
-                    "activated_at, ended_on, end_reason) VALUES (:a, :p, :app, :s, :sd, :ed, "
-                    ":rent, :freq, :notice, CASE WHEN :s <> 'draft' THEN now() END, "
+                    "activated_at, ended_on, end_reason, renews_tenancy_id) VALUES (:a, :p, "
+                    ":app, :s, :sd, :ed, :rent, :freq, :notice, "
+                    "CASE WHEN :s <> 'draft' THEN now() END, "
                     "CASE WHEN :s = 'ended' THEN CAST(:sd AS date) END, "
-                    "CASE WHEN :s = 'ended' THEN 'other' END) RETURNING id"
+                    "CASE WHEN :s = 'ended' THEN 'other' END, :renews) RETURNING id"
                 ),
                 {
                     "a": agency_id,
@@ -216,6 +218,7 @@ async def create_tenancy(
                     "rent": rent_pence,
                     "freq": rent_frequency,
                     "notice": notice_period_days,
+                    "renews": renews_tenancy_id,
                 },
             )
         ).scalar_one()
@@ -1754,18 +1757,6 @@ async def archive_tenancy(
         await conn.execute(
             text("UPDATE tenancies SET archived_at = now(), archived_by = :by WHERE id = :t"),
             {"t": tenancy_id, "by": by},
-        )
-
-
-async def link_renewal(
-    engine: AsyncEngine, agency_id: UUID, tenancy_id: UUID, renews_tenancy_id: UUID
-) -> None:
-    """Make `tenancy_id` the renewal of `renews_tenancy_id` (the link is set once)."""
-    async with engine.begin() as conn:
-        await _scoped(conn, agency_id)
-        await conn.execute(
-            text("UPDATE tenancies SET renews_tenancy_id = :r WHERE id = :t"),
-            {"t": tenancy_id, "r": renews_tenancy_id},
         )
 
 
