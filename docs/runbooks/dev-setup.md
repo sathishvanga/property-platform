@@ -1071,11 +1071,71 @@ statement does not mean money has been sent.
 - **Downgrade:** rolling back migration `0022` drops every deposit record and deduction, the deposit subject of
   evidence files (it deletes the deposit files' rows; their objects stay in the bucket) and the permission. Do not
   roll back after real use without a database snapshot.
-- **Known limits:** no deposit return or dispute workflow; certificates cannot be removed; a landlord no longer linked
+- **Known limits:** deposit returns are recorded in section 21 (sub-project 9), with no dispute workflow; certificates
+  cannot be removed; a landlord no longer linked
   to a property loses it from their statements (links have no history); statements are not emailed or saved; exports
   are CSV only.
 - **Live check:** after the first deploy that includes this release, follow "Trying deposits, statements and exports
   locally" in `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
+
+## 21. Renewals and move-out (sub-project 9)
+
+What changes: migration `0023` adds a renewal link and an archive flag to `tenancies` (with the end reason `renewed`),
+a carried-over marker to `tenancy_deposits`, and five tables with row-level security and no `DELETE` for the runtime
+role: `renewal_settings`, `renewal_reminders`, `tenancy_notices`, `move_outs` and `deposit_deductions`. An insert guard
+refuses new rent entries, deposits, notices, move-out records and deductions for an archived tenancy. Permissions 47
+`move_out.view` (admins, staff, workspace owners, landlords, tenants), 48 `move_out.manage` (admins, staff, workspace
+owners) and 49 `move_out.give_address` (tenants) are added. The notification category `tenancy` gets its own email
+switch ("Tenancy renewals and move-out"). Three settings with defaults: `PP_MOVE_OUT_ARCHIVE_DAYS` (180),
+`PP_MOVE_OUT_FORWARDING_DAYS` (365) and `PP_MOVE_OUT_RETENTION_YEARS` (6); no infrastructure change. The app records
+what happened; it never takes, holds or sends money, supplies or checks agreements, or says whether a notice or a
+deduction meets any requirement.
+
+- **Renewals:** **Start a renewal** in the **Renewal** card of an active tenancy creates a new draft tenancy linked to
+  it, with the same tenants who have accounts and the same notice period. It needs its own uploaded agreement and is
+  activated as usual. Activation ends the old tenancy the day before the new start with the reason "Renewed"
+  (scheduled if that day is in the future) and copies the deposit record (not its files) to the new tenancy. The old
+  tenancy's last day cannot then be changed or cancelled from its page, and no notice can be recorded on it.
+- **Renewal state:** the card reads "No decision recorded", "Renewal in progress", "Ending on {date}", "Renewed" or
+  "Continuing after the fixed term", worked out from the records; nothing is stored.
+- **Reminders:** the daily job sends one reminder per fixed end date, by default 60 days before (14 to 180, set in the
+  **Renewal reminders** card on the Tenancies page, on by default), to the managing side, the landlords (agency
+  workspaces) and the tenants. None once a renewal is started or a last day is recorded, and none after the end date.
+- **Notices:** **Record notice** in the **Move-out** card sets the tenancy's end date through the normal scheduled end
+  (today or earlier ends it now); **Withdraw notice** removes that end while the tenancy is active. Tenants and, in
+  agency workspaces, landlords are notified.
+- **Move-out:** once a last day exists, the managing side records the move-out date, keys, final meter readings, a
+  note, the tenant's response to the deposit return and the date the balance was returned (**Edit move-out details**);
+  tenants give a forwarding address on My tenancy, which landlords never see. The latest check-out inspection is
+  linked, with a warning when its report has not been shared with the tenants. Tenants keep access to an ended
+  tenancy until it is archived (before this release, ending removed their access at once); My tenancy and Payments
+  list ended tenancies that are not archived.
+- **Deposit return:** a **Deposit return** card beside the Move-out card. Deductions (cleaning, damage, rent, missing
+  items, other) are recorded and reversed like statement deductions, capped at the deposit amount and locked once a
+  return date is recorded. A rent deduction never changes the rent balance. A deposit carried over to a renewal reads
+  "Carried over to the renewal." on the old tenancy.
+- **Archive:** **Archive tenancy** on an ended tenancy, or the daily job 180 days after the last day, makes it
+  read-only ("Archived on {date}. This tenancy is read-only.") and removes the tenant role from tenants with no other
+  current tenancy. It cannot be undone. The Tenancies list has a **Show** filter (Current, Archived, All).
+- **Daily job:** two families after `rent-reminders`: `move-out` (archive, forwarding addresses blanked 365 days after
+  the last day, notes and deduction text blanked 6 years after the end) and `renewal-reminders` (emails after each
+  workspace commits). The JSON output gains `tenancies_archived`, `forwarding_addresses_blanked`, `move_outs_purged`,
+  `renewal_reminders_sent` and `renewal_reminder_emails_failed`.
+- **Audit:** `tenancy.renewal_start`, `tenancy.renewed`, `tenancy.archive`, `move_out.notice`,
+  `move_out.notice_withdraw`, `move_out.save` (field names only), `move_out.forwarding`, `move_out.deduction`,
+  `move_out.deduction_reverse`, `move_out.purge`, `renewal.settings`, `renewal.reminders`. None holds a note, an
+  address or a description.
+- **Erasure:** erasing a tenant blanks the forwarding address of every move-out record of their tenancies.
+- **Downgrade:** rolling back migration `0023` drops every notice, move-out record, deposit deduction, renewal setting
+  and reminder, deletes every tenancy notification and email preference, drops the archive flags, the renewal links
+  and the carried-over marker (copied deposit records stay on the renewals) and turns "Renewed" end reasons into
+  "Other". Memberships removed by archiving are not restored. Do not roll back after real use without a database
+  snapshot.
+- **Known limits:** no e-signature, no payments, no deposit dispute workflow; a renewal copies tenants who have
+  accounts only; one live notice per tenancy and withdrawn notices are not shown; an archived tenancy cannot be
+  unarchived; reminders are not sent for periodic tenancies; renewals awaiting attention are not yet listed on Home.
+- **Live check:** after the first deploy that includes this release, follow "Trying renewals and move-out locally" in
+  `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
 
 ## Cost control (dev)
 

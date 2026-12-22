@@ -396,6 +396,41 @@ and downloads their statement. This is the live check for sub-project 6c; agents
    The actions `rent.deposit`, `rent.deposit_files`, `rent.deduction`, `rent.deduction_reverse` and `rent.export` are
    listed, none of them with a reference, a note or a description in `metadata`.
 
+## Trying renewals and move-out locally
+
+The agency starts a renewal, records a notice on another tenancy, the tenant gives a forwarding address, the agency
+records the move-out and a deduction, and archives the tenancy. This is the live check for sub-project 9; agents do
+not run it.
+
+1. Have two active tenancies with tenants and a landlord who have accounts, one with a fixed end date within 60 days
+   and a deposit recorded (as in "Trying deposits, statements and exports locally").
+2. Run the daily job (`python -m app.cli purge-applications`): `renewal_reminders_sent` is 1. The admin, the landlord
+   and the tenant each have one notification: "The fixed term of the tenancy at {address} ends soon", or for the
+   tenant "Your fixed term at {address} ends soon". Run it again: 0. On **Profile**, the email switch "Email me about tenancy renewals and move-out" is listed.
+3. As the admin, open the first tenancy. The **Renewal** card reads "Fixed term ends {date}" and "No decision
+   recorded". Choose **Start a renewal**, keep the dates, change the rent and choose **Create the renewal draft**: the
+   new draft opens with the same tenant and "Renews an earlier tenancy." Upload and complete its agreement, then
+   activate it: the old tenancy shows "Ends on" the day before with the reason "Renewed", its Scheduled end card has no
+   buttons, and the new one has the deposit record.
+4. Open the second tenancy. In the **Move-out** card choose **Record notice**, choose "The tenant", keep today, pick a
+   last day next month and save: the tenancy shows "Ends on" that day and the card shows the notice with "The app does
+   not check whether a notice meets any requirement." The tenant and the landlord are notified.
+5. As the tenant, open **My tenancy** and choose **Give a forwarding address**: the dialog says until when it is kept.
+   As the landlord, the Move-out card shows the notice but no forwarding address.
+6. As the admin, choose **Edit move-out details**, record the keys and the meter readings and save. In **Deposit
+   return** choose **Add deduction** for cleaning, check the balance, reverse it with a reason, add it again, then in
+   **Edit move-out details** record the tenant's response and a return date: **Add deduction** disappears and "Clear
+   the return date to change deductions." shows. The tenant gets "The deposit for {address} is recorded as returned".
+7. Use **Change the last day** to end the second tenancy today (or wait for its last day), then choose **Archive
+   tenancy** and **Archive**: the page shows "Archived" and "Archived on {date}. This tenancy is read-only." with no
+   change buttons; the tenant no longer sees the tenancy if they have no other one. The Tenancies list shows it under
+   **Show: Archived**.
+8. The audit log is not shown in the app yet, so check it in the database:
+   `docker compose exec postgres psql -U app_migrator pp -c "select action, outcome, metadata from audit_log where action like 'tenancy.%' or action like 'move_out.%' order by id desc limit 20"`.
+   The actions `tenancy.renewal_start`, `tenancy.renewed`, `move_out.notice`, `move_out.forwarding`, `move_out.save`,
+   `move_out.deduction`, `move_out.deduction_reverse` and `tenancy.archive` are listed, none with an address, a note
+   or a description in `metadata`.
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
