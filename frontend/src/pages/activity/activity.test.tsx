@@ -169,6 +169,54 @@ test("the tenancy page shows that tenancy's timeline", async () => {
   expect(scope).toBe("t-riverside");
 });
 
+function countActivity() {
+  const calls = { n: 0 };
+  server.use(
+    http.get("*/api/v1/activity", () => {
+      calls.n += 1;
+      return HttpResponse.json({ items: [item()], next_cursor: null });
+    }),
+  );
+  return calls;
+}
+
+test("saving on the tenancy page refreshes its timeline", async () => {
+  as("agency_admin");
+  const calls = countActivity();
+  server.use(
+    http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture())),
+    http.patch("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ notice_period_days: 60 }))),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const card = await screen.findByRole("region", { name: "Activity" });
+  await within(card).findByText("Payment of £850.00 recorded");
+  const before = calls.n;
+  const notice = await screen.findByLabelText("Notice period (days)");
+  await userEvent.clear(notice);
+  await userEvent.type(notice, "60");
+  await userEvent.click(screen.getByRole("button", { name: "Save notice period" }));
+  await waitFor(() => expect(calls.n).toBeGreaterThan(before));
+});
+
+test("archiving a property marks every cached timeline stale", async () => {
+  as("agency_admin");
+  const calls = countActivity();
+  server.use(
+    http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture({ current_tenancy: null }))),
+    http.post("*/api/v1/properties/p-riverside/archive", () => HttpResponse.json(propertyFixture({ archived_at: "2026-12-23T10:00:00Z" }))),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  const card = await screen.findByRole("region", { name: "Activity" });
+  await within(card).findByText("Payment of £850.00 recorded");
+  // A timeline cached elsewhere (Home) goes stale too.
+  queryClient.setQueryData(["activity", { limit: 5 }], { pages: [], pageParams: [] });
+  const before = calls.n;
+  await userEvent.click(screen.getByRole("button", { name: "Archive" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Archive property" }));
+  await waitFor(() => expect(queryClient.getQueryState(["activity", { limit: 5 }])?.isInvalidated).toBe(true));
+  await waitFor(() => expect(calls.n).toBeGreaterThan(before));
+});
+
 test("links per role and plain wording", () => {
   expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, "tenant")).toBe("/agreements");
   for (const group of ["agency", "owner", "landlord"] as const) {
