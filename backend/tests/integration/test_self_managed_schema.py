@@ -216,8 +216,16 @@ async def test_app_user_updates_only_name_and_label_of_its_own_workspace(
     assert await update(workspace, "UPDATE agencies SET name = 'Nope'", user=co_owner) == 0
     assert await update(workspace, "UPDATE agencies SET name = 'Nope'", user=uuid4()) == 0
     assert await update(workspace, "UPDATE agencies SET name = 'Flats', public_label = 'J'") == 1
-    # An agency row is never updated by app_user, even in its own scope.
-    assert await update(agency, "UPDATE agencies SET name = 'Renamed'") == 0
+    # An agency row is never updated from another workspace's scope. In its own scope it can be
+    # (migration 0024, policy agencies_agency_update): the app checks workspace.manage, as it
+    # does for every agency table.
+    other_scope = f"UPDATE agencies SET name = 'Nope' WHERE id = '{agency}'"  # noqa: S608
+    assert await update(workspace, other_scope) == 0
+    assert await update(agency, "UPDATE agencies SET name = 'Renamed'") == 1
+    for column in ("status", "advertising_status", "advertising_note", "created_by"):
+        with pytest.raises(DBAPIError) as denied:
+            await update(agency, f"UPDATE agencies SET {column} = NULL")  # noqa: S608
+        assert "permission denied" in str(denied.value.orig)
     with pytest.raises(DBAPIError) as exc:
         await update(workspace, "UPDATE agencies SET kind = 'agency'")
     assert "permission denied" in str(exc.value.orig)
@@ -232,7 +240,7 @@ async def test_app_user_updates_only_name_and_label_of_its_own_workspace(
                 )
             ).all()
         )
-    assert names == {workspace: "Flats", agency: "Agency Name"}
+    assert names == {workspace: "Flats", agency: "Renamed"}
 
 
 async def test_workspace_function_grants(migrator_engine: AsyncEngine) -> None:

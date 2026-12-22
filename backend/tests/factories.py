@@ -1895,3 +1895,89 @@ async def create_deposit_deduction(
                 {"d": deduction_id, "at": reversed_at, "by": created_by, "r": reversal_reason},
             )
     return deduction_id
+
+
+# ---- Agency onboarding (sub-project 12) ----
+
+
+async def set_workspace_state(
+    engine: AsyncEngine,
+    agency_id: UUID,
+    *,
+    status: str | None = None,
+    advertising_status: str | None = None,
+) -> None:
+    """Set a workspace's status or advertising status directly (owner role), as an operator
+    action would, without the history row."""
+    async with engine.begin() as conn:
+        if status is not None:
+            await conn.execute(
+                text("UPDATE agencies SET status = :s WHERE id = :a"), {"s": status, "a": agency_id}
+            )
+        if advertising_status is not None:
+            await conn.execute(
+                text("UPDATE agencies SET advertising_status = :s WHERE id = :a"),
+                {"s": advertising_status, "a": agency_id},
+            )
+
+
+async def set_last_login(engine: AsyncEngine, user_id: UUID, at: datetime | None = None) -> None:
+    """Mark a person as having signed in before (spec D19)."""
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE users SET last_login_at = coalesce(CAST(:at AS timestamptz), now()) "
+                "WHERE id = :u"
+            ),
+            {"at": at, "u": user_id},
+        )
+
+
+async def set_invite_sent(
+    engine: AsyncEngine, agency_id: UUID, membership_id: UUID, at: datetime | None
+) -> None:
+    async with engine.begin() as conn:
+        await _scoped(conn, agency_id)
+        await conn.execute(
+            text("UPDATE memberships SET invite_sent_at = :at WHERE id = :m"),
+            {"at": at, "m": membership_id},
+        )
+
+
+async def call_as(engine: AsyncEngine, user_id: UUID, sql: str, **params: Any) -> Any:
+    """Run one statement with the transaction scoped to `user_id`; returns the first column of
+    the first row, decoded when it is JSON text."""
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.user_id', :u, true)"), {"u": str(user_id)})
+        value = (await conn.execute(text(sql), params)).scalar()
+    return json.loads(value) if isinstance(value, str) and value.startswith(("[", "{")) else value
+
+
+async def create_signed_up_agency(
+    engine: AsyncEngine, user_id: UUID, *, name: str | None = None, label: str | None = None
+) -> tuple[UUID, UUID]:
+    """(agency_id, membership_id) of an agency made the way sign-up makes it."""
+    name = name or f"Agency {uuid.uuid4().hex[:6]}"
+    async with engine.begin() as conn:
+        await conn.execute(text("SELECT set_config('app.user_id', :u, true)"), {"u": str(user_id)})
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT agency_id, membership_id FROM create_agency(:u, :n, :l, "
+                    "CAST(:d AS jsonb), 'test-terms')"
+                ),
+                {
+                    "u": user_id,
+                    "n": name,
+                    "l": label or name,
+                    "d": json.dumps(
+                        {
+                            "contact_email": "office@example.test",
+                            "contact_phone": "0113 496 0000",
+                            "office_postcode": "LS1 5HD",
+                        }
+                    ),
+                },
+            )
+        ).one()
+        return row[0], row[1]

@@ -22,6 +22,7 @@ from tests.factories import (
     create_property,
     create_tenancy,
     create_user,
+    set_workspace_state,
 )
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeIssuer
@@ -156,6 +157,9 @@ async def test_public_listing_of_an_agency_uses_its_label(
         )
     prop = await create_property(migrator_engine, agency)
     await create_listing(migrator_engine, agency, prop, status="published", slug="PubLabel0002")
+    # A changed public name waits for an operator's look before it advertises (spec 12, D11).
+    assert (await client.get("/api/v1/public/listings/PubLabel0002")).status_code == 404
+    await set_workspace_state(migrator_engine, agency, advertising_status="approved")
     r = await client.get("/api/v1/public/listings/PubLabel0002")
     assert r.json()["agency"]["name"] == "Riverside Lettings"
 

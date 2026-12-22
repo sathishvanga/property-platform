@@ -117,3 +117,26 @@ class PlatformOperator(Base):
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     created_by: Mapped[str] = mapped_column(Text)
+    # The operator who added this one in the console; null when added by command.
+    granted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+
+
+class MarketplaceAdvertiser(Base):
+    """Who advertises and whether the public may see their listings (spec 12, D13). Written
+    only by the trigger `agencies_advertiser_sync`; the app reads it."""
+
+    __tablename__ = "marketplace_advertisers"
+    agency_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agencies.id"), primary_key=True
+    )
+    live: Mapped[bool] = mapped_column(Boolean)
+    is_agent: Mapped[bool] = mapped_column(Boolean)
+    redress_scheme: Mapped[str | None] = mapped_column(Text)
+    redress_number: Mapped[str] = mapped_column(Text, server_default="")
+    cmp_state: Mapped[str] = mapped_column(Text, server_default="not_recorded")
+    cmp_scheme: Mapped[str | None] = mapped_column(Text)
+    cmp_number: Mapped[str] = mapped_column(Text, server_default="")
+    fees_url: Mapped[str] = mapped_column(Text, server_default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

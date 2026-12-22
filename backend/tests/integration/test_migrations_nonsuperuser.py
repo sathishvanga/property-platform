@@ -21,12 +21,17 @@ from testcontainers.postgres import PostgresContainer
 
 from tests.factories import (
     add_tenancy_tenant,
+    call_as,
     create_landlord_link,
     create_membership,
     create_property,
     create_self_managed_workspace,
+    create_signed_up_agency,
     create_tenancy,
     create_user,
+    make_operator,
+    set_invite_sent,
+    set_last_login,
 )
 
 pytestmark = pytest.mark.integration
@@ -203,6 +208,133 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
         assert (
             await _scalar(engine, "SELECT slug FROM agencies WHERE id = :i", i=agency)
             == "example-lettings"
+        )
+
+        # Migration 0024: its SECURITY DEFINER functions run as this owner role, which is bound
+        # by forced row-level security, so the owner policies must cover everything they touch.
+        assert await _scalar(
+            engine, "SELECT live FROM marketplace_advertisers WHERE agency_id = :i", i=agency
+        )
+        founder = await create_user(engine, full_name="Fay Founder")
+        signed_up, _ = await create_signed_up_agency(engine, founder, label="Owner Role Lets")
+        await set_last_login(engine, founder)
+        operator = await create_user(engine, full_name="Olive Operator")
+        await make_operator(engine, operator)
+        reason = "Looked at the agency's details"
+        listed = await call_as(
+            engine,
+            operator,
+            "SELECT operator_workspaces('Owner Role Lets', NULL, NULL, NULL, NULL, 25, 0)",
+        )
+        assert listed["total"] == 1
+        assert (listed["items"][0]["admins"], listed["items"][0]["properties"]) == (1, 0)
+        assert listed["items"][0]["last_team_sign_in"] is not None
+        # The earlier downgrade to 0003 dropped the portfolio tables, so make the rows to count.
+        counted_property = await create_property(engine, agency)
+        await create_tenancy(engine, agency, counted_property, status="active")
+        counted = await call_as(engine, operator, "SELECT operator_workspace(:a)", a=agency)
+        assert (counted["admins"], counted["properties"], counted["active_tenancies"]) == (1, 1, 1)
+        await call_as(
+            engine,
+            operator,
+            "SELECT operator_workspace_action(:a, 'approve', :r, 'Owner Role Lets')",
+            a=signed_up,
+            r=reason,
+        )
+        await call_as(
+            engine,
+            operator,
+            "SELECT operator_workspace_action(:a, 'suspend', :r, NULL)",
+            a=signed_up,
+            r=reason,
+        )
+        detail = await call_as(engine, operator, "SELECT operator_workspace(:a)", a=signed_up)
+        assert (detail["status"], detail["advertising_status"]) == ("suspended", "approved")
+        assert [h["action"] for h in detail["history"]] == [
+            "workspace.suspend",
+            "advertising.approve",
+        ]
+        assert (
+            await _scalar(
+                engine, "SELECT live FROM marketplace_advertisers WHERE agency_id = :i", i=signed_up
+            )
+            is False
+        )
+        new_admin = await create_user(engine)
+        added = await call_as(
+            engine,
+            operator,
+            "SELECT operator_add_admin(:a, :u, :r)",
+            a=signed_up,
+            u=new_admin,
+            r=reason,
+        )
+        assert added["active"] is False
+        account = await call_as(engine, operator, "SELECT operator_account(:u)", u=new_admin)
+        assert [(m["role"], m["status"]) for m in account] == [("agency_admin", "pending")]
+        await set_invite_sent(engine, signed_up, UUID(added["membership_id"]), None)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(signed_up)}
+            )
+            await conn.execute(
+                text(
+                    "UPDATE memberships SET invite_sent_at = now() - interval '1 day' "
+                    "WHERE id = :m"
+                ),
+                {"m": UUID(added["membership_id"])},
+            )
+        assert (
+            await call_as(
+                engine,
+                operator,
+                "SELECT operator_resend_invite(:m)",
+                m=UUID(added["membership_id"]),
+            )
+            == new_admin
+        )
+        second = await create_user(engine)
+        await set_last_login(engine, second)
+        await call_as(engine, operator, "SELECT operator_grant(:u, :r)", u=second, r=reason)
+        await call_as(engine, second, "SELECT operator_revoke(:u, :r)", u=operator, r=reason)
+        overview = await call_as(engine, second, "SELECT operator_overview()")
+        assert overview["agencies_suspended"] == 1
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO audit_log (actor_user_id, action, target_type, target_id, "
+                    "outcome, metadata) VALUES (:o, 'operator.workspace_suspend', 'agency', :t, "
+                    "'allowed', CAST(:m AS jsonb))"
+                ),
+                {
+                    "o": operator,
+                    "t": str(signed_up),
+                    "m": '{"action_id": "' + detail["history"][0]["id"] + '"}',
+                },
+            )
+        activity = await call_as(engine, second, "SELECT operator_activity(NULL, NULL, 50, 0)")
+        assert activity["total"] == 1
+        assert (activity["items"][0]["reason"], activity["items"][0]["operator_name"]) == (
+            reason,
+            "Olive Operator",
+        )
+        await call_as(
+            engine,
+            second,
+            "SELECT operator_workspace_action(:a, 'refuse', :r, NULL)",
+            a=signed_up,
+            r=reason,
+        )
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(signed_up)}
+            )
+            await conn.execute(text("SELECT request_advertising_review(:a)"), {"a": signed_up})
+        assert (
+            await _scalar(
+                engine, "SELECT advertising_status FROM agencies WHERE id = :i", i=signed_up
+            )
+            == "waiting"
         )
     finally:
         await engine.dispose()

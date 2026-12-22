@@ -32,6 +32,12 @@ OPERATOR_PERMISSIONS = [
     "marketplace.listings.moderate",
     "marketplace.listings.view",
     "marketplace.reports.view",
+    # Migration 0024: the operator console.
+    "platform.accounts.lookup",
+    "platform.activity.view",
+    "platform.operators.manage",
+    "platform.workspaces.manage",
+    "platform.workspaces.view",
 ]
 
 

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.workspaces import repository as workspaces_repo
 from tests.auth_helpers import bearer_for_role, login_as, login_with_role, me
-from tests.factories import audit_rows, create_membership, create_user
+from tests.factories import audit_rows, create_agency, create_membership, create_user
 from tests.fakes import FakeIdentityProvider
 from tests.oidc_fakes import FakeCognito, FakeIssuer
 
@@ -255,7 +255,35 @@ async def test_update_validation(
     assert r.status_code == 422, r.text
 
 
-@pytest.mark.parametrize("role", ["agency_admin", "agency_staff", "landlord"])
+async def test_an_agency_admin_updates_its_own_agency(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Since migration 0024 the agency admin holds workspace.manage (spec 12, section 7)."""
+    caller = await login_with_role(client, cognito, idp, migrator_engine, "agency_admin")
+    other = await create_agency(migrator_engine, "Another Agency")
+    r = await client.patch(
+        "/api/v1/workspaces/current",
+        headers={"X-CSRF-Token": caller["csrf"]},
+        json={"name": "Renamed Agency"},
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["id"], r.json()["name"]) == (str(caller["agency"]), "Renamed Agency")
+    async with migrator_engine.connect() as conn:
+        names = dict(
+            (
+                await conn.execute(
+                    text("SELECT id, name FROM agencies WHERE id = ANY(:ids)"),
+                    {"ids": [caller["agency"], other]},
+                )
+            ).all()
+        )
+    assert names == {caller["agency"]: "Renamed Agency", other: "Another Agency"}
+
+
+@pytest.mark.parametrize("role", ["agency_staff", "landlord"])
 async def test_update_needs_workspace_manage(
     client: AsyncClient,
     cognito: FakeCognito,

@@ -33,6 +33,29 @@ class Agency(Base):
     )
     public_label: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Sub-project 12: written only by the functions of migration 0024, never by app_user.
+    status: Mapped[str] = mapped_column(Text, server_default="active")
+    advertising_status: Mapped[str] = mapped_column(Text, server_default="approved")
+    advertising_note: Mapped[str] = mapped_column(Text, server_default="")
+    suspension_note: Mapped[str] = mapped_column(Text, server_default="")
+    terms_version: Mapped[str | None] = mapped_column(Text)
+    terms_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    terms_accepted_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id")
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    # Editable by the workspace (spec D29).
+    contact_email: Mapped[str] = mapped_column(Text, server_default="")
+    contact_phone: Mapped[str] = mapped_column(Text, server_default="")
+    office_address: Mapped[str] = mapped_column(Text, server_default="")
+    office_postcode: Mapped[str] = mapped_column(Text, server_default="")
+    redress_scheme: Mapped[str | None] = mapped_column(Text)
+    redress_number: Mapped[str] = mapped_column(Text, server_default="")
+    cmp_state: Mapped[str] = mapped_column(Text, server_default="not_recorded")
+    cmp_scheme: Mapped[str | None] = mapped_column(Text)
+    cmp_number: Mapped[str] = mapped_column(Text, server_default="")
+    fees_url: Mapped[str] = mapped_column(Text, server_default="")
+    checklist_dismissed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class User(Base):
@@ -45,6 +68,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(Text, server_default="")
     phone: Mapped[str | None] = mapped_column(Text)
     erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -83,6 +107,14 @@ class Membership(Base):
     invited_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Null means "added, not invited" (spec D24). Set by the invite paths.
+    invite_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    # Kept by the trigger memberships_status_changed.
+    status_changed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class AuditLog(Base):

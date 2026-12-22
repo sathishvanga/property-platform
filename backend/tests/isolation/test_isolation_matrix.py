@@ -2106,12 +2106,20 @@ async def test_workspace_routes_reach_only_the_active_workspace(
         r = await client.patch("/api/v1/workspaces/current", headers=foreign, json={"name": "X"})
         assert _problem(r) == FORBIDDEN
 
-    # An agency admin holds no workspace.manage: its agency row is never edited.
-    h = await _caller(mode, "agency_admin", client, cognito, idp, issuer, migrator_engine, agency)
+    # Agency staff hold no workspace.manage: the agency row is not theirs to edit.
+    h = await _caller(mode, "agency_staff", client, cognito, idp, issuer, migrator_engine, agency)
     r = await client.patch("/api/v1/workspaces/current", headers=h, json={"name": "Changed"})
     assert _problem(r) == FORBIDDEN
     assert await _names(migrator_engine, agency, other) == before
     assert (await _names(migrator_engine, own))[own] == ("Changed", "Changed label")
+
+    # Since migration 0024 an agency admin holds it (spec 12) and reaches its own row only.
+    h = await _caller(mode, "agency_admin", client, cognito, idp, issuer, migrator_engine, agency)
+    r = await client.patch("/api/v1/workspaces/current", headers=h, json={"name": "Agency Changed"})
+    assert r.status_code == 200 and r.json()["id"] == str(agency)
+    after = await _names(migrator_engine, agency, other, own)
+    assert after[agency] == ("Agency Changed", before[agency][1])
+    assert (after[other], after[own]) == (before[other], ("Changed", "Changed label"))
 
 
 @pytest.mark.parametrize("mode", AUTH_MODES)

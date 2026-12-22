@@ -207,6 +207,12 @@ async def test_operator_role_and_permissions_cannot_be_a_membership(
         "marketplace.reports.view",
         "marketplace.listings.view",
         "marketplace.listings.moderate",
+        # Migration 0024: the operator console.
+        "platform.workspaces.view",
+        "platform.workspaces.manage",
+        "platform.operators.manage",
+        "platform.activity.view",
+        "platform.accounts.lookup",
     }
     agency = await create_agency(migrator_engine)
     user = await create_user(migrator_engine)

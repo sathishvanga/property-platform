@@ -41,6 +41,15 @@ class Settings(BaseSettings):
     # address the site forwards) is not refused for having spent the public one on pages.
     rate_limit_sitemap_per_minute: int = Field(10, ge=1)
     rate_limit_reports_per_hour: int = Field(5, ge=1)  # public "Report this listing", per IP
+    # Sub-project 12 (agency onboarding, People, operator console).
+    rate_limit_agency_create_per_minute: int = Field(5, ge=1)
+    rate_limit_account_lookup_per_minute: int = Field(10, ge=1)
+    terms_version: str = "2026-12-draft"  # recorded with each agency's acceptance (spec D5)
+    support_email: str = ""  # shown where the app says "contact support" (spec D42)
+    # Must equal the sign-in pool's temporary password life (infra/pp_infra/auth.py).
+    invite_valid_days: int = Field(7, ge=1, le=30)
+    invite_daily_cap: int = Field(200, ge=1)  # invites one workspace may send in 24 hours
+    invite_resend_gap_minutes: int = Field(10, ge=0, le=1440)
     # Key for the salted hash of a reporter's IP address. Required outside local.
     report_ip_salt: str = LOCAL_REPORT_IP_SALT
     # Platform operators' sessions end after this much inactivity (spec 7.2).

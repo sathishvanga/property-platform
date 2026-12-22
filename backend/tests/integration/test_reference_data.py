@@ -45,6 +45,8 @@ EXPECTED = {
         "rent.statements",
         "move_out.view",
         "move_out.manage",
+        "people.manage",
+        "workspace.manage",
     },
     "agency_staff": {
         "staff.view",
@@ -76,6 +78,7 @@ EXPECTED = {
         "rent.statements",
         "move_out.view",
         "move_out.manage",
+        "people.manage",
     },
     # properties.manage_own and listings.manage_own: migration 0012.
     "landlord": {
@@ -132,6 +135,7 @@ EXPECTED = {
         "messages.use",
     },
     # agency_admin's grants without staff management, plus workspace.manage (migration 0011).
+    # people.manage, and workspace.manage for agency_admin: migration 0024.
     "owner_landlord": {
         "audit.view",
         "profile.view",
@@ -165,12 +169,19 @@ EXPECTED = {
         "rent.statements",
         "move_out.view",
         "move_out.manage",
+        "people.manage",
     },
-    # Migration 0013: the platform operator (never a membership role).
+    # Migration 0013: the platform operator (never a membership role). The platform.* keys:
+    # migration 0024.
     "platform_operator": {
         "marketplace.reports.view",
         "marketplace.listings.view",
         "marketplace.listings.moderate",
+        "platform.workspaces.view",
+        "platform.workspaces.manage",
+        "platform.operators.manage",
+        "platform.activity.view",
+        "platform.accounts.lookup",
     },
 }
 
