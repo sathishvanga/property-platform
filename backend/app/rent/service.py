@@ -83,6 +83,7 @@ GIVE_REASON = "Give a reason"
 RELOAD = "Reload the page and try again"
 CONTROL_CHARACTERS = "Remove any control characters"
 SETUP_CHANGED = "Tracking setup changed"
+ARCHIVED = "This tenancy is archived and cannot be changed"
 SYSTEM = "System"
 
 
@@ -115,6 +116,8 @@ async def _lock(ctx: Ctx, tenancy_id: UUID, *, exclusive: bool = False) -> _Lock
     tenancy = await repo.tenancy_facts(ctx.db, tenancy_id, lock="update" if exclusive else "share")
     if tenancy is None:  # pragma: no cover - tenancies are never deleted once active
         raise NotFound(f"{TENANCY} not found")
+    if tenancy.archived:
+        raise Conflict(ARCHIVED)  # spec 9, D16
     account = await repo.get_account(ctx.db, tenancy_id, for_update=True)
     return _Locked(tenancy, account)
 

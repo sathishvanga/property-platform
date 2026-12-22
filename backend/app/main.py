@@ -45,6 +45,7 @@ from app.marketplace.operator_router import router as operator_router
 from app.marketplace.public_router import router as marketplace_router
 from app.messages.resolver import ConversationResolver
 from app.messages.router import router as messages_router
+from app.move_out.router import router as move_out_router
 from app.notifications.router import router as notifications_router
 from app.people.router import router as people_router
 from app.properties.resolver import PropertyResolver
@@ -165,6 +166,7 @@ def create_app(
     app.include_router(evidence_router)
     # Rent (spec 6a): access is the tenancy's, so no resolver of its own.
     app.include_router(rent_router)
+    app.include_router(move_out_router)
     app.include_router(people_router)
     # The notification centre and preferences: own rows only, no resolver.
     app.include_router(notifications_router)

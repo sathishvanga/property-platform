@@ -42,6 +42,8 @@ class TenancyRow:
     end_reason: str | None
     created_at: datetime
     cancelled_at: datetime | None
+    renews_tenancy_id: UUID | None
+    archived_at: datetime | None
 
 
 _TENANCY_COLUMNS = (
@@ -59,6 +61,8 @@ _TENANCY_COLUMNS = (
     Tenancy.end_reason,
     Tenancy.created_at,
     Tenancy.cancelled_at,
+    Tenancy.renews_tenancy_id,
+    Tenancy.archived_at,
 )
 
 
@@ -87,6 +91,7 @@ class TenancyListRow:
     lead_tenant_name: str | None
     created_at: datetime
     ended_on: date | None
+    archived: bool
 
 
 @dataclass(frozen=True)
@@ -261,6 +266,41 @@ async def mark_cancelled(db: AsyncSession, tenancy_id: UUID, actor: UUID) -> Non
     )
 
 
+async def mark_archived(db: AsyncSession, tenancy_id: UUID, actor: UUID | None) -> None:
+    await update_tenancy(db, tenancy_id, {"archived_at": func.now(), "archived_by": actor})
+
+
+async def has_other_current_tenancy(
+    db: AsyncSession, *, user_id: UUID, exclude_tenancy_id: UUID
+) -> bool:
+    """Another tenancy of the person that keeps their access (spec 9, D12): active, or ended
+    and not archived."""
+    stmt = select(
+        exists().where(
+            TenancyTenant.user_id == user_id,
+            TenancyTenant.tenancy_id == Tenancy.id,
+            Tenancy.id != exclude_tenancy_id,
+            or_(
+                Tenancy.status == "active",
+                and_(Tenancy.status == "ended", Tenancy.archived_at.is_(None)),
+            ),
+        )
+    )
+    return bool((await db.execute(stmt)).scalar_one())
+
+
+async def renewal_of(db: AsyncSession, tenancy_id: UUID) -> tuple[UUID, str] | None:
+    """The tenancy renewing this one (not cancelled) and its status, if any."""
+    row = (
+        await db.execute(
+            select(Tenancy.id, Tenancy.status).where(
+                Tenancy.renews_tenancy_id == tenancy_id, Tenancy.status != "cancelled"
+            )
+        )
+    ).one_or_none()
+    return (row[0], row[1]) if row else None
+
+
 async def has_other_active_tenancy(
     db: AsyncSession, *, user_id: UUID, exclude_tenancy_id: UUID
 ) -> bool:
@@ -317,6 +357,7 @@ async def list_tenancies(
     status: str | None,
     limit: int,
     after: tuple[datetime, UUID] | None,
+    archived: bool | None = None,
 ) -> list[TenancyListRow]:
     stmt = (
         select(
@@ -331,6 +372,7 @@ async def list_tenancies(
             lead_tenant_name_expr(Tenancy.id),
             Tenancy.created_at,
             Tenancy.ended_on,
+            Tenancy.archived_at.is_not(None),
         )
         .join(Property, Property.id == Tenancy.property_id)
         .order_by(Tenancy.created_at.desc(), Tenancy.id.desc())
@@ -342,6 +384,10 @@ async def list_tenancies(
         stmt = stmt.where(Tenancy.property_id == property_id)
     if status is not None:
         stmt = stmt.where(Tenancy.status == status)
+    if archived is not None:
+        stmt = stmt.where(
+            Tenancy.archived_at.is_not(None) if archived else Tenancy.archived_at.is_(None)
+        )
     if after:
         stmt = stmt.where(
             tuple_(Tenancy.created_at, Tenancy.id) < tuple_(literal(after[0]), literal(after[1]))

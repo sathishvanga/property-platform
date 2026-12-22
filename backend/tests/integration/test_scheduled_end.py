@@ -203,7 +203,7 @@ async def test_today_or_a_past_day_ends_a_scheduled_tenancy_at_once(
     assert (r.json()["status"], r.json()["ended_on"]) == ("ended", TODAY.isoformat())
     assert await _live(client, w) == DATES[:1]
     agency = w["agency"]
-    assert await _membership_status(migrator_engine, agency, w["tenant"], "tenant") == "removed"
+    assert await _membership_status(migrator_engine, agency, w["tenant"], "tenant") == "active"
     assert (await _cancel(client, w)).status_code == 409
 
 
@@ -221,13 +221,10 @@ async def test_the_daily_job_ends_the_tenancy_after_the_last_day_once(
     assert await run_scheduled_ends(app_engine, now=NOW) >= 1
     assert await _status(migrator_engine, w) == "ended"
     assert await _live(client, w) == []  # anything charged after the last day is reversed
-    assert await _membership_status(migrator_engine, agency, w["tenant"], "tenant") == "removed"
+    assert await _membership_status(migrator_engine, agency, w["tenant"], "tenant") == "active"
     await run_scheduled_ends(app_engine, now=NOW)
     [row] = await audit_rows(migrator_engine, agency, "tenancy.end")
-    assert row["metadata"] == {
-        "end_reason": "other",
-        "removed_tenant_memberships": [str(w["tenant"])],
-    }
+    assert row["metadata"] == {"end_reason": "other"}
     assert row["actor_user_id"] is None
 
 

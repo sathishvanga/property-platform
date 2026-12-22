@@ -75,6 +75,7 @@ async def charge_tenancy(
         or account is None
         or account.purged
         or tenancy.status not in TRACKABLE_STATUSES
+        or tenancy.archived  # spec 9, D16: read-only, and the insert guard refuses rows
     ):
         return 0
     return await create_charges(
@@ -109,7 +110,7 @@ async def _chargeable(db: AsyncSession, today: date) -> list[UUID]:
     stmt = (
         select(RentAccount.tenancy_id)
         .join(Tenancy, Tenancy.id == RentAccount.tenancy_id)
-        .where(RentAccount.purged_at.is_(None), behind, open_end)
+        .where(RentAccount.purged_at.is_(None), Tenancy.archived_at.is_(None), behind, open_end)
         .order_by(RentAccount.tenancy_id)
     )
     return list((await db.execute(stmt)).scalars())

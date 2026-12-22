@@ -40,6 +40,7 @@ from app.rent.models import (
 from app.rent.schedule import nth_due
 from app.rent.schemas import DepositIn, DepositOut
 from app.rent.service import (
+    ARCHIVED,
     DATE_TOO_EARLY,
     NOTE_LENGTH,
     REFERENCE_LENGTH,
@@ -210,6 +211,8 @@ async def lock(ctx: Ctx, tenancy_id: UUID) -> Locked:
     tenancy = await repo.tenancy_facts(ctx.db, tenancy_id, lock="update")
     if tenancy is None:  # pragma: no cover - tenancies are never deleted once active
         raise NotFound(f"{TENANCY} not found")
+    if tenancy.archived:
+        raise Conflict(ARCHIVED)  # spec 9, D16
     return Locked(tenancy, await get_row(ctx.db, tenancy_id, for_update=True))
 
 
@@ -311,7 +314,7 @@ async def get(
         stored = [f for f in await evidence.files_of(ctx.db, KIND, row.id) if f.purged_at is None]
     if files is not None and stored:
         stored = await evidence.refresh(ctx.db, files[0], files[1], stored)
-    editable = manage and row is not None and row.purged_at is None
+    editable = manage and row is not None and row.purged_at is None and not tenancy.archived
     return DepositOut(
         tenancy_id=tenancy_id,
         tenancy_status=tenancy.status,
@@ -331,7 +334,7 @@ async def get(
         today=london_today(),
         earliest_received_on=earliest_received(tenancy),
         files=[evidence.to_out(f) for f in stored],
-        can_record=manage and recordable and row is None,
+        can_record=manage and recordable and row is None and not tenancy.archived,
         can_edit=editable,
         can_add_files=editable and len(stored) < MAX_DEPOSIT_FILES,
     )
@@ -353,6 +356,8 @@ async def presign(
     tenancy = await repo.tenancy_facts(ctx.db, tenancy_id)
     if tenancy is None:  # pragma: no cover - the resolver just saw it
         raise NotFound(f"{TENANCY} not found")
+    if tenancy.archived:
+        raise Conflict(ARCHIVED)  # spec 9, D16
     deposit = writable(await get_row(ctx.db, tenancy_id))
     staging = evidence.Staging(
         subject_type=KIND,

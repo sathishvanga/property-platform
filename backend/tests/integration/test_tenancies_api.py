@@ -438,13 +438,11 @@ async def test_end_removes_tenant_membership_only_without_other_active_tenancy(
         "2026-03-31",
         "notice_given",
     )
-    assert await _membership_status(migrator_engine, agency, only, "tenant") == "removed"
+    # Spec 9, D12: tenants keep their access after the end, until the tenancy is archived.
+    assert await _membership_status(migrator_engine, agency, only, "tenant") == "active"
     assert await _membership_status(migrator_engine, agency, both, "tenant") == "active"
     end = (await audit_rows(migrator_engine, agency, "tenancy.end"))[-1]
-    assert end["metadata"] == {
-        "end_reason": "notice_given",
-        "removed_tenant_memberships": [str(only)],
-    }
+    assert end["metadata"] == {"end_reason": "notice_given"}
     again = await client.post(
         f"/api/v1/tenancies/{tenancy}/end",
         headers=staff["h"],

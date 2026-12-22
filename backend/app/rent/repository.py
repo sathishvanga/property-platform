@@ -40,6 +40,7 @@ class TenancyFacts:
     ended_on: date | None
     rent_pence: int
     rent_frequency: str
+    archived: bool  # spec 9, D16: read-only
 
 
 async def tenancy_facts(
@@ -53,6 +54,7 @@ async def tenancy_facts(
         Tenancy.ended_on,
         Tenancy.rent_pence,
         Tenancy.rent_frequency,
+        Tenancy.archived_at.is_not(None),
     ).where(Tenancy.id == tenancy_id)
     if lock is not None:
         stmt = stmt.with_for_update(read=lock == "share")

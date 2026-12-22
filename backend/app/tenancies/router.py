@@ -25,12 +25,18 @@ _invite_limit = Depends(rate_limit("invite", "rate_limit_invite_per_minute"))
 async def list_tenancies(
     property_id: UUID | None = None,
     status: TenancyStatus | None = None,
+    archived: bool | None = None,
     limit: int = DEFAULT_LIMIT,
     cursor: str | None = None,
     ctx: Ctx = Depends(require("tenancies.view")),
 ) -> Page[TenancyListItem]:
     return await service.list_tenancies(
-        ctx, property_id=property_id, status=status, limit=clamp_limit(limit), cursor=cursor
+        ctx,
+        property_id=property_id,
+        status=status,
+        limit=clamp_limit(limit),
+        cursor=cursor,
+        archived=archived,
     )
 
 

@@ -507,6 +507,7 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
     ),
     ("GET", "/api/v1/tenancies/{tenancy}", None, "tenancies.view"),
     ("PATCH", "/api/v1/tenancies/{tenancy}", {"rent_pence": 120000}, "tenancies.manage"),
+    ("POST", "/api/v1/tenancies/{tenancy}/archive", None, "move_out.manage"),
     (
         "PUT",
         "/api/v1/tenancies/{tenancy}/tenants",
@@ -1072,6 +1073,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "agreements.manage",
         "messages.use",
         "messages.manage",
+        "move_out.view",
+        "move_out.manage",
     },
     "agency_staff": {
         "properties.view",
@@ -1089,6 +1092,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "agreements.manage",
         "messages.use",
         "messages.manage",
+        "move_out.view",
+        "move_out.manage",
     },
     # The two `_own` permissions: migration 0012. Owners never hold them.
     "landlord": {
@@ -1104,8 +1109,16 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "agreements.approve",
         "agreements.sign",
         "messages.use",
+        "move_out.view",
     },
-    "tenant": {"tenancies.view", "agreements.view", "agreements.sign", "messages.use"},
+    "tenant": {
+        "tenancies.view",
+        "agreements.view",
+        "agreements.sign",
+        "messages.use",
+        "move_out.view",
+        "move_out.give_address",
+    },
     "applicant": {
         "applications.view",
         "applications.apply",
@@ -1134,6 +1147,8 @@ EXPECTED_LETTINGS_PERMISSIONS = {
         "agreements.sign",
         "messages.use",
         "messages.manage",
+        "move_out.view",
+        "move_out.manage",
     },
 }
 LETTINGS_PERMISSIONS = {p for perms in EXPECTED_LETTINGS_PERMISSIONS.values() for p in perms}

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resources import require_resource, visible_ids
-from app.access.service import audit, grant_membership, invite_member, remove_role_membership
+from app.access.service import audit, grant_membership, invite_member
 from app.agreements import repository as agreements_repo
 from app.agreements.models import CLOSED_STATUSES, RELEASED_STATUSES
 from app.agreements.service import create_for_tenancy
@@ -161,6 +161,15 @@ async def create_draft_tenancy(
         tenants=len(tenants),
     )
     return tenancy_id
+
+
+ARCHIVED = "This tenancy is archived and cannot be changed"
+
+
+def refuse_archived(row: repo.TenancyRow) -> None:
+    """Spec 9, D16: an archived tenancy is read-only."""
+    if row.archived_at is not None:
+        raise Conflict(ARCHIVED)
 
 
 async def _locked(ctx: Ctx, tenancy_id: UUID) -> repo.TenancyRow:
@@ -425,16 +434,8 @@ async def finish(
     when the daily job does it."""
     await repo.mark_ended(db, row.id, ended_on, end_reason)
     await _apply_last_day(db, row, ended_on, actor)
-    removed: list[str] = []
-    for t in await repo.list_tenants(db, row.id):
-        if t.user_id is None:  # pragma: no cover - activation links every invite row
-            continue
-        if await repo.has_other_active_tenancy(db, user_id=t.user_id, exclude_tenancy_id=row.id):
-            continue
-        if await remove_role_membership(
-            db, agency_id=row.agency_id, user_id=t.user_id, role_key="tenant"
-        ):
-            removed.append(str(t.user_id))
+    # Spec 9, D12: tenants keep their access until the tenancy is archived
+    # (app.move_out.archive removes the memberships then).
     await audit(
         db,
         agency_id=row.agency_id,
@@ -443,7 +444,7 @@ async def finish(
         outcome="allowed",
         target_type=KIND,
         target_id=str(row.id),
-        metadata={"end_reason": end_reason, "removed_tenant_memberships": removed},
+        metadata={"end_reason": end_reason},
     )
 
 
@@ -598,7 +599,41 @@ async def get_tenancy_detail(ctx: Ctx, tenancy_id: UUID) -> TenancyOut:
         cancelled_at=row.cancelled_at,
         delete_cancels=row.status == "draft"
         and await _delete_cancels(ctx, tenancy_id, agreement.status if agreement else None),
+        **await _renewal_fields(ctx, row),
     )
+
+
+def renewal_state(row: repo.TenancyRow, renewal: tuple[UUID, str] | None, today: date) -> str:
+    """Spec 9, D8: read from the records, never stored."""
+    if row.end_reason == "renewed":
+        return "renewed"
+    if row.status == "ended":
+        return "ended"
+    if renewal is not None:
+        return "in_progress" if renewal[1] == "draft" else "renewed"
+    if row.ended_on is not None:
+        return "ending"
+    if row.end_date is None:
+        return "not_fixed_term"
+    return "continuing" if row.end_date < today else "none"
+
+
+async def _renewal_fields(ctx: Ctx, row: repo.TenancyRow) -> dict[str, object]:
+    renewal = await repo.renewal_of(ctx.db, row.id)
+    return {
+        "renews_tenancy_id": row.renews_tenancy_id,
+        "renewal_tenancy_id": renewal[0] if renewal else None,
+        "renewal_state": renewal_state(row, renewal, london_today()),
+        "archived_at": row.archived_at,
+        "can_archive": ctx.has("move_out.manage")
+        and row.status == "ended"
+        and row.archived_at is None,
+        "can_renew": ctx.has("tenancies.manage")
+        and row.status == "active"
+        and row.archived_at is None
+        and renewal is None
+        and row.end_reason != "renewed",
+    }
 
 
 def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
@@ -618,6 +653,7 @@ async def list_tenancies(
     status: str | None,
     limit: int,
     cursor: str | None,
+    archived: bool | None = None,
 ) -> Page[TenancyListItem]:
     rows = await repo.list_tenancies(
         ctx.db,
@@ -626,6 +662,7 @@ async def list_tenancies(
         status=status,
         limit=limit + 1,
         after=_cursor(cursor),
+        archived=archived,
     )
     more = len(rows) > limit
     rows = rows[:limit]
@@ -644,6 +681,7 @@ async def list_tenancies(
             lead_tenant_name=r.lead_tenant_name,
             agreement_status=agreement_statuses.get(r.id),
             ended_on=r.ended_on,
+            archived=r.archived,
         )
         for r in rows
     ]

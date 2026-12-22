@@ -10,6 +10,20 @@ from app.properties.schemas import Jurisdiction, PropertyType, RentFrequency, Te
 EndReason = Literal[
     "notice_given", "fixed_term_ended", "surrender", "eviction", "created_in_error", "other"
 ]
+# Answers also show `renewed`, set only by activating a renewal (spec 9, D3).
+EndReasonOut = Literal[
+    "notice_given",
+    "fixed_term_ended",
+    "surrender",
+    "eviction",
+    "created_in_error",
+    "other",
+    "renewed",
+]
+# Spec 9, D8: what is happening at the end of the term, read from the records.
+RenewalState = Literal[
+    "not_fixed_term", "none", "continuing", "in_progress", "ending", "renewed", "ended"
+]
 MAX_TENANTS = 10
 MAX_RENT_PENCE = 100_000_000  # £1,000,000 per period: a typing-error guard, not a business rule
 
@@ -119,7 +133,7 @@ class TenancyOut(BaseModel):
     rent_frequency: RentFrequency
     notice_period_days: int
     ended_on: date | None
-    end_reason: EndReason | None
+    end_reason: EndReasonOut | None
     tenants: list[TenancyTenantOut]
     landlord_names: list[str]
     agency_name: str
@@ -131,6 +145,14 @@ class TenancyOut(BaseModel):
     # A draft only: deleting it cancels it instead (it keeps its agreement history or a
     # completed agreement), so the screen says "Cancel draft". False for every other status.
     delete_cancels: bool
+    # Sub-project 9: the tenancy this one renews, the one renewing it (not cancelled), the
+    # renewal state (D8), the archive flag (D16) and what the caller may do.
+    renews_tenancy_id: UUID | None
+    renewal_tenancy_id: UUID | None
+    renewal_state: RenewalState
+    archived_at: datetime | None
+    can_archive: bool
+    can_renew: bool
 
 
 class TenancyListItem(BaseModel):
@@ -145,3 +167,4 @@ class TenancyListItem(BaseModel):
     lead_tenant_name: str | None
     agreement_status: AgreementStatus | None
     ended_on: date | None
+    archived: bool
