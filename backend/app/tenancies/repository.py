@@ -308,20 +308,6 @@ async def renewal_of(db: AsyncSession, tenancy_id: UUID) -> tuple[UUID, str] | N
     return (row[0], row[1]) if row else None
 
 
-async def has_other_active_tenancy(
-    db: AsyncSession, *, user_id: UUID, exclude_tenancy_id: UUID
-) -> bool:
-    stmt = select(
-        exists().where(
-            TenancyTenant.user_id == user_id,
-            TenancyTenant.tenancy_id == Tenancy.id,
-            Tenancy.status == "active",
-            Tenancy.id != exclude_tenancy_id,
-        )
-    )
-    return bool((await db.execute(stmt)).scalar_one())
-
-
 async def close_open_listings(db: AsyncSession, property_id: UUID) -> list[ClosedListing]:
     """Close the property's draft or published listing (at most one by index)."""
     open_rows = (
