@@ -15,6 +15,7 @@ from tests.factories import (
     create_deposit,
     create_property,
     create_rent_account,
+    create_rent_entry,
     create_tenancy,
 )
 from tests.fakes import FakeIdentityProvider
@@ -124,6 +125,45 @@ async def test_an_archived_tenancy_refuses_rent_and_deposit_writes(
     assert (
         await client.get(f"/api/v1/tenancies/{w['tenancy']}/rent", headers=w["staff"])
     ).status_code == 200
+
+
+async def test_an_archived_tenancy_offers_no_rent_actions(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec 9, D16: the flags match the 409s, so the rent page shows no write."""
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    await create_rent_account(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], first_due_on=START
+    )
+    entry = await create_rent_entry(
+        migrator_engine, w["agency"], w["tenancy"], w["staff_user"], kind="charge", effective_on=START
+    )
+    base = f"/api/v1/tenancies/{w['tenancy']}/rent"
+    before = (await client.get(base, headers=w["staff"])).json()
+    assert before["can_record"] is True and before["can_pause"] is True
+    assert (await client.get(f"{base}/entries", headers=w["staff"])).json()["items"][0][
+        "can_reverse"
+    ] is True
+
+    await archive_tenancy(migrator_engine, w["agency"], w["tenancy"])
+    after = (await client.get(base, headers=w["staff"])).json()
+    assert {k: after[k] for k in ("can_set_up", "can_change_setup", "can_record", "can_pause")} == {
+        "can_set_up": False,
+        "can_change_setup": False,
+        "can_record": False,
+        "can_pause": False,
+    }
+    items = (await client.get(f"{base}/entries", headers=w["staff"])).json()["items"]
+    assert [(i["id"], i["can_reverse"]) for i in items] == [(str(entry), False)]
+
+
+async def test_an_archived_untracked_tenancy_cannot_be_set_up(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    await archive_tenancy(migrator_engine, w["agency"], w["tenancy"])
+    r = await client.get(f"/api/v1/tenancies/{w['tenancy']}/rent", headers=w["staff"])
+    assert r.json()["can_set_up"] is False
 
 
 async def test_the_list_filters_archived_tenancies(

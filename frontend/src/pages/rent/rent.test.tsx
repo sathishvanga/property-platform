@@ -137,3 +137,32 @@ test("a tenant sees the rent card on My tenancy and a read-only ledger", async (
   expect(screen.queryByRole("button", { name: "Record a payment" })).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/tenancy");
 });
+
+test("an archived tenancy's rent page offers no write: the flags from the server are all false", async () => {
+  signIn("agency_staff");
+  server.use(
+    http.get(RENT, () =>
+      HttpResponse.json(
+        rentAccountFixture({
+          tenancy_id: "t-riverside", tenancy_status: "ended", can_set_up: false, can_record: false,
+          can_change_setup: false, can_pause: false, reminders_paused: false,
+        }),
+      ),
+    ),
+    http.get(`${RENT}/entries`, () =>
+      HttpResponse.json({
+        items: [
+          rentEntryFixture({ can_reverse: false }),
+          rentEntryFixture({ id: "e-2", kind: "charge", method: null, receipt_number: null, recorded_by: "System", status: "due", can_reverse: false }),
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside/rent" });
+  const ledger = await screen.findByRole("region", { name: "Ledger" });
+  expect(await within(ledger).findByRole("link", { name: "Receipt RCT-00012" })).toBeInTheDocument();
+  for (const name of ["Record a payment", "Add an adjustment", "Change setup", "Reverse", "Pause reminders", "Resume reminders", "Set up rent tracking"]) {
+    expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  }
+});

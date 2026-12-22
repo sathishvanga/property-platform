@@ -428,7 +428,7 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
             today=today,
             earliest_entry_on=earliest,
             latest_adjustment_on=latest,
-            can_set_up=manage and trackable,
+            can_set_up=manage and trackable and not tenancy.archived,
             can_change_setup=False,
             can_record=False,
             reminders_paused=None,
@@ -438,7 +438,8 @@ async def get_account(ctx: Ctx, tenancy_id: UUID) -> RentAccountOut:
     rows = await repo.entries(ctx.db, tenancy_id)
     figures = totals(_ledger(rows), today)
     due_on, due_pence = next_due(_ledger(rows), today) or (None, None)
-    writable = manage and not account.purged
+    # spec 9, D16: an archived tenancy is read-only, so no write is offered.
+    writable = manage and not account.purged and not tenancy.archived
     return RentAccountOut(
         tenancy_id=tenancy_id,
         tenancy_status=tenancy.status,
@@ -486,7 +487,12 @@ async def _names(ctx: Ctx, rows: list[repo.EntryRow]) -> _Names:
 
 
 def _entry_out(
-    ctx: Ctx, row: repo.EntryRow, states: dict[UUID, ChargeState], names: _Names
+    ctx: Ctx,
+    row: repo.EntryRow,
+    states: dict[UUID, ChargeState],
+    names: _Names,
+    *,
+    archived: bool,
 ) -> RentEntryOut:
     state = states.get(row.id)
     return RentEntryOut(
@@ -509,8 +515,18 @@ def _entry_out(
         reversal_reason=row.reversal_reason,
         status=state.status if state else None,
         outstanding_pence=state.outstanding_pence if state else None,
-        can_reverse=(ctx.has("rent.manage") and row.reversed_at is None and row.purged_at is None),
+        can_reverse=(
+            ctx.has("rent.manage")
+            and row.reversed_at is None
+            and row.purged_at is None
+            and not archived  # spec 9, D16
+        ),
     )
+
+
+async def _archived(ctx: Ctx, tenancy_id: UUID) -> bool:
+    tenancy = await repo.tenancy_facts(ctx.db, tenancy_id)
+    return tenancy is not None and tenancy.archived
 
 
 def _sort_key(row: repo.EntryRow) -> tuple[date, datetime, UUID]:
@@ -547,8 +563,9 @@ async def list_entries(
         newest = [r for r in newest if _sort_key(r) < after]
     page, more = newest[:limit], len(newest) > limit
     names = await _names(ctx, page)
+    archived = await _archived(ctx, tenancy_id)
     return Page[RentEntryOut](
-        items=[_entry_out(ctx, r, states, names) for r in page],
+        items=[_entry_out(ctx, r, states, names, archived=archived) for r in page],
         next_cursor=_encode(page[-1]) if more else None,
     )
 
@@ -557,7 +574,13 @@ async def entry_out(ctx: Ctx, entry_id: UUID) -> RentEntryOut:
     row = await _visible_entry(ctx, entry_id, "entry")
     rows = await repo.entries(ctx.db, row.tenancy_id)
     states = allocate(_ledger(rows), london_today())
-    return _entry_out(ctx, row, states, await _names(ctx, [row]))
+    return _entry_out(
+        ctx,
+        row,
+        states,
+        await _names(ctx, [row]),
+        archived=await _archived(ctx, row.tenancy_id),
+    )
 
 
 async def receipt(ctx: Ctx, entry_id: UUID) -> ReceiptOut:
