@@ -1,0 +1,320 @@
+"""Deposit records (spec 6c, 6.1): one per tenancy, recorded and edited by the managing side,
+read by everyone who can see the tenancy's rent, with certificate files through the evidence
+pipeline (B-3).
+
+A deposit is a record only: it never changes the rent ledger, and the only wording about
+protection is "Not recorded as protected", for the managing side, while no protection date is
+recorded. No deadline and no compliance statement. Saves of one tenancy run one at a time
+(property share, tenancy update, deposit update). Every save that changes something is audited
+with the changed field names, the amount, who holds it and whether a protection date is
+recorded; never the reference, the scheme name or the note."""
+
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.resources import require_resource
+from app.access.service import audit
+from app.auth.deps import Ctx
+from app.cases.people import managing_label
+from app.core.documents import DocumentStore
+from app.core.errors import Conflict, NotFound
+from app.core.scanning import Scanner
+from app.evidence import files as evidence
+from app.rent import repository as repo
+from app.rent.models import (
+    HELD_BY,
+    MAX_DEPOSIT_FILES,
+    MAX_NOTE,
+    MAX_REFERENCE,
+    MAX_SCHEME_NAME,
+    TRACKABLE_STATUSES,
+    TenancyDeposit,
+)
+from app.rent.schedule import nth_due
+from app.rent.schemas import DepositIn, DepositOut
+from app.rent.service import (
+    DATE_TOO_EARLY,
+    NOTE_LENGTH,
+    REFERENCE_LENGTH,
+    TENANCY,
+    _amount,
+    _no_control_characters,
+)
+from app.viewings.rules import invalid, london_today
+
+KIND = "deposit"  # the evidence subject of certificate files
+NOT_RECORDABLE = "A deposit can only be recorded on an active or ended tenancy"
+RECORD_FIRST = "Record the deposit first"
+PURGED = "This deposit record was removed under the retention policy"
+CHOOSE_RECEIVED = "Enter the date the deposit was received"
+FUTURE_RECEIVED = "A deposit cannot be dated in the future"
+CHOOSE_HELD_BY = "Choose who holds the deposit"
+GIVE_SCHEME = "Enter the scheme name"
+FUTURE_PROTECTED = "A protection date cannot be in the future"
+PROTECTED_BEFORE_RECEIVED = "The protection date cannot be before the deposit was received"
+FIELDS = (
+    "amount_pence",
+    "received_on",
+    "held_by",
+    "scheme_name",
+    "reference",
+    "protected_on",
+    "note",
+)
+
+
+@dataclass(frozen=True)
+class DepositRow:
+    id: UUID
+    tenancy_id: UUID
+    amount_pence: int
+    received_on: date
+    held_by: str
+    scheme_name: str
+    reference: str
+    protected_on: date | None
+    note: str
+    updated_by: UUID
+    updated_at: datetime
+    purged_at: datetime | None
+
+
+_COLUMNS = (
+    TenancyDeposit.id,
+    TenancyDeposit.tenancy_id,
+    TenancyDeposit.amount_pence,
+    TenancyDeposit.received_on,
+    TenancyDeposit.held_by,
+    TenancyDeposit.scheme_name,
+    TenancyDeposit.reference,
+    TenancyDeposit.protected_on,
+    TenancyDeposit.note,
+    TenancyDeposit.updated_by,
+    TenancyDeposit.updated_at,
+    TenancyDeposit.purged_at,
+)
+
+
+async def get_row(
+    db: AsyncSession, tenancy_id: UUID, *, for_update: bool = False
+) -> DepositRow | None:
+    stmt = select(*_COLUMNS).where(TenancyDeposit.tenancy_id == tenancy_id)
+    if for_update:
+        stmt = stmt.with_for_update()
+    row = (await db.execute(stmt)).one_or_none()
+    return DepositRow(*row) if row else None
+
+
+def earliest_received(tenancy: repo.TenancyFacts) -> date:
+    """A deposit may be taken up to a year before the tenancy starts (D2)."""
+    return nth_due(tenancy.start_date, "monthly", -12)
+
+
+def _held_by_options(ctx: Ctx) -> tuple[str, ...]:
+    """A self-managed workspace has no agency to hold the money (D2)."""
+    return HELD_BY if ctx.agency_kind == "agency" else tuple(h for h in HELD_BY if h != "agency")
+
+
+def _text(field: str, value: str, limit: int, message: str, *, multiline: bool = False) -> str:
+    value = value.strip()
+    if len(value) > limit:
+        raise invalid(field, message, None)
+    _no_control_characters(field, value, allowed="\n\r\t" if multiline else "")
+    return value
+
+
+def check(ctx: Ctx, body: DepositIn, tenancy: repo.TenancyFacts, today: date) -> dict[str, Any]:
+    """The stored values of a save; raises the plan's 422s, in form order."""
+    amount = _amount("amount_pence", body.amount_pence)
+    received = body.received_on
+    if received is None:
+        raise invalid("received_on", CHOOSE_RECEIVED, None)
+    if received > today:
+        raise invalid("received_on", FUTURE_RECEIVED, received.isoformat())
+    earliest = earliest_received(tenancy)
+    if received < earliest:
+        raise invalid(
+            "received_on",
+            DATE_TOO_EARLY.format(f"{earliest.day} {earliest:%b %Y}"),
+            received.isoformat(),
+        )
+    if body.held_by not in _held_by_options(ctx):
+        raise invalid("held_by", CHOOSE_HELD_BY, body.held_by)
+    scheme = _text("scheme_name", body.scheme_name, MAX_SCHEME_NAME, REFERENCE_LENGTH)
+    if body.held_by == "scheme" and not scheme:
+        raise invalid("scheme_name", GIVE_SCHEME, None)
+    reference = _text("reference", body.reference, MAX_REFERENCE, REFERENCE_LENGTH)
+    protected = body.protected_on
+    if protected is not None and protected > today:
+        raise invalid("protected_on", FUTURE_PROTECTED, protected.isoformat())
+    if protected is not None and protected < received:
+        raise invalid("protected_on", PROTECTED_BEFORE_RECEIVED, protected.isoformat())
+    note = _text("note", body.note, MAX_NOTE, NOTE_LENGTH, multiline=True)
+    return {
+        "amount_pence": amount,
+        "received_on": received,
+        "held_by": body.held_by,
+        "scheme_name": scheme,
+        "reference": reference,
+        "protected_on": protected,
+        "note": note,
+    }
+
+
+async def _audit(ctx: Ctx, action: str, tenancy_id: UUID, **metadata: object) -> None:
+    await audit(
+        ctx.db,
+        agency_id=ctx.agency_id,
+        actor_user_id=ctx.user_id,
+        action=action,
+        outcome="allowed",
+        target_type=TENANCY,
+        target_id=str(tenancy_id),
+        metadata=dict(metadata),
+    )
+
+
+@dataclass(frozen=True)
+class Locked:
+    tenancy: repo.TenancyFacts
+    deposit: DepositRow | None
+
+
+async def lock(ctx: Ctx, tenancy_id: UUID) -> Locked:
+    """Property (share), tenancy (update: one save of a tenancy at a time), deposit (update);
+    everything re-read under the locks."""
+    found = await repo.tenancy_facts(ctx.db, tenancy_id)
+    if found is None:
+        raise NotFound(f"{TENANCY} not found")
+    await repo.lock_property(ctx.db, found.property_id)
+    tenancy = await repo.tenancy_facts(ctx.db, tenancy_id, lock="update")
+    if tenancy is None:  # pragma: no cover - tenancies are never deleted once active
+        raise NotFound(f"{TENANCY} not found")
+    return Locked(tenancy, await get_row(ctx.db, tenancy_id, for_update=True))
+
+
+def writable(deposit: DepositRow | None) -> DepositRow:
+    if deposit is None:
+        raise Conflict(RECORD_FIRST)
+    if deposit.purged_at is not None:
+        raise Conflict(PURGED)
+    return deposit
+
+
+def _summary(values: dict[str, Any]) -> dict[str, object]:
+    """What the audit may hold: the amount, who holds it, whether it is protected."""
+    return {
+        "amount_pence": values["amount_pence"],
+        "held_by": values["held_by"],
+        "protected": values["protected_on"] is not None,
+    }
+
+
+async def save(ctx: Ctx, tenancy_id: UUID, body: DepositIn) -> None:
+    """Record the deposit, or change it (last save wins, D4). Saving it unchanged does nothing."""
+    await require_resource(ctx, TENANCY, tenancy_id)
+    found = await repo.tenancy_facts(ctx.db, tenancy_id)
+    if found is None:  # pragma: no cover - the resolver just saw it
+        raise NotFound(f"{TENANCY} not found")
+    values = check(ctx, body, found, london_today())
+    locked = await lock(ctx, tenancy_id)
+    if locked.tenancy.status not in TRACKABLE_STATUSES:
+        raise Conflict(NOT_RECORDABLE)
+    current = locked.deposit
+    if current is None:
+        deposit_id: UUID = (
+            await ctx.db.execute(
+                insert(TenancyDeposit)
+                .values(
+                    agency_id=ctx.agency_id,
+                    tenancy_id=tenancy_id,
+                    created_by=ctx.user_id,
+                    updated_by=ctx.user_id,
+                    **values,
+                )
+                .returning(TenancyDeposit.id)
+            )
+        ).scalar_one()
+        changed = [f for f in FIELDS if values[f] not in (None, "")]
+        await _audit(
+            ctx,
+            "rent.deposit",
+            tenancy_id,
+            deposit_id=str(deposit_id),
+            change="recorded",
+            fields=changed,
+            **_summary(values),
+        )
+        return
+    if current.purged_at is not None:
+        raise Conflict(PURGED)
+    changed = [f for f in FIELDS if getattr(current, f) != values[f]]
+    if not changed:
+        return
+    await ctx.db.execute(
+        update(TenancyDeposit)
+        .where(TenancyDeposit.id == current.id)
+        .values(updated_by=ctx.user_id, updated_at=func.now(), **values)
+    )
+    await _audit(
+        ctx,
+        "rent.deposit",
+        tenancy_id,
+        deposit_id=str(current.id),
+        change="changed",
+        fields=changed,
+        **_summary(values),
+    )
+
+
+async def _updated_by(ctx: Ctx, user_id: UUID) -> str:
+    """A name, except for tenants, who see the managing side's label."""
+    if ctx.role_key == "tenant":
+        return managing_label(ctx)
+    return (await repo.user_names(ctx.db, {user_id})).get(user_id, "")
+
+
+async def get(
+    ctx: Ctx, tenancy_id: UUID, files: tuple[DocumentStore, Scanner] | None = None
+) -> DepositOut:
+    """The record as the caller sees it. With `files` the scan results of pending certificate
+    files are read again (the caller commits)."""
+    await require_resource(ctx, TENANCY, tenancy_id)
+    tenancy = await repo.tenancy_facts(ctx.db, tenancy_id)
+    if tenancy is None:  # pragma: no cover - the resolver just saw it
+        raise NotFound(f"{TENANCY} not found")
+    row = await get_row(ctx.db, tenancy_id)
+    manage = ctx.has("rent.manage")
+    recordable = tenancy.status in TRACKABLE_STATUSES
+    stored: list[evidence.FileRow] = []
+    # B-3 registers the deposit subject and lists the files here.
+    if files is not None and stored:
+        stored = await evidence.refresh(ctx.db, files[0], files[1], stored)
+    editable = manage and row is not None and row.purged_at is None
+    return DepositOut(
+        tenancy_id=tenancy_id,
+        tenancy_status=tenancy.status,
+        recorded=row is not None,
+        purged=row is not None and row.purged_at is not None,
+        amount_pence=row.amount_pence if row else None,
+        received_on=row.received_on if row else None,
+        held_by=row.held_by if row else None,
+        scheme_name=row.scheme_name if row else "",
+        reference=row.reference if row else "",
+        protected_on=row.protected_on if row else None,
+        note=row.note if row else "",
+        unprotected_notice=manage and row is not None and row.protected_on is None,
+        updated_by=await _updated_by(ctx, row.updated_by) if row else None,
+        updated_at=row.updated_at if row else None,
+        today=london_today(),
+        earliest_received_on=earliest_received(tenancy),
+        files=[evidence.to_out(f) for f in stored],
+        can_record=manage and recordable and row is None,
+        can_edit=editable,
+        can_add_files=editable and len(stored) < MAX_DEPOSIT_FILES,
+    )

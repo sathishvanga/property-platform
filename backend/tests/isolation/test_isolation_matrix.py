@@ -19,6 +19,7 @@ from tests.factories import (
     create_attachment,
     create_complaint,
     create_conversation,
+    create_deposit,
     create_evidence,
     create_follow_up,
     create_inspection,
@@ -421,6 +422,7 @@ async def _lettings_world(
     rent_entry = await create_rent_entry(
         engine, agency, rent_tenancy, created_by, effective_on=started
     )
+    deposit = await create_deposit(engine, agency, rent_tenancy, created_by, received_on=started)
     return {
         "agency": agency,
         "property": prop,
@@ -446,6 +448,7 @@ async def _lettings_world(
         "follow_up": follow_up,
         "rent_tenancy": rent_tenancy,
         "rent_entry": rent_entry,
+        "deposit": deposit,
         "version": 1,  # type: ignore[dict-item]  # the report version in paths
     }
 
@@ -802,6 +805,14 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         "PUT",
         "/api/v1/tenancies/{rent_tenancy}/rent/reminders",
         {"paused": True, "note": "Hi"},
+        "rent.manage",
+    ),
+    # Deposits (spec 6c, 6.1): access is the tenancy's.
+    ("GET", "/api/v1/tenancies/{rent_tenancy}/deposit", None, "rent.view"),
+    (
+        "PUT",
+        "/api/v1/tenancies/{rent_tenancy}/deposit",
+        {"amount_pence": 100, "received_on": "2026-01-01", "held_by": "landlord"},
         "rent.manage",
     ),
     ("POST", "/api/v1/evidence/{evidence}/confirm", None, "issues.view"),
@@ -1226,6 +1237,12 @@ SNAPSHOT_SQL: list[tuple[str, str]] = [
         "(SELECT count(*) FROM rent_entries e WHERE e.tenancy_id = a.tenancy_id), "
         "(SELECT count(*) FROM rent_entries e WHERE e.tenancy_id = a.tenancy_id "
         "AND e.reversed_at IS NOT NULL) FROM rent_accounts a WHERE a.tenancy_id = :id",
+        "rent_tenancy",
+    ),
+    (
+        "SELECT d.amount_pence, d.held_by, d.reference, d.note, d.updated_at, d.purged_at, "
+        "(SELECT count(*) FROM evidence_files e WHERE e.deposit_id = d.id) "
+        "FROM tenancy_deposits d WHERE d.tenancy_id = :id",
         "rent_tenancy",
     ),
 ]

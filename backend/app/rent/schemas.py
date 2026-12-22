@@ -4,12 +4,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.evidence.schemas import FileOut
 from app.properties.schemas import RentFrequency, TenancyStatus
 
 EntryKind = Literal["charge", "opening_owed", "opening_credit", "payment", "debit", "credit"]
 PaymentMethod = Literal["bank_transfer", "standing_order", "cash", "cheque", "card", "other"]
 ChargeStatus = Literal["paid", "part_paid", "due", "overdue"]
 RentFilter = Literal["all", "arrears", "untracked"]
+HeldBy = Literal["scheme", "landlord", "agency"]
 
 
 # Inputs are loose on purpose: the service checks them so the messages match the spec.
@@ -55,6 +57,18 @@ class ReminderSettingsOut(BaseModel):
     final_days: int
     # The date reminders were last turned on: charges due before it get no reminder.
     enabled_on: date | None
+
+
+class DepositIn(BaseModel):
+    """Spec 6c, 6.1. Loose on purpose: the service checks it so the messages match the plan."""
+
+    amount_pence: int | None = None
+    received_on: date | None = None
+    held_by: str = Field(default="", max_length=40)
+    scheme_name: str = Field(default="", max_length=10_000)
+    reference: str = Field(default="", max_length=10_000)
+    protected_on: date | None = None
+    note: str = Field(default="", max_length=10_000)
 
 
 class ReminderPauseIn(BaseModel):
@@ -159,3 +173,30 @@ class RentSummaryOut(BaseModel):
     outstanding_pence: int
     tracked: int
     untracked: int
+
+
+class DepositOut(BaseModel):
+    """A tenancy's deposit record (spec 6.1). Every field is None (text empty) until recorded.
+    `unprotected_notice` ("Not recorded as protected") is for the managing side only; no
+    deadline or compliance statement exists anywhere."""
+
+    tenancy_id: UUID
+    tenancy_status: TenancyStatus
+    recorded: bool
+    purged: bool
+    amount_pence: int | None
+    received_on: date | None
+    held_by: HeldBy | None
+    scheme_name: str
+    reference: str
+    protected_on: date | None
+    note: str
+    unprotected_notice: bool
+    updated_by: str | None  # a name; "Agent" or "Owner" for tenants
+    updated_at: datetime | None
+    today: date  # Europe/London: the latest date received or protected
+    earliest_received_on: date
+    files: list[FileOut]
+    can_record: bool
+    can_edit: bool
+    can_add_files: bool

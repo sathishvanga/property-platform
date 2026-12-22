@@ -1,13 +1,17 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from app.auth.deps import Ctx, require
+from app.core.documents import DocumentStore
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
-from app.rent import reminder_settings, service
+from app.core.scanning import Scanner
+from app.rent import deposits, reminder_settings, service
 from app.rent.schemas import (
     AdjustmentIn,
+    DepositIn,
+    DepositOut,
     PaymentIn,
     ReceiptOut,
     ReminderPauseIn,
@@ -146,5 +150,34 @@ async def pause_reminders(
 ) -> RentAccountOut:
     await reminder_settings.set_pause(ctx, tenancy_id, body)
     out = await service.get_account(ctx, tenancy_id)
+    await ctx.db.commit()
+    return out
+
+
+# ---- Deposits (spec 6c, 6.1) ----------------------------------------------------------------
+
+
+def _files(request: Request) -> tuple[DocumentStore, Scanner] | None:
+    """Pending scan results are read again when the document store is configured."""
+    if request.app.state.settings.documents_bucket:
+        return request.app.state.documents, request.app.state.scanner
+    return None
+
+
+@router.get("/tenancies/{tenancy_id}/deposit", response_model=DepositOut)
+async def get_deposit(tenancy_id: UUID, request: Request, ctx: Ctx = Depends(_view)) -> DepositOut:
+    files = _files(request)
+    out = await deposits.get(ctx, tenancy_id, files)
+    if files is not None:
+        await ctx.db.commit()  # scan results read meanwhile
+    return out
+
+
+@router.put("/tenancies/{tenancy_id}/deposit", response_model=DepositOut, dependencies=WRITE_LIMIT)
+async def save_deposit(
+    tenancy_id: UUID, body: DepositIn, request: Request, ctx: Ctx = Depends(_manage)
+) -> DepositOut:
+    await deposits.save(ctx, tenancy_id, body)
+    out = await deposits.get(ctx, tenancy_id, _files(request))
     await ctx.db.commit()
     return out
