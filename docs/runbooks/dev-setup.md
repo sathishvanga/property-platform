@@ -956,7 +956,7 @@ money, and "arrears" only means "due and not recorded as received".
   tenancy has ended: "until 6 years after the tenancy ends"). Arrears do not block erasure.
 - **Downgrade:** rolling back migration `0019` drops every rent account and entry, the receipt counters and the two
   permissions. Do not roll back after real use without a database snapshot.
-- **Known limits:** reminders are section 19 (6b); no deposits, statements or exports (6c) yet. A rent change needs a new tenancy.
+- **Known limits:** reminders are section 19 (6b); deposits, statements and exports are section 20 (6c). A rent change needs a new tenancy.
   Part periods are not calculated: record a credit or an extra charge with a reason. Tenants lose access to their
   receipts when the tenancy ends and they have no other active tenancy, as with the rest of the tenancy.
 - **Live check:** after the first deploy that includes this release, follow "Trying rent tracking locally" in
@@ -1019,6 +1019,63 @@ does it); the migration runs in 3d and 3e. There is nothing to set by hand.
   turning reminders off is the safe switch.
 - **Live check:** after the first deploy that includes this release, follow "Trying rent reminders locally" in
   `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
+
+## 20. Deposits, statements and exports (sub-project 6c)
+
+What changes: migration `0022` adds `tenancy_deposits` (one deposit record per tenancy) and `rent_deductions`
+(management fees, repairs and other amounts taken from a landlord's statement), both with row-level security and no
+`DELETE` for the runtime role. Evidence files gain the subject `deposit` (column `deposit_id`) for certificates. The
+permission `rent.statements` (id 46) is added for agency admins, staff, workspace owners and landlords; tenants and
+applicants get none. The normal deploy runs the migration (3d and 3e). No infrastructure change: no new setting,
+bucket, queue or email. The app records deposits and money received; it never takes, holds or sends money, and a
+statement does not mean money has been sent.
+
+- **Deposit record** (tenancy page and My tenancy, **Deposit** card): amount, date received, who holds it (a scheme,
+  the landlord, or the agency; not the agency in a self-managed workspace), the scheme name (required when a scheme
+  holds it), an optional reference, protection date, an optional "Deposit information given on" date
+  (`information_given_on`: when the tenant was given the deposit information; it cannot be in the future or before the
+  deposit was received) and note. Recorded and changed by `rent.manage` on an active or
+  ended tenancy; seen by everyone who can see the tenancy, the note included. "Not recorded as protected" shows to the
+  managing side only; tenants and landlords read "Protected on: Not recorded". There is no deadline or compliance
+  check. A deposit is a record only: it does not change the rent balance. Saves are last-save-wins and audited as
+  `rent.deposit` with the changed field names (the information date included, by name only), the amount, who holds it
+  and whether it is protected (never the reference or the note).
+- **Certificates:** photos or PDFs added on the card once the deposit is recorded, up to 5 at a time and 10 per
+  deposit, cleaned and virus-scanned like other evidence (audited as `rent.deposit_files`, plus the usual
+  `evidence.upload` and `evidence.download`). They cannot be removed in the app; the retention purge deletes them.
+- **Landlord statements** (**Finance**, `/finance`): for one landlord and a period (by default the first of this month
+  to today, at most 24 months, not after today): per property, the rent received (receipt number, method, lead tenant;
+  never a payment reference or a note) and the deductions, with totals and the net (which may be negative). Reversed
+  lines stay, marked, and do not count. A property with more than one linked landlord is marked "Shared with other
+  landlords" and shown in full on each statement. The managing side picks any linked landlord; a landlord sees only
+  their own (another landlord's is "not found"). Statements are worked out when opened, never saved, and printed
+  through the browser. Opening one is not audited.
+- **Deductions** are added and reversed (once, with a reason) by `rent.manage` from the statement, dated today or up to
+  6 years back, with a description of up to 200 characters; never edited; tenants never see them. Audited as
+  `rent.deduction` and `rent.deduction_reverse` with the property, category and amount only.
+- **Exports** (CSV, on **Finance**): charges and payments for a period, arrears on a date, and the statement shown.
+  The managing side exports the whole workspace; a landlord only their own properties. At most 50,000 rows and 24
+  months (a larger one is refused with "This export has more than 50,000 rows. Choose a shorter period."). Files are
+  UTF-8 with a byte order mark, amounts in pounds without a symbol, and any text cell starting with `=`, `+`, `-`,
+  `@`, a tab or a carriage return is prefixed with `'` so spreadsheets do not run it as a formula. Each export is
+  audited as `rent.export` with its kind, row count and period (never the contents). Exports share their own rate
+  limit bucket `rent-export` (the sign-in rate, `PP_RATE_LIMIT_AUTH_PER_MINUTE`).
+- **Daily job:** the `rent` family of `purge-applications` now also purges, `PP_RENT_RETENTION_YEARS` (6) after the
+  tenancy ended and nothing about the deposit changed: the certificate files are deleted from storage first (a storage
+  failure leaves the deposit for the next run), then the reference and the note are blanked; amount, dates, who held
+  it and the scheme name stay. Deductions recorded (and reversed, if they were) before the cut-off lose their
+  description and reason. Audited as `rent.deposit_purge` and `rent.deduction_purge` with counts only. Output gains
+  `rent_deposits_purged` and `rent_deductions_purged` after `rent_accounts_purged`.
+- **Erasure:** nothing new to erase: deposits and deductions hold no person's text. An erased landlord or recorder
+  shows as "Erased person", and an erased landlord's statements stay reachable for the managing side.
+- **Downgrade:** rolling back migration `0022` drops every deposit record and deduction, the deposit subject of
+  evidence files (it deletes the deposit files' rows; their objects stay in the bucket) and the permission. Do not
+  roll back after real use without a database snapshot.
+- **Known limits:** no deposit return or dispute workflow; certificates cannot be removed; a landlord no longer linked
+  to a property loses it from their statements (links have no history); statements are not emailed or saved; exports
+  are CSV only.
+- **Live check:** after the first deploy that includes this release, follow "Trying deposits, statements and exports
+  locally" in `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
 
 ## Cost control (dev)
 

@@ -366,6 +366,34 @@ as sent. On dev emails go through SES, and the purge is run by hand as in sectio
    run does it): the tenant gets "We have not recorded a rent payment for <address>" and the admin who set up tracking
    one in-app alert. Then record a payment for the whole charge: no last reminder follows on day 14.
 
+## Trying deposits, statements and exports locally
+
+The agency records a deposit, the tenant and the landlord read it, the agency adds a deduction, and the landlord opens
+and downloads their statement. This is the live check for sub-project 6c; agents do not run it.
+
+1. Have an active tenancy tracked as in "Trying rent tracking locally", with a tenant and a landlord who have
+   accounts, and at least one payment recorded this month.
+2. As the agency admin, open the tenancy. The **Deposit** card reads "No deposit recorded". Choose **Record the
+   deposit**, enter an amount, keep today's date, choose "A deposit protection scheme", type a scheme name and a
+   reference, optionally set **Deposit information given on** (not in the future, not before the date received),
+   leave **Protected on** empty and choose **Save**: the card shows the record, "Information given on" if you set it,
+   and "Not recorded as protected".
+3. Under **Add certificate files** pick a PDF, wait for it to be checked, then choose **Add to the deposit**: it is
+   listed under the certificate files and opens.
+4. As the tenant, open **My tenancy**: the deposit shows with "Protected on: Not recorded" and the certificate, with
+   no **Edit**. As the landlord, the tenancy page shows the same.
+5. As the admin, open **Rent**, follow **Landlord statements and exports**, choose the landlord: the statement lists
+   the payment with its receipt number, "This statement is a record. It does not mean money has been sent." and the
+   time it was produced. Choose **Add a deduction**, pick "Management fee", enter an amount and a description and
+   choose **Add deduction**: the net goes down. Reverse it with a reason: it stays, marked "Reversed", and the net
+   goes back.
+6. Under **Exports**, download the payments for this month and open the file in a spreadsheet: the payment is there,
+   amounts in pounds. Record a payment whose reference starts with `=` first if you want to see it kept as text.
+7. As the landlord, open **Finance**: only their own statement shows, with no **Add a deduction**; **Download as CSV**
+   saves it, and **Print** opens the browser's print dialog.
+8. In the audit log (as the admin), the actions `rent.deposit`, `rent.deposit_files`, `rent.deduction`,
+   `rent.deduction_reverse` and `rent.export` are listed, none of them with a reference, a note or a description.
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
