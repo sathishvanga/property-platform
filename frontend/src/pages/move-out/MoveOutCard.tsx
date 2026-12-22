@@ -87,7 +87,7 @@ function itemRows(m: MoveOut, tenancy: Tenancy) {
   ];
 }
 
-/** Spec 9, D28: notices that were withdrawn, dates only, for everyone who sees the card. */
+/** Spec 9, D28 and D30: notices that were withdrawn, dates only, for everyone who sees the card. */
 function WithdrawnNotices({ m }: { m: MoveOut }) {
   if (m.withdrawn_notices.length === 0) return null;
   return (

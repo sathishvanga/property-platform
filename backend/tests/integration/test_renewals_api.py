@@ -381,14 +381,34 @@ async def test_an_end_already_set_for_the_day_before_the_renewal_becomes_renewed
     await create_deposit(
         migrator_engine, w["agency"], w["tenancy"], w["staff_user"], received_on=TODAY
     )
+    await create_rent_account(
+        migrator_engine,
+        w["agency"],
+        w["tenancy"],
+        w["staff_user"],
+        first_due_on=TODAY - timedelta(days=330),
+        charged_through=end + timedelta(days=40),  # nothing left for the charge job to add
+    )
+    for due in (TODAY - timedelta(days=5), end - timedelta(days=2), end + timedelta(days=3)):
+        await create_rent_entry(
+            migrator_engine, w["agency"], w["tenancy"], None, kind="charge", effective_on=due
+        )
     url = f"/api/v1/tenancies/{w['tenancy']}"
     body = {"ended_on": end.isoformat(), "end_reason": "fixed_term_ended"}
     assert (await client.post(f"{url}/end", headers=w["staff"], json=body)).status_code == 200
     before = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
     assert (before["open"], before["renewed"], before["can_edit"]) == (True, False, True)
+    charges = (
+        "SELECT effective_on, reversed_at IS NULL FROM rent_entries "
+        "WHERE tenancy_id = :t AND kind = 'charge' ORDER BY effective_on, created_at"
+    )
+    charged = await _sql(migrator_engine, w["agency"], charges, t=w["tenancy"])
+    assert (end + timedelta(days=3), False) in charged  # the scheduled end reversed it
 
     draft = await _renewal_ready(client, migrator_engine, w, end + timedelta(days=1))
     assert (await _activate(client, w, draft)).status_code == 200
+    # The day did not move, so the rent charges are exactly as the End form left them.
+    assert await _sql(migrator_engine, w["agency"], charges, t=w["tenancy"]) == charged
     old = await _get(client, w, w["tenancy"])
     assert (old["status"], old["ended_on"], old["end_reason"], old["renewal_state"]) == (
         "active",

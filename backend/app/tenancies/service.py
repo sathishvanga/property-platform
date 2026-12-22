@@ -471,7 +471,8 @@ async def end_for_renewal(
 ) -> None:
     """Spec 9, D3: end the renewed tenancy on `last` with the reason `renewed`, as `end()`
     does: scheduled when `last` is after today (UK), at once otherwise. The caller holds the
-    property and both tenancies, and has checked that `last` is before any current last day."""
+    property and both tenancies, and has checked that `last` is not after any current last day
+    (on that very day only the reason changes)."""
     if last <= london_today():
         await finish(db, old, ended_on=last, end_reason="renewed", actor=actor)
         return
