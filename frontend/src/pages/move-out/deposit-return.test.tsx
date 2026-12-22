@@ -125,7 +125,7 @@ test("the managing side reverses a deduction with a reason", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
   const s = await section();
-  await userEvent.click(s.getByRole("button", { name: "Reverse" }));
+  await userEvent.click(s.getByRole("button", { name: "Reverse Cleaning: Oven clean" }));
   const dialog = screen.getByRole("dialog", { name: "Reverse this deduction" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Reverse" }));
   expect(within(dialog).getByText("Give a reason", { selector: "p" })).toBeInTheDocument();

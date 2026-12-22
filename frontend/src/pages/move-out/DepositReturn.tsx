@@ -168,7 +168,7 @@ function Lines({ moveOut, lines }: { moveOut: MoveOut; lines: DepositDeduction[]
             <span className="flex items-center gap-2">
               <span className={d.reversed ? "text-body line-through" : "font-semibold text-navy"}>{formatMoney(d.amount_pence)}</span>
               {d.can_reverse && (
-                <Button variant="secondary" onClick={() => setReversing(d)}>
+                <Button variant="secondary" aria-label={`Reverse ${DEDUCTION_CATEGORY_LABELS[d.category]}: ${d.description}`} onClick={() => setReversing(d)}>
                   Reverse
                 </Button>
               )}
