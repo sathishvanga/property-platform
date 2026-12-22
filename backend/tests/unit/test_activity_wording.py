@@ -58,3 +58,18 @@ def test_exact_sentences() -> None:
 def test_unknown_kind_is_a_programming_error() -> None:
     with pytest.raises(KeyError):
         text_for(_row("tenancy", "nope"))
+
+
+def test_activation_before_the_start_date_says_starting() -> None:
+    # 23:30 UTC on 31 Dec 2026 is still 31 Dec in London (winter time).
+    at = datetime(2026, 12, 31, 23, 30, tzinfo=UTC)
+    early = _row("tenancy", "activated", occurred_at=at, on_date=date(2027, 1, 1))
+    assert text_for(early) == "Tenancy activated, starting 01 Jan 2027"
+    same_day = _row("tenancy", "activated", occurred_at=at, on_date=date(2026, 12, 31))
+    assert text_for(same_day) == "Tenancy started on 31 Dec 2026"
+    late = _row("tenancy", "activated", occurred_at=at, on_date=date(2026, 12, 1))
+    assert text_for(late) == "Tenancy started on 01 Dec 2026"
+    # 23:30 UTC on 30 Jun is 1 Jul in London (summer time): the start is not in the future.
+    summer = datetime(2027, 6, 30, 23, 30, tzinfo=UTC)
+    on_the_day = _row("tenancy", "activated", occurred_at=summer, on_date=date(2027, 7, 1))
+    assert text_for(on_the_day) == "Tenancy started on 01 Jul 2027"

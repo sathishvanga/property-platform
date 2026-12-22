@@ -10,6 +10,7 @@ from datetime import date, datetime
 from uuid import UUID
 
 from app.cases.counters import format_reference
+from app.viewings.rules import LONDON
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,13 @@ def _issue_status(r: ActivityRow) -> str:
     return f"{_issue(r)} is now {ISSUE_STATUSES.get(r.status or '', 'updated')}"
 
 
+def _activated(r: ActivityRow) -> str:
+    """A tenancy activated ahead of its start date has not started yet."""
+    if r.on_date is not None and r.on_date > r.occurred_at.astimezone(LONDON).date():
+        return f"Tenancy activated, starting {uk_date(r.on_date)}"
+    return f"Tenancy started on {uk_date(r.on_date)}"
+
+
 def _notice(r: ActivityRow) -> str:
     who = GIVEN_BY.get(r.status or "", "the agency")
     return f"Notice given by {who}, last day {uk_date(r.on_date)}"
@@ -70,7 +78,7 @@ def _notice(r: ActivityRow) -> str:
 
 TEMPLATES: dict[tuple[str, str], Callable[[ActivityRow], str]] = {
     ("tenancy", "created"): lambda r: f"Tenancy drafted, starting {uk_date(r.on_date)}",
-    ("tenancy", "activated"): lambda r: f"Tenancy started on {uk_date(r.on_date)}",
+    ("tenancy", "activated"): _activated,
     ("tenancy", "cancelled"): lambda r: "Draft tenancy cancelled",
     ("tenancy", "ended"): lambda r: f"Tenancy ended on {uk_date(r.on_date)}",
     ("tenancy", "archived"): lambda r: "Tenancy archived",
