@@ -320,7 +320,7 @@ Row-level security is enabled and forced with a single policy for the owner role
 
 ### 7.6 Functions
 
-All are `SECURITY DEFINER` with `SET search_path = pg_catalog, public, pg_temp`; `EXECUTE` is revoked from `PUBLIC` and granted to the runtime role. Refusals are raised with SQLSTATE `P0001` and a fixed word the service maps to a message. New owner-role read policies make the counts possible: `properties_owner_select`, `tenancies_owner_select`, and `audit_log_owner_select` (rows **without** an agency only).
+All are `SECURITY DEFINER` with `SET search_path = pg_catalog, public, pg_temp`; `EXECUTE` is revoked from `PUBLIC` and granted to the runtime role. Refusals are raised with SQLSTATE `P0001` and a fixed word the service maps to a message. Functions that read return `jsonb` (one object, or an object with `items` and `total`), which the service turns into the shapes of section 8. `operator_check()` and the internal helper `operator_workspace_row(agencies)`, which builds one workspace's row for the list and the page, are not granted to the runtime role. New owner-role read policies make the counts possible: `properties_owner_select`, `tenancies_owner_select`, and `audit_log_owner_select` (rows **without** an agency only).
 
 For the workspace's own people:
 
@@ -339,13 +339,13 @@ For operators (each starts with `operator_check()`, which raises `insufficient_p
 - `operator_create_agency(p_name text, p_label text, p_reason text)`: a `waiting` agency with no members and its history row.
 - `operator_add_admin(p_agency uuid, p_user uuid, p_reason text)`: agencies only. An active admin is refused (`already_admin`). An **active staff member is switched to an active admin at once** (they are already a known member; they are emailed). Anyone else gets a pending `agency_admin` membership with `invite_sent_at = now()`. Returns the membership id, whether it is active, and the history row id.
 - `operator_account(p_user uuid)`: the person's memberships (membership id, workspace id, name as that role sees it, kind, workspace status, role, status, `invite_sent_at`, `status_changed_at`).
-- `operator_resend_invite(p_membership uuid)`: a pending, already invited membership gets `invite_sent_at = now()`; returns the user id; otherwise `not_pending`.
-- `operator_grant(p_user uuid, p_reason text)` and `operator_revoke(p_user uuid, p_reason text)`: under one advisory lock; refuse `already_operator`, `not_operator`, `self` and `last_operator`.
+- `operator_resend_invite(p_membership uuid)`: a pending, already invited membership gets `invite_sent_at = now()`; returns the user id; otherwise `not_pending`, or `too_soon` when an invite was sent in the last 10 minutes.
+- `operator_grant(p_user uuid, p_reason text)` and `operator_revoke(p_user uuid, p_reason text)`: under one advisory lock; refuse `already_operator`, `not_operator`, `self` and `last_operator`; granting also refuses a person who does not exist or whose data was erased (`no_account`).
 - `operator_activity(p_action text, p_operator uuid, p_limit int, p_offset int)`: the audit rows without an agency whose action is one of the operator actions, with the operator's name, a label for the target (workspace name, listing slug, or operator's name), the reason from `operator_actions` (joined by the `action_id` in the audit metadata) or the reason code of a listing action, and the total.
 
 ### 7.7 Audit actions
 
-With the workspace as `agency_id` (written in the workspace's scope): `agency.create`, `workspace.update` (existing; metadata is the list of changed field names), `workspace.review_request`, `member.invite` (existing; metadata gains `sent: true|false`), `member.resend_invite` (existing), `member.resend_pending` (metadata: counts), `member.remove` (existing), `member.restore`, `member.role_change` (metadata: `from`, `to`, the new membership id), `member.leave`, `membership.activate` (existing).
+With the workspace as `agency_id` (written in the workspace's scope): `agency.create`, `workspace.update` (existing; metadata is the list of changed field names), `workspace.review_request`, `member.invite` (existing; metadata gains `sent: true|false`), `member.resend_invite` (existing), `member.resend_pending` (metadata: `group`, `sent_count`, `skipped`, `failed`), `member.remove` (existing), `member.restore`, `member.role_change` (the target is the membership that ended; metadata: `from`, `to` and `membership_id`, the new membership), `member.leave`, `membership.activate` (existing).
 
 With no agency (operator actions; `actor_user_id` is the operator; metadata holds `action_id` and never text): `operator.workspace_create`, `operator.advertising_approve`, `operator.advertising_refuse`, `operator.workspace_suspend`, `operator.workspace_reinstate`, `operator.admin_invite` (target type `agency`); `operator.grant`, `operator.revoke` (target type `user`; the same actions the commands write); `operator.account_lookup` (target type `user` with the id, or no target and `{"found": false}`); `operator.invite_resend` (target type `membership`).
 
@@ -380,15 +380,16 @@ Shapes (new or changed fields):
 - `AgencyIn`: `name`, `public_label`, `contact_email`, `contact_phone`, `office_postcode` (required); `office_address`, `redress_scheme`, `redress_number`, `cmp_state` (default `not_recorded`), `cmp_scheme`, `cmp_number`, `fees_url` (optional); `accept_terms` (must be `true`).
 - `WorkspaceOut`: `id`, `name`, `kind`, `public_label`, `status`, `advertising_status`, `details: WorkspaceDetailsOut | null`.
 - `WorkspaceDetailsOut`: `advertising_note`, `suspension_note`, `contact_email`, `contact_phone`, `office_address`, `office_postcode`, `redress_scheme`, `redress_number`, `cmp_state`, `cmp_scheme`, `cmp_number`, `fees_url`, `terms_accepted_at`.
-- `WorkspaceUpdate`: any of `name`, `public_label` and the contact, office, scheme and fees fields; at least one.
+- `WorkspaceUpdate`: any of `name`, `public_label` and the contact, office, scheme and fees fields; at least one. The name rules of D3 apply to both names in both kinds of workspace.
 - `GettingStartedOut`: `dismissed: bool`, `steps: [{key, done}]` with keys `details`, `team`, `landlord`, `property`, `tenancy`, `listing` (agency) or `property`, `tenancy`, `listing` (self-managed).
 - `PeoplePageOut`: `items: PeopleRowOut[]`, `page`, `total`, `total_pages`, `pending` (people in this group who are Invited or Invite expired). 50 a page, by name.
 - `PeopleRowOut`: `membership_id`, `user_id`, `full_name`, `email`, `role`, `state` (`not_invited`, `invited`, `invite_expired`, `active`, `removed`), `invited_at`, `invite_expires_at`, `since` (date of the current state), `properties` (landlords), `tenancies` (tenants), `is_you`.
 - `InviteIn`: existing `email`, `full_name`, `role`, plus `send_invite: bool = true` (false only with `landlord`).
 - `ResendPendingIn`: `group`. `ResendPendingOut`: `sent`, `skipped`, `failed`.
 - `RoleChangeIn`: `role` (`agency_admin` or `agency_staff`).
-- `PersonOut` gains `access: [{membership_id, role, state, invited_at, invite_expires_at, since}]` and `history: [{at, action, by_name}]` (newest first, at most 50).
-- `MeOut.pending_invites: [{membership_id, agency_name, agency_kind, role, invited_at, expires_at}]`.
+- `PersonOut` gains `access: [{membership_id, role, state, invited_at, invite_expires_at, since}]` and `history: [{at, action, role, by_name}]` (newest first, at most 50): `action` is the audit action and `role` is the new role of a role change; the app turns them into the words of 9.5. An admin added by an operator has no workspace-scoped audit row, so their history starts at "Joined".
+- `MemberOut` gains `state`, `invited_at` and `invite_expires_at`.
+- `MeOut.pending_invites: [{membership_id, agency_name, agency_kind, role, invited_at, expires_at}]`; `MeOut.support_email` (null when no address is set, D42).
 
 A step is done when: `details`, the contact email, phone and office postcode are filled, a redress scheme is recorded, client money protection is not "not recorded" and a fees link is recorded; `team`, a second team member exists (not removed); `landlord`, a landlord exists (not removed); `property`, a property exists; `tenancy`, a tenancy has been made active; `listing`, a listing has been published.
 
@@ -420,24 +421,25 @@ All under `/api/v1/operator`, through `require_operator(key)`.
 Shapes:
 
 - `OverviewOut`: `agencies: {active, suspended}`, `landlords: {active, suspended}`, `waiting_to_advertise`, `open_report_listings`, `new_7_days`, `new_30_days`.
-- `OperatorWorkspaceRowOut`: `id`, `name`, `public_label`, `owner_name`, `kind`, `status`, `advertising_status`, `created_at`, `admins`, `staff`, `properties`, `active_tenancies`, `live_listings`, `last_team_sign_in`. `OperatorWorkspacesOut`: `items`, `page`, `total`, `total_pages` (25 a page; newest first, or oldest first when `advertising=waiting`).
+- `OperatorWorkspaceRowOut`: `id`, `name`, `public_label`, `owner_name`, `kind`, `status`, `advertising_status`, `created_at`, `admins`, `staff`, `properties`, `active_tenancies`, `live_listings`, `last_team_sign_in`. `OperatorWorkspacesOut`: `items`, `page`, `total`, `total_pages` (25 a page; newest first, or oldest first when `advertising=waiting`). `created_days` is 7 or 30.
 - `OperatorWorkspaceOut`: the row, the fields of `WorkspaceDetailsOut`, `same_name_workspaces`, `people: [{user_id, full_name, email, role, state}]`, `listings: [{slug, headline, town, hidden}]` (at most 50, newest first), `history: [{id, action, reason, operator_name, created_at}]`.
 - `ReasonIn`: `reason` (10 to 500). `AdvertisingIn`: `decision` (`approve`, `refuse`), `reason`, `public_label` (the name the operator was shown). `AdminInviteIn`: `email`, `full_name`, `reason`. `OperatorAgencyIn`: `name`, `public_label`, `admin_email`, `admin_full_name`, `reason`.
 - `OperatorActionOut`: `workspace: OperatorWorkspaceOut`, `emails_sent`, `emails_failed`.
-- `OperatorOut`: `user_id`, `full_name`, `email`, `granted_at`, `granted_by`, `is_you`. `OperatorAddIn`: `email`, `reason`.
+- `OperatorOut`: `user_id`, `full_name`, `email`, `granted_at`, `granted_by` (an operator's name, or "Command line"), `is_you`. `OperatorAddIn`: `email`, `reason`.
 - `ActivityOut`: `items: [{id, at, action, operator_name, target_type, target_id, target_label, reason}]`, `page`, `total`, `total_pages` (50 a page).
-- `AccountLookupIn`: `email`. `AccountOut`: `found`, and when found `user_id`, `full_name`, `last_sign_in_at`, `erased`, `memberships: [{membership_id, workspace_id, workspace_name, workspace_kind, workspace_status, role, state, invited_at, invite_expires_at, since, can_resend}]`.
+- `AccountLookupIn`: `email`. `AccountOut`: `found` (when false the rest are empty), and when found `user_id`, `full_name`, `last_sign_in_at`, `erased`, `memberships: [{membership_id, workspace_id, workspace_name, workspace_kind, workspace_status, role, state, invited_at, invite_expires_at, since, can_resend}]`.
 
 ### 8.4 Messages, verbatim
 
 - 409 on any write in a suspended workspace (type `workspace-suspended`): "This workspace is suspended. You can read your records but cannot change anything."
-- 409 on publish: "Your agency is waiting for review before it can advertise. Your listing is saved as a draft." (agency, waiting); "The name shown on your listings is waiting for review. Your listing is saved as a draft. To publish now, change the name back to Private landlord." (self-managed, waiting); "This workspace cannot advertise at the moment. Open settings to see why." (refused).
+- 409 on publish (type `advertising-not-switched-on`): "Your agency is waiting for review before it can advertise. Your listing is saved as a draft." (agency, waiting); "The name shown on your listings is waiting for review. Your listing is saved as a draft. To publish now, change the name back to Private landlord." (self-managed, waiting); "This workspace cannot advertise at the moment. Open settings to see why." (refused).
 - 409 `agency-limit`: "You have already set up 3 agencies with this account. Contact support if you need another."
 - 409 invites: "Your workspace has sent the most invites allowed in one day. Try again tomorrow."; "An invite was sent to this person in the last 10 minutes."; "This person is already on the team. Change their role instead."; "This person's data has been erased, so their access cannot be restored."; "Only access that was removed can be restored."
 - 409 roles: "An agency must keep at least one active admin." (existing rule, this wording on the new routes); "Only an active team member's role can be changed."; "This person already has that role."; "Only team members can leave. Ask the agency to remove your access."
 - 409 review: "Your agency is not waiting on a decision you can ask about."
+- 400 on `PATCH /api/v1/workspaces/current` for a self-managed workspace: "Only an agency has contact and scheme details".
 - 409 operator: "Nothing to change: the workspace is already in that state." (`no-change`); "The name shown on listings changed while you were reading. Reload and look again." (`out-of-date`); "This person is already an admin of this agency."; "Only an agency can be given an admin."; "No account uses this email. The person must sign in once first."; "This person is already an operator."; "You cannot remove yourself."; "The last operator cannot be removed."; "This membership is not waiting for an invite."
-- 422: "Enter the agency's name"; "Enter between 2 and 120 characters" (`name`); "Enter between 2 and 80 characters" (`public_label`); "Use letters, numbers, spaces and & ' . , ( ) / + - only"; "Start the name with a letter or a number"; "A name cannot include the platform's name"; "Enter an email address"; "Enter a phone number of 7 to 20 digits"; "Enter a full UK postcode"; "Choose a scheme"; "Enter up to 40 characters"; "Enter a link that starts with https://"; "You must agree to the terms to continue"; "Only a landlord can be added without an invite"; "Give a reason of at least 10 characters"; "Enter up to 500 characters"; "Type at least 2 characters to search".
+- 422: "Enter the agency's name"; "Enter between 2 and 120 characters" (`name`); "Enter between 2 and 80 characters" (`public_label`); "Use letters, numbers, spaces and & ' . , ( ) / + - only"; "Start the name with a letter or a number"; "A name cannot include the platform's name"; "Enter an email address"; "Enter a phone number of 7 to 20 digits"; "Enter a full UK postcode"; "Choose a scheme"; "Enter up to 40 characters"; "Enter a link that starts with https://"; "You must agree to the terms to continue"; "Only a landlord can be added without an invite"; "Give a reason of at least 10 characters"; "Enter up to 500 characters"; "Type at least 2 characters to search"; "Choose 7 or 30 days" (`created_days`).
 
 ## 9. Screens
 
@@ -458,7 +460,7 @@ Fields, in order:
 - **Contact email**, **Contact phone**, **Office postcode**; **Office address (optional)**.
 - Group **Details shown on your listings**, intro "You can add these now or later. They are shown on your adverts as stated by you. Agencies that leave them empty usually wait longer for review."
   - **Redress scheme**: "Not recorded", "The Property Ombudsman", "Property Redress", "Another scheme"; **Membership number**.
-  - **Client money protection**: "Not recorded", "We are a member of a scheme", "We do not hold client money"; then **Scheme** ("Client Money Protect", "Money Shield", "Propertymark", "RICS", "Safeagent", "UKALA", "Another scheme") and **Membership number**.
+  - **Client money protection**: "Not recorded", "We are a member of a scheme", "We do not hold client money"; then **Scheme** ("Client Money Protect", "Money Shield", "Propertymark", "RICS", "Safeagent", "UKALA", "Another scheme") and **Client money scheme membership number** (so the two number fields have different names).
   - **Link to your fees**, hint "The page on your website that lists your fees."
 - Checkbox **I agree to the terms of use** (the words "terms of use" link to the public `/terms` page in a new tab).
 
@@ -470,8 +472,8 @@ For holders of `workspace.manage`, above the cards:
 
 - Notice when `waiting` (agency): "**Waiting for review.** Your agency can be used now. Listings can be published once we have looked at your agency. We will email you." Link **Complete your agency details** when the `details` step is not done.
 - Notice when `waiting` (self-managed): "**Waiting for review.** The name shown on your listings is being looked at. Your listings are off the public site until then."
-- Notice when `refused`: "**Your agency cannot advertise yet.** Reason: {advertising note}" with buttons **Open agency settings** and **Ask for another review**.
-- Card **Get started** (unless dismissed or every step is done): "{n} of {total} done", the steps as a list with a tick or an empty circle and a link each, and **Hide this** (confirm: "You can always find this list under Get started in the menu.").
+- Notice when `refused`: "**Your agency cannot advertise yet.** Reason: {advertising note}" with buttons **Open agency settings** and **Ask for another review**. A self-managed owner reads "**Your listings cannot be advertised yet.**" and **Open workspace settings**.
+- Card **Get started** (unless dismissed or every step is done): "{n} of {total} done", the steps as a list with a tick or an empty circle and a link each, and **Hide this** (confirm dialog **Hide this list?** "You can always find this list under Get started in the menu." Buttons **Hide this**, **Keep it**).
 
 Step labels and links: "Complete your agency details" (`/settings/agency`), "Invite your team" (`/people?tab=team`), "Add a landlord" (`/people?tab=landlords`), "Add a property" (`/properties/new`), "Create a tenancy and invite the tenant" (`/tenancies`), "Publish a listing" (`/listings`). A done step reads the same with "Done" after it.
 
@@ -492,6 +494,7 @@ The name links to the person page. Row actions (buttons under a **Actions** menu
 - Invited, Invite expired: **Resend invite**, **Cancel invite**.
 - Active: **Remove access**; on Team also **Make admin** or **Make staff**.
 - Access removed: **Restore access**.
+- Your own row has no actions (you leave from Profile, 9.7); nor has an applicant's or an owner's row.
 
 Header buttons: **Invite** (Team and Landlords tabs; not on Tenants; not on Landlords in a self-managed workspace) and **Resend all pending ({n})** when `n` is above zero.
 
@@ -519,11 +522,11 @@ Confirm dialogs:
 - **Make {name} an admin?** "Admins can do everything, including inviting and removing team members." **Make admin**, **Cancel**.
 - **Make {name} staff?** "They will no longer be able to invite or remove team members or change agency settings." **Make staff**, **Cancel**.
 - **Restore access?** "{name} will be sent a new invite." **Restore access**, **Cancel**.
-- **Resend all pending invites?** "{n} people will be sent a new invite. Earlier invites stop working." **Resend all**, **Cancel**. Result toast: "{sent} sent" and, when any, ", {skipped} skipped because they were sent one in the last 10 minutes" and ", {failed} could not be sent".
+- **Resend all pending invites?** "{n} people will be sent a new invite. Earlier invites stop working." (for one: "1 person will be sent a new invite.") **Resend all**, **Cancel**. Result toast: "{sent} sent" and, when any, ", {skipped} skipped because they were sent one in the last 10 minutes" and ", {failed} could not be sent".
 
 ### 9.5 Person page (changed)
 
-New card **Access** above the existing cards: one row per role with the state badge, the same date line as People, and the same actions. New card **Access history**: rows "{date} - {what} - {by}", where what is one of "Invited", "Invite resent", "Joined", "Access removed", "Access restored", "Made admin", "Made staff", "Left". Empty: "No access changes recorded".
+New card **Access**, first on the page, in place of the older card "Access in this agency": one row per role with the state badge, the same date line as People, and the same actions. New card **Access history**: rows "{date} - {what} - {by}", where what is one of "Invited", "Invite resent", "Joined", "Access removed", "Access restored", "Made admin", "Made staff", "Left". Empty: "No access changes recorded".
 
 ### 9.6 Agency settings (`/settings/agency`)
 
@@ -535,7 +538,7 @@ A self-managed owner sees the page titled **Workspace settings** with the two na
 
 ### 9.7 Profile (changed)
 
-The "Switch role" card becomes **Your workspaces**: one row per workspace with the workspace name, the role label, "Current" on the active one or the button **Switch**, "Suspended" when it is, and for team members **Leave** (confirm **Leave {workspace}?** "You will lose access at once. An admin can invite you again." **Leave**, **Stay**). Pending invites appear above as in 9.1. The "Settings" card links to **People** and **Agency settings** by permission.
+The "Switch role" card becomes **Your workspaces**: one row per workspace with the workspace name, the role label, "Current" on the active one or the button **Switch**, "Suspended" when it is, and, on the current workspace's row for a team member unless it is suspended, **Leave** (confirm **Leave {workspace}?** "You will lose access at once. An admin can invite you again." **Leave**, **Stay**). Pending invites appear above as in 9.1. The "Settings" card links to **People** and **Agency settings** by permission. The Home notice about a new role and the My applications note, which named the old card, now say "Your workspaces".
 
 ### 9.8 Banners
 
@@ -573,11 +576,11 @@ Dialogs (each has **Reason**, hint "At least 10 characters. Do not include perso
 - **Reinstate {name}?** "Its people can work again and its listings return if it can advertise. Only operators see this reason." **Reinstate**.
 - **Invite an admin to {name}**: **Full name**, **Email**, **Reason**; "Use this when an agency has no admin who can sign in. The agency's admins, if any, are told." **Invite admin**. Toasts: "Invite sent" or "{name} was already on the team and is now an admin".
 
-Result toast for every action: "Done. {n} emails sent." and ", {m} could not be sent" when any.
+Result toast for every action: "Done. {n} emails sent.", or "Done. {n} emails sent, {m} could not be sent." when any failed ("1 email" for one).
 
 **Create an agency** (`/operator/workspaces/new`): title **Create an agency for someone**. Fields **Agency name**, **Name shown on listings**, **Admin's full name**, **Admin's email**, **Reason**. Text: "The agency starts waiting to advertise, like any other. The admin is sent an invite." Button **Create agency**; then the workspace page.
 
-**Operators** (`/operator/operators`): title **Operators**, subtitle "People who can use this console". Rows: name, email, "Granted {date} by {name}" (or "by command line: {text}"), "You" badge, button **Remove** (not on your own row). Button **Add an operator**: dialog with **Email** (hint "The exact email of someone who has signed in before.") and **Reason**; **Add operator**. Remove dialog: **Remove {name} as an operator?** "They lose access to this console at once and are emailed." **Reason**; **Remove operator**.
+**Operators** (`/operator/operators`): title **Operators**, subtitle "People who can use this console". Rows: name, email, "Granted {date} by {name}" (or "Granted {date} by command line"), "You" badge, button **Remove** (not on your own row). Button **Add an operator**: dialog with **Email** (hint "The exact email of someone who has signed in before.") and **Reason**; **Add operator**. Remove dialog: **Remove {name} as an operator?** "They lose access to this console at once and are emailed." **Reason**; **Remove operator**.
 
 **Activity** (`/operator/activity`): title **Operator activity**, subtitle "What operators did, newest first". Filters **Action** ("All actions" and the labels below) and **Operator** ("All operators" and each operator). Rows: "{date and time} - {operator} - {action label} - {target} - {reason}". Action labels: "Agency created", "Advertising approved", "Advertising refused", "Workspace suspended", "Workspace reinstated", "Admin invited", "Listing taken down", "Listing restored", "Report dismissed", "Operator added", "Operator removed", "Account looked up", "Invite resent". An action taken by command shows the operator as "Command line". Empty: "No actions match".
 

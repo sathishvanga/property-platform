@@ -450,7 +450,7 @@ const FILLED = {
 
 test("validateAgency asks for the required fields and the terms", () => {
   expect(validateAgency(EMPTY_AGENCY, { terms: false })).toEqual({
-    name: "Enter your agency's name",
+    name: "Enter the agency's name",
     public_label: "Enter the name shown on listings",
     contact_email: "Enter a contact email",
     contact_phone: "Enter a contact phone number",
@@ -459,7 +459,7 @@ test("validateAgency asks for the required fields and the terms", () => {
   });
   expect(validateAgency(FILLED, { terms: true })).toEqual({});
   expect(validateAgency({ ...FILLED, cmp_state: "member" }, { terms: true })).toEqual({ cmp_scheme: "Choose a scheme" });
-  expect(validateAgency({ ...FILLED, name: "x" }, { terms: true })).toEqual({ name: "Use between 2 and 120 characters" });
+  expect(validateAgency({ ...FILLED, name: "x" }, { terms: true })).toEqual({ name: "Enter between 2 and 120 characters" });
 });
 
 test("agencyBody sends empty optional fields as null and a scheme only for a member", () => {
@@ -654,10 +654,10 @@ const length = (value: string, min: number, max: number) => value.trim().length 
  * "member". Everything else (characters, postcode, phone, link) is the API's answer, shown per field. */
 export function validateAgency(v: AgencyValues, { terms }: { terms: boolean | null }): FieldErrors {
   const errors: FieldErrors = {};
-  if (!v.name.trim()) errors.name = "Enter your agency's name";
-  else if (!length(v.name, 2, 120)) errors.name = "Use between 2 and 120 characters";
+  if (!v.name.trim()) errors.name = "Enter the agency's name";
+  else if (!length(v.name, 2, 120)) errors.name = "Enter between 2 and 120 characters";
   if (!v.public_label.trim()) errors.public_label = "Enter the name shown on listings";
-  else if (!length(v.public_label, 2, 80)) errors.public_label = "Use between 2 and 80 characters";
+  else if (!length(v.public_label, 2, 80)) errors.public_label = "Enter between 2 and 80 characters";
   if (!v.contact_email.trim()) errors.contact_email = "Enter a contact email";
   if (!v.contact_phone.trim()) errors.contact_phone = "Enter a contact phone number";
   if (!v.office_postcode.trim()) errors.office_postcode = "Enter your office postcode";
@@ -1444,7 +1444,7 @@ test("each row action asks first, sends its request and reports the result", asy
     }),
     http.post("*/api/v1/members/:id/resend-invite", ({ params }) => {
       calls.push(`resend ${params.id}`);
-      return HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "An invite was sent to this person in the last 10 minutes. Try again shortly." }, { status: 409 });
+      return HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "An invite was sent to this person in the last 10 minutes." }, { status: 409 });
     }),
     http.post("*/api/v1/members/resend-pending", async ({ request }) => {
       calls.push(`resend-pending ${JSON.stringify(await request.json())}`);
@@ -1467,7 +1467,7 @@ test("each row action asks first, sends its request and reports the result", asy
 
   const ivy = screen.getByRole("link", { name: "Ivy Invited" }).closest("li")!;
   await userEvent.click(within(ivy).getByRole("button", { name: "Resend invite" }));
-  expect(await screen.findByText("An invite was sent to this person in the last 10 minutes. Try again shortly.")).toBeInTheDocument();
+  expect(await screen.findByText("An invite was sent to this person in the last 10 minutes.")).toBeInTheDocument();
 
   await userEvent.click(screen.getByRole("button", { name: "Resend all pending (1)" }));
   dialog = await screen.findByRole("dialog", { name: "Resend all pending invites?" });
@@ -2190,17 +2190,17 @@ test("the last admin is told why they cannot leave", async () => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
     http.post("*/api/v1/members/leave", () =>
-      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "An agency must keep at least one admin. Make someone else an admin first." }, { status: 409 }),
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "An agency must keep at least one active admin." }, { status: 409 }),
     ),
   );
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   await userEvent.click(await screen.findByRole("button", { name: "Leave" }));
   await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave" }));
-  expect(await screen.findByText("An agency must keep at least one admin. Make someone else an admin first.")).toBeInTheDocument();
+  expect(await screen.findByText("An agency must keep at least one active admin.")).toBeInTheDocument();
 });
 ```
 
-(The 409 sentence in the second test is only what this fake answers; the real one is B-7's `LAST_ADMIN_MESSAGE`.) In the existing profile test "profile shows details and switches membership", the switch is now the button **Switch** on the other workspace's row: update how it clicks, and give its two membership literals the two new fields.
+In the existing profile test "profile shows details and switches membership", the switch is now the button **Switch** on the other workspace's row: update how it clicks, and give its two membership literals the two new fields.
 
 - [ ] **Step 2: Run them and see them fail**
 
@@ -2742,7 +2742,7 @@ function consoleApi(workspace = operatorWorkspace(), me = operatorMe()) {
 test("helpers", () => {
   expect(validateReason("too short")).toBe("Give a reason of at least 10 characters");
   expect(validateReason(REASON)).toBeUndefined();
-  expect(validateReason("x".repeat(501))).toBe("Use 500 characters or fewer");
+  expect(validateReason("x".repeat(501))).toBe("Enter up to 500 characters");
   expect(actionResult({ emails_sent: 2, emails_failed: 0 })).toBe("Done. 2 emails sent.");
   expect(actionResult({ emails_sent: 1, emails_failed: 1 })).toBe("Done. 1 email sent, 1 could not be sent.");
 });
@@ -2764,10 +2764,12 @@ test("an operator with no membership lands on Overview and sees the whole menu",
 
 test("the menu shows only what the operator's permissions allow", async () => {
   consoleApi(operatorWorkspace(), operatorMe(false, ["marketplace.reports.view", "marketplace.listings.view"]));
+  server.use(http.get("*/api/v1/operator/reports", () => HttpResponse.json({ items: [], page: 1, total: 0, total_pages: 0 })));
   renderWithProviders(<AppRoutes />, { route: "/operator" });
   const menu = await screen.findByRole("navigation", { name: "Operator" });
   expect(within(menu).getAllByRole("link").map((a) => a.textContent)).toEqual(["Reports", "Listings"]);
-  expect(await screen.findByRole("heading", { name: "Reports", level: 1 })).toBeInTheDocument();
+  // No Overview for this operator: the console opens on the first page they may see.
+  expect(await screen.findByText("No open reports")).toBeInTheDocument();
 });
 
 test("the agencies list filters by tab, kind and search, and shows counts only", async () => {
@@ -2911,7 +2913,7 @@ export const HISTORY_ACTION_LABELS: Record<string, string> = {
   "advertising.refuse": "Advertising refused",
   "workspace.suspend": "Workspace suspended",
   "workspace.reinstate": "Workspace reinstated",
-  "admin.invite": "Admin invited",
+  "workspace.admin_invite": "Admin invited",
 };
 
 export const REASON_HINT = "At least 10 characters. Do not include personal details.";
@@ -2919,7 +2921,7 @@ export const REASON_HINT = "At least 10 characters. Do not include personal deta
 export function validateReason(reason: string): string | undefined {
   const length = reason.trim().length;
   if (length < 10) return "Give a reason of at least 10 characters";
-  if (length > 500) return "Use 500 characters or fewer";
+  if (length > 500) return "Enter up to 500 characters";
   return undefined;
 }
 
@@ -2932,7 +2934,7 @@ export const countsLine = (w: { admins: number; staff: number; properties: numbe
   `${w.admins} admins - ${w.staff} staff - ${w.properties} properties - ${w.active_tenancies} active tenancies - ${w.live_listings} live listings`;
 ```
 
-**Confirm** the action values in `OperatorWorkspaceOut.history[].action` against migration 0024's `HISTORY_ACTIONS` (B-1) and make the keys of `HISTORY_ACTION_LABELS` equal to that list; the B-8 test shows `"workspace.suspend"` and `"advertising.approve"`.
+(The keys of `HISTORY_ACTION_LABELS` are the workspace actions of migration 0024's `HISTORY_ACTIONS`, spec 7.5; the two operator actions in that list, `operator.grant` and `operator.revoke`, never belong to a workspace.)
 
 **Append to `src/pages/operator/queries.ts`** (add `useMutation`, `useQueryClient` and `keepPreviousData` to the imports):
 
@@ -3235,7 +3237,7 @@ Create `src/pages/operator/WorkspacePage.tsx`. Contract:
   - **Public listings**: a `LinkRow` to `/operator/listings/{slug}` with the headline, the town and "Live" or "Taken down"; empty "No public listings".
   - **History**: rows `${formatDate(created_at)} - ${HISTORY_ACTION_LABELS[action] ?? action} - ${operator_name} - ${reason}`; empty "No operator actions yet".
 
-Create `src/pages/operator/CreateAgency.tsx`. Contract: `PageHeader title="Create an agency for someone" back="/operator/workspaces"`; the paragraph "The agency starts waiting to advertise, like any other. The admin is sent an invite."; a form with `TextField`s **Agency name** (`name`, max 120), **Name shown on listings** (`public_label`, max 80), **Admin's full name** (`admin_full_name`, max 200), **Admin's email** (`admin_email`, type email) and `TextArea` **Reason** (hint `REASON_HINT`); client checks: every field filled ("Enter the agency's name", "Enter the name shown on listings", "Enter the admin's full name", "Enter the admin's email") and `validateReason`; server errors per field through `cleanFieldErrors` (`src/pages/agency/agencyForm.ts`); button **Create agency**; on success `toast.show(actionResult(result))` and `navigate("/operator/workspaces/" + result.workspace.id, { replace: true })`. Focus goes to the first field in error (`useFocusFirstError`).
+Create `src/pages/operator/CreateAgency.tsx`. Contract: `PageHeader title="Create an agency for someone" back="/operator/workspaces"`; the paragraph "The agency starts waiting to advertise, like any other. The admin is sent an invite."; a form with `TextField`s **Agency name** (`name`, max 120), **Name shown on listings** (`public_label`, max 80), **Admin's full name** (`admin_full_name`, max 200), **Admin's email** (`admin_email`, type email) and `TextArea` **Reason** (hint `REASON_HINT`); client checks: every field filled ("Enter the agency's name", "Enter the name shown on listings", "Enter the admin's full name", "Enter the admin's email address") and `validateReason`; server errors per field through `cleanFieldErrors` (`src/pages/agency/agencyForm.ts`); button **Create agency**; on success `toast.show(actionResult(result))` and `navigate("/operator/workspaces/" + result.workspace.id, { replace: true })`. Focus goes to the first field in error (`useFocusFirstError`).
 
 - [ ] **Step 6: Run the tests and the gate**
 
