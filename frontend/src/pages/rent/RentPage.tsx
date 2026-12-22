@@ -161,7 +161,14 @@ function SetupForm({ account, onDone }: { account: RentAccount; onDone?: () => v
   );
 }
 
-function EntryRow({ entry, onReverse }: { entry: RentEntry; onReverse: (e: RentEntry) => void }) {
+/** A live charge with a reversed charge for the same date in the ledger: it was charged again, for
+ * example after a scheduled end was cancelled (O3). Both lines stay; this one says why it is there. */
+function restoredCharges(entries: RentEntry[]): Set<string> {
+  const reversedDays = new Set(entries.filter((e) => e.kind === "charge" && e.reversed).map((e) => e.effective_on));
+  return new Set(entries.filter((e) => e.kind === "charge" && !e.reversed && reversedDays.has(e.effective_on)).map((e) => e.id));
+}
+
+function EntryRow({ entry, restored, onReverse }: { entry: RentEntry; restored: boolean; onReverse: (e: RentEntry) => void }) {
   const status = entry.status ? STATUS[entry.status] : null;
   const sign = isCredit(entry.kind) ? "-" : "+";
   const details = [
@@ -178,6 +185,7 @@ function EntryRow({ entry, onReverse }: { entry: RentEntry; onReverse: (e: RentE
           {formatMoney(entry.amount_pence)}
         </p>
         <p className="text-xs text-body [overflow-wrap:anywhere]">{details.join(" · ")}</p>
+        {restored && <p className="text-xs text-body">Charged again after the earlier charge for this date was reversed</p>}
         {entry.reversed && (
           <p className="text-xs text-body">
             Reversed{entry.reversed_at ? ` ${formatDateTime(entry.reversed_at)}` : ""}
@@ -192,6 +200,7 @@ function EntryRow({ entry, onReverse }: { entry: RentEntry; onReverse: (e: RentE
         )}
       </div>
       <div className="flex items-center gap-2">
+        {restored && <Badge tone="blue">Restored</Badge>}
         {entry.reversed ? (
           <Badge tone="gray">Reversed</Badge>
         ) : (
@@ -215,6 +224,7 @@ function EntryRow({ entry, onReverse }: { entry: RentEntry; onReverse: (e: RentE
 function Ledger({ tenancyId }: { tenancyId: string }) {
   const list = useRentEntries(tenancyId);
   const [reversing, setReversing] = useState<RentEntry | null>(null);
+  const restored = restoredCharges(list.items);
   return (
     <Card title="Ledger">
       {list.isLoading ? (
@@ -226,7 +236,7 @@ function Ledger({ tenancyId }: { tenancyId: string }) {
       ) : (
         <ul className="divide-y divide-surface">
           {list.items.map((e) => (
-            <EntryRow key={e.id} entry={e} onReverse={setReversing} />
+            <EntryRow key={e.id} entry={e} restored={restored.has(e.id)} onReverse={setReversing} />
           ))}
         </ul>
       )}
