@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { errorText } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
@@ -13,7 +14,8 @@ import { MessagesCard } from "../messages/MessagesCard";
 import { TenancyDepositCard } from "../rent/DepositCard";
 import { TenancyRentCard } from "../rent/RentCards";
 import { MoveOutCard } from "../move-out/MoveOutCard";
-import { termText, useMyTenancies, useTenancyQuery } from "./queries";
+import { TimelineCard } from "../activity/ActivityCards";
+import { endRows, termText, useMyTenancies, useTenancyQuery } from "./queries";
 
 export function MyTenancy() {
   const { can, role } = useAuth();
@@ -27,7 +29,11 @@ function MyTenancyBody() {
   const [selected, setSelected] = useState("");
   const list = useMyTenancies();
   const items = list.data ?? [];
-  const tenancyId = selected || items[0]?.id || "";
+  const [params] = useSearchParams();
+  // An activity link names the tenancy (`?tenancy=`); one the tenant is not on is ignored.
+  const asked = params.get("tenancy");
+  const fromLink = items.find((i) => i.id === asked)?.id;
+  const tenancyId = selected || fromLink || items[0]?.id || "";
   const detail = useTenancyQuery(tenancyId, items.length > 0);
 
   if (list.isPending) return <Spinner />;
@@ -63,7 +69,7 @@ function MyTenancyBody() {
             <KeyValue
               rows={[
                 { label: "Start", value: formatDate(t.start_date) },
-                { label: "End", value: t.end_date ? formatDate(t.end_date) : "Periodic (no fixed end)" },
+                ...endRows(t, formatDate),
                 ...(t.ended_on ? [{ label: t.status === "ended" ? "Ended on" : "Ends on", value: formatDate(t.ended_on) }] : []),
                 { label: t.rent_frequency === "weekly" ? "Weekly rent" : "Monthly rent", value: formatMoney(t.rent_pence) },
                 { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
@@ -115,6 +121,7 @@ function MyTenancyBody() {
           {can("rent.view") && <TenancyRentCard tenancyId={t.id} />}
           {can("rent.view") && <TenancyDepositCard tenancyId={t.id} />}
           {can("move_out.view") && <MoveOutCard tenancy={t} />}
+          <TimelineCard tenancyId={t.id} />
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">

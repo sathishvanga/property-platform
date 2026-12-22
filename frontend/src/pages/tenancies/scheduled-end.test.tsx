@@ -140,3 +140,39 @@ test("the tenancies list shows the scheduled last day", async () => {
   renderWithProviders(<AppRoutes />, { route: "/tenancies" });
   expect(await screen.findByText("Ends on 30 Jun 2027")).toBeInTheDocument();
 });
+
+test("O2: a periodic tenancy with a scheduled end shows that day, never periodic", async () => {
+  const periodic = tenancyFixture({ ...SCHEDULED, end_date: null });
+  signIn("agency_staff");
+  tenancyReturns(periodic);
+  const first = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const box = await details();
+  expect(within(box).getByText("Ends on")).toBeInTheDocument();
+  expect(within(box).getByText("30 Jun 2027")).toBeInTheDocument();
+  expect(within(box).queryByText("Periodic (no fixed end)")).toBeNull();
+  expect(await screen.findByText(/to 30 Jun 2027/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/periodic/i);
+  first.unmount();
+
+  signIn("tenant");
+  server.use(http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })));
+  const second = renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  const mine = await details();
+  expect(within(mine).getByText("Ends on")).toBeInTheDocument();
+  expect(within(mine).queryByText("Periodic (no fixed end)")).toBeNull();
+  expect(await screen.findByText("01 Dec 2026 to 30 Jun 2027")).toBeInTheDocument();
+  second.unmount();
+
+  signIn("agency_staff");
+  const property = propertyFixture();
+  server.use(
+    http.get("*/api/v1/properties/p-riverside", () =>
+      HttpResponse.json({ ...property, current_tenancy: { ...property.current_tenancy!, end_date: null, ended_on: "2027-06-30" } }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  const current = await screen.findByRole("region", { name: "Current tenancy" });
+  expect(within(current).getByText("01 Dec 2026 to 30 Jun 2027")).toBeInTheDocument();
+  expect(within(current).getByText("Ends on")).toBeInTheDocument();
+  expect(current.textContent).not.toMatch(/periodic/i);
+});

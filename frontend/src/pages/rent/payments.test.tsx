@@ -34,6 +34,18 @@ test("a tenant with two tenancies chooses which rent to see", async () => {
   expect(screen.getByLabelText("Tenancy")).toHaveValue("t-second");
 });
 
+test("?tenancy= opens that tenancy's rent when the tenant is on it, and is ignored otherwise", async () => {
+  const first = TENANCY_LIST[0];
+  const two = [first, { ...first, id: "t-second", property_address: "2 Second Street, Leeds LS1 1AA" }];
+  asTenant(two);
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/payments?tenancy=t-second" });
+  expect(await screen.findByLabelText("Tenancy")).toHaveValue("t-second");
+  unmount();
+  asTenant(two);
+  renderWithProviders(<AppRoutes />, { route: "/payments?tenancy=t-someone-else" });
+  expect(await screen.findByLabelText("Tenancy")).toHaveValue("t-riverside");
+});
+
 test("a tenant without an active tenancy is told so", async () => {
   asTenant([]);
   renderWithProviders(<AppRoutes />, { route: "/payments" });

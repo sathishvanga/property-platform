@@ -165,3 +165,38 @@ test("payment and adjustment dates are limited to the account's range", async ()
   expect(date).toHaveAccessibleDescription("Enter a date on or after 01 Dec 2025");
   expect(calls).toBe(0);
 });
+
+test("O3: a charge restored after a reversed one for the same date is labelled, both stay listed", async () => {
+  signIn("agency_staff");
+  const charge = { kind: "charge" as const, method: null, reference: "", receipt_number: null, amount_pence: 185000, effective_on: "2027-04-01" };
+  server.use(
+    http.get(RENT, () => HttpResponse.json(rentAccountFixture())),
+    http.get(`${RENT}/entries`, () =>
+      HttpResponse.json({
+        items: [
+          rentEntryFixture({ ...charge, id: "e-new", status: "due", can_reverse: false }),
+          rentEntryFixture({
+            ...charge,
+            id: "e-old",
+            reversed: true,
+            reversed_at: "2027-03-20T10:00:00Z",
+            reversed_by: "Sam Staff",
+            reversal_reason: "After the tenancy's last day",
+            can_reverse: false,
+          }),
+          rentEntryFixture({ ...charge, id: "e-march", effective_on: "2027-03-01", status: "paid", can_reverse: false }),
+        ],
+        next_cursor: null,
+      }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-1/rent" });
+  const ledger = await screen.findByRole("region", { name: "Ledger" });
+  const rows = await within(ledger).findAllByRole("listitem");
+  expect(rows).toHaveLength(3);
+  expect(within(rows[0]).getByText("Restored")).toBeInTheDocument();
+  expect(within(rows[0]).getByText("Charged again after the earlier charge for this date was reversed")).toBeInTheDocument();
+  expect(within(rows[1]).getByText("Reversed")).toBeInTheDocument();
+  expect(within(rows[1]).queryByText("Restored")).toBeNull();
+  expect(within(rows[2]).queryByText("Restored")).toBeNull();
+});

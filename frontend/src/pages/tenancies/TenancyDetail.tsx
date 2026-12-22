@@ -18,7 +18,8 @@ import { readOnlyText } from "../move-out/labels";
 import { MoveOutCard } from "../move-out/MoveOutCard";
 import { ArchiveCard } from "../move-out/MoveOutDialogs";
 import { RenewalCard, showsRenewalCard } from "../move-out/RenewalCard";
-import { termText, useTenancyQuery } from "./queries";
+import { TimelineCard } from "../activity/ActivityCards";
+import { endRows, termText, useTenancyQuery } from "./queries";
 
 type TenancyOut = components["schemas"]["TenancyOut"];
 
@@ -74,7 +75,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
           <KeyValue
             rows={[
               { label: "Start", value: formatDate(t.start_date) },
-              { label: "End", value: t.end_date ? formatDate(t.end_date) : "Periodic (no fixed end)" },
+              ...endRows(t, formatDate),
               { label: "Rent", value: formatRent(t.rent_pence, t.rent_frequency) },
               { label: "Notice period", value: `${t.notice_period_days} days` },
               { label: "Jurisdiction", value: label(JURISDICTION_LABELS, t.jurisdiction) },
@@ -104,6 +105,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
         {showsRenewalCard(t) && <RenewalCard tenancy={t} />}
         {can("move_out.view") && (t.status === "active" || t.status === "ended") && <MoveOutCard tenancy={t} />}
         {t.can_archive && !t.archived_at && <ArchiveCard tenancyId={t.id} />}
+        <TimelineCard tenancyId={t.id} />
       </div>
       {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}

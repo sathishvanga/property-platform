@@ -8,6 +8,7 @@ import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
 import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
+import { ActivityPage } from "@/pages/activity/ActivityPage";
 import { Home } from "@/pages/Home";
 import { InspectionDetail } from "@/pages/inspections/InspectionDetail";
 import { InspectionNew } from "@/pages/inspections/InspectionNew";
@@ -157,6 +158,7 @@ function MainRoutes() {
         <Route path="/viewings" element={<ViewingsList />} />
         <Route path="/viewings/:viewingId" element={<ViewingDetail />} />
         <Route path="/agreements" element={<AgreementsPage />} />
+        <Route path="/activity" element={<ActivityPage />} />
         <Route path="/start-workspace" element={<StartWorkspace />} />
         {COMING_SOON_ROUTES.map((r) => (
           <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />

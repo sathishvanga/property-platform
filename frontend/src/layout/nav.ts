@@ -101,6 +101,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
     { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "People", to: "/people", icon: "team" },
+    { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   landlord: [
@@ -145,5 +146,4 @@ export const OPERATOR_SIDEBAR: NavItem[] = [
 
 export const COMING_SOON_ROUTES = [
   { path: "/documents", title: "Documents" },
-  { path: "/activity", title: "Activity" },
 ];

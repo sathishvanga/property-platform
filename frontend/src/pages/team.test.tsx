@@ -141,6 +141,9 @@ test("a refused invitation names the field and the reason", async () => {
   expect(calls).toBe(0);
 
   await userEvent.type(within(dialog).getByLabelText("Full name"), "New Person");
+  // O1: the hint goes as soon as a name is typed, before sending again.
+  expect(within(dialog).queryByText("Enter their full name")).toBeNull();
+  expect(within(dialog).getByLabelText("Full name")).not.toHaveAccessibleDescription("Enter their full name");
   await userEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
   await vi.waitFor(() =>
     expect(within(dialog).getByLabelText("Email")).toHaveAccessibleDescription("Enter a valid email address. The part after the @-sign is a reserved name."),

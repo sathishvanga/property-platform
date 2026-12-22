@@ -67,7 +67,7 @@ test("creates a draft tenancy with an existing tenant and an invited joint tenan
 
   await userEvent.click(screen.getByRole("button", { name: "Create draft tenancy" }));
   expect(await screen.findByRole("heading", { level: 1, name: "15 Alder Court" })).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Draft tenancy created");
+  expect(screen.getAllByRole("status").some((s) => s.textContent?.includes("Draft tenancy created"))).toBe(true);
   expect(body).toEqual({
     property_id: "p-alder",
     start_date: "2027-01-20",

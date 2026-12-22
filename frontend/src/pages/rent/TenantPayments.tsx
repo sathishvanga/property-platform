@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { EmptyState, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
@@ -19,7 +20,11 @@ function TenantPaymentsBody() {
   const [selected, setSelected] = useState("");
   const list = useMyTenancies();
   const items = list.data ?? [];
-  const tenancyId = selected || items[0]?.id || "";
+  const [params] = useSearchParams();
+  // An activity link names the tenancy (`?tenancy=`); one the tenant is not on is ignored.
+  const asked = params.get("tenancy");
+  const fromLink = items.find((i) => i.id === asked)?.id;
+  const tenancyId = selected || fromLink || items[0]?.id || "";
 
   if (list.isPending) return <Spinner />;
   if (list.data === undefined) return <LoadError error={list.error} thing="rent record" onRetry={() => void list.refetch()} />;

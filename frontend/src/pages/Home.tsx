@@ -4,7 +4,8 @@ import { api } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
-import { ROLE_LABELS } from "@/layout/nav";
+import { ROLE_LABELS, roleGroup } from "@/layout/nav";
+import { RecentActivityCard } from "@/pages/activity/ActivityCards";
 import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
@@ -73,6 +74,7 @@ export function Home() {
       )}
       {can("rent.manage") && <HomeRentCard />}
       {can("inspections.view") && <HomeInspectionsCard />}
+      {["agency", "owner", "landlord"].includes(roleGroup(role)) && <RecentActivityCard />}
       <Card title="What you can do now">
         <p className="text-sm text-body">
           {activeMembership?.role === "tenant"

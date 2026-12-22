@@ -33,8 +33,21 @@ export function useMembers(enabled = true) {
   });
 }
 
-export function termText(t: { start_date: string; end_date?: string | null }, formatDate: (iso: string) => string): string {
-  return `${formatDate(t.start_date)} to ${t.end_date ? formatDate(t.end_date) : "periodic"}`;
+/** "1 Dec 2026 to 30 Nov 2027". A periodic tenancy whose end is scheduled (or recorded) runs to that
+ * day, so it is never called periodic beside "Ends on" (O2). */
+export function termText(
+  t: { start_date: string; end_date?: string | null; ended_on?: string | null },
+  formatDate: (iso: string) => string,
+): string {
+  const last = t.end_date ?? t.ended_on;
+  return `${formatDate(t.start_date)} to ${last ? formatDate(last) : "periodic"}`;
+}
+
+/** The "End" row of tenancy details: the fixed end, or "Periodic (no fixed end)"; none when a periodic
+ * tenancy has a scheduled or recorded end, which its own row shows (O2). */
+export function endRows(t: { end_date?: string | null; ended_on?: string | null }, formatDate: (iso: string) => string): { label: string; value: string }[] {
+  if (t.end_date) return [{ label: "End", value: formatDate(t.end_date) }];
+  return t.ended_on ? [] : [{ label: "End", value: "Periodic (no fixed end)" }];
 }
 
 /** "Ends on ..." for an active tenancy whose end is scheduled; null otherwise. */
