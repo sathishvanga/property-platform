@@ -4032,6 +4032,8 @@ export interface components {
              * @default
              */
             held_by: string;
+            /** Information Given On */
+            information_given_on?: string | null;
             /**
              * Note
              * @default
@@ -4076,6 +4078,8 @@ export interface components {
             files: components["schemas"]["FileOut"][];
             /** Held By */
             held_by: ("scheme" | "landlord" | "agency") | null;
+            /** Information Given On */
+            information_given_on: string | null;
             /** Note */
             note: string;
             /** Protected On */

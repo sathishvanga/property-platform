@@ -83,6 +83,7 @@ async def test_deposit_checks(
     for change, constraint in (
         ("held_by = 'scheme', scheme_name = ''", "tenancy_deposits_scheme"),
         ("protected_on = received_on - 1", "tenancy_deposits_protected"),
+        ("information_given_on = received_on - 1", "tenancy_deposits_information"),
         ("note = '   '", "tenancy_deposits_text"),
         ("held_by = 'bank'", "tenancy_deposits_held_by_check"),
         ("amount_pence = 0", "tenancy_deposits_amount_pence_check"),

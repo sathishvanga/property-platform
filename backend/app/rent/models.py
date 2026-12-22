@@ -166,6 +166,7 @@ class TenancyDeposit(Base):
     scheme_name: Mapped[str] = mapped_column(Text, server_default="")
     reference: Mapped[str] = mapped_column(Text, server_default="")
     protected_on: Mapped[date | None] = mapped_column(Date)
+    information_given_on: Mapped[date | None] = mapped_column(Date)
     note: Mapped[str] = mapped_column(Text, server_default="")
     created_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

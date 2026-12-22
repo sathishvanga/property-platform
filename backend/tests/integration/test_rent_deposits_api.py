@@ -34,6 +34,7 @@ def _body(**changes: Any) -> dict[str, Any]:
         "scheme_name": "Deposit Protection",
         "reference": SECRET,
         "protected_on": None,
+        "information_given_on": None,
         "note": "Paid with the first month",
     } | changes
 
@@ -96,10 +97,12 @@ async def test_the_managing_side_records_and_edits_a_deposit_and_others_read_it(
         w["staff"],
         received_on=protected.isoformat(),
         protected_on=TODAY.isoformat(),
+        information_given_on=TODAY.isoformat(),
         held_by="agency",
         scheme_name="",
     )
     assert r.status_code == 200, r.text
+    assert r.json()["information_given_on"] == TODAY.isoformat()
     assert r.json()["unprotected_notice"] is False and r.json()["protected_on"] == TODAY.isoformat()
 
     # Saving the same values again changes nothing and is not audited.
@@ -109,6 +112,7 @@ async def test_the_managing_side_records_and_edits_a_deposit_and_others_read_it(
         json=_body(
             received_on=protected.isoformat(),
             protected_on=TODAY.isoformat(),
+            information_given_on=TODAY.isoformat(),
             held_by="agency",
             scheme_name="",
         ),
@@ -118,7 +122,12 @@ async def test_the_managing_side_records_and_edits_a_deposit_and_others_read_it(
     rows = await audit_rows(migrator_engine, w["agency"], "rent.deposit")
     assert [r["metadata"]["change"] for r in rows] == ["recorded", "changed"]
     assert rows[0]["target_type"] == "tenancy" and rows[0]["target_id"] == str(w["tenancy"])
-    assert set(rows[1]["metadata"]["fields"]) >= {"held_by", "scheme_name", "protected_on"}
+    assert set(rows[1]["metadata"]["fields"]) >= {
+        "held_by",
+        "scheme_name",
+        "protected_on",
+        "information_given_on",
+    }
     assert rows[1]["metadata"]["protected"] is True and rows[1]["metadata"]["held_by"] == "agency"
     for row in rows:  # never the reference, scheme name or note (spec 7)
         flat = str(row["metadata"])
@@ -159,6 +168,19 @@ async def test_deposit_rules(
             },
             "protected_on",
             "The protection date cannot be before the deposit was received",
+        ),
+        (
+            {"information_given_on": (TODAY + timedelta(days=1)).isoformat()},
+            "information_given_on",
+            "The date the information was given cannot be in the future",
+        ),
+        (
+            {
+                "received_on": TODAY.isoformat(),
+                "information_given_on": (TODAY - timedelta(days=1)).isoformat(),
+            },
+            "information_given_on",
+            "The date the information was given cannot be before the deposit was received",
         ),
         ({"note": "N" * 501}, "note", "Enter up to 500 characters"),
     ]

@@ -3326,6 +3326,18 @@
             "title": "Held By",
             "type": "string"
           },
+          "information_given_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Information Given On"
+          },
           "note": {
             "default": "",
             "maxLength": 10000,
@@ -3425,6 +3437,18 @@
               }
             ],
             "title": "Held By"
+          },
+          "information_given_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Information Given On"
           },
           "note": {
             "title": "Note",
@@ -3529,6 +3553,7 @@
           "scheme_name",
           "reference",
           "protected_on",
+          "information_given_on",
           "note",
           "unprotected_notice",
           "updated_by",

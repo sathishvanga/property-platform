@@ -59,6 +59,10 @@ CHOOSE_HELD_BY = "Choose who holds the deposit"
 GIVE_SCHEME = "Enter the scheme name"
 FUTURE_PROTECTED = "A protection date cannot be in the future"
 PROTECTED_BEFORE_RECEIVED = "The protection date cannot be before the deposit was received"
+FUTURE_INFORMATION = "The date the information was given cannot be in the future"
+INFORMATION_BEFORE_RECEIVED = (
+    "The date the information was given cannot be before the deposit was received"
+)
 FIELDS = (
     "amount_pence",
     "received_on",
@@ -66,6 +70,7 @@ FIELDS = (
     "scheme_name",
     "reference",
     "protected_on",
+    "information_given_on",
     "note",
 )
 
@@ -80,6 +85,7 @@ class DepositRow:
     scheme_name: str
     reference: str
     protected_on: date | None
+    information_given_on: date | None
     note: str
     updated_by: UUID
     updated_at: datetime
@@ -95,6 +101,7 @@ _COLUMNS = (
     TenancyDeposit.scheme_name,
     TenancyDeposit.reference,
     TenancyDeposit.protected_on,
+    TenancyDeposit.information_given_on,
     TenancyDeposit.note,
     TenancyDeposit.updated_by,
     TenancyDeposit.updated_at,
@@ -156,6 +163,11 @@ def check(ctx: Ctx, body: DepositIn, tenancy: repo.TenancyFacts, today: date) ->
         raise invalid("protected_on", FUTURE_PROTECTED, protected.isoformat())
     if protected is not None and protected < received:
         raise invalid("protected_on", PROTECTED_BEFORE_RECEIVED, protected.isoformat())
+    given = body.information_given_on
+    if given is not None and given > today:
+        raise invalid("information_given_on", FUTURE_INFORMATION, given.isoformat())
+    if given is not None and given < received:
+        raise invalid("information_given_on", INFORMATION_BEFORE_RECEIVED, given.isoformat())
     note = _text("note", body.note, MAX_NOTE, NOTE_LENGTH, multiline=True)
     return {
         "amount_pence": amount,
@@ -164,6 +176,7 @@ def check(ctx: Ctx, body: DepositIn, tenancy: repo.TenancyFacts, today: date) ->
         "scheme_name": scheme,
         "reference": reference,
         "protected_on": protected,
+        "information_given_on": given,
         "note": note,
     }
 
@@ -310,6 +323,7 @@ async def get(
         scheme_name=row.scheme_name if row else "",
         reference=row.reference if row else "",
         protected_on=row.protected_on if row else None,
+        information_given_on=row.information_given_on if row else None,
         note=row.note if row else "",
         unprotected_notice=manage and row is not None and row.protected_on is None,
         updated_by=await _updated_by(ctx, row.updated_by) if row else None,

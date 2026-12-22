@@ -114,6 +114,7 @@ UPGRADE = [
       scheme_name text NOT NULL DEFAULT '' CHECK (char_length(scheme_name) <= 100),
       reference text NOT NULL DEFAULT '' CHECK (char_length(reference) <= 100),
       protected_on date,
+      information_given_on date,
       note text NOT NULL DEFAULT '' CHECK (char_length(note) <= 500),
       created_by uuid NOT NULL REFERENCES users (id),
       created_at timestamptz NOT NULL DEFAULT now(),
@@ -125,6 +126,9 @@ UPGRADE = [
       CONSTRAINT tenancy_deposits_scheme CHECK (held_by <> 'scheme' OR scheme_name <> ''),
       CONSTRAINT tenancy_deposits_protected CHECK (
         protected_on IS NULL OR protected_on >= received_on
+      ),
+      CONSTRAINT tenancy_deposits_information CHECK (
+        information_given_on IS NULL OR information_given_on >= received_on
       ),
       CONSTRAINT tenancy_deposits_text CHECK (
         (scheme_name = '' OR scheme_name ~ '[^[:space:]]')
@@ -278,7 +282,8 @@ UPGRADE = [
     ),
     "GRANT SELECT, INSERT ON tenancy_deposits TO app_user",
     """
-    GRANT UPDATE (amount_pence, received_on, held_by, scheme_name, reference, protected_on, note,
+    GRANT UPDATE (amount_pence, received_on, held_by, scheme_name, reference, protected_on,
+                  information_given_on, note,
                   updated_by, updated_at, purged_at)
       ON tenancy_deposits TO app_user
     """,

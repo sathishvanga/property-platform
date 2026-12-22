@@ -69,6 +69,7 @@ class DepositIn(BaseModel):
     scheme_name: str = Field(default="", max_length=10_000)
     reference: str = Field(default="", max_length=10_000)
     protected_on: date | None = None
+    information_given_on: date | None = None
     note: str = Field(default="", max_length=10_000)
 
 
@@ -203,6 +204,7 @@ class DepositOut(BaseModel):
     scheme_name: str
     reference: str
     protected_on: date | None
+    information_given_on: date | None
     note: str
     unprotected_notice: bool
     updated_by: str | None  # a name; "Agent" or "Owner" for tenants
