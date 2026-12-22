@@ -1,0 +1,154 @@
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.viewings.rules import london_today
+from tests.factories import (
+    archive_tenancy,
+    audit_rows,
+    create_inspection,
+)
+from tests.fakes import FakeIdentityProvider
+from tests.integration.test_conversations_api import _world
+from tests.oidc_fakes import FakeIssuer
+
+pytestmark = pytest.mark.integration
+TODAY = london_today()
+ADDRESS = "Flat 2, 9 Harbour Road, Bristol BS1 4XX"
+
+
+def _details(**changes: Any) -> dict[str, Any]:
+    return {
+        "move_out_on": TODAY.isoformat(),
+        "keys_returned_on": TODAY.isoformat(),
+        "keys_note": "Two sets",
+        "meters_read_on": TODAY.isoformat(),
+        "meter_readings": "Electric 012345",
+        "deposit_response": "not_recorded",
+        "deposit_returned_on": None,
+        "note": "",
+    } | changes
+
+
+async def _ending(client: AsyncClient, w: dict[str, Any]) -> None:
+    r = await client.post(
+        f"/api/v1/tenancies/{w['tenancy']}/end",
+        headers=w["staff"],
+        json={"ended_on": (TODAY + timedelta(days=20)).isoformat(), "end_reason": "notice_given"},
+    )
+    assert r.status_code == 200, r.text
+
+
+async def test_the_move_out_record_and_who_sees_the_forwarding_address(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    url = f"/api/v1/tenancies/{w['tenancy']}/move-out"
+    # No last day yet: readable, not editable.
+    empty = (await client.get(url, headers=w["staff"])).json()
+    assert empty["open"] is False and empty["can_edit"] is False and empty["notice"] is None
+    r = await client.put(url, headers=w["staff"], json=_details())
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "Move-out details can be recorded once the tenancy has a last day",
+    )
+
+    await _ending(client, w)
+    r = await client.put(url, headers=w["staff"], json=_details())
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert (
+        out["keys_returned_on"] == TODAY.isoformat() and out["meter_readings"] == "Electric 012345"
+    )
+    assert out["check_out"] is None
+
+    # The tenant gives a forwarding address; the landlord never sees it.
+    r = await client.put(
+        f"{url}/forwarding-address", headers=w["tenant_h"], json={"address": ADDRESS}
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["forwarding"]["address"] == ADDRESS
+    assert r.json()["forwarding"]["kept_until"] == (TODAY + timedelta(days=20 + 365)).isoformat()
+    assert (await client.get(url, headers=w["staff"])).json()["forwarding"]["address"] == ADDRESS
+    landlord = (await client.get(url, headers=w["landlord_h"])).json()
+    assert landlord["forwarding"] is None and landlord["keys_note"] == "Two sets"
+    other = await client.put(
+        f"/api/v1/tenancies/{w['tenancy']}/move-out/forwarding-address",
+        headers=w["other_tenant_h"],
+        json={"address": ADDRESS},
+    )
+    assert other.status_code == 404
+    assert (
+        await client.put(
+            f"{url}/forwarding-address", headers=w["landlord_h"], json={"address": ADDRESS}
+        )
+    ).status_code == 403
+
+    rows = await audit_rows(migrator_engine, w["agency"], "move_out.save")
+    assert rows[0]["metadata"]["change"] == "recorded"
+    assert "Two sets" not in str(rows[0]["metadata"])
+    [fwd] = await audit_rows(migrator_engine, w["agency"], "move_out.forwarding")
+    assert fwd["metadata"] == {"change": "given"}
+
+
+async def test_move_out_rules_and_read_only_after_archive(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine, tenancy_status="ended")
+    url = f"/api/v1/tenancies/{w['tenancy']}/move-out"
+    cases: list[tuple[dict[str, Any], str, str]] = [
+        (
+            {"keys_returned_on": (TODAY + timedelta(days=1)).isoformat()},
+            "keys_returned_on",
+            "A date cannot be in the future",
+        ),
+        ({"keys_note": "K" * 201}, "keys_note", "Enter up to 200 characters"),
+        ({"meter_readings": "M" * 501}, "meter_readings", "Enter up to 500 characters"),
+        (
+            {"deposit_returned_on": TODAY.isoformat()},
+            "deposit_returned_on",
+            "Record the deposit first",
+        ),
+    ]
+    for changes, field, message in cases:
+        r = await client.put(url, headers=w["staff"], json=_details(**changes))
+        assert r.status_code == 422, (changes, r.text)
+        [error] = r.json()["errors"]
+        assert (error["loc"][-1], error["msg"]) == (field, message)
+    for h in (w["tenant_h"], w["landlord_h"]):
+        assert (await client.put(url, headers=h, json=_details())).status_code == 403
+
+    await archive_tenancy(migrator_engine, w["agency"], w["tenancy"])
+    r = await client.put(url, headers=w["staff"], json=_details())
+    assert (r.status_code, r.json()["detail"]) == (
+        409,
+        "This tenancy is archived and cannot be changed",
+    )
+    out = (await client.get(url, headers=w["staff"])).json()
+    assert out["archived"] is True and out["can_edit"] is False and out["can_archive"] is False
+
+
+async def test_the_check_out_inspection_is_linked(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    w = await _world(issuer, idp, migrator_engine)
+    await _ending(client, w)
+    inspection = await create_inspection(
+        migrator_engine,
+        w["agency"],
+        w["property"],
+        w["staff_user"],
+        tenancy_id=w["tenancy"],
+        purpose="check_out",
+        status="scheduled",
+        planned_on=TODAY + timedelta(days=19),
+    )
+    out = (
+        await client.get(f"/api/v1/tenancies/{w['tenancy']}/move-out", headers=w["tenant_h"])
+    ).json()
+    assert out["check_out"]["inspection_id"] == str(inspection)
+    assert out["check_out"]["status"] == "scheduled"
+    assert out["check_out"]["shared_with_tenants"] is False

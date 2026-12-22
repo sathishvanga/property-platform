@@ -359,3 +359,49 @@ async def last_notice_message(db: AsyncSession) -> str:
         )
     ).scalar_one_or_none()
     return found or ""
+
+
+@dataclass(frozen=True)
+class MoveInspection:
+    """The latest check-in or check-out inspection of a tenancy, for sub-project 9 (spec 8b,
+    D2; spec 9, D11). Read-only."""
+
+    id: UUID
+    reference_no: int
+    status: str
+    planned_on: date | None
+    completed_at: datetime | None
+    shared_with_tenants: bool
+
+
+async def latest_move_inspection(
+    db: AsyncSession, tenancy_id: UUID, purpose: str
+) -> MoveInspection | None:
+    shared = (
+        select(InspectionReport.id)
+        .where(
+            InspectionReport.inspection_id == Inspection.id,
+            InspectionReport.shared_with_tenants_at.is_not(None),
+        )
+        .exists()
+    )
+    row = (
+        await db.execute(
+            select(
+                Inspection.id,
+                Inspection.reference_no,
+                Inspection.status,
+                Inspection.planned_on,
+                Inspection.completed_at,
+                shared,
+            )
+            .where(
+                Inspection.tenancy_id == tenancy_id,
+                Inspection.purpose == purpose,
+                Inspection.purged_at.is_(None),
+            )
+            .order_by(Inspection.created_at.desc(), Inspection.id.desc())
+            .limit(1)
+        )
+    ).one_or_none()
+    return MoveInspection(*row) if row else None

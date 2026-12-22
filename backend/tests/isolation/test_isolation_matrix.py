@@ -519,6 +519,35 @@ RECORD_ENDPOINTS: list[tuple[str, str, Any, str]] = [
         },
         "tenancies.manage",
     ),
+    ("GET", "/api/v1/tenancies/{tenancy}/move-out", None, "move_out.view"),
+    (
+        "PUT",
+        "/api/v1/tenancies/{tenancy}/move-out",
+        {
+            "move_out_on": None,
+            "keys_returned_on": None,
+            "keys_note": "",
+            "meters_read_on": None,
+            "meter_readings": "",
+            "deposit_response": "not_recorded",
+            "deposit_returned_on": None,
+            "note": "",
+        },
+        "move_out.manage",
+    ),
+    (
+        "PUT",
+        "/api/v1/tenancies/{tenancy}/move-out/forwarding-address",
+        {"address": "1 Road"},
+        "move_out.give_address",
+    ),
+    (
+        "POST",
+        "/api/v1/tenancies/{tenancy}/notice",
+        {"given_by": "tenant", "given_on": "2026-01-01", "last_day": "2026-02-01", "note": ""},
+        "move_out.manage",
+    ),
+    ("POST", "/api/v1/tenancies/{tenancy}/notice/withdraw", {"reason": "Hi"}, "move_out.manage"),
     (
         "PUT",
         "/api/v1/tenancies/{tenancy}/tenants",
@@ -900,6 +929,7 @@ ALSO_ACCEPTS = {
     ("POST", "/api/v1/evidence/{evidence}/confirm"): "complaints.view",
     ("GET", "/api/v1/evidence/{evidence}/download"): "complaints.view",
     ("GET", "/api/v1/evidence/{evidence}/thumbnail"): "complaints.view",
+    ("PUT", "/api/v1/tenancies/{tenancy}/move-out/forwarding-address"): "move_out.manage",
 }
 # Confirm answers only the caller's own live upload binding (spec 8a, 7.3): any other file id,
 # another workspace's included, is the spec's 422 "We could not find the uploaded file", which
@@ -1532,6 +1562,7 @@ async def test_matrix_requests_work_in_the_callers_own_agency(
                     "viewings.request": "applicant",
                     "agreements.approve": "landlord",
                     "inspections.respond": "tenant",
+                    "move_out.give_address": "tenant",
                 }[permission]
             )
             h = await _as_user(
