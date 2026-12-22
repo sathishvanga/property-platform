@@ -68,6 +68,8 @@ async def test_roles_and_permissions_seeded(migrator_engine: AsyncEngine) -> Non
         "inspections.view",
         "inspections.respond",
         "rent.view",
+        "move_out.view",
+        "move_out.give_address",
     }
 
 

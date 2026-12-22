@@ -59,6 +59,7 @@ async def test_invited_landlord_logs_in_and_membership_activates(
         "issues.view",
         "listings.manage_own",
         "messages.use",
+        "move_out.view",
         "profile.view",
         "properties.manage_own",
         "properties.set_approval",

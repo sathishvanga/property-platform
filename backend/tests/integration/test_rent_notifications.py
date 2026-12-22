@@ -102,14 +102,14 @@ async def test_rent_has_its_own_email_switch(
 ) -> None:
     w = await _world(issuer, idp, migrator_engine)
     prefs = (await client.get("/api/v1/me/notification-preferences", headers=w["tenant_h"])).json()
-    assert prefs["categories"][-1] == {"category": "rent", "email_enabled": True}
+    assert {"category": "rent", "email_enabled": True} in prefs["categories"]
     r = await client.put(
         "/api/v1/me/notification-preferences",
         headers=w["tenant_h"],
         json={"categories": [{"category": "rent", "email_enabled": False}]},
     )
     assert r.status_code == 200
-    assert r.json()["categories"][-1] == {"category": "rent", "email_enabled": False}
+    assert {"category": "rent", "email_enabled": False} in r.json()["categories"]
 
 
 async def test_the_email_names_the_address_and_who_to_contact_never_an_amount_or_a_date(

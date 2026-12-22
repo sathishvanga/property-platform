@@ -23,12 +23,12 @@ NOW = datetime(2027, 3, 1, 12, tzinfo=UTC)
 TODAY = date(2027, 3, 1)
 
 
-async def _count(engine: AsyncEngine, agency: UUID, sql: str) -> int:
+async def _count(engine: AsyncEngine, agency: UUID, sql: str, **params: object) -> int:
     async with engine.connect() as conn:
         await conn.execute(
             text("SELECT set_config('app.agency_id', :a, false)"), {"a": str(agency)}
         )
-        return int((await conn.execute(text(sql))).scalar_one())
+        return int((await conn.execute(text(sql), params)).scalar_one())
 
 
 async def _world(engine: AsyncEngine, end_date: date) -> dict[str, UUID]:
@@ -74,7 +74,9 @@ async def test_a_reminder_inside_the_window_reaches_everyone_once(
         await _count(
             migrator_engine,
             w["agency"],
-            "SELECT count(*) FROM notifications WHERE type = 'tenancy.renewal_due_tenant'",
+            "SELECT count(*) FROM notifications WHERE type = 'tenancy.renewal_due_tenant' "
+            "AND target_id = :t",
+            t=w["tenancy"],
         )
         == 1
     )
@@ -82,7 +84,9 @@ async def test_a_reminder_inside_the_window_reaches_everyone_once(
         await _count(
             migrator_engine,
             w["agency"],
-            "SELECT count(*) FROM notifications WHERE type = 'tenancy.renewal_due'",
+            "SELECT count(*) FROM notifications WHERE type = 'tenancy.renewal_due' "
+            "AND target_id = :t",
+            t=w["tenancy"],
         )
         == 2
     )
