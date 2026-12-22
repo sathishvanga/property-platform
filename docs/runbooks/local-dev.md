@@ -431,6 +431,27 @@ not run it.
    `move_out.deduction`, `move_out.deduction_reverse` and `tenancy.archive` are listed, none with an address, a note
    or a description in `metadata`.
 
+## Trying activity timelines locally
+
+The feed is read-only and built from records that already exist (no migration, no job). Use the world from "Trying
+renewals and move-out locally": two tenancies, a landlord, tenants, a deposit, a notice, a move-out record, an issue
+and an inspection.
+
+1. As the admin, open **Home**: **Recent activity** lists the latest five lines, newest first, each with a UK date, the
+   property's first address line and **Open**. **See all activity** opens **Activity**.
+2. On **Activity**, choose **Type: Issues**: only "Issue ISS-..." lines stay. Set **From** to tomorrow: "Nothing
+   matches these filters." Set **From** after **To**: "The start date must be on or before the end date". Clear the
+   filters and use **Load more** until it disappears.
+3. Open a property: its **Activity** card lists only that property. Open a tenancy: its card lists only that tenancy.
+   No line names a person, quotes a note, a forwarding address, an issue title or a reason.
+4. As the landlord, **Home** and **Activity** list only their properties, including "Inspection INS-... requested".
+5. As the tenant, **Home** has no Recent activity; **My tenancy** has an **Activity** card for their tenancy only, with
+   no "requested" inspection lines. **Open** on a payment goes to **Payments**, on a tenancy line to **My tenancy**.
+6. Signed out, `curl -i localhost:8000/api/v1/activity` answers 401. As the tenant, adding
+   `?property_id=<their property>` answers 404.
+
+Push and SMS are not part of this (they wait for open questions 12.3 and 12.4 of the messages spec).
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
