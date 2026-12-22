@@ -181,7 +181,10 @@ async def test_each_reminder_goes_once_at_its_time_and_the_managing_side_is_aler
     }
     emails = w["outbox"].sent
     assert [e.type for e in emails] == ["rent.due_soon", "rent.unpaid", "rent.unpaid"]
-    assert all("£" not in e.text and str(due.day) not in e.subject for e in emails)
+    # No amount in the text, and the due date is not spelled out in any subject (a bare day
+    # number would clash with other digits, e.g. day 1 and "1 day").
+    due_forms = (f"{due.day} {due:%B}", f"{due.day} {due:%b}", f"{due:%d/%m}", due.isoformat())
+    assert all("£" not in e.text and not any(f in e.subject for f in due_forms) for e in emails)
     assert await _log(migrator_engine, w, t["tenant"]) == ["sent", "sent", "sent"]
     audits = await audit_rows(migrator_engine, w["agency"], "rent.reminders")
     assert [a["metadata"] for a in audits] == [
