@@ -41,6 +41,7 @@ Out of scope, recorded here so nobody waits for them:
 | D16 | **A deposit line opens the page that has the Deposit card** (browser test F2, owner ruling 2026-12-23): `link_kind` `tenancy`, so the managing side and landlords land on `/tenancies/{tenancy_id}` and a tenant on `/tenancy?tenancy={id}`. The line stays in the type "Rent and deposits". | The rent page has no Deposit card, and with rent not set up it only says rent is not tracked. | None expected. |
 | D17 | **A tenant's line links only where the tenant has a page for it** (browser test F6, owner ruling 2026-12-23). My tenancy and Payments list the tenant's active tenancies and the ended ones not yet archived. A tenancy or rent line of one of those (deposit, notice and move-out lines included) opens that tenancy with `?tenancy=` (R6), so a line of an ended tenancy opens the ended tenancy. A line of any other tenancy (a draft, a cancelled draft, an archived one) is plain text with no "Open" link; the app decides this from the same list those pages use. Tenants have no Activity entry in their menu, but opening `/activity` by its address is allowed: it shows only their own lines (D2). | A link that lands on another tenancy, or on "You don't have a current tenancy", is worse than no link. | Giving tenants a read-only page for a draft tenancy: one route. |
 | D18 | **An agreement line opens a page that shows that agreement** (browser test F3, owner ruling 2026-12-23). The managing side and landlords go to the tenancy (R5). A tenant goes to My tenancy on that tenancy (`/tenancy?tenancy={id}`, whose "Your agreement" card shows that one agreement) when My tenancy lists it (D17); for any other tenancy (a draft being signed, a cancelled draft), and for applicants, the link is `/agreements`, which for them lists every agreement they sign in every state, completed and cancelled included, so no query parameter is needed. | The staff list opens on "All in progress" and hid completed and cancelled agreements; the tenant's page never filtered. | A page for one agreement by id: one route. |
+| D19 | **A deposit carried over to a renewal is not called recorded** (browser test F4, owner ruling 2026-12-23). A deposit row with `carried_from_tenancy_id` set (written only when a renewal is activated, renewals spec D4) reads "Deposit carried over from the previous tenancy" (kind `deposit_carried`); every other deposit row keeps "Deposit recorded". No new column. The other half of F4, an activation before the start date, is R2. | Nothing was recorded when the renewal was activated: the record was copied. | None expected. |
 
 ## 3. Sources
 
@@ -49,7 +50,7 @@ Every source produces the same columns: `id` (text), `occurred_at`, `category`, 
 | Category | Source rows | Kinds and times |
 |---|---|---|
 | tenancy | `tenancies` | `created` (draft, `created_at`), `activated` (`activated_at`), `cancelled` (`cancelled_at`), `ended` (status ended, noon on `ended_on`), `archived` (`archived_at`) |
-| rent | `rent_entries` kind `payment`, not purged; `tenancy_deposits` not purged | `payment` (`created_at`), `payment_reversed` (`reversed_at`), `deposit` (`created_at`) |
+| rent | `rent_entries` kind `payment`, not purged; `tenancy_deposits` not purged | `payment` (`created_at`), `payment_reversed` (`reversed_at`), `deposit` (`created_at`), or `deposit_carried` when the row has `carried_from_tenancy_id` (D19) |
 | move_out | `tenancy_notices` not purged; `move_outs` not purged | `notice` (`recorded_at`, with last day and who gave it: tenant, landlord or agency), `notice_withdrawn` (`withdrawn_at`), `move_out` (`created_at`) |
 | issues | `issue_updates` kinds `reported`, `status_change` of issues not purged | `reported`, `status` (`created_at`, new status) |
 | inspections | `inspection_updates` kinds `requested`, `scheduled`, `rescheduled`, `cancelled`, `missed`, `published`, `shared` of inspections not purged | as named (`created_at`; booked and moved carry the planned date) |
@@ -77,6 +78,7 @@ ActivityOut { id, occurred_at, category, text, property_id, property_label, tena
 | payment | Payment of £850.00 recorded |
 | payment reversed | Payment of £850.00 reversed |
 | deposit | Deposit recorded (no amount: the deposit amount can be edited later, R4) |
+| deposit carried over | Deposit carried over from the previous tenancy (D19) |
 | notice | Notice given by the tenant, last day 12 Mar 2027 (landlord, agency) |
 | notice withdrawn | Notice withdrawn |
 | move_out | Move-out details recorded |

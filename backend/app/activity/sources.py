@@ -18,6 +18,7 @@ from sqlalchemy import (
     Select,
     Text,
     and_,
+    case,
     cast,
     func,
     literal,
@@ -184,7 +185,12 @@ def rent_sources(ctx: Ctx) -> list[Select[Any]]:
         id_=_id("deposit", TenancyDeposit.id),
         at=TenancyDeposit.created_at,
         category="rent",
-        kind="deposit",
+        # A renewal's deposit is a copy of the earlier tenancy's record: carried over, not
+        # recorded (the row's own marker, set only by the renewal activation).
+        kind=case(
+            (TenancyDeposit.carried_from_tenancy_id.is_not(None), "deposit_carried"),
+            else_="deposit",
+        ),
         property_id=Tenancy.property_id,
         tenancy_id=Tenancy.id,
         # The Deposit card is on the tenancy page (My tenancy for a tenant), not the rent page.

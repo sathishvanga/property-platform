@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app.viewings.rules import london_today
 from tests.factories import (
     _scoped,
+    complete_agreement,
     create_deposit,
     create_inspection,
     create_issue,
@@ -21,6 +22,7 @@ from tests.factories import (
 )
 from tests.fakes import FakeIdentityProvider
 from tests.integration.test_conversations_api import _world
+from tests.integration.test_renewals_api import _fixed_term, _start
 from tests.oidc_fakes import FakeIssuer
 
 pytestmark = pytest.mark.integration
@@ -270,6 +272,28 @@ async def test_property_scope_and_ended_tenancy(
     # The landlord's property scope shows the same rows.
     landlord = (await feed(client, w["landlord_h"], property_id=str(w["property"])))["items"]
     assert [i["id"] for i in landlord] == [i["id"] for i in items]
+
+
+async def test_a_deposit_carried_over_to_a_renewal_is_not_called_recorded(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Browser test F4: activating a renewal copies the deposit record; nothing was recorded."""
+    w = await _world(issuer, idp, migrator_engine)
+    end = TODAY + timedelta(days=10)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=355), end)
+    await create_deposit(migrator_engine, w["agency"], w["tenancy"], w["staff_user"])
+    renewal = (await _start(client, w, end + timedelta(days=1))).json()["id"]
+    await complete_agreement(migrator_engine, w["agency"], UUID(renewal))
+    r = await client.post(f"/api/v1/tenancies/{renewal}/activate", headers=w["staff"])
+    assert r.status_code == 200, r.text
+
+    carried = "Deposit carried over from the previous tenancy"
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        new = (await feed(client, headers, tenancy_id=renewal, category="rent"))["items"]
+        assert [i["text"] for i in new] == [carried]
+        assert (new[0]["link_kind"], new[0]["link_id"]) == ("tenancy", renewal)
+        old = (await feed(client, headers, tenancy_id=str(w["tenancy"]), category="rent"))["items"]
+        assert [i["text"] for i in old] == ["Deposit recorded"]
 
 
 SAME_MOMENT = datetime(2026, 12, 1, 9, 30, tzinfo=UTC)
