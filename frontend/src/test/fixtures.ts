@@ -11,7 +11,7 @@ const AGENCY_PERMS = [
   "viewings.manage", "viewings.view", "messages.manage", "messages.use",
   "issues.view", "issues.update", "issues.manage", "complaints.view", "complaints.manage",
   "inspections.view", "inspections.manage",
-  "rent.view", "rent.manage",
+  "rent.view", "rent.manage", "rent.statements",
 ];
 
 const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
@@ -29,7 +29,7 @@ const PERMS: Record<Role, string[]> = {
     "properties.set_approval", "properties.view", "tenancies.view", "viewings.view", "messages.use",
     "issues.view", "issues.update", "complaints.view",
     "inspections.view", "inspections.request", "inspections.respond",
-    "rent.view",
+    "rent.view", "rent.statements",
   ],
   tenant: [
     "agreements.sign", "agreements.view", "profile.view", "tenancies.view", "messages.use",
@@ -1074,6 +1074,32 @@ export function receiptFixture(overrides: Partial<Schemas["ReceiptOut"]> = {}): 
     recorded_at: "2027-03-02T10:00:00Z",
     cancelled: false,
     cancelled_at: null,
+    ...overrides,
+  };
+}
+
+export function depositFixture(overrides: Partial<Schemas["DepositOut"]> = {}): Schemas["DepositOut"] {
+  return {
+    tenancy_id: "t-riverside",
+    tenancy_status: "active",
+    recorded: true,
+    purged: false,
+    amount_pence: 120000,
+    received_on: "2027-01-01",
+    held_by: "scheme",
+    scheme_name: "Deposit Protection",
+    reference: "DP-0042",
+    protected_on: null,
+    note: "Paid with the first month",
+    unprotected_notice: true,
+    updated_by: "Emma Carter",
+    updated_at: "2027-01-02T10:00:00Z",
+    today: "2027-03-10",
+    earliest_received_on: "2026-01-01",
+    files: [],
+    can_record: false,
+    can_edit: true,
+    can_add_files: true,
     ...overrides,
   };
 }

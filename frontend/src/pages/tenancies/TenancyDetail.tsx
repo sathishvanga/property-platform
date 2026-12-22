@@ -10,6 +10,7 @@ import { Forbidden } from "../Forbidden";
 import { TenancyInspectionsCard } from "../inspections/InspectionCards";
 import { IssuesCard } from "../issues/IssuesCard";
 import { MessagesCard } from "../messages/MessagesCard";
+import { TenancyDepositCard } from "../rent/DepositCard";
 import { TenancyRentCard } from "../rent/RentCards";
 import { ActiveManagement } from "./ActiveManagement";
 import { DraftManagement } from "./DraftManagement";
@@ -91,6 +92,7 @@ function TenancyDetailBody({ tenancyId }: { tenancyId: string }) {
         )}
         {can("inspections.view") && <TenancyInspectionsCard tenancyId={t.id} propertyId={t.property_id} active={t.status === "active"} />}
         {can("rent.view") && (t.status === "active" || t.status === "ended") && <TenancyRentCard tenancyId={t.id} />}
+        {can("rent.view") && (t.status === "active" || t.status === "ended") && <TenancyDepositCard tenancyId={t.id} />}
       </div>
       {t.agreement_status && can("agreements.view") && <AgreementCard tenancyId={t.id} />}
       {t.can_manage && t.status === "draft" && <DraftManagement key={`${t.id}-draft`} tenancy={t} />}
