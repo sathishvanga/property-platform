@@ -9,7 +9,7 @@ import { LISTING_PAGE } from "@/content/listing";
 import { REPORT_PAGE } from "@/content/report";
 import { SEARCH_PAGE } from "@/content/search";
 import { FRAME, SITE_NAME, SITE_TAGLINE } from "@/content/site";
-import { STATIC_PAGES } from "@/content/static-pages";
+import { indexedPages, STATIC_PAGES } from "@/content/static-pages";
 import { isDraft, TERMS, TERMS_PAGE, TERMS_VERSION, versionLine } from "@/content/terms";
 import { safeFeesUrl } from "@/views/listing";
 import { REFUSED_WORDS } from "./words";
@@ -113,9 +113,13 @@ describe("the words of the public pages", () => {
   });
 
   test("the terms are a draft exactly while the version says so", () => {
-    expect(isDraft()).toBe(TERMS_VERSION.endsWith("-draft"));
+    expect(isDraft()).toBe(TERMS_VERSION.includes("draft"));
     expect(isDraft("2027-01")).toBe(false);
-    expect(isDraft("2027-01-draft")).toBe(true);
+    expect(isDraft("1.0")).toBe(false);
+    // The word anywhere in the version, in any letter case.
+    for (const version of ["2027-01-draft", "2027-01-draft-2", "draft-3", "2027-01 (draft)", "2027-01-DRAFT", "Draft2"]) {
+      expect([version, isDraft(version)]).toEqual([version, true]);
+    }
     expect(versionLine("2027-01")).toBe("Version 2027-01");
     expect(TERMS.every((section) => section.heading && section.paragraphs.length > 0)).toBe(true);
   });
@@ -125,6 +129,15 @@ describe("the words of the public pages", () => {
       { path: "/for-letting-agents", label: "For letting agents and landlords", footer: "How it works" },
       { path: "/terms", label: "Terms of use", footer: "Terms of use" },
     ]);
+  });
+
+  test("a draft of the terms is not among the pages search engines are asked to index", () => {
+    const paths = (version?: string) => indexedPages(version).map((p) => p.path);
+    expect(paths("2026-12-draft")).toEqual(["/for-letting-agents"]);
+    expect(paths("2027-01-DRAFT-2")).toEqual(["/for-letting-agents"]);
+    // The final version: the terms are back with no other change.
+    expect(paths("2027-01")).toEqual(["/for-letting-agents", "/terms"]);
+    expect(paths()).toEqual(isDraft() ? ["/for-letting-agents"] : ["/for-letting-agents", "/terms"]);
   });
 });
 

@@ -17,7 +17,7 @@ import { ERROR_PAGES } from "@/content/errors";
 import { HOME_PAGE } from "@/content/home";
 import { REPORT_PAGE } from "@/content/report";
 import { SEARCH_PAGE } from "@/content/search";
-import { TERMS_PAGE } from "@/content/terms";
+import { isDraft, TERMS_PAGE, TERMS_VERSION } from "@/content/terms";
 import { agentsBody } from "@/views/agents";
 import { goneBody, notFoundBody, rateLimitedBody, unavailableBody } from "@/views/errors";
 import { today } from "@/views/format";
@@ -346,10 +346,15 @@ export function agentsPage(cfg: SiteConfig = config()): Response {
   return htmlResponse(page(cfg, { title, description, canonicalPath: path, current: "agents" }, agentsBody(cfg)));
 }
 
-/** /terms. Fixed text and no API call, so it answers even when the API is down. */
-export function termsPage(cfg: SiteConfig = config()): Response {
+/**
+ * /terms. Fixed text and no API call, so it answers even when the API is down. While the
+ * version says the text is a draft the page asks not to be indexed (and so names no canonical
+ * page); with the final version it is indexed again with no other change.
+ */
+export function termsPage(cfg: SiteConfig = config(), version: string = TERMS_VERSION): Response {
   const { title, description, path } = TERMS_PAGE;
-  return htmlResponse(page(cfg, { title, description, canonicalPath: path }, termsBody()));
+  const draft = isDraft(version);
+  return htmlResponse(page(cfg, { title, description, canonicalPath: draft ? null : path, noindex: draft }, termsBody(version)));
 }
 
 /** sitemap.xml: the search page, the pages with fixed text, every area page with live listings and every listing. */

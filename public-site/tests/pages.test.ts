@@ -12,7 +12,9 @@ import { GET as agentsRoute } from "@/app/for-letting-agents/route";
 import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
-import { MORE_HOMES_TIMEOUT_MS } from "@/lib/pages";
+import { MORE_HOMES_TIMEOUT_MS, termsPage } from "@/lib/pages";
+import { sitemapXml } from "@/lib/sitemap";
+import { config } from "@/config";
 import { cssRules, declared } from "./css";
 import { byId, findAll, holders, lineage, matches, parseHtml, textOf, type El } from "./dom";
 import { AREAS, CARD, card, FakeApi, GONE, later, LISTING, PHOTO, paths, searchOut } from "./fake-api";
@@ -1384,10 +1386,9 @@ describe("pages for agents", () => {
     expect(r.headers.get("cache-control")).toBe("public, max-age=60");
     plainPage(r, body);
     expect(body).toContain("<title>Terms of use | Property Platform</title>");
-    expect(body).toContain(`<link rel="canonical" href="${SITE}/terms">`);
     expect(body).toContain('<h1 class="h1">Terms of use</h1>');
     expect(body).toContain(`<p class="small textpage__version">Version ${TERMS_VERSION}</p>`);
-    expect(body.includes('<p class="notice">This is a draft.')).toBe(TERMS_VERSION.endsWith("-draft"));
+    expect(body.includes('<p class="notice">This is a draft.')).toBe(TERMS_VERSION.includes("draft"));
     expect(body).toContain("does not hold or move money");
     for (const section of TERMS) expect(body).toContain(`<h2 class="h3">${section.heading}</h2>`);
     expect(api.seen).toEqual([]); // a static page: no API call
@@ -1400,6 +1401,35 @@ describe("pages for agents", () => {
     const notice = body.indexOf("This is a draft. The final terms will replace it before the service opens to agencies.");
     expect(notice).toBeGreaterThan(body.indexOf('<h1 class="h1">Terms of use</h1>'));
     expect(notice).toBeLessThan(body.indexOf("<h2"));
+  });
+
+  test("a draft of the terms is not indexed, and the final terms are, by the version alone", async () => {
+    const head = (body: string) => ({
+      noindex: body.includes('<meta name="robots" content="noindex">'),
+      canonical: /<link rel="canonical" href="([^"]*)">/.exec(body)?.[1] ?? null,
+      notice: body.includes('<p class="notice">This is a draft.'),
+    });
+    // What this build ships: a draft.
+    expect(head(await termsRoute().text())).toEqual({ noindex: true, canonical: null, notice: true });
+    for (const version of ["2026-12-draft", "2027-01-draft-2", "draft-3", "2027-01-DRAFT"]) {
+      const r = termsPage(undefined, version);
+      const body = await r.text();
+      expect(r.status).toBe(200);
+      expect([version, head(body)]).toEqual([version, { noindex: true, canonical: null, notice: true }]);
+      expect(body).toContain(`<p class="small textpage__version">Version ${version}</p>`);
+    }
+    // The final text: only the version changes, and the page is indexed with its own address.
+    const final = termsPage(undefined, "2027-01");
+    const body = await final.text();
+    expect(final.status).toBe(200);
+    expect(final.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(head(body)).toEqual({ noindex: false, canonical: `${SITE}/terms`, notice: false });
+    expect(body).not.toContain("noindex");
+    expect(body).toContain('<p class="small textpage__version">Version 2027-01</p>');
+    for (const section of TERMS) expect(body).toContain(`<h2 class="h3">${section.heading}</h2>`);
+    // Either way the footer of every page links to the terms: an agency reads them to sign up.
+    expect(body).toContain('<li><a href="/terms">Terms of use</a></li>');
+    expect(await termsRoute().text()).toContain('<li><a href="/terms">Terms of use</a></li>');
   });
 
   test("the two pages answer when the API cannot be reached", async () => {
@@ -1428,15 +1458,37 @@ describe("sitemap, robots and unknown paths", () => {
     const r = await sitemapRoute(req("/sitemap.xml"));
     const xml = await r.text();
     expect(r.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-    for (const path of ["/to-rent", "/for-letting-agents", "/terms", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
+    for (const path of ["/to-rent", "/for-letting-agents", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
       expect(xml).toContain(`<url><loc>${SITE}${path}</loc></url>`);
     }
+    // The terms this build ships are a draft, which the sitemap leaves out.
+    expect(TERMS_VERSION).toContain("draft");
+    expect(xml).not.toContain("/terms");
     expect(xml).toContain(`<url><loc>${SITE}/property/aaaaaaaaaaaa</loc><lastmod>2026-12-10T09:00:00Z</lastmod></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/property/bbbbbbbbbbbb</loc><lastmod>2026-12-11T10:30:00.123456Z</lastmod></url>`);
     expect(xml).not.toContain("site-assets");
     // No page walk: one call for the areas, one for the slugs, both with the crawler's address.
     expect(api.seen.map((s) => s.path).sort()).toEqual([paths.areas, paths.sitemap].sort());
     expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
+  });
+
+  test("the sitemap lists the terms only when they are not a draft", () => {
+    const xml = (version?: string) => sitemapXml(config(), AREAS, [{ slug: "aaaaaaaaaaaa", updated_at: "2026-12-10T09:00:00Z" }], version);
+    const terms = `<url><loc>${SITE}/terms</loc></url>`;
+    for (const version of ["2026-12-draft", "2027-01-draft-2", "draft-3", "2027-01-DRAFT"]) {
+      expect([version, xml(version).includes("/terms")]).toEqual([version, false]);
+      // Nothing else is lost with it.
+      expect(xml(version)).toContain(`<url><loc>${SITE}/for-letting-agents</loc></url>`);
+      expect(xml(version)).toContain(`<url><loc>${SITE}/to-rent/leeds</loc></url>`);
+      expect(xml(version)).toContain(`<loc>${SITE}/property/aaaaaaaaaaaa</loc>`);
+    }
+    expect(xml("2027-01")).toContain(terms);
+    expect(xml("2027-01").replace(`${terms}\n`, "")).toBe(xml("2026-12-draft"));
+    expect(xml().includes(terms)).toBe(!TERMS_VERSION.includes("draft"));
+  });
+
+  test("robots.txt lets a search engine fetch the terms even as a draft, to read that they are not to be indexed", async () => {
+    expect(await robotsRoute().text()).toContain("Allow: /terms\n");
   });
 
   test("an API rate limit is a 429 with Retry-After, not a 503", async () => {

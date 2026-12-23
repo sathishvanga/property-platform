@@ -3,6 +3,7 @@ import { createServer } from "node:net";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { isDraft } from "../../src/content/terms";
 import { hashAssets } from "../../src/lib/assets";
 import { AREAS, CARD, FakeApi, GONE, LISTING, paths, searchOut } from "../fake-api";
 
@@ -201,10 +202,17 @@ test("sitemap and robots", async () => {
   expect(sitemap.status).toBe(200);
   expect(sitemap.body).toContain("<loc>https://homes.example.com/property/k3J9xQ2mP0aZ</loc><lastmod>2026-12-10T09:00:00Z</lastmod>");
   expect(sitemap.body).toContain("<loc>https://homes.example.com/for-letting-agents</loc>");
-  expect(sitemap.body).toContain("<loc>https://homes.example.com/terms</loc>");
   const robots = await get("/robots.txt");
   expect(robots.body).toContain("Sitemap: https://homes.example.com/sitemap.xml");
   expect(robots.body).toContain("Allow: /for-letting-agents\nAllow: /terms\nAllow: /site-assets/\n");
+  // The terms: out of the sitemap and not indexed while this build's version is a draft, and
+  // back in both when it is not. Either way a search engine may fetch the page.
+  const terms = await get("/terms");
+  expect(terms.status).toBe(200);
+  expect(sitemap.body.includes("<loc>https://homes.example.com/terms</loc>")).toBe(!isDraft());
+  expect(terms.body.includes('<meta name="robots" content="noindex">')).toBe(isDraft());
+  expect(terms.body.includes('<link rel="canonical" href="https://homes.example.com/terms">')).toBe(!isDraft());
+  expect(terms.body.includes('<p class="notice">This is a draft.')).toBe(isDraft());
 });
 
 test("the listing of an agent says what the agent states, and the page for agents links to the app", async () => {
