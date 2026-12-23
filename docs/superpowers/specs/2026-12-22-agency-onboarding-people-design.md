@@ -192,6 +192,45 @@ Recorded as known limits, with no change:
 - **Photo addresses** (review L2). A listing's photos are served from addresses that are long and random. When a listing is hidden (taken down, or its workspace suspended or not approved) its pages disappear at once, but a photo address someone already holds keeps working until the listing is unpublished. This is accepted.
 - **Stated details may change after approval** (review question 4), and the invite route keeps the tenant role (review question 5): both stay as built.
 
+### 3.8 Rulings in the fix pass
+
+Made by the coordinator on 2026-12-24 after the review of the screens
+(`tmp/onb-review/frontend-review.md`) and the items the security round left open. Where a
+row changes an earlier decision or a screen of section 9, that text is corrected in place.
+The migration `0024_agency_onboarding` was still unreleased and was changed in place for D60.
+
+| # | Decision | Why | Cost if wrong |
+|---|---|---|---|
+| D60 | **Only access a person accepted elsewhere blocks erasure.** The blocker `other_agency` counts a membership in another workspace only when the person has accepted it (`accepted_at` is set). A row another workspace made for the person that they never accepted does not block, and is removed in the same transaction as the erasure (`person_remove_unaccepted_elsewhere`, which works only for a person whose data has just been erased and never touches the caller's own workspace). The blocker is read once more before the erasure is recorded, so an invite accepted elsewhere while the request ran still stops it. | Any workspace could block another workspace's erasure of a person by adding that person's email. | A workspace that added or invited the person, whose invite they never accepted, loses that row when another workspace erases them: it shows there as "Access removed". |
+| D61 | **Leave names the workspace it leaves.** `POST /api/v1/members/leave` takes `{workspace_id}`, which must be the workspace the session has open: otherwise 409 "You are now in a different workspace. Reload the page and try again." and nothing is left. The screen sends the workspace of the row it showed and shows the refusal in the dialog. | With two tabs, "Leave Agency X?" could leave Agency Y and say otherwise. | None. |
+| D62 | **Cancel invite says what the screen saw.** "Cancel invite" and "Remove" (a person who was never invited) send `DELETE /api/v1/members/{id}?expect=pending`. When the person has accepted since, the answer is 409 "This person has already accepted. Use Remove access." and nothing changes. "Remove access" sends no `expect`. Any other value of `expect` is 422. The row is locked while it is checked. | A person who accepted a minute ago lost their access to a button that said "Cancel invite". | None. |
+| D63 | **An invite answer says whether an email was sent.** `POST /members/invite` and `POST /members/{id}/restore` answer `InvitedMemberOut` (`MemberOut` with `email_sent`); `POST /members/{id}/resend-invite` and the operator's `POST /operator/memberships/{id}/resend-invite` answer 200 `{email_sent}` (they answered 204); `OperatorActionOut` gains `invite_email_sent` (true or false for "Invite an admin" and "Create an agency", null for every other action and for a staff member made an admin at once). `email_sent` is true only when the provider's email or the platform's really went. The screens say "Invite sent" only then; otherwise an error-toned sentence that no new email was sent yet. | "Invite sent to {email}" was shown when the API had sent nothing (the same person invited again inside ten minutes, or an email that failed). | None. |
+| D64 | **One Accept per invite, wherever the person is, and the join link accepts nothing by itself.** The pending invites card is shown on the no-access screen, on Home, on Profile, on `/join` and on the operator's Overview. Each invite has its own **Accept** (`POST /auth/me/invites/accept` with `{membership_id}`), the workspace name and the role, and the card carries one fixed line: "Only accept an invite from an agent or landlord you know." A refusal is shown beside the invite it is about. `/join` shows the card and accepts only on a press; when nothing waits and a workspace is open it goes Home. This replaces the single Accept of 9.1 and the automatic accept of 9.9. | Opening a link accepted every waiting invite, from any workspace, unread (D51 left this one path); a returning person on Home saw nothing about a waiting invite. | A person with many invites presses Accept once for each. |
+| D65 | **Start an agency never creates a second agency.** When the agency was created but could not be opened, the form keeps the new agency's id, locks its fields, says "Your agency was created but could not be opened. Try again." and the button becomes **Try again**, which only opens it. | A second press created a second agency, toward the limit of 3 (D4). | None. |
+| D66 | **A suspension shows without a reload.** `/auth/me` is read again when the person comes back to the window (at most once a minute), and at once when any write is refused with 409 `workspace-suspended`, so the banner appears with the refusal. | A person kept working in a workspace suspended after the page loaded and met only refusals. | One more small request when a window regains focus. |
+| D67 | **Withdraw approval has its own words, and is not offered where it cannot work.** Dialog **Withdraw approval for {name}?** "Its listings leave the public site at once. **Its admins will read this reason**, so say what they need to change." Button **Withdraw approval**. It sends the same request as a refusal. For a self-managed workspace whose name on listings is exactly "Private landlord" the button is not shown (the API refuses it, D46); in its place: "This name needs no review. Suspend the workspace if it must stop advertising." | The refusal dialog said "Its listings stay off the public site" over a workspace whose listings were live, and the operator typed a reason for an action that could never work. | None. |
+| D68 | **Get started.** The card on Home is not shown in a suspended workspace (the page in the menu stays). The Hide dialog reads "You can always find this list under Get started in the menu, or on your Profile on a phone." A refused Hide is shown in the dialog. | No step can be done while suspended and the banner already takes the top of the page; a phone has no menu. | None. |
+| D69 | **A page number past the end goes to the last page.** People, the operator's workspaces and the operator's activity go to the last page when the API answers no rows for a page above 1 with a total above zero (the last row of the last page was removed, or the address is old). The first-use empty state is only for a list with nothing in it. | "No tenants yet" was shown over a list of 50. | One more request in that case. |
+| D70 | **A refusal is shown where the person is.** A refusal of an action that asks no question first (send or resend an invite from a row, the operator's resend, "Ask for another review", hiding the Get started list) is shown in place, beside what was pressed, in the API's words, and stays until the next press. Error toasts stay 8 seconds (others 3.5). After a refused People action the list is read again. | These sentences were only in a toast that left after 3.5 seconds. | None. |
+| D71 | **The account lookup's answer is about one email.** The result is shown only while the email in the field is the one that was looked up, and its heading names it: "Account found for {email}" or "No account uses {email}". After a resend the row reads "Invited" with "A new invite was sent to {email} just now." and has no button; the lookup is not run again (it is a recorded action). A waiting or expired invite that cannot be sent again (`can_resend` false) has no button and says why: "No invite can be sent while the workspace is suspended. Reinstate it first." or "No invite can be sent: this person's data has been erased." | An answer that arrived after the field was edited sat beside another email, and "Resend invite" then acted on the wrong person. | None. |
+| D72 | **A person who has not accepted is shown as the workspace typed them.** On People and the person page: the typed name and email only. A row or page with no typed name goes by the email. The person page has no Phone row and, in place of Erase, the sentence "This person has not accepted an invite to this workspace, so their data cannot be erased here. You can remove their access instead." The blocker `platform_operator` reads "They are a platform operator." | The screens showed an empty title, an empty Phone row and an empty list of reasons. | None. |
+| D73 | **No fixed number of days in the invite dialog.** The line under the button reads "The invite can be used until the date shown on their row." The date itself is on the row and the person page (`invite_expires_at`). | The dialog said 7 days whatever `PP_INVITE_VALID_DAYS` was (D58 fixed the email only). | None. |
+| D74 | **Removing a person who was never invited is its own question.** **Remove {name}?** "{name} was added but never invited, so nothing changes for them. Their records stay. You can restore them later, which sends them an invite." **Remove**, **Keep**. Toast "{name} removed". | "Remove access?" is wrong for someone who has none. | None. |
+| D75 | **Counts are worded for one and for many, and a tile opens what it counts.** "1 admin", "1 property", "1 person", "1 workspace", also on the Counts tiles of the operator's workspace page ("1" over "Admin"). The Overview tiles "Agencies - {n} active" and "Private landlords - {n} active" open the list with `status=active`, which says "Active workspaces only." with **Show suspended too**. | A tile said 12 and the list it opened showed 13. | None. |
+| D76 | **Dialogs and focus.** A dialog that holds typed text (invite, erase, every operator dialog) is not closed by a click outside it; Escape and its buttons still close it. A dialog opens with focus on the chosen radio button of a group, not the first. When the control that opened a dialog or menu is gone afterwards, focus goes to something that stays: the list on People, Operators and the Access card, the page heading after "Hide this", the decisions on the operator's workspace page, the page after the operator's phone menu closes. A message under a field, the form's own or the API's, goes as soon as that field is edited, in dialogs as on pages. | A slip of the thumb threw away a typed reason; a screen reader heard "Admin, not checked" over a form set to Staff; focus fell to the page body. | None. |
+| D77 | **Approve never offers a dead end.** When the name on listings changes while the Approve dialog is open, the dialog says "The name is now: {new name}. Close this and open it again to approve it." and **Approve** is disabled. | The dialog went on showing the old name over a button that was refused every time. | None. |
+
+Recorded as known limits in the fix pass, with no change:
+
+- **Typed names on rows removed without being accepted** stay with the row (section 11). No retention rule covers them, and a workspace cannot correct a typed name except by removing and adding the person.
+- **The name on a new account** is the one the first inviting workspace typed, because it is given to the identity provider (section 10). Other workspaces read it only after the person accepts there.
+- **The per-agency lock is held across the identity provider call** (D50), so a slow provider makes the next invite of the same workspace wait.
+- **Look-alikes made with digits** ("Pr0perty Platform") pass the name rule of D55.
+- **An edge access log** in front of the app still records the address of a request, with the exact email of the two searches that take one in the query string (section 12, D57).
+- **The ten minutes of the operator's invite functions are fixed in the database** (`operator_add_admin`, `operator_resend_invite`); the workspace's own gap follows the setting.
+- **The list pages still each read their page number and search from the address in their own code** (review L16). The tab strip, the pager, the move to the last page and the form messages are shared.
+- **The advertising notice is for holders of `workspace.manage` only** (review open point 4). Staff and landlords who can publish learn that the workspace cannot advertise from the refusal when they press Publish.
+
 ## 4. User journeys
 
 ### 4.1 Agency founder
@@ -369,6 +408,8 @@ For the workspace's own people:
 - `request_advertising_review(p_agency uuid)`: only for the scoped agency; `refused` to `waiting`; otherwise `not_refused`.
 - `published_listing_agency(p_slug text)` is replaced: it also requires a live row in `marketplace_advertisers`.
 - `agencies_for_reminders() RETURNS SETOF uuid`: the active workspaces (D14).
+- `person_other_agency_membership(p_user uuid)` (existing, replaced): the erasure blocker `other_agency`. It now counts an active or pending membership in another workspace only when `accepted_at` is set (D60).
+- `person_remove_unaccepted_elsewhere(p_user uuid)` (D60): sets to `removed` the pending memberships of the person in other workspaces that were never accepted. It needs an agency scope, works only for a person whose `erased_at` is set (so only inside the transaction that has just erased them) and never touches the caller's own workspace. It returns nothing.
 - `workspace_person_accepted(p_agency uuid, p_user uuid) RETURNS boolean`, `workspace_person_name(p_agency uuid, p_user uuid) RETURNS text` and `workspace_person_email(p_agency uuid, p_user uuid) RETURNS text` (D47): **invoker rights** (not `SECURITY DEFINER`), so they read `memberships` through the caller's row-level security. The name and email are the account's once the person has accepted in that workspace, and otherwise the latest values typed there. Every list and page of a workspace reads a person's name and email through them.
 
 For operators (each starts with `operator_check()`, which raises `insufficient_privilege` unless the scoped user is in `platform_operators`):
@@ -406,13 +447,13 @@ All unsafe methods on cookie sessions need the `X-CSRF-Token` header, as today. 
 | `POST /api/v1/workspaces/current/getting-started/dismiss` | `workspace.manage` | 204 | - |
 | `GET /api/v1/people?group=&q=&state=&page=` | `people.view`; `group=team` needs `staff.view` | `PeoplePageOut` | 403; 422 (`q` shorter than 2) |
 | `GET /api/v1/people/{user_id}` | `people.view` (existing) | `PersonOut`, now with `access` and `history` | 404 |
-| `POST /api/v1/members/invite` | `staff.invite` or `people.manage`, then by role (D27) | 201 `MemberOut` (now with `state`) | 403 role not allowed for the caller; 409 already on the team in the other role; 409 daily cap; 409 "This email can't be invited right now" (existing); 422 |
-| `POST /api/v1/members/{id}/resend-invite` | By the row's role (D27) | 204 | 404; 409 not pending; 409 sent in the last 10 minutes; 409 daily cap |
+| `POST /api/v1/members/invite` | `staff.invite` or `people.manage`, then by role (D27) | 201 `InvitedMemberOut` (`MemberOut` with `state` and `email_sent`, D63) | 403 role not allowed for the caller; 409 already on the team in the other role; 409 daily cap; 409 "This email can't be invited right now" (existing); 422 |
+| `POST /api/v1/members/{id}/resend-invite` | By the row's role (D27) | 200 `InviteSentOut` (`email_sent`, D63) | 404; 409 not pending; 409 sent in the last 10 minutes; 409 daily cap |
 | `POST /api/v1/members/resend-pending` | By group (D27) | `ResendPendingOut` | 403 |
-| `DELETE /api/v1/members/{id}` | By the row's role | 204 | 404; 409 last admin (existing) |
-| `POST /api/v1/members/{id}/restore` | By the row's role | `MemberOut` | 404; 409 not removed; 409 erased person; 409 daily cap |
+| `DELETE /api/v1/members/{id}` (optional `?expect=pending`, D62) | By the row's role | 204 | 404; 409 last admin (existing); 409 with `expect=pending` when the person has accepted; 422 any other `expect` |
+| `POST /api/v1/members/{id}/restore` | By the row's role | `InvitedMemberOut` (D63) | 404; 409 not removed; 409 erased person; 409 daily cap |
 | `POST /api/v1/members/{id}/role` | `staff.invite` and `staff.remove` | `MemberOut` (the new membership) | 404; 409 not an active team member; 409 already that role; 409 last admin |
-| `POST /api/v1/members/leave` | Any team member | 204 | 409 not a team role; 409 last admin |
+| `POST /api/v1/members/leave` (body `LeaveIn`, D61) | Any team member | 204 | 409 the workspace named is not the open one; 409 not a team role; 409 last admin; 422 no body |
 | `GET /api/v1/auth/me` | Signed in (existing) | `MeOut`, memberships now carry `agency_status` and `advertising_status`; new `pending_invites` | - |
 | `POST /api/v1/auth/me/invites/accept` | Signed in | 204 | Optional body `{membership_id}` accepts that one invite (D51); no body accepts every waiting invite. 404 "invite not found" when the id is not an invite waiting for the caller; 409 `workspace-suspended` when the invite asked for, or the only invite waiting, is into a suspended workspace (D45) |
 
@@ -429,10 +470,10 @@ Shapes (new or changed fields):
 - `ResendPendingIn`: `group`. `ResendPendingOut`: `sent`, `skipped`, `failed`.
 - `RoleChangeIn`: `role` (`agency_admin` or `agency_staff`).
 - `PersonOut` gains `access: [{membership_id, role, state, invited_at, invite_expires_at, since}]` and `history: [{at, action, role, by_name}]` (newest first, at most 50): `action` is the audit action and `role` is the new role of a role change; the app turns them into the words of 9.5. An admin added by an operator has no workspace-scoped audit row, so their history starts at "Joined".
-- `MemberOut` gains `state`, `invited_at` and `invite_expires_at`.
+- `MemberOut` gains `state`, `invited_at` and `invite_expires_at`. `InvitedMemberOut` is `MemberOut` with `email_sent: bool`; `InviteSentOut` is `{email_sent: bool}` (D63). `LeaveIn`: `workspace_id` (D61).
 - `MeOut.pending_invites: [{membership_id, agency_name, agency_kind, role, invited_at, expires_at, agency_status}]` (`agency_status` is `active` or `suspended`, D45); `MeOut.support_email` (null when no address is set, D42). Since D51 the list is no longer empty after most sign-ins: it holds every invite a returning person has not accepted yet.
 - `AcceptInvitesIn`: `membership_id` (optional).
-- The person page's `erase_blockers` may hold `platform_operator` (D48). For a person who has never accepted in the workspace, `full_name` and `email` are the typed values, `phone` is null, `can_erase` is false and `erase_blockers` is empty (D47).
+- The person page's `erase_blockers` may hold `platform_operator` (D48). `other_agency` is there only for access the person accepted in another workspace (D60). For a person who has never accepted in the workspace, `full_name` and `email` are the typed values, `phone` is null, `can_erase` is false and `erase_blockers` is empty (D47).
 
 A step is done when: `details`, the contact email, phone and office postcode are filled, a redress scheme is recorded, client money protection is not "not recorded" and a fees link is recorded; `team`, a second team member exists (not removed); `landlord`, a landlord exists (not removed); `property`, a property exists; `tenancy`, a tenancy has been made active; `listing`, a listing has been published.
 
@@ -449,17 +490,17 @@ All under `/api/v1/operator`, through `require_operator(key)`.
 | `GET /overview` | `platform.workspaces.view` | `OverviewOut` | - |
 | `GET /workspaces?q=&kind=&status=&advertising=&created_days=&page=` | `platform.workspaces.view` | `OperatorWorkspacesOut` | 422 |
 | `GET /workspaces/{workspace_id}` | `platform.workspaces.view` | `OperatorWorkspaceOut` | 404 |
-| `POST /workspaces` | `platform.workspaces.manage` | 201 `OperatorActionOut` | 422; 409 "This email can't be invited right now" |
+| `POST /workspaces` | `platform.workspaces.manage` | 201 `OperatorActionOut` | 422; 409 "This email can't be invited right now"; 409 the admin is a platform operator (D52) |
 | `POST /workspaces/{workspace_id}/advertising` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change`; 409 `out-of-date`; 409 refusing a workspace that advertises as "Private landlord" (D46) |
 | `POST /workspaces/{workspace_id}/suspend` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change` |
 | `POST /workspaces/{workspace_id}/reinstate` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 `no-change` |
-| `POST /workspaces/{workspace_id}/admins` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 already an admin; 409 not an agency |
+| `POST /workspaces/{workspace_id}/admins` | `platform.workspaces.manage` | `OperatorActionOut` | 404; 409 already an admin; 409 not an agency; 409 a platform operator (D52); 409 sent in the last 10 minutes (D53); 409 suspended (D54) |
 | `GET /operators` | `platform.operators.manage` | `OperatorOut[]` | - |
 | `POST /operators` | `platform.operators.manage` | 201 `OperatorOut[]` | 409 no account with this email; 409 already an operator; 409 erased |
 | `POST /operators/{user_id}/remove` | `platform.operators.manage` | `OperatorOut[]` | 409 yourself; 409 last operator; 404 |
 | `GET /activity?action=&operator=&page=` | `platform.activity.view` | `ActivityOut` | 422 |
 | `POST /accounts/lookup` | `platform.accounts.lookup` | `AccountOut` | 429; 422 |
-| `POST /memberships/{membership_id}/resend-invite` | `platform.accounts.lookup` | 204 | 409 not waiting for an invite; 409 sent in the last 10 minutes |
+| `POST /memberships/{membership_id}/resend-invite` | `platform.accounts.lookup` | 200 `InviteSentOut` (`email_sent`, D63) | 409 not waiting for an invite; 409 sent in the last 10 minutes; 409 suspended (D54) |
 
 Shapes:
 
@@ -467,7 +508,7 @@ Shapes:
 - `OperatorWorkspaceRowOut`: `id`, `name`, `public_label`, `owner_name`, `kind`, `status`, `advertising_status`, `created_at`, `admins`, `staff`, `properties`, `active_tenancies`, `live_listings`, `last_team_sign_in`. `OperatorWorkspacesOut`: `items`, `page`, `total`, `total_pages` (25 a page; newest first, or oldest first when `advertising=waiting`). `created_days` is 7 or 30.
 - `OperatorWorkspaceOut`: the row, the fields of `WorkspaceDetailsOut`, `same_name_workspaces`, `people: [{user_id, full_name, email, role, state}]`, `listings: [{slug, headline, town, hidden}]` (at most 50, newest first), `history: [{id, action, reason, operator_name, created_at}]`.
 - `ReasonIn`: `reason` (10 to 500). `AdvertisingIn`: `decision` (`approve`, `refuse`), `reason`, `public_label` (the name the operator was shown). `AdminInviteIn`: `email`, `full_name`, `reason`. `OperatorAgencyIn`: `name`, `public_label`, `admin_email`, `admin_full_name`, `reason`.
-- `OperatorActionOut`: `workspace: OperatorWorkspaceOut`, `emails_sent`, `emails_failed`.
+- `OperatorActionOut`: `workspace: OperatorWorkspaceOut`, `emails_sent`, `emails_failed`, `invite_email_sent` (D63: whether the invite email to the new admin really went, for "Invite an admin" and "Create an agency"; null for every other action and for a staff member made an admin at once).
 - `OperatorOut`: `user_id`, `full_name`, `email`, `granted_at`, `granted_by` (an operator's name, or "Command line"), `is_you`. `OperatorAddIn`: `email`, `reason`.
 - `ActivityOut`: `items: [{id, at, action, operator_name, target_type, target_id, target_label, reason}]`, `page`, `total`, `total_pages` (50 a page).
 - `AccountLookupIn`: `email`. `AccountOut`: `found` (when false the rest are empty), and when found `user_id`, `full_name`, `last_sign_in_at`, `erased`, `memberships: [{membership_id, workspace_id, workspace_name, workspace_kind, workspace_status, role, state, invited_at, invite_expires_at, since, can_resend}]`.
@@ -488,7 +529,7 @@ lines are what the API does.
   whose invite was cancelled inside those 10 minutes (so cancel and invite cannot be used
   to send one person email after email). Adding them back without an invite is allowed.
 - **Inviting the same waiting person again** from the invite form inside 10 minutes sends
-  nothing: the answer is still 201 with the same row.
+  nothing: the answer is still 201 with the same row, and `email_sent` is false (D63).
 - **`POST /api/v1/members/invite` in a self-managed workspace** answers 403 "Add a joint
   landlord from the property's page. Tenants are invited with their tenancy." (9.4 has no
   Invite button there; the route now agrees). The owner can still resend, remove and
@@ -506,10 +547,11 @@ lines are what the API does.
 
 After the security review (D47 to D59):
 
-- **Response shapes are unchanged** except for two additions: the person page's `erase_blockers` may
-  hold `platform_operator`, and `POST /api/v1/auth/me/invites/accept` takes an optional body
-  `{membership_id}`. What changed is the content: names, emails and phones of people who
-  have not accepted (D47).
+- **Response shapes were unchanged by the security review** except for two additions: the
+  person page's `erase_blockers` may hold `platform_operator`, and
+  `POST /api/v1/auth/me/invites/accept` takes an optional body `{membership_id}`. What
+  changed is the content: names, emails and phones of people who have not accepted (D47).
+  The fix pass then changed four answers and two requests (D61 to D63): see the tables above.
 - **`MemberOut` from an invite** carries the typed name and email. The `user_id` in it is
   still the person's id; it says nothing about whether the email had an account.
 - **A person with no membership row at all in the workspace** (for example a landlord
@@ -523,13 +565,26 @@ After the security review (D47 to D59):
 - **The pending invites screen** shows after sign-in whenever `pending_invites` is not
   empty, which now includes every returning person with a new invite (D51).
 
+After the fix pass (D60 to D77):
+
+- **Leave** needs its body: a request with none is 422 (D61).
+- **Both resend routes answer 200 with a body** where they answered 204 (D63). A client
+  that only checked for success is not affected.
+- **`email_sent` is false** when the invite form is used again for the same waiting person
+  inside 10 minutes, when the person already has the access, when a landlord is added
+  without an invite, and when the email could not be handed to the sender. The row is made
+  or kept in each case.
+- **Erasure** removes, in the same transaction, the rows other workspaces made for the
+  person that the person never accepted (D60). The audit row of the erasure is unchanged.
+
 ### 8.4 Messages, verbatim
 
 - 409 on any write in a suspended workspace (type `workspace-suspended`): "This workspace is suspended. You can read your records but cannot change anything."
 - 409 on publish (type `advertising-not-switched-on`): "Your agency is waiting for review before it can advertise. Your listing is saved as a draft." (agency, waiting); "The name shown on your listings is waiting for review. Your listing is saved as a draft. To publish now, change the name back to Private landlord." (self-managed, waiting); "This workspace cannot advertise at the moment. Open settings to see why." (refused).
 - 409 `agency-limit`: "You have already set up 3 agencies with this account. Contact support if you need another."
 - 409 invites: "Your workspace has invited or added the most people allowed in one day. Try again tomorrow." (D49); "An invite was sent to this person in the last 10 minutes."; "This person is already on the team. Change their role instead."; "This person's data has been erased, so their access cannot be restored."; "Only access that was removed can be restored."
-- 409 roles: "An agency must keep at least one active admin." (existing rule, this wording on the new routes); "Only an active team member's role can be changed."; "This person already has that role."; "Only team members can leave. Ask the agency to remove your access."
+- 409 roles: "An agency must keep at least one active admin." (existing rule, this wording on the new routes); "Only an active team member's role can be changed."; "This person already has that role."; "Only team members can leave. Ask the agency to remove your access."; "You are now in a different workspace. Reload the page and try again." (leave, D61).
+- 409 cancelling an invite (D62): "This person has already accepted. Use Remove access."
 - 409 accepting an invite (type `workspace-suspended`, D45): "This workspace is suspended, so the invite cannot be accepted yet. You can accept it once the workspace is reinstated."
 - 409 review: "Your agency is not waiting on a decision you can ask about."
 - 400 on `PATCH /api/v1/workspaces/current` for a self-managed workspace: "Only an agency has contact and scheme details".
@@ -544,7 +599,7 @@ Wording is exact. Status is always a word, never colour alone. Dates are UK form
 
 ### 9.1 No-access screen (changed)
 
-Heading unchanged: **Welcome to Property Platform**. The empty state "You don't have access to any properties yet" now reads: "If a letting agent or landlord invited you, use the email address they invited. You can also start your own workspace." Buttons: **Set up a letting agency** (to `/start-agency`) and **Manage my own properties** (unchanged). When the person has pending invites, a card above it: **You have been invited** with one line per invite, "{workspace} - {role}, invited {date}", and the button **Accept**. Since D51 the same card must also be shown to a person who already has a workspace (on Home and Profile): a returning person's invites are no longer accepted by signing in. The API accepts one invite at a time (`membership_id`), so the card can give each invite its own **Accept**.
+Heading unchanged: **Welcome to Property Platform**. The empty state "You don't have access to any properties yet" now reads: "If a letting agent or landlord invited you, use the email address they invited. You can also start your own workspace." Buttons: **Set up a letting agency** (to `/start-agency`) and **Manage my own properties** (unchanged). When the person has pending invites, a card above it (D64): **You have been invited**, the line "Only accept an invite from an agent or landlord you know.", then one row per invite, "{workspace} - {role}, invited {date}", each with its own button **Accept**. The same card is shown to a person who already has a workspace, on Home and on Profile, and on `/join` and the operator's Overview: since D51 a returning person's invites are not accepted by signing in. Accepting one invite sends its `membership_id`; toast "Invite accepted". A refusal is shown beside the invite it is about: the 409 for a suspended workspace in the API's words, and for a 404 "The invite from {workspace} can no longer be used. Ask the person who invited you to send it again." (when the invite turns out to have been accepted already, in another tab, the card simply shows the new access). An invite into a suspended workspace has no button and reads, under its line, "This workspace is suspended. The invite can be accepted once it is reinstated."
 
 ### 9.2 Start an agency (`/start-agency`)
 
@@ -561,16 +616,18 @@ Fields, in order:
   - **Link to your fees**, hint "The page on your website that lists your fees."
 - Checkbox **I agree to the terms of use** (the words "terms of use" link to the public `/terms` page in a new tab).
 
-Button **Create agency**. On success: go to Home in the new agency, toast "Your agency is ready".
+Button **Create agency**. On success: go to Home in the new agency, toast "Your agency is ready". When the agency was created but could not be opened (D65): the fields are locked, the form says "Your agency was created but could not be opened. Try again." and the button reads **Try again**, which opens the agency that exists and creates nothing.
 
 ### 9.3 Home (changed) and Get started (`/get-started`)
+
+Above everything else, for anyone with an invite waiting: the pending invites card of 9.1 (D64).
 
 For holders of `workspace.manage`, above the cards:
 
 - Notice when `waiting` (agency): "**Waiting for review.** Your agency can be used now. Listings can be published once we have looked at your agency. We will email you." Link **Complete your agency details** when the `details` step is not done.
 - Notice when `waiting` (self-managed): "**Waiting for review.** The name shown on your listings is being looked at. Your listings are off the public site until then."
-- Notice when `refused`: "**Your agency cannot advertise yet.** Reason: {advertising note}" with buttons **Open agency settings** and **Ask for another review**. A self-managed owner reads "**Your listings cannot be advertised yet.**" and **Open workspace settings**.
-- Card **Get started** (unless dismissed or every step is done): "{n} of {total} done", the steps as a list with a tick or an empty circle and a link each, and **Hide this** (confirm dialog **Hide this list?** "You can always find this list under Get started in the menu." Buttons **Hide this**, **Keep it**).
+- Notice when `refused`: "**Your agency cannot advertise yet.** Reason: {advertising note}" with buttons **Open agency settings** and **Ask for another review**. A self-managed owner reads "**Your listings cannot be advertised yet.**" and **Open workspace settings**. A refused "Ask for another review" is shown in the notice, in the API's words (D70).
+- Card **Get started** (unless dismissed, every step is done, or the workspace is suspended, D68): "{n} of {total} done", the steps as a list with a tick or an empty circle and a link each, and **Hide this** (confirm dialog **Hide this list?** "You can always find this list under Get started in the menu, or on your Profile on a phone." Buttons **Hide this**, **Keep it**; a refusal is shown in the dialog; afterwards focus is on the page heading).
 
 Step labels and links: "Complete your agency details" (`/settings/agency`), "Invite your team" (`/people?tab=team`), "Add a landlord" (`/people?tab=landlords`), "Add a property" (`/properties/new`), "Create a tenancy and invite the tenant" (`/tenancies`), "Publish a listing" (`/listings`). A done step reads the same with "Done" after it.
 
@@ -580,7 +637,7 @@ Step labels and links: "Complete your agency details" (`/settings/agency`), "Inv
 
 Page title **People**, subtitle "Everyone with access to {workspace name}". Tabs (links with `?tab=`): **Team**, **Landlords**, **Tenants**. Search box labelled **Search by name or email**. Filter **State**: "All", "Not invited", "Invited", "Invite expired", "Active", "Access removed" ("All" leaves out removed people).
 
-Each row: name ("You" badge on your own row), email, role label, state badge, one line of dates and links:
+Each row: name ("You" badge on your own row), email, role label, state badge, one line of dates and links. A person who has not accepted is shown as the workspace typed them; with no typed name the email is the row's title and is written once (D72):
 
 - Invited: "Invited {date} - expires {date}". Invite expired: "Invite expired {date}". Not invited: "Added {date} - not invited". Active: "Active since {date}". Access removed: "Access removed {date}".
 - Landlords: "{n} properties" (or "No properties yet"). Tenants: "{n} tenancies".
@@ -592,6 +649,8 @@ The name links to the person page. Row actions (buttons under a **Actions** menu
 - Active: **Remove access**; on Team also **Make admin** or **Make staff**.
 - Access removed: **Restore access**.
 - Your own row has no actions (you leave from Profile, 9.7); nor has an applicant's or an owner's row.
+
+**Send invite** and **Resend invite** ask no question. When the API refuses one, its sentence is shown under the row and stays there (D70). A page number past the end goes to the last page (D69). After a row has left the list, focus is on the list (D76).
 
 Header buttons: **Invite** (Team and Landlords tabs; not on Tenants; not on Landlords in a self-managed workspace) and **Resend all pending ({n})** when `n` is above zero.
 
@@ -610,12 +669,13 @@ Empty states: Team, "Only you so far" with text "Invite the people who work with
 2. **Full name**, **Email**.
 3. For Landlord: checkbox **Send the invite now**, ticked, hint "Untick to add the landlord to your records without giving them access yet."
 
-Button **Send invite** (or **Add landlord** when the box is unticked). Under the button: "The invite can be used for 7 days." Toasts: "Invite sent to {email}" or "{name} added. They have not been invited."
+Button **Send invite** (or **Add landlord** when the box is unticked). Under the button, when an invite will be sent: "The invite can be used until the date shown on their row." (D73). Toasts: "Invite sent to {email}" only when the answer's `email_sent` is true; "{name} added. They have not been invited." when the box was unticked; otherwise, in the error tone, "No new email was sent to {email} yet. Try Resend invite in a few minutes." (D63). The same sentence follows a send, resend or restore from a row whose answer has `email_sent` false. The dialog opens with focus on the chosen role and is not closed by a click outside it (D76).
 
 Confirm dialogs:
 
 - **Remove access?** "{name} will no longer be able to open {workspace}. Their records stay. You can restore their access later." Buttons **Remove access**, **Keep**.
-- **Cancel this invite?** "{name} will not be able to join with the invite they were sent." **Cancel invite**, **Keep**.
+- **Cancel this invite?** "{name} will not be able to join with the invite they were sent." **Cancel invite**, **Keep**. When the person has accepted since, the API's "This person has already accepted. Use Remove access." is shown in the dialog and the list is read again (D62).
+- **Remove {name}?** (a person who was never invited, D74) "{name} was added but never invited, so nothing changes for them. Their records stay. You can restore them later, which sends them an invite." **Remove**, **Keep**. Toast "{name} removed".
 - **Make {name} an admin?** "Admins can do everything, including inviting and removing team members." **Make admin**, **Cancel**.
 - **Make {name} staff?** "They will no longer be able to invite or remove team members or change agency settings." **Make staff**, **Cancel**.
 - **Restore access?** "{name} will be sent a new invite." **Restore access**, **Cancel**.
@@ -624,6 +684,8 @@ Confirm dialogs:
 ### 9.5 Person page (changed)
 
 New card **Access**, first on the page, in place of the older card "Access in this agency": one row per role with the state badge, the same date line as People, and the same actions. New card **Access history**: rows "{date} - {what} - {by}", where what is one of "Invited", "Invite resent", "Joined", "Access removed", "Access restored", "Made admin", "Made staff", "Left". Empty: "No access changes recorded".
+
+A person who has not accepted (D72): the page title is the typed name, or the email when no name was typed; **Contact details** has no Phone row; **Personal data** has no Erase button and reads "This person has not accepted an invite to this workspace, so their data cannot be erased here. You can remove their access instead." Where erasure is blocked, each blocker is a sentence; the new one reads "They are a platform operator." A refused erasure shows the API's sentence in the dialog. After an erasure the People lists are read again.
 
 ### 9.6 Agency settings (`/settings/agency`)
 
@@ -635,7 +697,7 @@ A self-managed owner sees the page titled **Workspace settings** with the two na
 
 ### 9.7 Profile (changed)
 
-The "Switch role" card becomes **Your workspaces**: one row per workspace with the workspace name, the role label, "Current" on the active one or the button **Switch**, "Suspended" when it is, and, on the current workspace's row for a team member unless it is suspended, **Leave** (confirm **Leave {workspace}?** "You will lose access at once. An admin can invite you again." **Leave**, **Stay**). Pending invites appear above as in 9.1. The "Settings" card links to **People** and **Agency settings** by permission. The Home notice about a new role and the My applications note, which named the old card, now say "Your workspaces".
+The "Switch role" card becomes **Your workspaces**: one row per workspace with the workspace name, the role label, "Current" on the active one or the button **Switch**, "Suspended" when it is, and, on the current workspace's row for a team member unless it is suspended, **Leave** (confirm **Leave {workspace}?** "You will lose access at once. An admin can invite you again." **Leave**, **Stay**; the request names that workspace, and a refusal, such as the 409 of D61, is shown in the dialog). Pending invites appear above as in 9.1. The "Settings" card links to **People** and **Agency settings** by permission. The Home notice about a new role and the My applications note, which named the old card, now say "Your workspaces".
 
 ### 9.8 Banners
 
@@ -644,44 +706,45 @@ The "Switch role" card becomes **Your workspaces**: one row per workspace with t
 
 ### 9.9 Join (`/join`)
 
-The link in the platform's invite email. Signed out: the sign-in page, then back here. Signed in with a pending invite: accepts it and goes Home, where the existing "You now have access" notice shows. (As built, the page accepts every waiting invite at once. Since D51 that is the one place left where an invite is accepted without the person reading which workspace it is from; the page should show the invites and accept the one the person chooses.) Signed in with none: **Nothing to accept** "This invite has already been used, has expired or was cancelled. Ask the person who invited you to send it again." with **Go to Home**.
+The link in the platform's invite email. Signed out: the sign-in page, then back here. The page accepts nothing by itself (D64). Signed in with invites waiting: title **Your invites** and the card of 9.1; pressing **Accept** on the last one goes Home, where the existing "You now have access" notice shows. Signed in with none and a workspace open: straight to Home (the invite was accepted already). Signed in with none and no workspace: **Nothing to accept** "This invite has already been used, has expired or was cancelled. Ask the person who invited you to send it again." with **Go to Home**. (As first built, the page accepted every waiting invite on arrival.)
 
 ### 9.10 Operator console
 
 Menu (in this order): **Overview**, **Agencies**, **Reports**, **Listings**, **Accounts**, **Activity**, **Operators**. Each item shows only with its permission key. An operator with no membership lands on Overview.
 
-**Overview** (`/operator`): title **Overview**. Tiles, each a link: "Agencies - {n} active", "Private landlords - {n} active", "Waiting to advertise - {n}", "Listings with open reports - {n}", "New in the last 7 days - {n}", "New in the last 30 days - {n}", "Suspended - {n}". Footnote: "Counts only. Nothing here opens a workspace's records."
+**Overview** (`/operator`): title **Overview**. Tiles, each a link: "Agencies - {n} active", "Private landlords - {n} active", "Waiting to advertise - {n}", "Listings with open reports - {n}", "New in the last 7 days - {n}", "New in the last 30 days - {n}", "Suspended - {n}". The two "active" tiles open the list of active workspaces of that kind (`status=active`, D75). Footnote: "Counts only. Nothing here opens a workspace's records." An operator with an invite waiting sees the card of 9.1 above the tiles (D64).
 
-**Agencies** (`/operator/workspaces`): title **Agencies and landlords**. Tabs: **All**, **Waiting to advertise ({n})**, **Suspended**. Search **Search by name, or an admin's exact email**. Filter **Kind**: "All", "Agencies", "Private landlords". Button **Create an agency**. Each row: name (for a private landlord, the owner's name with "Private landlord" under it), kind badge, status badge ("Active", "Suspended"), advertising badge ("Waiting", "Can advertise", "Refused"), "Created {date}", counts "{a} admins - {s} staff - {p} properties - {t} active tenancies - {l} live listings", "Last team sign-in {date}" or "No team sign-in yet". Empty: "No workspaces match".
+**Agencies** (`/operator/workspaces`): title **Agencies and landlords**. Tabs: **All**, **Waiting to advertise ({n})**, **Suspended**. Search **Search by name, or an admin's exact email**. Filter **Kind**: "All", "Agencies", "Private landlords". Button **Create an agency**. Each row: name (for a private landlord, the owner's name with "Private landlord" under it), kind badge, status badge ("Active", "Suspended"), advertising badge ("Waiting", "Can advertise", "Refused"), "Created {date}", counts "{a} admins - {s} staff - {p} properties - {t} active tenancies - {l} live listings", "Last team sign-in {date}" or "No team sign-in yet". Counts are worded for one and for many ("1 admin", D75). Opened from an "active" tile the list says "Active workspaces only." with **Show suspended too**. A tab never shows the rows of the tab before while it loads; a page number past the end goes to the last page (D69). Empty: "No workspaces match".
 
 **Workspace page** (`/operator/workspaces/{id}`): title is the workspace name; badges as in the list. Cards:
 
 - **Details**: agency name, name shown on listings, contact email and phone, office address and postcode, "Terms accepted {date}" or "Terms: Not recorded". When other workspaces use the same name on listings: warning "**{n} other workspaces use this name on listings.** Check before approving."
 - **As stated by the agent**: redress scheme and number, client money protection, fees link (opens in a new tab), each "Not recorded" when empty, and the line "The platform has not checked these."
 - **People who run it**: name, email, role, state for each admin (or the owner).
-- **Counts**: as in the list row. Footnote "Counts only."
+- **Counts**: as in the list row, each a number over its word ("1" over "Admin", "14" over "Properties"). Footnote "Counts only."
 - **Public listings**: headline, town, "Live" or "Taken down", each a link to the operator listing page; empty "No public listings".
 - **History**: "{date} - {action} - {operator} - {reason}"; empty "No operator actions yet".
 
-Buttons by state: **Approve advertising** and **Refuse** (waiting); **Withdraw approval** (approved; it is a refusal); **Approve advertising** (refused); **Suspend** (active); **Reinstate** (suspended); **Invite an admin** (agencies).
+Buttons by state: **Approve advertising** and **Refuse** (waiting); **Withdraw approval** (approved; it sends a refusal; not shown for a self-managed workspace whose name on listings is exactly "Private landlord", which reads "This name needs no review. Suspend the workspace if it must stop advertising." instead, D67); **Approve advertising** (refused); **Suspend** (active); **Reinstate** (suspended); **Invite an admin** (agencies).
 
 Dialogs (each has **Reason**, hint "At least 10 characters. Do not include personal details."):
 
-- **Approve advertising for {name}?** "Its listings can be public from now. Its admins are emailed. Only operators see this reason." **Approve**.
+- **Approve advertising for {name}?** "Its listings can be public from now. Its admins are emailed. Only operators see this reason." **Approve**. When the name on listings has changed since the dialog opened: "The name is now: {new name}. Close this and open it again to approve it." and **Approve** is disabled (D77).
 - **Refuse advertising for {name}?** "Its listings stay off the public site. **Its admins will read this reason**, so say what they need to change." **Refuse**.
+- **Withdraw approval for {name}?** "Its listings leave the public site at once. **Its admins will read this reason**, so say what they need to change." **Withdraw approval** (D67).
 - **Suspend {name}?** "Its listings leave the public site at once. Its people can sign in and read, but cannot change anything. **Its admins will read this reason.**" **Suspend**.
 - **Reinstate {name}?** "Its people can work again and its listings return if it can advertise. Only operators see this reason." **Reinstate**.
-- **Invite an admin to {name}**: **Full name**, **Email**, **Reason**; "Use this when an agency has no admin who can sign in. The agency's admins, if any, are told." **Invite admin**. Toasts: "Invite sent" or "{name} was already on the team and is now an admin".
+- **Invite an admin to {name}**: **Full name**, **Email**, **Reason**; "Use this when an agency has no admin who can sign in. The agency's admins, if any, are told." **Invite admin**. Toasts: "Invite sent" (only when `invite_email_sent` is true and no email failed, D63) or "{name} was already on the team and is now an admin"; in the error tone, "The invite email to {email} could not be sent. Send it again from Account lookup in a few minutes." when the invite did not go, and the result toast below when the invite went but an email to the agency's admins did not.
 
-Result toast for every action: "Done. {n} emails sent.", or "Done. {n} emails sent, {m} could not be sent." when any failed ("1 email" for one).
+Result toast for every other action: "Done. {n} emails sent.", or, in the error tone, "Done. {n} emails sent, {m} could not be sent." when any failed ("1 email" for one). A refusal by the API is shown in the open dialog, in its words, with what was typed kept; no operator dialog is closed by a click outside it (D76).
 
-**Create an agency** (`/operator/workspaces/new`): title **Create an agency for someone**. Fields **Agency name**, **Name shown on listings**, **Admin's full name**, **Admin's email**, **Reason**. Text: "The agency starts waiting to advertise, like any other. The admin is sent an invite." Button **Create agency**; then the workspace page.
+**Create an agency** (`/operator/workspaces/new`): title **Create an agency for someone**. Fields **Agency name**, **Name shown on listings**, **Admin's full name**, **Admin's email**, **Reason**. Text: "The agency starts waiting to advertise, like any other. The admin is sent an invite." Button **Create agency**; then the workspace page, with the result toast, or in the error tone "The agency was created, but the invite email to {email} could not be sent. Send it again from Account lookup in a few minutes." (D63).
 
 **Operators** (`/operator/operators`): title **Operators**, subtitle "People who can use this console". Rows: name, email, "Granted {date} by {name}" (or "Granted {date} by command line"), "You" badge, button **Remove** (not on your own row). Button **Add an operator**: dialog with **Email** (hint "The exact email of someone who has signed in before.") and **Reason**; **Add operator**. Remove dialog: **Remove {name} as an operator?** "They lose access to this console at once and are emailed." **Reason**; **Remove operator**.
 
-**Activity** (`/operator/activity`): title **Operator activity**, subtitle "What operators did, newest first". Filters **Action** ("All actions" and the labels below) and **Operator** ("All operators" and each operator). Rows: "{date and time} - {operator} - {action label} - {target} - {reason}". Action labels: "Agency created", "Advertising approved", "Advertising refused", "Workspace suspended", "Workspace reinstated", "Admin invited", "Listing taken down", "Listing restored", "Report dismissed", "Operator added", "Operator removed", "Account looked up", "Invite resent". An action taken by command shows the operator as "Command line". Empty: "No actions match".
+**Activity** (`/operator/activity`): title **Operator activity**, subtitle "What operators did, newest first". Filters **Action** ("All actions" and the labels below) and **Operator** ("All operators" and each operator). Rows: "{date and time} - {operator} - {action label} - {target} - {reason}". Action labels: "Agency created", "Advertising approved", "Advertising refused", "Workspace suspended", "Workspace reinstated", "Admin invited", "Listing taken down", "Listing restored", "Report dismissed", "Operator added", "Operator removed", "Account looked up", "Invite resent". An action taken by command shows the operator as "Command line". An action in the address that is not one of these is not sent to the API; a page number past the end goes to the last page (D69). Empty: "No actions match".
 
-**Accounts** (`/operator/accounts`): title **Account lookup**, text "Type the exact email of the person. Every lookup is recorded." Field **Email**, button **Look up**. Not found: "**No account uses this email.** The person has never signed in and has not been invited." Found: "**Account found**", "Name: {name}", "Last signed in: {date}" or "Has never signed in", and "This person's data has been erased." when so; then **Workspaces**, one row each: workspace name, kind, role label, state badge, the date line of People, "Workspace suspended" when so, and **Resend invite** on Invited and Invite expired rows. No workspaces: "This account does not belong to any workspace."
+**Accounts** (`/operator/accounts`): title **Account lookup**, text "Type the exact email of the person. Every lookup is recorded." Field **Email**, button **Look up**. The result names the email it is about and is shown only while that email is still in the field (D71). Not found: "**No account uses {email}** The person has never signed in and has not been invited." Found: "**Account found for {email}**", "Name: {name}", "Last signed in: {date}" or "Has never signed in", and "This person's data has been erased." when so; then **Workspaces**, one row each: workspace name, kind, role label, state badge, the date line of People, "Workspace suspended" when so, and **Resend invite** on Invited and Invite expired rows whose `can_resend` is true. A row whose invite cannot be sent again has no button and says why: "No invite can be sent while the workspace is suspended. Reinstate it first." or "No invite can be sent: this person's data has been erased." After a resend: toast "Invite sent to {email}", and the row reads "Invited" with "A new invite was sent to {email} just now." and no button; when no email went the row keeps its button and says "No new email was sent to {email} yet. Try Resend invite in a few minutes."; a refusal by the API is shown on the row in its words (D70). No workspaces: "This account does not belong to any workspace."
 
 ### 9.11 Public site
 
@@ -721,7 +784,7 @@ No in-app notification types are added. A workspace's state is shown by the bann
 - **Removed memberships** are kept as today (they are the access record); nothing new is purged or kept longer.
 - **Typed names and emails** (`memberships.invite_full_name`, `invite_email`, D47) are personal data the workspace entered about a person who has not accepted. They are read only by that workspace, emptied when the person accepts, and emptied on that workspace's rows when the person's data is erased there. On a row that was removed without ever being accepted they stay with the row, like the rest of the access record.
 - **A person added without an invite** whom the platform has never seen holds no sign-in identity at the provider until an invite is sent (D49).
-- **Erasure** by a workspace needs the person to have accepted there, and is never possible for a platform operator (D48).
+- **Erasure** by a workspace needs the person to have accepted there, and is never possible for a platform operator (D48). Access the person accepted in another workspace blocks it; a row another workspace made that the person never accepted does not, and is removed with the erasure (D60).
 - **Terms acceptance** (version, time, person) is kept with the agency.
 - Closing an agency and deleting its data on request is not built here (section 14).
 
@@ -729,7 +792,7 @@ No in-app notification types are added. A workspace's state is shown by the bann
 
 - **Sign-up abuse.** Only a signed-in person with an email the sign-in service verified can create an agency; 3 per account; 5 per minute per IP; names restricted (D3). A new agency cannot advertise (D8) and its invite email carries no text of its own (D20), so the only thing it can make the platform send a stranger is a fixed sentence, at most 200 times a day (D23) and 20 a minute per IP (existing); people added without an invite count toward the same 200 and make no sign-in identity (D49). Operators see new workspaces on the Overview and can suspend.
 - **Impersonation.** No public name without a look by an operator; a later change of name goes back to waiting (D11); the review page warns when another workspace uses the same name; a name cannot contain the platform's name however it is joined, cannot use letters outside A to Z and cannot be a web address (D55); scheme membership numbers take plain characters only (D56); scheme details are labelled as stated and the fees link must be `https`, is escaped and opens with `rel="nofollow noopener noreferrer"`. The in-app agency name is seen only by people the agency itself invited.
-- **Access to another workspace's rows.** Every member route resolves the membership inside the caller's workspace and answers 404 otherwise; `GET /people` filters by the scoped agency on top of row-level security; role change, restore and leave never take a workspace id from the request. The isolation matrix gains every new route.
+- **Access to another workspace's rows.** Every member route resolves the membership inside the caller's workspace and answers 404 otherwise; `GET /people` filters by the scoped agency on top of row-level security; role change and restore never take a workspace id from the request; leave takes one only to compare it with the workspace the session has open, and refuses when they differ (D61). The isolation matrix gains every new route.
 - **Operator scope.** No operator route sets an agency scope. Cross-workspace data comes only from the `operator_*` functions, each of which checks `platform_operators` against the scoped user before doing anything, so calling one from an ordinary session fails in the database even if a route check were forgotten. `operator_actions` has no grant to the runtime role. The owner role's audit read policy covers rows without an agency only. Operator sessions keep the 30 minute idle limit.
 - **CSRF.** Every new unsafe route is under the existing cookie session check (`X-CSRF-Token`). The account lookup is a `POST` so the email is never in an address, a referrer or an access log. The two searches that do take an exact email in the query string (`GET /people?q=`, `GET /operator/workspaces?q=`) are kept out of tracing spans, as every query string is (D57); an edge access log in front of the app still records the address it was asked for.
 - **Rate limits.** `agency-create` (5 a minute), existing `invite` (20 a minute) on invite, resend, restore and resend-pending, `account-lookup` (10 a minute), existing `auth` (30 a minute) on accept, leave, role change and every operator write.
@@ -740,7 +803,10 @@ No in-app notification types are added. A workspace's state is shown by the bann
 - **Open redirect.** `return_to` accepts `/apply/{12 characters}`, `/start-agency` and `/join` exactly, on both the server and the app.
 - **Enumeration.** Inviting an email never reveals whether an account exists: until the person accepts, the workspace reads back only the name and email it typed, in the invite answer and everywhere else, the row cannot be erased and shows no blockers (D47, D48). An email the platform knows and one it has never seen give the same answers apart from ids; only the kind of email the person receives differs. (As first built, the invite answer and the person page returned the account's name and phone.) The account lookup does reveal whether an account exists, to operators only, and is audited.
 - **Erasing a stranger.** A workspace can erase only a person who has accepted there, and never a platform operator (D48).
-- **Invites cannot push a workspace onto a person.** Sign-in accepts an invite only at a first ever sign-in with one invite waiting; everyone else chooses (D51).
+- **Blocking another workspace's erasure.** Adding a person's email to a workspace does not block their erasure elsewhere: only access they accepted does (D60). The function that removes the unaccepted rows works only for a person erased in the same transaction and never in the caller's own workspace, so it cannot be used to cancel another workspace's invite to anyone else.
+- **Acting on an out-of-date screen.** Leave names its workspace (D61) and Cancel invite names the state it saw (D62), so a second tab or a person who has just accepted cannot turn one action into another.
+- **Invites cannot push a workspace onto a person.** Sign-in accepts an invite only at a first ever sign-in with one invite waiting; everyone else chooses (D51). The join link accepts nothing by itself, each invite has its own Accept, and the card warns "Only accept an invite from an agent or landlord you know." (D64).
+- **A suspension reaches an open page.** `/auth/me` is read again when the window regains focus and whenever a write is refused as suspended (D66). The refusal itself was always enforced by the server.
 - **Operators and agencies.** The console cannot make an operator an admin of an agency (D52).
 - **The local seed.** `seed-agency` refuses to run outside `PP_ENV=local`.
 - **Known limit: photo addresses.** A hidden listing's pages disappear at once, but a photo address someone already holds (long and random) keeps working until the listing is unpublished (section 3.7).
@@ -750,9 +816,10 @@ No in-app notification types are added. A workspace's state is shown by the bann
 - Tabs are links inside a `nav` with `aria-current="page"` on the open one; they wrap, they do not scroll sideways.
 - Lists are one column of rows on a phone: name and badge on the first line, email and dates under it, actions behind one **Actions** button per row (a menu of buttons, each at least 44 pixels high). On wide screens the actions sit on the row.
 - Every state is a badge with words; colour only supports it.
-- Dialogs use the kit's `Dialog` (focus moves in, is kept in, and returns to the button that opened it; Escape closes). The role choices are radio buttons with the explanation tied to each by `aria-describedby`.
+- Dialogs use the kit's `Dialog` (focus moves in, is kept in, and returns to the button that opened it; Escape closes). The role choices are radio buttons with the explanation tied to each by `aria-describedby`; the dialog opens with focus on the chosen one. A dialog that holds typed text is not closed by a click outside it. When the button that opened a dialog is gone afterwards, focus goes to the list or heading that stays (D76).
+- A name that is the only link on a row, and any other text link that is the only way to something, is 44 pixels tall without making its row taller; a checkbox's whole row ticks it.
 - Forms use the kit's fields: a visible label, errors under the field tied to it, focus moved to the first error on submit. The long sign-up form is one column with the optional group under a heading.
-- Toasts are announced politely; the suspended banner is in the page's landmark order before the main content and is not a pop-up.
+- Toasts are announced politely, and a refusal as an alert that stays 8 seconds; a refusal of an action that asked no question is also shown in place (D70). The suspended banner is in the page's landmark order before the main content and is not a pop-up.
 - Operator tiles are links with the count in the link text ("Waiting to advertise - 3").
 - The public pages stay plain HTML with no script and no cookie, like the rest of the public site.
 
@@ -783,6 +850,7 @@ No in-app notification types are added. A workspace's state is shown by the bann
 - **Operator API:** every route refuses every member role (the existing matrix test, now over all operator routes) and an operator without the specific key; overview counts; list filters and search by exact email; the workspace answer never contains a tenant, a tenancy or an address of a property (asserted on the JSON keys and on seeded marker values); each action writes history, audit (ids only; the reason text is absent from `audit_log`) and emails; recovery admin for a stranger, for an existing account and for active staff; create agency; operators add and remove with guards; activity filters and command-line rows; lookup found, not found (both audited without the email), resend.
 - **Wording:** a backend test and a frontend test fail on "verified", "compliant", "compliance", "accredited", "regulated", "vetted" or "approved" in any agency-facing or public string of this sub-project (operator screens may say "approve"); the public site test checks "as stated by the agent" and that the page has no script and sets no cookie.
 - **Frontend:** component tests for sign-up, checklist, People (tabs, states, each action and dialog, role explanations, staff view, self-managed view), settings with the rename confirmation, Profile, banners, Join, and each operator page; `/team` redirects.
+- **After the fix pass (D60 to D77):** backend: a row never accepted elsewhere does not block erasure and is removed with it, while accepted access elsewhere does block, including an invite accepted while the erasure ran; leave with another workspace's id, with none and with the open one; `expect=pending` on a pending row, on a person who has accepted, and with another value; `email_sent` true and false on invite, resend, restore, the operator's resend and both operator invites. Frontend: one Accept per invite on each screen that shows the card, the refusals beside the invite, and Join accepting nothing by itself; Start an agency with the switch failing; a 409 `workspace-suspended` bringing the banner, and the window regaining focus; a page past the end on People, the operator's list and the activity; the honest toasts; the lookup with the field edited before the answer; the three operator refusals of D52 to D54 inside the open dialog; focus after a row is removed, after "Hide this" and after the phone menu; the send-once guard on its own, with a reset during a send.
 - **Public site:** the two new pages, the "About this agent" block in each of its forms, robots and sitemap entries.
 - **Infrastructure:** the two new public paths are routed to the public site (CDK tests).
 - **Local run:** the runbook section "Trying agency sign-up, People and the operator console locally", with no AWS credentials beyond local sign-in.
