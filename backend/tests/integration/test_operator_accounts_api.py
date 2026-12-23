@@ -115,8 +115,13 @@ async def test_lookup_is_exact_restricted_and_audited_by_id(
 
     resend = f"{BASE}/memberships/{expired}/resend-invite"
     assert (await client.post(resend)).status_code == 403  # no CSRF token
+    outbox.fail_next = 1
+    undelivered = await client.post(resend, headers=h)
+    # The invite was renewed but its email did not go, and the answer says so (D63).
+    assert (undelivered.status_code, undelivered.json()) == (200, {"email_sent": False})
+    await set_invite_sent(migrator_engine, agency, expired, datetime.now(UTC) - timedelta(days=9))
     resent = await client.post(resend, headers=h)
-    assert resent.status_code == 204
+    assert (resent.status_code, resent.json()) == (200, {"email_sent": True})
     assert [e.to for e in outbox.of_type("access.invite")] == [email]
     assert idp.invites_resent == []  # they had signed in before: the platform's own email
     after = (await client.post(LOOKUP, json={"email": email}, headers=h)).json()
@@ -134,7 +139,10 @@ async def test_lookup_is_exact_restricted_and_audited_by_id(
             "This membership is not waiting for an invite.",
         ), membership
     resends = await operator_audit_rows(migrator_engine, operator["user"], "operator.invite_resend")
-    assert [(a["target_type"], a["target_id"]) for a in resends] == [("membership", str(expired))]
+    # Two resends above: the one whose email did not go, and the one that did.
+    assert [(a["target_type"], a["target_id"]) for a in resends] == [
+        ("membership", str(expired))
+    ] * 2
 
 
 async def test_an_invite_into_a_suspended_workspace_cannot_be_sent_again(
@@ -172,7 +180,7 @@ async def test_an_invite_into_a_suspended_workspace_cannot_be_sent_again(
     [row] = (await client.post(LOOKUP, json={"email": email}, headers=h)).json()["memberships"]
     assert (row["workspace_status"], row["can_resend"]) == ("active", True)
     resent = await client.post(f"{BASE}/memberships/{invite}/resend-invite", headers=h)
-    assert resent.status_code == 204
+    assert (resent.status_code, resent.json()) == (200, {"email_sent": True})
     # Never signed in: the provider sends a new temporary password, not the platform.
     assert idp.invites_resent == [email] and outbox.sent == []
 

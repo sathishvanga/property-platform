@@ -275,6 +275,15 @@ async def resolve_invitee(
     return ResolvedInvitee(user.id, existing_identity=created.existed, by_platform=by_platform)
 
 
+@dataclass(frozen=True)
+class Invited:
+    member: repo.MemberRow
+    # An invite email was started in this call: sent by the provider, or queued for the
+    # platform's sender until the commit. False when the person was only added, already has
+    # the access, or was sent this invite inside the resend gap.
+    sent: bool
+
+
 async def invite_member(
     ctx: "Ctx",
     idp: IdentityProvider,
@@ -284,6 +293,22 @@ async def invite_member(
     role_key: str,
     send_invite: bool = True,
 ) -> repo.MemberRow:
+    """`invite_and_report` for the callers that only need the row."""
+    invited = await invite_and_report(
+        ctx, idp, email=email, full_name=full_name, role_key=role_key, send_invite=send_invite
+    )
+    return invited.member
+
+
+async def invite_and_report(
+    ctx: "Ctx",
+    idp: IdentityProvider,
+    *,
+    email: str,
+    full_name: str,
+    role_key: str,
+    send_invite: bool = True,
+) -> Invited:
     """The one function every workspace invite passes through: the members route, the
     landlord on the property form and tenancy activation (spec 12, D19 to D24). The platform's
     email, when owed, is queued until the commit (`invites.send_queued_invite_emails`).
@@ -294,7 +319,9 @@ async def invite_member(
     email.
 
     The answer carries only what the caller typed until the person accepts (D47): it is the
-    same for an email the platform knows and for one it has never seen."""
+    same for an email the platform knows and for one it has never seen. It also says whether
+    an invite email was started (D63), which is the caller's own doing and says nothing
+    about the person."""
     email = email.strip().lower()
     # The lock every membership change of the workspace takes, for every role (spec 12, D50).
     # Two invites of one person to the two team roles at the same moment must not both pass
@@ -326,7 +353,7 @@ async def invite_listed_person(
     if known is None or known.erased:
         raise NotFound("member not found")
     typed_name, typed_email = await repo.shown_person(ctx.db, ctx.agency_id, user_id)
-    return await _invite(
+    invited = await _invite(
         ctx,
         idp,
         known=known,
@@ -336,6 +363,7 @@ async def invite_listed_person(
         role_key=role_key,
         send_invite=True,
     )
+    return invited.member
 
 
 async def _invite(
@@ -348,7 +376,7 @@ async def _invite(
     typed_email: str,
     role_key: str,
     send_invite: bool,
-) -> repo.MemberRow:
+) -> Invited:
     """`email` is where the invite goes (the account's address for a person found by id);
     `typed_name` and `typed_email` are what the workspace typed and may read back."""
     held = (
@@ -417,7 +445,7 @@ async def _invite(
     member = await repo.get_member(ctx.db, m.id)
     if member is None:  # pragma: no cover - row was just written in this transaction
         raise RuntimeError("member not visible after invite")
-    return member
+    return Invited(member, sent=send)
 
 
 async def deliver_invite(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:
@@ -545,6 +573,8 @@ async def remove_member(ctx: "Ctx", membership_id: UUID, *, expect_pending: bool
     await lock_agency_members(ctx)
     m = await _membership_in_agency(ctx, membership_id, for_update=True)
     invites.require_row_permission(ctx, m.role_key, "staff.remove")
+    if expect_pending and m.status == MembershipStatus.active:
+        raise Conflict(ALREADY_ACCEPTED_MESSAGE)
     if (
         m.status == MembershipStatus.active
         and ADMIN_FLOOR_PERMISSION in await repo.permissions_for_role(ctx.db, m.role_key)
@@ -561,5 +591,3 @@ async def remove_member(ctx: "Ctx", membership_id: UUID, *, expect_pending: bool
         target_type="membership",
         target_id=str(m.id),
     )
-    if expect_pending and m.status == MembershipStatus.active:
-        raise Conflict(ALREADY_ACCEPTED_MESSAGE)

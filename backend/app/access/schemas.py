@@ -40,8 +40,29 @@ class MemberOut(BaseModel):
     invite_expires_at: datetime | None = None
 
 
+class InvitedMemberOut(MemberOut):
+    """The answer to an invite or a restore. `email_sent` is true only when an invite email
+    really went to the person in this call: false for a person added without an invite, for
+    someone who already has the access, for the same invite asked for again inside the gap
+    between two sends, and when the platform's email could not be handed to the sender."""
+
+    email_sent: bool
+
+
+class InviteSentOut(BaseModel):
+    """The answer to a resend: whether the new invite email really went."""
+
+    email_sent: bool
+
+
 class RoleChangeIn(BaseModel):
     role: Literal["agency_admin", "agency_staff"]
+
+
+class LeaveIn(BaseModel):
+    # The workspace the page shows as open. Leave acts on the session's open workspace and
+    # refuses when the two differ (the person switched in another tab).
+    workspace_id: UUID
 
 
 PeopleGroup = Literal["team", "landlords", "tenants"]
@@ -59,12 +80,6 @@ class ResendPendingOut(BaseModel):
 
 class AuditOut(BaseModel):
     id: int
-class LeaveIn(BaseModel):
-    # The workspace the page shows as open. Leave acts on the session's open workspace and
-    # refuses when the two differ (the person switched in another tab).
-    workspace_id: UUID
-
-
     actor_user_id: UUID | None
     action: str
     target_type: str | None

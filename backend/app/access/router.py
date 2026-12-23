@@ -15,11 +15,13 @@ from app.access.invites import (
 )
 from app.access.schemas import (
     AuditOut,
+    InvitedMemberOut,
     InviteIn,
+    InviteSentOut,
     InviteState,
+    LeaveIn,
     MemberOut,
     ResendPendingIn,
-    LeaveIn,
     ResendPendingOut,
     RoleChangeIn,
 )
@@ -94,22 +96,26 @@ async def list_members(
     return Page[MemberOut](items=[member_out(r, valid_days) for r in rows], next_cursor=next_cursor)
 
 
+def invited_out(m: repo.MemberRow, valid_days: int, *, email_sent: bool) -> InvitedMemberOut:
+    return InvitedMemberOut(**member_out(m, valid_days).model_dump(), email_sent=email_sent)
+
+
 @router.post(
     "/members/invite",
-    response_model=MemberOut,
+    response_model=InvitedMemberOut,
     status_code=201,
     dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
 )
 async def invite(
     body: InviteIn, request: Request, ctx: Ctx = Depends(require("staff.invite", "people.manage"))
-) -> MemberOut:
+) -> InvitedMemberOut:
     # Who may invite which role (spec 12, D27): the team is an admin matter.
     require_row_permission(ctx, body.role, "staff.invite")
     if ctx.agency_kind == "self_managed":
         # Spec 12, 6.2: the owner manages the people already there; a joint landlord comes in
         # with a property and a tenant with a tenancy.
         raise Forbidden(NO_INVITE_IN_OWN_WORKSPACE)
-    member = await service.invite_member(
+    invited = await service.invite_and_report(
         ctx,
         request.app.state.idp,
         email=str(body.email),
@@ -117,24 +123,26 @@ async def invite(
         role_key=body.role,
         send_invite=body.send_invite,
     )
-    await commit_and_send(ctx, request)
-    return member_out(member, ctx.invite_rules.valid_days)
+    # A platform email that could not be handed to the sender was not sent after all.
+    _, undelivered = await commit_and_send(ctx, request)
+    return invited_out(
+        invited.member, ctx.invite_rules.valid_days, email_sent=invited.sent and undelivered == 0
+    )
 
 
 @router.post(
     "/members/{membership_id}/resend-invite",
-    status_code=204,
-    response_class=Response,
+    response_model=InviteSentOut,
     dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
 )
 async def resend(
     membership_id: UUID,
     request: Request,
     ctx: Ctx = Depends(require("staff.invite", "people.manage")),
-) -> Response:
+) -> InviteSentOut:
     await service.resend_invite(ctx, request.app.state.idp, membership_id)
-    await commit_and_send(ctx, request)
-    return Response(status_code=204)
+    _, undelivered = await commit_and_send(ctx, request)
+    return InviteSentOut(email_sent=undelivered == 0)
 
 
 @router.post(
@@ -171,17 +179,17 @@ async def resend_pending(
 
 @router.post(
     "/members/{membership_id}/restore",
-    response_model=MemberOut,
+    response_model=InvitedMemberOut,
     dependencies=[Depends(rate_limit("invite", "rate_limit_invite_per_minute"))],
 )
 async def restore(
     membership_id: UUID,
     request: Request,
     ctx: Ctx = Depends(require("staff.invite", "people.manage")),
-) -> MemberOut:
+) -> InvitedMemberOut:
     member = await members.restore_member(ctx, request.app.state.idp, membership_id)
-    await commit_and_send(ctx, request)
-    return member_out(member, ctx.invite_rules.valid_days)
+    _, undelivered = await commit_and_send(ctx, request)
+    return invited_out(member, ctx.invite_rules.valid_days, email_sent=undelivered == 0)
 
 
 @router.post(

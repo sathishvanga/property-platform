@@ -111,7 +111,7 @@ async def test_an_added_person_gets_a_sign_in_identity_with_their_first_real_inv
     sent = await client.post(
         f"/api/v1/members/{added.json()['membership_id']}/resend-invite", headers=h
     )
-    assert sent.status_code == 204, sent.text
+    assert (sent.status_code, sent.json()) == (200, {"email_sent": True}), sent.text
     assert email in idp.users and idp.invites_resent == [] and outbox.sent == []
     assert await _sub_of(migrator_engine, email) == idp.users[email]
     # They sign in with it: the same person, and their one invite becomes access.

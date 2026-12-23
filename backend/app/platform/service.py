@@ -321,6 +321,8 @@ async def _finish_admin(
     others = [p.email for p in detail.people if p.state == "active" and p.email != email]
     await ctx.db.commit()
     sent = failed = 0
+    # The provider sent its own invite (nothing is owed), or the platform's is sent below.
+    invite_sent: bool | None = None if owed == "workspace.made_admin" else True
     for type_, to in ((owed, [email]), ("workspace.admin_invited", others)):
         if type_ is not None:
             s, f = await send_account_emails(
@@ -331,7 +333,11 @@ async def _finish_admin(
                 invite_valid_days=settings.invite_valid_days,
             )
             sent, failed = sent + s, failed + f
-    return OperatorActionOut(workspace=detail, emails_sent=sent, emails_failed=failed)
+            if type_ == "access.invite":
+                invite_sent = s == 1
+    return OperatorActionOut(
+        workspace=detail, emails_sent=sent, emails_failed=failed, invite_email_sent=invite_sent
+    )
 
 
 async def add_admin(
@@ -525,9 +531,10 @@ async def resend_invite(
     sender: EmailSender,
     settings: Settings,
     membership_id: UUID,
-) -> None:
+) -> bool:
     """The one thing an operator can do from the account lookup: send again an invite that is
-    Invited or Invite expired. Same two delivery paths as the workspace's own resend."""
+    Invited or Invite expired. Same two delivery paths as the workspace's own resend. True
+    when the email really went (the provider's, or the platform's handed to the sender)."""
     user_id = await run(ctx, "SELECT operator_resend_invite(:m)", m=membership_id)
     person = await repo.contact(ctx.db, user_id)
     if person is None:  # erased: there is nobody to send it to
@@ -535,11 +542,13 @@ async def resend_invite(
     await audit_action(ctx, "operator.invite_resend", "membership", membership_id)
     by_platform = person.signed_in_before or not await provider_resend(idp, person.email)
     await ctx.db.commit()
-    if by_platform:
-        await send_account_emails(
-            sender,
-            "access.invite",
-            [person.email],
-            settings.app_base_url,
-            invite_valid_days=settings.invite_valid_days,
-        )
+    if not by_platform:
+        return True
+    sent, _ = await send_account_emails(
+        sender,
+        "access.invite",
+        [person.email],
+        settings.app_base_url,
+        invite_valid_days=settings.invite_valid_days,
+    )
+    return sent == 1

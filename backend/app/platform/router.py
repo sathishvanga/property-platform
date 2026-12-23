@@ -4,8 +4,9 @@ marketplace operator routes."""
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request
 
+from app.access.schemas import InviteSentOut
 from app.core.errors import field_error
 from app.core.ratelimit import rate_limit
 from app.marketplace.operators import OperatorCtx, require_operator
@@ -233,18 +234,17 @@ async def lookup_account(
 
 @router.post(
     "/memberships/{membership_id}/resend-invite",
-    status_code=204,
-    response_class=Response,
+    response_model=InviteSentOut,
     dependencies=write_limit,
 )
 async def resend_invite(
     membership_id: UUID, request: Request, ctx: OperatorCtx = Depends(_accounts)
-) -> Response:
-    await service.resend_invite(
+) -> InviteSentOut:
+    sent = await service.resend_invite(
         ctx,
         request.app.state.idp,
         request.app.state.email,
         request.app.state.settings,
         membership_id,
     )
-    return Response(status_code=204)
+    return InviteSentOut(email_sent=sent)

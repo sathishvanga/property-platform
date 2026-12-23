@@ -78,7 +78,7 @@ async def test_a_person_who_has_signed_in_gets_the_platform_email_and_no_provide
     r = await client.post("/api/v1/members/invite", json=_invite(email, "agency_staff"), headers=h)
     assert r.status_code == 201, r.text
     assert (r.json()["state"], r.json()["user_id"]) == ("invited", str(known))
-    assert r.json()["invite_expires_at"] is not None
+    assert r.json()["invite_expires_at"] is not None and r.json()["email_sent"] is True
     assert idp.users == calls_before and idp.invites_resent == []
     [sent] = outbox.of_type("access.invite")
     assert sent.to == email
@@ -123,7 +123,7 @@ async def test_the_invite_email_states_how_long_the_invite_really_lasts(
     operator = await login_as_operator(client, cognito, migrator_engine)
     oh = {"X-CSRF-Token": operator["csrf"]}
     resent = await client.post(f"/api/v1/operator/memberships/{waiting}/resend-invite", headers=oh)
-    assert resent.status_code == 204, resent.text
+    assert (resent.status_code, resent.json()) == (200, {"email_sent": True}), resent.text
     agency = await create_agency(migrator_engine)
     added = await client.post(
         f"/api/v1/operator/workspaces/{agency}/admins",
@@ -194,7 +194,7 @@ async def test_a_landlord_can_be_added_without_an_invite(
         "/api/v1/members/invite", json=_invite(email, send_invite=False), headers=h
     )
     assert (r.status_code, r.json()["state"]) == (201, "not_invited")
-    assert r.json()["invited_at"] is None
+    assert r.json()["invited_at"] is None and r.json()["email_sent"] is False
     # Nothing is made at the provider until an invite is really sent (spec 12, D49).
     assert email not in idp.users and idp.invites_suppressed == [] and outbox.sent == []
     membership = r.json()["membership_id"]
@@ -202,7 +202,7 @@ async def test_a_landlord_can_be_added_without_an_invite(
     assert (added[-1]["metadata"]["sent"], added[-1]["metadata"]["added"]) == (False, True)
     # "Send invite" is the resend action; there is no wait after "not invited".
     sent = await client.post(f"/api/v1/members/{membership}/resend-invite", headers=h)
-    assert sent.status_code == 204
+    assert (sent.status_code, sent.json()) == (200, {"email_sent": True})
     # The first real invite: the provider makes the identity and emails the password.
     assert email in idp.users and idp.invites_resent == [] and idp.invites_suppressed == []
     assert (await _row(migrator_engine, who["agency"], membership))["invite_sent_at"] is not None
@@ -436,7 +436,8 @@ async def test_resend_replaces_the_invite_and_waits_ten_minutes(
     )
     members = (await client.get("/api/v1/members")).json()["items"]
     assert next(m for m in members if m["membership_id"] == membership)["state"] == "invite_expired"
-    assert (await client.post(url, headers=h)).status_code == 204
+    resent = await client.post(url, headers=h)
+    assert (resent.status_code, resent.json()) == (200, {"email_sent": True})
     assert idp.invites_resent == [email]
     row = await _row(migrator_engine, who["agency"], membership)
     assert row["status"] == "pending"
@@ -465,6 +466,8 @@ async def test_inviting_the_same_person_again_does_not_send_twice_inside_the_gap
     again = await client.post("/api/v1/members/invite", json=_invite(email), headers=h)
     assert (again.status_code, again.json()["state"]) == (201, "invited")
     assert again.json()["membership_id"] == membership
+    # The answer is honest about it (spec 12, D63): the first invite went, this one did not.
+    assert (first.json()["email_sent"], again.json()["email_sent"]) == (True, False)
     assert len(outbox.of_type("access.invite")) == 1
     assert (await _row(migrator_engine, who["agency"], membership))["invite_sent_at"] == sent_at
     audits = await audit_rows(migrator_engine, who["agency"], "member.invite")
@@ -474,10 +477,46 @@ async def test_inviting_the_same_person_again_does_not_send_twice_inside_the_gap
         migrator_engine, who["agency"], UUID(membership), datetime.now(UTC) - timedelta(minutes=11)
     )
     later = await client.post("/api/v1/members/invite", json=_invite(email), headers=h)
-    assert later.status_code == 201
+    assert later.status_code == 201 and later.json()["email_sent"] is True
     assert len(outbox.of_type("access.invite")) == 2
     row = await _row(migrator_engine, who["agency"], membership)
     assert row["invite_sent_at"] > datetime.now(UTC) - timedelta(minutes=1)
+
+
+async def test_an_invite_email_that_could_not_be_sent_is_reported_as_not_sent(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D63: the invite, the resend and the restore say whether the email really
+    went. The action itself still stands when the sender fails (D41)."""
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    email = _email()
+    known = await create_user(migrator_engine, email=email)
+    await set_last_login(migrator_engine, known)
+    outbox.fail_next = 1
+    r = await client.post("/api/v1/members/invite", json=_invite(email), headers=h)
+    assert (r.status_code, r.json()["state"], r.json()["email_sent"]) == (201, "invited", False)
+    membership = r.json()["membership_id"]
+    long_ago = datetime.now(UTC) - timedelta(minutes=11)
+    await set_invite_sent(migrator_engine, who["agency"], UUID(membership), long_ago)
+    outbox.fail_next = 1
+    resent = await client.post(f"/api/v1/members/{membership}/resend-invite", headers=h)
+    assert (resent.status_code, resent.json()) == (200, {"email_sent": False})
+    assert (await client.delete(f"/api/v1/members/{membership}", headers=h)).status_code == 204
+    await set_invite_sent(migrator_engine, who["agency"], UUID(membership), long_ago)
+    outbox.fail_next = 1
+    restored = await client.post(f"/api/v1/members/{membership}/restore", headers=h)
+    assert (restored.status_code, restored.json()["email_sent"]) == (200, False)
+    assert outbox.sent == []
+    # A person the platform has never seen is emailed by the sign-in service: sent.
+    new = await client.post("/api/v1/members/invite", json=_invite(_email()), headers=h)
+    assert (new.status_code, new.json()["email_sent"]) == (201, True)
+    # The list of members carries no such field: it is about one call, not about the row.
+    listed = (await client.get("/api/v1/members")).json()["items"]
+    assert all("email_sent" not in m for m in listed)
 
 
 async def test_inviting_someone_who_already_has_the_access_sends_nothing(
@@ -494,7 +533,7 @@ async def test_inviting_someone_who_already_has_the_access_sends_nothing(
     held = await create_membership(migrator_engine, who["agency"], known, "landlord")
     r = await client.post("/api/v1/members/invite", json=_invite(email), headers=h)
     assert (r.status_code, r.json()["state"]) == (201, "active")
-    assert r.json()["membership_id"] == str(held)
+    assert r.json()["membership_id"] == str(held) and r.json()["email_sent"] is False
     assert outbox.sent == [] and idp.invites_resent == []
 
 
@@ -596,12 +635,14 @@ async def test_a_landlord_or_tenant_cannot_invite_anyone(
 
 
 def test_every_place_that_can_invite_sends_the_queued_email() -> None:
-    """`invite_member` queues the platform's email until the transaction commits. Each router
-    whose service can reach it must send the queue after its commit."""
+    """`invite_member` (and `invite_and_report`, the same function with its outcome) queues
+    the platform's email until the transaction commits. Each router whose service can reach
+    it must send the queue after its commit."""
     callers = {
         path.relative_to(APP).as_posix()
         for path in APP.rglob("*.py")
-        if "invite_member(" in path.read_text() and path.name != "invites.py"
+        if path.name != "invites.py"
+        and any(name in path.read_text() for name in ("invite_member(", "invite_and_report("))
     }
     assert callers == {
         "access/service.py",

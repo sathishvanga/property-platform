@@ -66,6 +66,7 @@ async def test_a_recovery_admin_is_an_ordinary_invite(
     assert [e.to for e in outbox.of_type("workspace.admin_invited")] == [old_admin_email]
     assert outbox.of_type("access.invite") == []
     assert (r.json()["emails_sent"], r.json()["emails_failed"]) == (1, 0)
+    assert r.json()["invite_email_sent"] is True  # by the sign-in service
     history = r.json()["workspace"]["history"]
     assert (history[0]["action"], history[0]["reason"]) == ("workspace.admin_invite", REASON)
     [audited] = await operator_audit_rows(
@@ -109,6 +110,7 @@ async def test_active_staff_become_admin_at_once_and_known_people_get_the_platfo
     assert (workspace["admins"], workspace["staff"]) == (1, 0)  # one team role at a time
     assert [e.to for e in outbox.of_type("workspace.made_admin")] == [staff_email]
     assert outbox.of_type("workspace.admin_invited") == []  # there was nobody else to tell
+    assert promoted.json()["invite_email_sent"] is None  # made an admin: nobody was invited
     invited = await client.post(
         url, json={"email": known_email, "full_name": "Kit Known", "reason": REASON}, headers=h
     )
@@ -116,6 +118,7 @@ async def test_active_staff_become_admin_at_once_and_known_people_get_the_platfo
     assert [e.to for e in outbox.of_type("access.invite")] == [known_email]
     assert [e.to for e in outbox.of_type("workspace.admin_invited")] == [staff_email]
     assert (invited.json()["emails_sent"], invited.json()["emails_failed"]) == (2, 0)
+    assert invited.json()["invite_email_sent"] is True
     assert idp.users == {}  # both had signed in before: no provider call
     already = await client.post(
         url, json={"email": staff_email, "full_name": "Sam Staff", "reason": REASON}, headers=h
@@ -266,6 +269,43 @@ async def test_an_admin_invite_is_not_sent_twice_inside_ten_minutes(
     )
 
 
+async def test_an_admin_invite_that_could_not_be_emailed_says_so(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D63. This is the recovery path for an agency nobody can get into: the
+    console must not say "Invite sent" when the one email that matters did not go, even
+    though the email to the other admins did."""
+    operator = await login_as_operator(client, cognito, migrator_engine)
+    h = {"X-CSRF-Token": operator["csrf"]}
+    agency = await create_agency(migrator_engine)
+    old_admin = await create_user(migrator_engine, email=_email())
+    await create_membership(migrator_engine, agency, old_admin, "agency_admin")
+    known_email = _email()
+    await set_last_login(migrator_engine, await create_user(migrator_engine, email=known_email))
+    outbox.fail_next = 1  # the invite is the first email sent
+    r = await client.post(
+        f"{BASE}/workspaces/{agency}/admins",
+        json={"email": known_email, "full_name": "Kit Known", "reason": REASON},
+        headers=h,
+    )
+    assert r.status_code == 200, r.text
+    assert (r.json()["emails_sent"], r.json()["emails_failed"]) == (1, 1)
+    assert r.json()["invite_email_sent"] is False
+    assert outbox.of_type("access.invite") == []
+    # The invite itself stands: the person is listed as invited and can be sent it again.
+    people = {p["email"]: p["state"] for p in r.json()["workspace"]["people"]}
+    assert people[known_email] == "invited"
+    # Other actions carry no such answer.
+    suspended = await client.post(
+        f"{BASE}/workspaces/{agency}/suspend", json={"reason": REASON}, headers=h
+    )
+    assert suspended.status_code == 200 and suspended.json()["invite_email_sent"] is None
+
+
 async def test_an_operator_creates_an_agency_that_waits_like_any_other(
     client: AsyncClient,
     cognito: FakeCognito,
@@ -313,6 +353,7 @@ async def test_an_operator_creates_an_agency_that_waits_like_any_other(
     ]
     assert email in idp.users
     assert outbox.sent == []  # the provider sent the invite; there is no other admin to tell
+    assert r.json()["invite_email_sent"] is True
     actions = [
         a["action"]
         for a in await operator_audit_rows(migrator_engine, operator["user"])

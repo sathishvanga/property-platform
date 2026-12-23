@@ -84,6 +84,7 @@ async def test_restore_is_a_new_invite(
     restored = await client.post(f"{url}/restore", headers=h)
     assert restored.status_code == 200, restored.text
     assert (restored.json()["state"], restored.json()["status"]) == ("invited", "pending")
+    assert restored.json()["email_sent"] is True
     assert restored.json()["invite_expires_at"] is not None
     assert [e.to for e in outbox.of_type("access.invite")] == [email]
     audits = await audit_rows(migrator_engine, who["agency"])
@@ -237,9 +238,8 @@ async def test_the_owner_of_a_self_managed_workspace_manages_but_does_not_invite
         )
         assert (r.status_code, r.json()["detail"]) == (403, NO_INVITE_IN_OWN_WORKSPACE), role
     assert idp.users == {}
-    assert (
-        await client.post(f"/api/v1/members/{joint}/resend-invite", headers=h)
-    ).status_code == 204
+    resent = await client.post(f"/api/v1/members/{joint}/resend-invite", headers=h)
+    assert (resent.status_code, resent.json()) == (200, {"email_sent": True})
     assert [e.to for e in outbox.of_type("access.invite")] == [email]
     assert (await client.delete(f"/api/v1/members/{joint}", headers=h)).status_code == 204
     # The owner's own row has no actions, and there is no team to leave.

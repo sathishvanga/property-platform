@@ -56,7 +56,8 @@ async def test_admin_invites_lists_resends_and_removes(
         datetime.now(UTC) - timedelta(minutes=11),
     )
     r = await client.post(resend, headers=h)
-    assert r.status_code == 204 and idp.invites_resent == ["new.landlord@example.com"]
+    assert (r.status_code, r.json()) == (200, {"email_sent": True})
+    assert idp.invites_resent == ["new.landlord@example.com"]
 
     r = await client.delete(f"/api/v1/members/{invited['membership_id']}", headers=h)
     assert r.status_code == 204
@@ -261,7 +262,7 @@ async def test_permanent_idp_error_on_resend_is_409(
     idp.resend_invite = real_resend  # type: ignore[method-assign]
     idp.resend_unsupported.add(email)
     r = await client.post(f"/api/v1/members/{pending}/resend-invite", headers=h)
-    assert r.status_code == 204, r.text
+    assert (r.status_code, r.json()) == (200, {"email_sent": True}), r.text
     assert [e.to for e in outbox.of_type("access.invite")] == [email]
     assert idp.invites_resent == []
 

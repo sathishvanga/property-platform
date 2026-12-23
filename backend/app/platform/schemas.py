@@ -102,6 +102,10 @@ class OperatorActionOut(BaseModel):
     workspace: OperatorWorkspaceOut
     emails_sent: int
     emails_failed: int
+    # For "Invite an admin" and "Create an agency": whether the invite email really went to
+    # the new admin. Null for every other action, and for a staff member who was made an
+    # admin at once (nobody was invited).
+    invite_email_sent: bool | None = None
 
 
 class OperatorReasonIn(BaseModel):
