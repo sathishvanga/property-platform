@@ -267,6 +267,36 @@ async def test_add_admin_invites_a_stranger_and_promotes_active_staff(
         await call_as(app_engine, operator, add, a=workspace, u=stranger, r=REASON)
 
 
+async def test_add_admin_refuses_a_platform_operator(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review M3 (spec 12, D52): themselves or a colleague, and a colleague who is
+    on the agency's staff is not promoted either."""
+    agency = await create_agency(migrator_engine)
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'typed@example.test')"
+    colleague = await create_user(migrator_engine)
+    await set_last_login(migrator_engine, colleague)
+    await call_as(app_engine, operator, "SELECT operator_grant(:u, :r)", u=colleague, r=REASON)
+    for target in (operator, colleague):
+        with pytest.raises(DBAPIError, match="operator_target"):
+            await call_as(app_engine, operator, add, a=agency, u=target, r=REASON)
+    await create_membership(migrator_engine, agency, colleague, "agency_staff")
+    with pytest.raises(DBAPIError, match="operator_target"):
+        await call_as(app_engine, operator, add, a=agency, u=colleague, r=REASON)
+    async with migrator_engine.connect() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        admins = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND r.key = 'agency_admin'"
+                ),
+                {"a": agency},
+            )
+        ).scalar_one()
+    assert admins == 0
+
+
 async def test_grant_and_revoke_guard_self_and_the_last_operator(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
 ) -> None:

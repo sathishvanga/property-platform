@@ -6,12 +6,14 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.platform.service import OPERATOR_TARGET_MESSAGE
 from tests.auth_helpers import login_as, login_as_operator, me
 from tests.factories import (
     create_agency,
     create_membership,
     create_self_managed_workspace,
     create_user,
+    make_operator,
     operator_audit_rows,
     set_last_login,
     set_workspace_state,
@@ -226,3 +228,54 @@ async def test_an_operator_creates_an_agency_that_waits_like_any_other(
     # The same agency is found on the list, at the head of the review queue's newest.
     listed = (await client.get(f"{BASE}/workspaces", params={"q": f"fourth brand {tag}"})).json()
     assert [w["id"] for w in listed["items"]] == [workspace["id"]]
+
+
+async def test_an_operator_is_never_made_an_admin_from_the_console(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review M3 (spec 12, D52): an operator could name their own email, or a
+    colleague's, and so read any agency's records. Refused for a new agency too."""
+    sub, own_email = f"sub-{uuid.uuid4()}", _email()
+    operator = await create_user(
+        migrator_engine, sub=sub, email=own_email, full_name="Olive Operator"
+    )
+    await make_operator(migrator_engine, operator)
+    signed_in = await login_as(client, cognito, sub=sub, email=own_email, name="Olive Operator")
+    assert signed_in.status_code == 302, signed_in.text
+    h = {"X-CSRF-Token": (await me(client))["csrf_token"]}
+    colleague_email = _email()
+    colleague = await create_user(migrator_engine, email=colleague_email)
+    await set_last_login(migrator_engine, colleague)
+    granted = await client.post(
+        f"{BASE}/operators", json={"email": colleague_email, "reason": REASON}, headers=h
+    )
+    assert granted.status_code in (200, 201), granted.text
+    outbox.sent.clear()
+    agency = await create_agency(migrator_engine)
+    for target in (own_email, colleague_email, colleague_email.upper()):
+        r = await client.post(
+            f"{BASE}/workspaces/{agency}/admins",
+            json={"email": target, "full_name": "Olive Operator", "reason": REASON},
+            headers=h,
+        )
+        assert (r.status_code, r.json()["detail"]) == (409, OPERATOR_TARGET_MESSAGE), target
+    made = await client.post(
+        f"{BASE}/workspaces",
+        json={
+            "name": f"Console Lettings {uuid.uuid4().hex[:6]}",
+            "public_label": f"Console Lettings {uuid.uuid4().hex[:6]}",
+            "admin_email": own_email,
+            "admin_full_name": "Olive Operator",
+            "reason": REASON,
+        },
+        headers=h,
+    )
+    assert (made.status_code, made.json()["detail"]) == (409, OPERATOR_TARGET_MESSAGE)
+    assert idp.users == {} and outbox.sent == []
+    assert [m for m in (await me(client))["memberships"] if m["role"] == "agency_admin"] == []
+    assert await operator_audit_rows(migrator_engine, operator, "operator.admin_invite") == []
+    assert await operator_audit_rows(migrator_engine, operator, "operator.workspace_create") == []

@@ -790,6 +790,11 @@ UPGRADE = [
       END IF;
       -- The same lock remove_member takes, so the admin count cannot move underneath.
       PERFORM pg_advisory_xact_lock(hashtextextended(p_agency::text, 0));
+      -- An operator is never made an admin of an agency from the console, themselves or a
+      -- colleague (D52): the console must not be a way into an agency's records.
+      IF EXISTS (SELECT 1 FROM platform_operators po WHERE po.user_id = p_user) THEN
+        RAISE EXCEPTION 'operator_target' USING ERRCODE = 'P0001';
+      END IF;
       IF EXISTS (
         SELECT 1 FROM memberships m
         WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.role_id = v_admin

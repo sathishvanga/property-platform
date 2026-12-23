@@ -73,6 +73,11 @@ class OutOfDate(Conflict):
     title = "This page is out of date"
 
 
+OPERATOR_TARGET_MESSAGE = (
+    "A platform operator cannot be made an admin of an agency from the console. "
+    "The agency's own admin can invite them."
+)
+
 # The refusal words the operator functions raise (SQLSTATE P0001) and their answers.
 REFUSALS: dict[str, tuple[type[ProblemError], str]] = {
     "not_found": (NotFound, "not found"),
@@ -84,6 +89,7 @@ REFUSALS: dict[str, tuple[type[ProblemError], str]] = {
     "private_landlord": (Conflict, PRIVATE_LANDLORD_MESSAGE),
     "not_agency": (Conflict, "Only an agency can be given an admin."),
     "already_admin": (Conflict, "This person is already an admin of this agency."),
+    "operator_target": (Conflict, OPERATOR_TARGET_MESSAGE),
     "not_pending": (Conflict, "This membership is not waiting for an invite."),
     "too_soon": (Conflict, "An invite was sent to this person in the last 10 minutes."),
     "no_account": (Conflict, "No account uses this email. The person must sign in once first."),
@@ -277,6 +283,16 @@ async def _add_admin(
     return email, "access.invite" if person.by_platform else None
 
 
+async def _check_admin_target(ctx: OperatorCtx, email: str) -> None:
+    """Refuse, before the identity provider is called, a person who is a platform operator
+    (spec 12, D52)."""
+    person = await repo.account(ctx.db, email.strip().lower())
+    if person is None or person.erased:
+        return
+    if await repo.is_operator(ctx.db, person.id):
+        raise refusal("operator_target")
+
+
 async def _finish_admin(
     ctx: OperatorCtx,
     sender: EmailSender,
@@ -308,10 +324,13 @@ async def add_admin(
     reason: str,
 ) -> OperatorActionOut:
     """The recovery path for an agency without a working admin (spec 12, D33): an ordinary
-    invite. Checked before any identity is created: the workspace exists and is an agency."""
+    invite. Checked before any identity is created or any email is sent: the workspace exists
+    and is an agency, and the person is not a platform operator (D52). `operator_add_admin`
+    checks it again."""
     current = await workspace(ctx, workspace_id, settings.invite_valid_days)
     if current.kind != "agency":
         raise refusal("not_agency")
+    await _check_admin_target(ctx, email)
     address, owed = await _add_admin(
         ctx, idp, workspace_id, email=email, full_name=full_name, reason=reason
     )
@@ -331,7 +350,9 @@ async def create_agency(
     reason: str,
 ) -> OperatorActionOut:
     """An agency made for someone (spec 12, D34): it waits for review like any other, and its
-    first admin is invited the ordinary way."""
+    first admin is invited the ordinary way. A platform operator cannot be that admin (D52):
+    refused before anything is made."""
+    await _check_admin_target(ctx, admin_email)
     created = await run(
         ctx, "SELECT operator_create_agency(:n, :l, :r)", n=name, l=public_label, r=reason
     )
