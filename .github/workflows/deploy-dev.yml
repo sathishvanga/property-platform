@@ -34,6 +34,10 @@ jobs:
       PP_HOSTED_ZONE_ID: ${{ vars.PP_HOSTED_ZONE_ID }}
       PP_ALARM_EMAIL: ${{ vars.PP_ALARM_EMAIL }}
       PP_GITHUB_REPO: ${{ github.repository }}
+      # Optional repository variables (runbook section 22.6). A variable that does not exist
+      # arrives empty, which infra/pp_infra/config.py reads as "use the default".
+      PP_SUPPORT_EMAIL: ${{ vars.PP_SUPPORT_EMAIL }}
+      PP_TERMS_VERSION: ${{ vars.PP_TERMS_VERSION }}
       IMAGE_TAG: ${{ github.sha }}
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +128,8 @@ jobs:
           # The ALB only accepts CloudFront's IP ranges, so from a runner this either times out (000) or gets 403.
           code="$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://origin.dev.${PP_DOMAIN_NAME}/api/health/ready" || true)"
           case "$code" in 403|000) echo "origin protected ($code)";; *) echo "origin reachable without CloudFront (got $code)" >&2; exit 1;; esac
-          test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/team")" = "200"
+          # A page of the app opened by its own address (People replaced the Team page).
+          test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/people")" = "200"
           # The public site answers its own paths (robots.txt needs no database).
           curl -fsS --max-time 10 "https://dev.${PP_DOMAIN_NAME}/robots.txt" | grep -q "Allow: /to-rent"
           test "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "https://dev.${PP_DOMAIN_NAME}/to-rent")" = "200"

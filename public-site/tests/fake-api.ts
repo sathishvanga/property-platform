@@ -1,9 +1,15 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Areas, Card, Listing, SearchOut } from "../src/api/client";
 
 export type Seen = { method: string; path: string; query: URLSearchParams; headers: IncomingMessage["headers"]; body: unknown };
-type Reply = { status: number; body?: unknown };
-type Handler = (seen: Seen) => Reply;
+export type Reply = { status: number; body?: unknown };
+export type Handler = (seen: Seen) => Reply | Promise<Reply>;
+
+/** A handler that answers after `ms` milliseconds: a slow API. */
+export function later(reply: Reply, ms: number): Handler {
+  return () => new Promise((resolve) => setTimeout(() => resolve(reply), ms).unref());
+}
 
 /** A stand-in for the marketplace API: tests register answers per "METHOD /path". */
 export class FakeApi {
@@ -22,6 +28,11 @@ export class FakeApi {
     this.seen.length = 0;
   }
 
+  /** How many requests to `path` have arrived so far. */
+  count(path: string): number {
+    return this.seen.filter((s) => s.path === path).length;
+  }
+
   async start(): Promise<string> {
     this.server = createServer((req, res) => {
       let raw = "";
@@ -37,9 +48,13 @@ export class FakeApi {
         };
         this.seen.push(seen);
         const handler = this.routes.get(`${seen.method} ${seen.path}`);
-        const reply = handler ? handler(seen) : { status: 404, body: { type: "not-found", title: "Not found", status: 404 } };
-        res.writeHead(reply.status, { "content-type": "application/json" });
-        res.end(reply.body === undefined ? "" : JSON.stringify(reply.body));
+        const answer = handler ? handler(seen) : { status: 404, body: { type: "not-found", title: "Not found", status: 404 } };
+        // A handler may take its time (a promise); the caller may have gone by then.
+        void Promise.resolve(answer).then((reply) => {
+          if (res.destroyed) return;
+          res.writeHead(reply.status, { "content-type": "application/json" });
+          res.end(reply.body === undefined ? "" : JSON.stringify(reply.body));
+        });
       });
     });
     await new Promise<void>((resolve) => this.server?.listen(0, "127.0.0.1", resolve));
@@ -64,12 +79,15 @@ export const paths = {
   listing: (slug: string) => `${PREFIX}/listings/${slug}`,
 };
 
+// The stand-in answers are checked against the types generated from the API's description
+// (`satisfies`), so a field the API renames or drops fails the type check here too, and page
+// tests cannot keep passing on data the API no longer sends.
 export const PHOTO = {
   large_url: "https://dev.example.com/media/k3J9xQ2mP0aZ/11111111-1111-1111-1111-111111111111/large.webp",
   thumb_url: "https://dev.example.com/media/k3J9xQ2mP0aZ/11111111-1111-1111-1111-111111111111/thumb.webp",
   width: 1600,
   height: 1067,
-};
+} satisfies NonNullable<Card["photo"]>;
 
 export const CARD = {
   slug: "k3J9xQ2mP0aZ",
@@ -88,7 +106,7 @@ export const CARD = {
   available_from: "2099-01-15",
   accepting_applications: true,
   advertiser_is_agent: true,
-};
+} satisfies Card;
 
 /** A card that differs from `CARD` where given, with its own slug. */
 export function card(n: number, over: Record<string, unknown> = {}) {
@@ -125,17 +143,18 @@ export const LISTING = {
     cmp_number: "",
     fees_url: "https://prime.example.test/fees",
   },
-};
+} satisfies Listing;
 
 export const AREAS = {
   towns: [
     { name: "Leeds", slug: "leeds", count: 3, districts: [{ district: "LS6", slug: "ls6", count: 3 }] },
     { name: "Newcastle upon Tyne", slug: "newcastle-upon-tyne", count: 1, districts: [{ district: "NE1", slug: "ne1", count: 1 }] },
   ],
-};
+} satisfies Areas;
 
+/** A search answer. The items are left loose: tests also send what an older or a hostile API might. */
 export function searchOut(items: unknown[], page = 1, total = items.length, totalPages = 1) {
-  return { items, page, page_size: 24, total, total_pages: totalPages };
+  return { items, page, page_size: 24, total, total_pages: totalPages } satisfies Omit<SearchOut, "items"> & { items: unknown[] };
 }
 
 export const GONE = { status: 410, body: { type: "gone", title: "This property is no longer available", status: 410 } };

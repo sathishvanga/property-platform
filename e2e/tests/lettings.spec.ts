@@ -79,6 +79,10 @@ const UI = {
   endedToast: "Tenancy ended",
   ended: "Ended",
   myTenancyHeading: "My tenancy",
+  // Profile, "Your workspaces" (agency onboarding spec 2026-12-22, section 9.7)
+  workspaces: "Your workspaces",
+  tenantLabel: "Tenant",
+  switchTo: "Switch",
   // F3 archive
   archive: "Archive",
   archiveConfirm: "Archive property",
@@ -291,11 +295,14 @@ test("admin records Right to Rent, approves, and activates the tenancy", async (
 test("the applicant, now a tenant, sees My tenancy", async () => {
   // Activation granted a tenant membership; switch to it (or it is already active after a re-login).
   await applicantPage.goto("/profile");
-  const switchToTenant = applicantPage.getByRole("button", { name: /Tenant/ });
-  if ((await switchToTenant.count()) > 0) {
-    await switchToTenant.first().click();
-    await expect(toast(applicantPage, "Now viewing as Tenant")).toBeVisible();
-  }
+  const asTenant = applicantPage
+    .getByRole("region", { name: UI.workspaces })
+    .getByRole("listitem")
+    .filter({ has: applicantPage.getByText(UI.tenantLabel, { exact: true }) });
+  await expect(asTenant).toBeVisible();
+  // The row in use says "Current" and has no Switch.
+  const switchToTenant = asTenant.getByRole("button", { name: UI.switchTo, exact: true });
+  if ((await switchToTenant.count()) > 0) await switchToTenant.click();
   const nav = applicantPage.getByRole("navigation", { name: "Main" });
   await nav.getByRole("link", { name: "My tenancy" }).click();
   await expect(applicantPage.getByRole("heading", { level: 1, name: UI.myTenancyHeading })).toBeVisible();

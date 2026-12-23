@@ -1,6 +1,6 @@
 import pytest
 
-from pp_infra.config import EnvConfig, load_env_config
+from pp_infra.config import DEFAULT_TERMS_VERSION, EnvConfig, load_env_config
 
 GOOD = {
     "PP_ENV": "dev",
@@ -76,3 +76,50 @@ def test_local_app_origin_rejects_other_values(value: str) -> None:
 def test_local_app_origin_only_in_dev() -> None:
     with pytest.raises(ValueError, match="PP_LOCAL_APP_ORIGIN.*dev"):
         load_env_config({**GOOD, "PP_ENV": "prod", "PP_LOCAL_APP_ORIGIN": "http://localhost:5173"})
+
+
+# ---- Agency onboarding (sub-project 12): the support address and the terms version ----
+
+
+def test_support_email_and_terms_version_defaults() -> None:
+    cfg = load_env_config(GOOD)
+    assert cfg.support_email == ""
+    assert cfg.terms_version == DEFAULT_TERMS_VERSION == "2026-12-draft"
+
+
+def test_support_email_and_terms_version_are_read() -> None:
+    cfg = load_env_config({**GOOD, "PP_SUPPORT_EMAIL": " help@example.co.uk ", "PP_TERMS_VERSION": "2027-01"})
+    assert cfg.support_email == "help@example.co.uk"
+    assert cfg.terms_version == "2027-01"
+
+
+def test_empty_optional_values_mean_the_defaults() -> None:
+    # The deploy workflow passes a repository variable that does not exist as an empty value.
+    cfg = load_env_config({**GOOD, "PP_SUPPORT_EMAIL": "", "PP_TERMS_VERSION": " "})
+    assert cfg == load_env_config(GOOD)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "help",
+        "help@",
+        "help@example",
+        "@example.com",
+        "help @example.com",
+        "Help desk <help@example.com>",
+        "mailto:help@example.com",
+        "help@example.com, other@example.com",
+        "help@example.com;other@example.com",
+        f"{'a' * 250}@example.com",
+    ],
+)
+def test_support_email_must_be_one_address(value: str) -> None:
+    with pytest.raises(ValueError, match="PP_SUPPORT_EMAIL"):
+        load_env_config({**GOOD, "PP_SUPPORT_EMAIL": value})
+
+
+@pytest.mark.parametrize("value", ["2027 01", "-draft", "2027/01", "v" * 41, '2027"01'])
+def test_terms_version_must_be_a_plain_label(value: str) -> None:
+    with pytest.raises(ValueError, match="PP_TERMS_VERSION"):
+        load_env_config({**GOOD, "PP_TERMS_VERSION": value})

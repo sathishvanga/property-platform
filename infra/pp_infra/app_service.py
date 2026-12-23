@@ -19,7 +19,7 @@ from aws_cdk import aws_ssm as ssm
 from aws_cdk import custom_resources as cr
 from constructs import Construct
 
-from pp_infra.auth import AuthStack
+from pp_infra.auth import INVITE_VALID_DAYS, AuthStack
 from pp_infra.config import EnvConfig
 from pp_infra.data import DOCUMENT_UPLOAD_PREFIX, MEDIA_PREFIXES, SCANNED_PREFIXES, DataStack
 
@@ -132,7 +132,14 @@ class AppStack(cdk.Stack):
             "PP_COGNITO_USER_POOL_ID": auth.user_pool.user_pool_id,
             "PP_COGNITO_CLIENT_ID": auth.client.user_pool_client_id,
             "PP_COGNITO_DOMAIN": auth.domain_url,
+            # Agency onboarding (spec 12). An invite lasts as long as the sign-in pool's temporary
+            # password (D18): one constant sets both, so they cannot differ.
+            "PP_INVITE_VALID_DAYS": str(INVITE_VALID_DAYS),
+            "PP_TERMS_VERSION": cfg.terms_version,
         }
+        # Left out while empty: the app then says "Contact support." with no address (D42).
+        if cfg.support_email:
+            common_env["PP_SUPPORT_EMAIL"] = cfg.support_email
         platform = ecs.RuntimePlatform(
             cpu_architecture=ecs.CpuArchitecture.ARM64,
             operating_system_family=ecs.OperatingSystemFamily.LINUX,

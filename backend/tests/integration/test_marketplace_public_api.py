@@ -487,3 +487,76 @@ async def test_areas_list_postcode_districts_in_natural_order(
         f"{prefix}14",
     ]
     assert entry["count"] == 5
+
+
+async def test_areas_leave_out_a_town_the_advertiser_typed(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """A listing whose postcode sector is not in the postcode data carries the town typed for
+    the property. It is shown and found, but it makes no town and no district in the areas."""
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    district = sector.split(" ")[0]
+    # A known sector: the town is the postcode data's, whatever was typed for the property.
+    _, _, placed = await _live(migrator_engine, sector=sector, town="Typed Over")
+    # Unknown sectors (never loaded): one with a town of its own, one that types a real town.
+    unknown, same_unknown = new_sector(), new_sector()
+    typed_town = f"Zy{uuid.uuid4().hex[:8]} <b>typed</b>"
+    typed_area = f"Area {uuid.uuid4().hex[:8]}"
+    _, _, typed = await _live(
+        migrator_engine, sector=unknown, town=typed_town, area_label=typed_area
+    )
+    _, _, same_name = await _live(migrator_engine, sector=same_unknown, town=town)
+
+    r = await client.get(f"{BASE}/areas")
+    assert r.status_code == 200, r.text
+    towns = {t["name"]: t for t in r.json()["towns"]}
+    # The real town counts only the listing the postcode data places there, in its district.
+    assert towns[town] == {
+        "name": town,
+        "slug": town.lower(),
+        "count": 1,
+        "districts": [{"district": district, "slug": district.lower(), "count": 1}],
+    }
+    assert typed_town not in towns and "Typed Over" not in towns
+    districts = {d["district"] for t in r.json()["towns"] for d in t["districts"]}
+    assert districts.isdisjoint({unknown.split(" ")[0], same_unknown.split(" ")[0]})
+    assert typed_town[:10] not in r.text
+
+    # The listing itself is still shown, with the town as typed...
+    detail = await client.get(f"{BASE}/listings/{typed}")
+    assert detail.status_code == 200, detail.text
+    assert (detail.json()["town"], detail.json()["postcode_district"]) == (
+        typed_town,
+        unknown.split(" ")[0],
+    )
+    # ...and still found: by its town, its district and its area, in the suggestions and in
+    # the sitemap.
+    assert await _slugs(client, location=typed_town) == [typed]
+    assert await _slugs(client, town=typed_town) == [typed]
+    assert await _slugs(client, location=unknown.split(" ")[0]) == [typed]
+    assert await _slugs(client, location=typed_area) == [typed]
+    assert set(await _slugs(client, town=town)) == {placed, same_name}
+    suggested = (await client.get(f"{BASE}/locations", params={"q": typed_town[:10]})).json()
+    assert {"kind": "town", "name": typed_town} in suggested
+    sitemap = (await client.get(f"{BASE}/sitemap")).text
+    assert typed in sitemap and same_name in sitemap and placed in sitemap
+
+
+async def test_areas_are_empty_of_a_town_once_only_typed_listings_remain(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """Taking down the last listing the postcode data places in a town removes the town, even
+    while a listing that only typed the same name is still live."""
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    agency, placed, _ = await _live(migrator_engine, sector=sector)
+    _, _, typed = await _live(migrator_engine, sector=new_sector(), town=town)
+
+    def names(body: dict[str, Any]) -> set[str]:
+        return {t["name"] for t in body["towns"]}
+
+    assert town in names((await client.get(f"{BASE}/areas")).json())
+    await take_down_row(migrator_engine, agency, placed, await create_user(migrator_engine))
+    assert town not in names((await client.get(f"{BASE}/areas")).json())
+    assert await _slugs(client, town=town) == [typed]

@@ -7,6 +7,10 @@ import { ASSET_CACHE, ASSET_ROOT, ASSET_VERSION_PATTERN, assetFiles, assetVersio
 const config: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // Addresses are matched by their exact letter case, as the files are found. Without this the
+  // header rules below also matched `SITE.CSS`, which is no file, and its 404 was told to be
+  // kept for a year.
+  experimental: { caseSensitiveRoutes: true },
   // The site's own files (see src/lib/assets.ts): `/site-assets/{version}/{file}` is the file
   // `public/site-assets/{file}`, cached for a year when the version is this build's.
   async rewrites() {
@@ -16,8 +20,8 @@ const config: NextConfig = {
       fallback: [],
     };
   },
-  // One rule for each file that exists, so an address with no file behind it is never told to
-  // be kept for a year.
+  // One rule for each file that exists, so an address with no file behind it (a missing name,
+  // or a real name in other letter case) is never told to be kept for a year.
   async headers() {
     return assetFiles().map((file) => ({
       source: `${ASSET_ROOT}/${assetVersion()}/${file}`,

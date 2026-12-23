@@ -8,6 +8,8 @@ import { SITE_NAME } from "./site";
  * it, so no word here may suggest that it did, and an empty item reads "Not recorded". What the
  * platform does do is look at each letting agency once before its first advert goes live; a
  * landlord letting under the name "Private landlord" is not looked at, so nothing says so.
+ * That a private landlord is the landlord is what they say when they set up their workspace,
+ * not something the platform knows, so the block says who says it.
  */
 export const ABOUT_AGENT = {
   heading: "Who is letting this home",
@@ -15,7 +17,9 @@ export const ABOUT_AGENT = {
   landlordTag: "Private landlord",
   statedLead: "As stated by the agent.",
   statedText: `${SITE_NAME} has not checked these details. We reviewed this agent once, before their first advert went live, and we do not check each advert.`,
-  landlordLead: "This home is let directly by its landlord.",
+  landlordLead: "This advertiser says they are the landlord.",
+  landlordText: "We have not checked this, and we do not check each advert.",
+  /** For an API that says nothing about the advertiser: the one thing that is true of every advert. */
   notChecked: "We do not check each advert.",
   notRecorded: "Not recorded",
   redress: "Redress scheme",

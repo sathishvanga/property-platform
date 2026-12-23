@@ -1,18 +1,21 @@
 import json
+from dataclasses import replace
 
 import aws_cdk as cdk
 import pytest
 from aws_cdk.assertions import Match, Template
 
 from pp_infra.app_service import PURGE_COMMAND, PURGE_TASK_GROUP, AppStack
-from pp_infra.auth import AuthStack
+from pp_infra.auth import INVITE_VALID_DAYS, AuthStack
 from pp_infra.config import EnvConfig
 from pp_infra.data import DataStack
 from pp_infra.network import NetworkStack
 from pp_infra.registry import RegistryStack
 
 
-def build(cfg: EnvConfig, context: dict[str, object] | None = None) -> tuple[Template, Template]:
+def stacks(
+    cfg: EnvConfig, context: dict[str, object] | None = None
+) -> tuple[AppStack, AuthStack, RegistryStack]:
     app = cdk.App(context=context)
     env = cdk.Environment(account=cfg.account, region=cfg.region)
     net = NetworkStack(app, "Net", cfg=cfg, env=env)
@@ -37,6 +40,11 @@ def build(cfg: EnvConfig, context: dict[str, object] | None = None) -> tuple[Tem
         site_repo=reg.site_repo,
         env=env,
     )
+    return stack, auth, reg
+
+
+def build(cfg: EnvConfig, context: dict[str, object] | None = None) -> tuple[Template, Template]:
+    stack, _, reg = stacks(cfg, context)
     return Template.from_stack(stack), Template.from_stack(reg)
 
 
@@ -587,3 +595,57 @@ def test_ses_domain_identity_and_send_permission(cfg: EnvConfig) -> None:
     assert "SendEmail" not in json.dumps(_role_statements(t, "MigrateTaskTaskRole"))
     # DKIM records for the identity are written to the hosted zone
     assert len(t.find_resources("AWS::Route53::RecordSet", {"Properties": {"Type": "CNAME"}})) >= 3
+
+
+# ---- Agency onboarding, People and the operator console (sub-project 12) ----
+
+# Every task that runs the backend image. They share one set of app-wide settings, so a command
+# run by hand on any of them reads the same values as the API.
+BACKEND_FAMILIES = ("pp-dev-api", "pp-dev-migrate", "pp-dev-jobs")
+# Settings of sub-project 12 that stay at the backend's own defaults (runbook 22.6).
+LEFT_AT_CODE_DEFAULTS = (
+    "PP_INVITE_DAILY_CAP",
+    "PP_INVITE_RESEND_GAP_MINUTES",
+    "PP_RATE_LIMIT_AGENCY_CREATE_PER_MINUTE",
+    "PP_RATE_LIMIT_ACCOUNT_LOOKUP_PER_MINUTE",
+)
+
+
+def _env(t: Template, family: str) -> dict[str, object]:
+    (container,) = _task(t, family)["ContainerDefinitions"]
+    return {e["Name"]: e["Value"] for e in container["Environment"]}
+
+
+def test_invites_last_as_long_as_the_pools_temporary_password(cfg: EnvConfig) -> None:
+    """Spec 12, D18: an invite and the temporary password emailed with it run out together. One
+    constant sets both; if either side is ever written by hand, this fails."""
+    app_stack, auth_stack, _ = stacks(cfg)
+    (pool,) = Template.from_stack(auth_stack).find_resources("AWS::Cognito::UserPool").values()
+    pool_days = pool["Properties"]["Policies"]["PasswordPolicy"]["TemporaryPasswordValidityDays"]
+    assert pool_days == INVITE_VALID_DAYS
+    t = Template.from_stack(app_stack)
+    for family in BACKEND_FAMILIES:
+        assert _env(t, family)["PP_INVITE_VALID_DAYS"] == str(pool_days), family
+
+
+def test_backend_tasks_get_the_terms_version_and_no_support_address_by_default(cfg: EnvConfig) -> None:
+    t, _ = build(cfg)
+    for family in BACKEND_FAMILIES:
+        env = _env(t, family)
+        assert env["PP_TERMS_VERSION"] == "2026-12-draft", family
+        # Not set until the owner gives an address: the app then says "Contact support." alone.
+        assert "PP_SUPPORT_EMAIL" not in env, family
+        for name in LEFT_AT_CODE_DEFAULTS:
+            assert name not in env, (family, name)
+    # The jobs task keeps the backend's default log level.
+    assert "PP_LOG_LEVEL" not in _env(t, "pp-dev-jobs")
+
+
+def test_support_address_and_terms_version_come_from_the_environment_config(cfg: EnvConfig) -> None:
+    t, _ = build(replace(cfg, support_email="help@example.com", terms_version="2027-01"))
+    for family in BACKEND_FAMILIES:
+        env = _env(t, family)
+        assert env["PP_SUPPORT_EMAIL"] == "help@example.com", family
+        assert env["PP_TERMS_VERSION"] == "2027-01", family
+    # The public site runs no backend code and gets none of it.
+    assert set(_env(t, "pp-dev-public-site")) == {"MARKETPLACE_API_URL", "SITE_URL", "APP_URL"}

@@ -17,14 +17,14 @@ import { ERROR_PAGES } from "@/content/errors";
 import { HOME_PAGE } from "@/content/home";
 import { REPORT_PAGE } from "@/content/report";
 import { SEARCH_PAGE } from "@/content/search";
-import { TERMS_PAGE } from "@/content/terms";
+import { isDraft, TERMS_PAGE, TERMS_VERSION } from "@/content/terms";
 import { agentsBody } from "@/views/agents";
 import { goneBody, notFoundBody, rateLimitedBody, unavailableBody } from "@/views/errors";
 import { today } from "@/views/format";
 import { byCount, homeBody } from "@/views/home";
 import { page, type PageOptions } from "@/views/layout";
 import { listingBody } from "@/views/listing";
-import { areaSlug, type TownLink } from "@/views/parts";
+import type { TownLink } from "@/views/parts";
 import { reportForm, reportSent, type ReportValues } from "@/views/report";
 import { headingText, searchBody, type SearchView } from "@/views/search";
 import { termsBody } from "@/views/terms";
@@ -40,6 +40,8 @@ const RETRY_AFTER_SECONDS = "60";
 const MAX_PAGE = 1000;
 // Homes shown under "More homes in {town}" on a property page.
 const MORE_HOMES = 3;
+// How long a property page waits for those homes before it is sent without them.
+export const MORE_HOMES_TIMEOUT_MS = 1500;
 export const TOO_MANY_REPORTS = REPORT_PAGE.tooMany;
 export const REPORT_SENT = REPORT_PAGE.sent.lede;
 
@@ -106,11 +108,13 @@ export function toRentPage(request: Request): Promise<Response> {
   return isSearch(new URL(request.url).searchParams) ? searchPage(request) : homePage(request);
 }
 
-/** The home page: the areas with homes and the newest homes, from two API calls. */
+/**
+ * The home page: the areas with homes and the newest homes, from two API calls. Neither needs
+ * the other's answer, so they are made at the same time.
+ */
 function homePage(request: Request): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
-    const all = await areas(api);
-    const found = await api.search({ sort: "newest" });
+    const [all, found] = await Promise.all([areas(api), api.search({ sort: "newest" })]);
     if (!found.ok) throw apiFailure("search", found.problem);
     const { title, description } = HOME_PAGE;
     const doc = page(
@@ -198,15 +202,20 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
       day: today(),
     };
     const title = headingText(view);
+    // Only an area page with no filter is indexed. Results on `/to-rent` never are (the plain
+    // address is the home page), nor a filtered area page, nor a search that could not be run.
+    const noindex = status !== 200 || !areaPage || hasFilters(formState);
     const doc = page(
       cfg,
       {
         title,
         description: SEARCH_PAGE.description(title),
-        // Filtered pages point search engines at the plain page and are not indexed. On
-        // `/to-rent` the plain page is the home page, so its results are never indexed.
-        canonicalPath: path,
-        noindex: status !== 200 || !areaPage || hasFilters(formState),
+        // A page that asks not to be indexed names no canonical page: "this is a copy of that
+        // page" and "do not index this" contradict each other, and on `/to-rent` the other
+        // page would be the home page, the one page that must stay indexed. An indexed area
+        // page names the plain area page (itself, or itself without `page` and `sort`).
+        canonicalPath: noindex ? null : path,
+        noindex,
         current: "rent",
         towns,
       },
@@ -224,16 +233,31 @@ async function listingOr410(api: MarketplaceApi, slug: string): Promise<Listing 
 }
 
 /**
- * Other homes in the same town, newest first. A decoration: when the call fails or is limited
- * the property page is shown without it.
+ * Other homes in the same town, newest first. A decoration: when the call fails, is limited or
+ * takes longer than `MORE_HOMES_TIMEOUT_MS` the property page is shown without it. (The call
+ * needs the listing's town, so it cannot start before the listing has arrived.)
  */
 async function moreHomes(api: MarketplaceApi, listing: Listing): Promise<Card[]> {
   try {
-    const found = await api.search({ town: listing.town, sort: "newest" });
+    const found = await api.search({ town: listing.town, sort: "newest" }, MORE_HOMES_TIMEOUT_MS);
     if (!found.ok) return [];
     return found.data.items.filter((c) => c.slug !== listing.slug).slice(0, MORE_HOMES);
   } catch {
     return [];
+  }
+}
+
+/**
+ * The places with an area page, for a property page's links and footer. A decoration like
+ * "more homes", with the same short limit: when the call fails, is limited or is too slow the
+ * page is shown with links that search instead (`placeHrefs`).
+ */
+async function areasOrNone(api: MarketplaceApi): Promise<Areas | null> {
+  try {
+    const result = await api.areas(MORE_HOMES_TIMEOUT_MS);
+    return result.ok ? result.data : null;
+  } catch {
+    return null;
   }
 }
 
@@ -243,7 +267,8 @@ export function listingPage(request: Request, slug: string): Promise<Response> {
     if (!SLUG.test(slug)) return gone(cfg);
     const listing = await listingOr410(api, slug);
     if (!listing) return gone(cfg);
-    const more = await moreHomes(api, listing);
+    // The two calls the page can do without, made at the same time once the listing is known.
+    const [more, all] = await Promise.all([moreHomes(api, listing), areasOrNone(api)]);
     const doc = page(
       cfg,
       {
@@ -253,9 +278,10 @@ export function listingPage(request: Request, slug: string): Promise<Response> {
         jsonLd: listingJsonLd(listing, cfg),
         current: "rent",
         bodyClass: "has-actbar",
-        towns: [{ name: listing.town, slug: areaSlug(listing.town) }],
+        // Towns from the areas only: the listing's own town may be one its advertiser typed.
+        towns: all ? townLinks(all) : [],
       },
-      listingBody({ listing, cfg, day: today(), more }),
+      listingBody({ listing, cfg, day: today(), more, areas: all }),
     );
     return htmlResponse(doc);
   });
@@ -336,10 +362,15 @@ export function agentsPage(cfg: SiteConfig = config()): Response {
   return htmlResponse(page(cfg, { title, description, canonicalPath: path, current: "agents" }, agentsBody(cfg)));
 }
 
-/** /terms. Fixed text and no API call, so it answers even when the API is down. */
-export function termsPage(cfg: SiteConfig = config()): Response {
+/**
+ * /terms. Fixed text and no API call, so it answers even when the API is down. While the
+ * version says the text is a draft the page asks not to be indexed (and so names no canonical
+ * page); with the final version it is indexed again with no other change.
+ */
+export function termsPage(cfg: SiteConfig = config(), version: string = TERMS_VERSION): Response {
   const { title, description, path } = TERMS_PAGE;
-  return htmlResponse(page(cfg, { title, description, canonicalPath: path }, termsBody()));
+  const draft = isDraft(version);
+  return htmlResponse(page(cfg, { title, description, canonicalPath: draft ? null : path, noindex: draft }, termsBody(version)));
 }
 
 /** sitemap.xml: the search page, the pages with fixed text, every area page with live listings and every listing. */
