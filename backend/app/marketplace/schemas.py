@@ -30,7 +30,11 @@ class MarketplaceCardOut(BaseModel):
     rent_pcm_pence: int
     bedrooms: int
     property_type: PropertyType
+    available_from: date
+    accepting_applications: bool
     advertiser_label: str
+    # A letting agent (true) or a private landlord (false): `AdvertiserOut.is_agent` of the listing.
+    advertiser_is_agent: bool
     photo: PublicPhoto | None
     # Rounded to the nearest half mile (at least 0.5); only when searching near a place.
     distance_miles: float | None

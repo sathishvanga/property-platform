@@ -6005,10 +6005,19 @@ export interface components {
          * @description One search result (spec 6.1). Public fields only.
          */
         MarketplaceCardOut: {
+            /** Accepting Applications */
+            accepting_applications: boolean;
+            /** Advertiser Is Agent */
+            advertiser_is_agent: boolean;
             /** Advertiser Label */
             advertiser_label: string;
             /** Area Label */
             area_label: string;
+            /**
+             * Available From
+             * Format: date
+             */
+            available_from: string;
             /** Bedrooms */
             bedrooms: number;
             /** Distance Miles */

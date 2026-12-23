@@ -21,6 +21,7 @@ from tests.factories import (
     create_listing_photo,
     create_postcode_sector,
     create_property,
+    create_self_managed_workspace,
     create_user,
     new_sector,
     postcode_in,
@@ -54,9 +55,10 @@ async def _live(
     available_from: date | None = None,
     accepting_applications: bool = True,
     photo: bool = True,
+    agency: UUID | None = None,
 ) -> tuple[UUID, UUID, str]:
     """(agency, listing, slug) of a published listing already in the copy."""
-    agency = await create_agency(engine)
+    agency = agency or await create_agency(engine)
     prop = await create_property(
         engine,
         agency,
@@ -114,11 +116,16 @@ async def test_search_by_town_area_or_district_returns_public_cards(
         "rent_pcm_pence",
         "bedrooms",
         "property_type",
+        "available_from",
+        "accepting_applications",
         "advertiser_label",
+        "advertiser_is_agent",
         "photo",
         "distance_miles",
     }
     assert card["slug"] == slug and card["town"] == town
+    assert card["available_from"] == TODAY.isoformat()
+    assert card["accepting_applications"] is True and card["advertiser_is_agent"] is True
     assert card["photo"]["thumb_url"].startswith(f"https://media.test/media/{slug}/")
     assert card["distance_miles"] is None
     district = sector.split(" ")[0]
@@ -401,3 +408,82 @@ async def test_the_sitemap_has_its_own_limit(
         await limited.get(f"{BASE}/areas")
     assert (await limited.get(f"{BASE}/areas")).status_code == 429
     assert (await limited.get(f"{BASE}/sitemap")).status_code == 200
+
+
+async def test_a_card_says_when_the_home_is_free_and_who_advertises_it(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """The card carries what the full listing already shows: the date, whether applications are
+    open and whether the advertiser is a letting agent or a private landlord."""
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    later = TODAY + timedelta(days=40)
+    _, _, agent_slug = await _live(
+        migrator_engine, sector=sector, available_from=later, accepting_applications=False
+    )
+    owner = await create_user(migrator_engine)
+    workspace, _ = await create_self_managed_workspace(migrator_engine, owner)
+    _, _, landlord_slug = await _live(migrator_engine, sector=sector, agency=workspace)
+
+    r = await client.get(f"{BASE}/search", params={"town": town})
+    assert r.status_code == 200, r.text
+    cards = {c["slug"]: c for c in r.json()["items"]}
+    assert set(cards) == {agent_slug, landlord_slug}
+    agent, landlord = cards[agent_slug], cards[landlord_slug]
+    assert (agent["available_from"], agent["accepting_applications"]) == (later.isoformat(), False)
+    assert (agent["advertiser_is_agent"], landlord["advertiser_is_agent"]) == (True, False)
+    assert landlord["advertiser_label"] == "Private landlord"
+    assert (landlord["available_from"], landlord["accepting_applications"]) == (
+        TODAY.isoformat(),
+        True,
+    )
+    # Nothing on a card that the listing itself does not show, and the same values.
+    for slug, card in cards.items():
+        listing = (await client.get(f"{BASE}/listings/{slug}")).json()
+        assert card["advertiser_is_agent"] is listing["advertiser"]["is_agent"]
+        for field in ("available_from", "accepting_applications", "advertiser_label"):
+            assert card[field] == listing[field]
+        assert set(card) - set(listing) == {"photo", "distance_miles", "advertiser_is_agent"}
+
+
+async def test_a_card_is_not_returned_once_its_workspace_cannot_advertise(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """The join that brings the advertiser's kind must not widen what the public sees."""
+    sector, town = new_sector(), _town()
+    await create_postcode_sector(migrator_engine, sector, town=town)
+    agency, _, slug = await _live(migrator_engine, sector=sector)
+    _, _, other = await _live(migrator_engine, sector=sector)
+    assert set(await _slugs(client, town=town)) == {slug, other}
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE agencies SET advertising_status = 'refused' WHERE id = :a"), {"a": agency}
+        )
+    assert await _slugs(client, town=town) == [other]
+    r = await client.get(f"{BASE}/search", params={"town": town})
+    assert r.json()["total"] == 1
+
+
+async def test_areas_list_postcode_districts_in_natural_order(
+    client: AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """M4 comes before M14: as text the districts would sort the other way."""
+    town = _town()
+    letters = "ABCDEFGHJKLMNPRSTUWXYZ"
+    prefix = "Z" + secrets.choice(letters)
+    made = [f"{prefix}14", f"{prefix}4", f"{prefix}2A", f"{prefix}10", f"{prefix}2"]
+    for district in made:
+        sector = f"{district} {secrets.choice('0123456789')}"
+        await create_postcode_sector(migrator_engine, sector, town=town)
+        await _live(migrator_engine, sector=sector, town=town, photo=False)
+    r = await client.get(f"{BASE}/areas")
+    assert r.status_code == 200, r.text
+    (entry,) = [t for t in r.json()["towns"] if t["name"] == town]
+    assert [d["district"] for d in entry["districts"]] == [
+        f"{prefix}2",
+        f"{prefix}2A",
+        f"{prefix}4",
+        f"{prefix}10",
+        f"{prefix}14",
+    ]
+    assert entry["count"] == 5

@@ -7287,12 +7287,25 @@
         "additionalProperties": false,
         "description": "One search result (spec 6.1). Public fields only.",
         "properties": {
+          "accepting_applications": {
+            "title": "Accepting Applications",
+            "type": "boolean"
+          },
+          "advertiser_is_agent": {
+            "title": "Advertiser Is Agent",
+            "type": "boolean"
+          },
           "advertiser_label": {
             "title": "Advertiser Label",
             "type": "string"
           },
           "area_label": {
             "title": "Area Label",
+            "type": "string"
+          },
+          "available_from": {
+            "format": "date",
+            "title": "Available From",
             "type": "string"
           },
           "bedrooms": {
@@ -7377,7 +7390,10 @@
           "rent_pcm_pence",
           "bedrooms",
           "property_type",
+          "available_from",
+          "accepting_applications",
           "advertiser_label",
+          "advertiser_is_agent",
           "photo",
           "distance_miles"
         ],
