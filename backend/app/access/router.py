@@ -1,9 +1,9 @@
 import uuid
 from datetime import UTC, datetime
-from typing import cast
+from typing import Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.access import members, service
 from app.access import repository as repo
@@ -19,6 +19,7 @@ from app.access.schemas import (
     InviteState,
     MemberOut,
     ResendPendingIn,
+    LeaveIn,
     ResendPendingOut,
     RoleChangeIn,
 )
@@ -142,9 +143,10 @@ async def resend(
     response_class=Response,
     dependencies=[Depends(_auth_limit)],
 )
-async def leave(ctx: Ctx = Depends(get_ctx)) -> Response:
-    """A team member removes their own access to the active workspace (spec 12, D26)."""
-    await members.leave(ctx)
+async def leave(body: LeaveIn, ctx: Ctx = Depends(get_ctx)) -> Response:
+    """A team member removes their own access to the active workspace (spec 12, D26). The
+    body names the workspace the page showed; a different open workspace is 409 (D61)."""
+    await members.leave(ctx, body.workspace_id)
     await ctx.db.commit()
     return Response(status_code=204)
 
@@ -197,9 +199,17 @@ async def change_role(
 
 @router.delete("/members/{membership_id}", status_code=204, response_class=Response)
 async def remove(
-    membership_id: UUID, ctx: Ctx = Depends(require("staff.remove", "people.manage"))
+    membership_id: UUID,
+    expect: Literal["pending"] | None = Query(
+        default=None,
+        description=(
+            "Sent by Cancel invite: the row is expected to be an invite that still waits. "
+            "409 when the person has accepted meanwhile."
+        ),
+    ),
+    ctx: Ctx = Depends(require("staff.remove", "people.manage")),
 ) -> Response:
-    await service.remove_member(ctx, membership_id)
+    await service.remove_member(ctx, membership_id, expect_pending=expect == "pending")
     await ctx.db.commit()
     return Response(status_code=204)
 

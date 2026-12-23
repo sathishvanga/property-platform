@@ -59,6 +59,12 @@ class ResendPendingOut(BaseModel):
 
 class AuditOut(BaseModel):
     id: int
+class LeaveIn(BaseModel):
+    # The workspace the page shows as open. Leave acts on the session's open workspace and
+    # refuses when the two differ (the person switched in another tab).
+    workspace_id: UUID
+
+
     actor_user_id: UUID | None
     action: str
     target_type: str | None

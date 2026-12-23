@@ -18,10 +18,12 @@ from app.access.members import (
     LAST_ADMIN_MESSAGE,
     NOT_REMOVED_MESSAGE,
     NOT_TEAM_MESSAGE,
+    OTHER_WORKSPACE_MESSAGE,
     ROLE_NOT_ACTIVE_MESSAGE,
     SAME_ROLE_MESSAGE,
 )
 from app.access.router import NO_INVITE_IN_OWN_WORKSPACE
+from app.access.service import ALREADY_ACCEPTED_MESSAGE
 from tests.auth_helpers import bearer_for_role, login_with_role, me
 from tests.factories import (
     audit_rows,
@@ -37,6 +39,7 @@ from tests.oidc_fakes import FakeCognito, FakeIssuer
 
 pytestmark = pytest.mark.integration
 LONG_AGO = timedelta(days=9)
+LEAVE = "/api/v1/members/leave"
 TOO_SOON = "An invite was sent to this person in the last 10 minutes."
 
 
@@ -314,15 +317,16 @@ async def test_the_last_admin_cannot_step_down_or_leave(
     own = f"/api/v1/members/{who['membership']}"
     down = await client.post(f"{own}/role", json={"role": "agency_staff"}, headers=h)
     assert (down.status_code, down.json()["detail"]) == (409, LAST_ADMIN_MESSAGE)
-    leave = await client.post("/api/v1/members/leave", headers=h)
+    here = {"workspace_id": str(who["agency"])}
+    leave = await client.post(LEAVE, json=here, headers=h)
     assert (leave.status_code, leave.json()["detail"]) == (409, LAST_ADMIN_MESSAGE)
     # An invited admin is not an active one.
     await _member(migrator_engine, who["agency"], "agency_admin", "pending")
-    leave = await client.post("/api/v1/members/leave", headers=h)
+    leave = await client.post(LEAVE, json=here, headers=h)
     assert leave.status_code == 409
     await _member(migrator_engine, who["agency"], "agency_admin")
-    assert (await client.post("/api/v1/members/leave")).status_code == 403  # no CSRF token
-    assert (await client.post("/api/v1/members/leave", headers=h)).status_code == 204
+    assert (await client.post(LEAVE, json=here)).status_code == 403  # no CSRF token
+    assert (await client.post(LEAVE, json=here, headers=h)).status_code == 204
     after = await me(client)
     assert after["memberships"] == [] and after["role_lost"] is True
     left = await audit_rows(migrator_engine, who["agency"], "member.leave")
@@ -363,9 +367,10 @@ async def test_two_admins_cannot_both_leave(
 ) -> None:
     first = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin")
     second = await bearer_for_role(issuer, idp, migrator_engine, "agency_admin", first["agency"])
+    here = {"workspace_id": str(first["agency"])}
     results = await asyncio.gather(
-        client.post("/api/v1/members/leave", headers=first["headers"]),
-        client.post("/api/v1/members/leave", headers=second["headers"]),
+        client.post(LEAVE, json=here, headers=first["headers"]),
+        client.post(LEAVE, json=here, headers=second["headers"]),
     )
     assert sorted(r.status_code for r in results) == [204, 409]
     assert len(await audit_rows(migrator_engine, first["agency"], "member.leave")) == 1
@@ -379,8 +384,8 @@ async def test_only_team_members_can_leave(
     idp: FakeIdentityProvider,
     migrator_engine: AsyncEngine,
 ) -> None:
-    _, h = await _as(role, client, cognito, idp, migrator_engine)
-    r = await client.post("/api/v1/members/leave", headers=h)
+    who, h = await _as(role, client, cognito, idp, migrator_engine)
+    r = await client.post(LEAVE, json={"workspace_id": str(who["agency"])}, headers=h)
     assert (r.status_code, r.json()["detail"]) == (409, NOT_TEAM_MESSAGE)
 
 
@@ -390,9 +395,82 @@ async def test_staff_can_leave(
     idp: FakeIdentityProvider,
     migrator_engine: AsyncEngine,
 ) -> None:
-    _, h = await _as("agency_staff", client, cognito, idp, migrator_engine)
-    assert (await client.post("/api/v1/members/leave", headers=h)).status_code == 204
+    who, h = await _as("agency_staff", client, cognito, idp, migrator_engine)
+    left = await client.post(LEAVE, json={"workspace_id": str(who["agency"])}, headers=h)
+    assert left.status_code == 204
     assert (await me(client))["memberships"] == []
+
+
+async def test_leave_is_refused_when_another_workspace_is_open(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D61. The page says "Leave Agency A?"; in another tab the person has switched
+    to Agency B. Leave acts on the session's open workspace, so without this check it would
+    remove the access to B and the page would say A."""
+    who, h = await _as("agency_staff", client, cognito, idp, migrator_engine)
+    other = await create_agency(migrator_engine)
+    second = await create_membership(migrator_engine, other, who["user"], "agency_staff")
+    switched = await client.post(
+        "/api/v1/auth/switch-membership", json={"membership_id": str(second)}, headers=h
+    )
+    assert switched.status_code == 204, switched.text
+    # The first tab still shows the first workspace.
+    r = await client.post(LEAVE, json={"workspace_id": str(who["agency"])}, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (409, OTHER_WORKSPACE_MESSAGE)
+    assert r.json()["detail"] == (
+        "You are now in a different workspace. Reload the page and try again."
+    )
+    assert {m["id"] for m in (await me(client))["memberships"]} == {
+        str(who["membership"]),
+        str(second),
+    }
+    for agency in (who["agency"], other):
+        assert await audit_rows(migrator_engine, agency, "member.leave") == []
+    # The id is required: a request that does not say which workspace it means is refused.
+    assert (await client.post(LEAVE, headers=h)).status_code == 422
+    assert (await client.post(LEAVE, json={}, headers=h)).status_code == 422
+    # Saying the workspace that is open leaves it, and only it.
+    assert (
+        await client.post(LEAVE, json={"workspace_id": str(other)}, headers=h)
+    ).status_code == 204
+    assert [m["id"] for m in (await me(client))["memberships"]] == [str(who["membership"])]
+
+
+async def test_cancel_invite_never_removes_a_person_who_has_accepted(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D62. Cancel invite and Remove access are one route. The row on the page read
+    "Invited"; the person accepted a minute ago. Cancelling must not take their access."""
+    who, h = await _as("agency_admin", client, cognito, idp, migrator_engine)
+    _, waiting, _ = await _member(migrator_engine, who["agency"], "landlord", "pending")
+    _, joined, _ = await _member(migrator_engine, who["agency"], "landlord")
+    cancel = {"expect": "pending"}
+    r = await client.delete(f"/api/v1/members/{joined}", params=cancel, headers=h)
+    assert (r.status_code, r.json()["detail"]) == (409, ALREADY_ACCEPTED_MESSAGE)
+    assert r.json()["detail"] == "This person has already accepted. Use Remove access."
+    assert await audit_rows(migrator_engine, who["agency"], "member.remove") == []
+    people = (await client.get("/api/v1/people", params={"group": "landlords"})).json()
+    assert {(p["membership_id"], p["state"]) for p in people["items"]} == {
+        (str(waiting), "invited"),
+        (str(joined), "active"),
+    }
+    # An invite that still waits is cancelled as before.
+    assert (
+        await client.delete(f"/api/v1/members/{waiting}", params=cancel, headers=h)
+    ).status_code == 204
+    # Remove access is its own, deliberate action: no expectation, and it still works.
+    assert (await client.delete(f"/api/v1/members/{joined}", headers=h)).status_code == 204
+    removed = await audit_rows(migrator_engine, who["agency"], "member.remove")
+    assert [a["target_id"] for a in removed] == [str(waiting), str(joined)]
+    # Only the one expectation exists.
+    bad = await client.delete(f"/api/v1/members/{joined}", params={"expect": "active"}, headers=h)
+    assert bad.status_code == 422
 
 
 async def test_resend_all_pending_sends_skips_and_counts(

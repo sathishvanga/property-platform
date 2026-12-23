@@ -531,11 +531,19 @@ async def lock_agency_members(ctx: "Ctx") -> None:
     )
 
 
-async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
+ALREADY_ACCEPTED_MESSAGE = "This person has already accepted. Use Remove access."
+
+
+async def remove_member(ctx: "Ctx", membership_id: UUID, *, expect_pending: bool = False) -> None:
     """Remove access, or cancel an invite (the same action on a pending row). Who may: by the
-    row's role (spec 12, D27)."""
+    row's role (spec 12, D27).
+
+    `expect_pending` is what "Cancel invite" sends: the person pressing it was shown an
+    invite that is still waiting, so a row that has become active meanwhile is refused and
+    nobody loses access they were just given (D62). The row is locked, so an Accept at the
+    same moment either lands first (and this is refused) or finds the invite cancelled."""
     await lock_agency_members(ctx)
-    m = await _membership_in_agency(ctx, membership_id)
+    m = await _membership_in_agency(ctx, membership_id, for_update=True)
     invites.require_row_permission(ctx, m.role_key, "staff.remove")
     if (
         m.status == MembershipStatus.active
@@ -553,3 +561,5 @@ async def remove_member(ctx: "Ctx", membership_id: UUID) -> None:
         target_type="membership",
         target_id=str(m.id),
     )
+    if expect_pending and m.status == MembershipStatus.active:
+        raise Conflict(ALREADY_ACCEPTED_MESSAGE)

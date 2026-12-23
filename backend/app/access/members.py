@@ -20,6 +20,7 @@ ERASED_MESSAGE = "This person's data has been erased, so their access cannot be 
 ROLE_NOT_ACTIVE_MESSAGE = "Only an active team member's role can be changed."
 SAME_ROLE_MESSAGE = "This person already has that role."
 NOT_TEAM_MESSAGE = "Only team members can leave. Ask the agency to remove your access."
+OTHER_WORKSPACE_MESSAGE = "You are now in a different workspace. Reload the page and try again."
 RESEND_BATCH = 50
 
 
@@ -109,9 +110,15 @@ async def change_role(ctx: Ctx, membership_id: UUID, role_key: str) -> repo.Memb
     return await _member(ctx, new_id)
 
 
-async def leave(ctx: Ctx) -> None:
+async def leave(ctx: Ctx, workspace_id: UUID) -> None:
     """A team member ends their own access. Landlords and tenants are on records the agency
-    keeps, so they ask the agency instead."""
+    keeps, so they ask the agency instead.
+
+    `workspace_id` is the workspace the page showed when Leave was pressed. It never chooses
+    what is left (that is always the session's open workspace): it only stops the request
+    when the person has since switched workspace in another tab (spec 12, D61)."""
+    if workspace_id != ctx.agency_id:
+        raise Conflict(OTHER_WORKSPACE_MESSAGE)
     if ctx.role_key not in invites.TEAM_ROLES:
         raise Conflict(NOT_TEAM_MESSAGE)
     await lock_agency_members(ctx)
