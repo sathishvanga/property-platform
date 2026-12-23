@@ -5,6 +5,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
 import { Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { AdvertisingNotice } from "../agency/AdvertisingNotice";
 import { Forbidden } from "../Forbidden";
 
 type ListingOut = components["schemas"]["ListingOut"];
@@ -22,6 +23,7 @@ function ListingsListBody() {
   return (
     <div className="space-y-4">
       <PageHeader title="Listings" subtitle="Create a listing from a vacant property's page." />
+      <AdvertisingNotice />
       {list.isLoading ? (
         <Spinner />
       ) : list.error && list.items.length === 0 ? (

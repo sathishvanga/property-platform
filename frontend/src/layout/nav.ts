@@ -84,6 +84,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "People", to: "/people", icon: "team", permission: "people.view" },
     { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
+    { label: "Agency settings", to: "/settings/agency", icon: "sliders", permission: "workspace.manage" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   // Self-managing landlords: People has no Team tab (co-owners are added from a property's Landlords card).
@@ -104,6 +105,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "People", to: "/people", icon: "team", permission: "people.view" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
+    { label: "Workspace settings", to: "/settings/agency", icon: "sliders", permission: "workspace.manage" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   landlord: [

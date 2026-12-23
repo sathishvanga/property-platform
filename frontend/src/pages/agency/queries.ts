@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/api/client";
+import { api, type Workspace } from "@/api/client";
 import { unwrap } from "@/api/errors";
 import { ME_KEY } from "@/auth/AuthProvider";
+import type { WorkspaceChanges } from "./agencyForm";
 
 export const WORKSPACE_KEY = ["workspace", "current"] as const;
 
@@ -56,5 +57,21 @@ export function useAskForReview(then: Then = {}) {
       then.onSuccess?.();
     },
     onError: then.onError,
+  });
+}
+
+/** Saves the workspace's settings. The answer is the workspace as it now is: a new name on
+ * listings may have sent it back to waiting. The names and the advertising state are also on
+ * the membership in /me, and a Get started step may now be done, so both are read again. */
+export function useSaveWorkspace(then: { onSuccess?: (workspace: Workspace) => void } = {}) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (body: WorkspaceChanges) => unwrap(await api.PATCH("/api/v1/workspaces/current", { body })),
+    onSuccess: async (workspace) => {
+      queryClient.setQueryData(WORKSPACE_KEY, workspace);
+      await Promise.all([queryClient.invalidateQueries({ queryKey: ME_KEY }), queryClient.invalidateQueries({ queryKey: GETTING_STARTED_KEY })]);
+      then.onSuccess?.(workspace);
+    },
   });
 }

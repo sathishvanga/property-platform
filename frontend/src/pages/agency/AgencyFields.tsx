@@ -8,10 +8,19 @@ export const STATED_INTRO =
 type TextOptions = { hint?: string; required?: boolean; maxLength?: number; type?: string; autoComplete?: string; inputMode?: "text" | "email" };
 
 /** The agency's fields, shared by Start an agency and Agency settings (spec 9.2, 9.6): one
- * column, the details an agency may leave for later in their own card under a heading. */
+ * column, the details an agency may leave for later in their own card under a heading.
+ * `intro` is the line above those details (sign-up's by default, null for none); `note` is a
+ * line under them (settings says there how they are shown). */
 export function AgencyFields({
-  values, errors, onChange, title,
-}: { values: AgencyValues; errors: FieldErrors; onChange: (key: keyof AgencyValues, value: string) => void; title?: string }) {
+  values, errors, onChange, title, intro = STATED_INTRO, note,
+}: {
+  values: AgencyValues;
+  errors: FieldErrors;
+  onChange: (key: keyof AgencyValues, value: string) => void;
+  title?: string;
+  intro?: string | null;
+  note?: string;
+}) {
   const text = (key: keyof AgencyValues, label: string, options: TextOptions = {}) => (
     <TextField label={label} name={key} value={values[key]} onChange={(v) => onChange(key, v)} error={errors[key]} {...options} />
   );
@@ -33,7 +42,7 @@ export function AgencyFields({
       </Card>
       <Card title="Details shown on your listings">
         <div className="space-y-3">
-          <p className="text-sm text-body">{STATED_INTRO}</p>
+          {intro && <p className="text-sm text-body">{intro}</p>}
           <SelectField label="Redress scheme" name="redress_scheme" value={values.redress_scheme} onChange={(v) => onChange("redress_scheme", v)} options={REDRESS_OPTIONS} error={errors.redress_scheme} />
           {values.redress_scheme && text("redress_number", "Membership number", { maxLength: 40 })}
           <SelectField label="Client money protection" name="cmp_state" value={values.cmp_state} onChange={(v) => onChange("cmp_state", v)} options={CMP_STATE_OPTIONS} error={errors.cmp_state} />
@@ -44,6 +53,7 @@ export function AgencyFields({
             </>
           )}
           {text("fees_url", "Link to your fees", { hint: "The page on your website that lists your fees.", type: "url", maxLength: 300 })}
+          {note && <p className="border-t border-surface pt-3 text-sm text-body">{note}</p>}
         </div>
       </Card>
     </>
