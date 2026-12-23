@@ -263,7 +263,15 @@ def test_public_site_paths_are_cached_for_sixty_seconds(cfg: EnvConfig) -> None:
     assert key["QueryStringsConfig"] == {"QueryStringBehavior": "all"}
     assert key["CookiesConfig"] == {"CookieBehavior": "none"}
     assert key["HeadersConfig"] == {"HeaderBehavior": "none"}
-    for path in ("/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt"):
+    for path in (
+        "/to-rent*",
+        "/property/*",
+        "/sitemap.xml",
+        "/robots.txt",
+        "/site-assets/*",
+        "/for-letting-agents",
+        "/terms",
+    ):
         behaviour = _behaviour(web, path)
         assert behaviour["TargetOriginId"] == _behaviour(web, "/api/*")["TargetOriginId"]
         assert behaviour["ViewerProtocolPolicy"] == "redirect-to-https"
@@ -275,7 +283,17 @@ def test_public_site_paths_are_cached_for_sixty_seconds(cfg: EnvConfig) -> None:
     # Every other path is unchanged: the app from S3, /api/* to the API, /media/* from the bucket.
     paths = [b["PathPattern"] for b in _distribution_config(web)["CacheBehaviors"]]
     assert sorted(paths) == sorted(
-        ["/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt", "/api/*", "/media/*"]
+        [
+            "/to-rent*",
+            "/property/*",
+            "/sitemap.xml",
+            "/robots.txt",
+            "/site-assets/*",
+            "/for-letting-agents",
+            "/terms",
+            "/api/*",
+            "/media/*",
+        ]
     )
 
 

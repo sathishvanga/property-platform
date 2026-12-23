@@ -1,6 +1,6 @@
 import type { Listing } from "@/api/client";
 import type { SiteConfig } from "@/config";
-import { safeImageUrl } from "@/views/listing";
+import { safeImageUrl } from "@/views/parts";
 
 /** schema.org data for a listing page. Public fields only; never a street address. */
 export function listingJsonLd(listing: Listing, cfg: SiteConfig): Record<string, unknown> {

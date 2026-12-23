@@ -26,6 +26,23 @@ export function bedrooms(n: number): string {
   return n === 0 ? "Studio" : `${n} bed`;
 }
 
+/** "1 mile", "0.5 miles", "3 miles": a radius as the filters name it. */
+export function miles(radius: string): string {
+  return `${radius} ${radius === "1" ? "mile" : "miles"}`;
+}
+
+const LONDON_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** Today's date in the United Kingdom as `2026-12-23`, for "Available now". */
+export function today(now: Date = new Date()): string {
+  return LONDON_DAY.format(now);
+}
+
+/** True when the date a home is free has come (ISO dates compare as text). */
+export function availableNow(availableFrom: string, day: string = today()): boolean {
+  return availableFrom.slice(0, 10) <= day;
+}
+
 export const PROPERTY_TYPES: Record<string, string> = {
   flat: "Flat",
   house: "House",
@@ -59,3 +76,8 @@ export const SORTS: Record<string, string> = {
   price_desc: "Highest price",
   nearest: "Nearest",
 };
+
+/** The choices of the bedroom and rent selects. A value outside them is added when it is in use. */
+export const MIN_BEDS: [string, string][] = [["0", "Studio or more"], ["1", "1 or more"], ["2", "2 or more"], ["3", "3 or more"], ["4", "4 or more"]];
+export const MAX_BEDS: [string, string][] = [["0", "Studio"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"]];
+export const MAX_RENTS = ["800", "1000", "1250", "1500", "1750", "2000", "2500", "3000"];

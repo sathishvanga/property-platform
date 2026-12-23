@@ -1,12 +1,34 @@
-import { apiFailure, ApiRateLimited, ApiUnavailable, marketplaceApi, type Areas, type Location, type MarketplaceApi, type SearchQuery } from "@/api/client";
+import {
+  apiFailure,
+  ApiRateLimited,
+  ApiUnavailable,
+  marketplaceApi,
+  type Areas,
+  type Card,
+  type Listing,
+  type Location,
+  type MarketplaceApi,
+  type SearchOut,
+  type SearchQuery,
+} from "@/api/client";
 import { config, type SiteConfig } from "@/config";
-import { goneBody, GONE_TITLE, notFoundBody, rateLimitedBody, unavailableBody } from "@/views/errors";
-import { html } from "@/views/html";
-import { page } from "@/views/layout";
+import { AGENTS_PAGE } from "@/content/agents";
+import { ERROR_PAGES } from "@/content/errors";
+import { HOME_PAGE } from "@/content/home";
+import { REPORT_PAGE } from "@/content/report";
+import { SEARCH_PAGE } from "@/content/search";
+import { TERMS_PAGE } from "@/content/terms";
+import { agentsBody } from "@/views/agents";
+import { goneBody, notFoundBody, rateLimitedBody, unavailableBody } from "@/views/errors";
+import { today } from "@/views/format";
+import { byCount, homeBody } from "@/views/home";
+import { page, type PageOptions } from "@/views/layout";
 import { listingBody } from "@/views/listing";
-import { reportForm, type ReportValues } from "@/views/report";
-import { results, searchForm } from "@/views/search";
-import { apiFieldErrors, hasFilters, linkQuery, readState, toQuery, type FieldErrors } from "./query";
+import { areaSlug, type TownLink } from "@/views/parts";
+import { reportForm, reportSent, type ReportValues } from "@/views/report";
+import { headingText, searchBody, type SearchView } from "@/views/search";
+import { termsBody } from "@/views/terms";
+import { apiFieldErrors, DEFAULT_RADIUS, hasFilters, isSearch, linkQuery, readState, toQuery, type FieldErrors } from "./query";
 import { htmlResponse, NO_STORE, textResponse } from "./respond";
 import { robotsTxt, sitemapXml } from "./sitemap";
 import { listingJsonLd } from "./structured-data";
@@ -16,8 +38,10 @@ const SLUG = /^[A-Za-z0-9]{12}$/;
 const RETRY_AFTER_SECONDS = "60";
 // The API refuses higher page numbers; anything past the last page is redirected to it anyway.
 const MAX_PAGE = 1000;
-export const TOO_MANY_REPORTS = "Too many reports, please try again later";
-export const REPORT_SENT = "Thank you. Your report has been sent to our team.";
+// Homes shown under "More homes in {town}" on a property page.
+const MORE_HOMES = 3;
+export const TOO_MANY_REPORTS = REPORT_PAGE.tooMany;
+export const REPORT_SENT = REPORT_PAGE.sent.lede;
 
 type Ctx = { cfg: SiteConfig; api: MarketplaceApi };
 
@@ -26,22 +50,18 @@ function context(request: Request): Ctx {
   return { cfg, api: marketplaceApi(cfg, request.headers.get("x-forwarded-for")) };
 }
 
+function errorPage(cfg: SiteConfig, title: string, body: ReturnType<typeof goneBody>, extra: Partial<PageOptions> = {}) {
+  return page(cfg, { title, description: title, canonicalPath: null, noindex: true, ...extra }, body);
+}
+
 /** The API is down or failing: a 503 that nothing may cache. */
 function unavailable(cfg: SiteConfig): Response {
-  return htmlResponse(
-    page(cfg, { title: "Temporarily unavailable", description: "Temporarily unavailable", canonicalPath: null, noindex: true }, unavailableBody()),
-    503,
-    NO_STORE,
-  );
+  return htmlResponse(errorPage(cfg, ERROR_PAGES.unavailable.title, unavailableBody()), 503, NO_STORE);
 }
 
 /** The API limited this visitor's address: a 429 that nothing may cache. */
 function rateLimited(cfg: SiteConfig): Response {
-  const r = htmlResponse(
-    page(cfg, { title: "Too many requests", description: "Too many requests", canonicalPath: null, noindex: true }, rateLimitedBody()),
-    429,
-    NO_STORE,
-  );
+  const r = htmlResponse(errorPage(cfg, ERROR_PAGES.rateLimited.title, rateLimitedBody()), 429, NO_STORE);
   r.headers.set("retry-after", RETRY_AFTER_SECONDS);
   return r;
 }
@@ -57,15 +77,17 @@ async function guarded(request: Request, run: (ctx: Ctx) => Promise<Response>): 
   }
 }
 
-export function notFound(cfg: SiteConfig = config()): Response {
-  return htmlResponse(
-    page(cfg, { title: "Page not found", description: "Page not found", canonicalPath: null, noindex: true }, notFoundBody()),
-    404,
-  );
+/** Towns for the footer and the quick links: the ones with the most homes first. */
+function townLinks(areas: Areas): TownLink[] {
+  return byCount(areas.towns).map(({ name, slug, count }) => ({ name, slug, count }));
+}
+
+export function notFound(cfg: SiteConfig = config(), towns: readonly TownLink[] = []): Response {
+  return htmlResponse(errorPage(cfg, ERROR_PAGES.notFound.title, notFoundBody(towns), { towns }), 404);
 }
 
 function gone(cfg: SiteConfig): Response {
-  return htmlResponse(page(cfg, { title: GONE_TITLE, description: GONE_TITLE, canonicalPath: null, noindex: true }, goneBody()), 410);
+  return htmlResponse(errorPage(cfg, ERROR_PAGES.gone.title, goneBody(), { current: "rent" }), 410);
 }
 
 async function areas(api: MarketplaceApi): Promise<Areas> {
@@ -76,34 +98,69 @@ async function areas(api: MarketplaceApi): Promise<Areas> {
 
 export type Area = { town?: string; district?: string };
 
-/** /to-rent, /to-rent/{town} and /to-rent/{town}/{district}. */
+/**
+ * `/to-rent`: the home page when the address carries no search, the results when it does.
+ * (`/to-rent?sort=newest` is every home, newest first.)
+ */
+export function toRentPage(request: Request): Promise<Response> {
+  return isSearch(new URL(request.url).searchParams) ? searchPage(request) : homePage(request);
+}
+
+/** The home page: the areas with homes and the newest homes, from two API calls. */
+function homePage(request: Request): Promise<Response> {
+  return guarded(request, async ({ cfg, api }) => {
+    const all = await areas(api);
+    const found = await api.search({ sort: "newest" });
+    if (!found.ok) throw apiFailure("search", found.problem);
+    const { title, description } = HOME_PAGE;
+    const doc = page(
+      cfg,
+      { title, description, canonicalPath: "/to-rent", towns: townLinks(all) },
+      homeBody({ areas: all, newest: found.data.items, day: today() }),
+    );
+    return htmlResponse(doc);
+  });
+}
+
+function sameName(a: string, b: string): boolean {
+  return a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** The results: `/to-rent` with a search, `/to-rent/{town}` and `/to-rent/{town}/{district}`. */
 export function searchPage(request: Request, area: Area = {}): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     const all = await areas(api);
-    const state = readState(new URL(request.url).searchParams);
-    let title = "Homes to rent";
+    const towns = townLinks(all);
+    const params = new URL(request.url).searchParams;
+    const state = readState(params);
     let path = "/to-rent";
-    let place: string | null = null;
+    let town: SearchView["town"] = null;
+    let district: SearchView["district"] = null;
+    const areaPage = Boolean(area.town);
     // Exact town (and district): `location` would also match other towns' area labels.
     const areaQuery: Pick<SearchQuery, "town" | "district"> = {};
     if (area.town) {
-      const town = all.towns.find((t) => t.slug === area.town);
-      const district = area.district ? town?.districts.find((d) => d.slug === area.district) : undefined;
-      if (!town || (area.district && !district)) return notFound(cfg);
-      place = district ? district.district : town.name;
-      title = district ? `Homes to rent in ${district.district}, ${town.name}` : `Homes to rent in ${town.name}`;
+      town = all.towns.find((t) => t.slug === area.town) ?? null;
+      district = area.district ? (town?.districts.find((d) => d.slug === area.district) ?? null) : null;
+      if (!town || (area.district && !district)) return notFound(cfg, towns);
       path = district ? `/to-rent/${town.slug}/${district.slug}` : `/to-rent/${town.slug}`;
       areaQuery.town = town.name;
       if (district) areaQuery.district = district.district;
     }
     // On an area page the area is the place searched; the form shows the other filters only.
-    const formState = place ? { ...state, location: "", near: "" } : state;
+    // A distance means something only beside a place to search near (the form always sends its
+    // select), and the usual distance is the same as none.
+    const radius = !areaPage && state.near && state.radius_miles !== DEFAULT_RADIUS ? state.radius_miles : "";
+    const formState = areaPage ? { ...state, location: "", near: "", radius_miles: "" } : { ...state, radius_miles: radius };
+    // A typed place that names a town we have gets that town's districts and its count.
+    if (!areaPage && formState.location) town = all.towns.find((t) => sameName(t.name, formState.location)) ?? null;
     const { query: filters, errors } = toQuery(formState);
     const query: SearchQuery = { ...filters, ...areaQuery };
     if (query.page) query.page = Math.min(query.page, MAX_PAGE);
-    let body = html``;
+    let out: SearchOut | null = null;
     let status = 200;
     let fieldErrors: FieldErrors = errors;
+    let suggestions: Location[] = [];
     if (Object.keys(errors).length) {
       status = 422;
     } else {
@@ -112,14 +169,14 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
         const { page: asked, total_pages } = found.data;
         if (asked > total_pages) {
           const last = total_pages > 1 ? String(total_pages) : "";
-          return new Response(null, { status: 302, headers: { location: `${path}${linkQuery(formState, { page: last })}`, "cache-control": NO_STORE } });
+          const back = linkQuery(formState, { page: last }) || (areaPage ? "" : "?sort=newest");
+          return new Response(null, { status: 302, headers: { location: `${path}${back}`, "cache-control": NO_STORE } });
         }
-        let suggestions: Location[] = [];
-        if (found.data.total === 0 && !place && state.location.length >= 2) {
+        if (found.data.total === 0 && !areaPage && !town && state.location.length >= 2) {
           const near = await api.locations(state.location.slice(0, 60));
           suggestions = near.ok ? near.data : [];
         }
-        body = results(found.data, path, formState, suggestions);
+        out = found.data;
       } else if (found.problem.status === 422) {
         status = 422;
         fieldErrors = apiFieldErrors(found.problem.errors);
@@ -127,33 +184,66 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
         throw apiFailure("search", found.problem);
       }
     }
+    const view: SearchView = {
+      path,
+      state: formState,
+      errors: fieldErrors,
+      areas: all,
+      town,
+      district,
+      areaPage,
+      nearAsked: params.has("near"),
+      out,
+      suggestions,
+      day: today(),
+    };
+    const title = headingText(view);
     const doc = page(
       cfg,
       {
         title,
-        description: `${title}: search homes from letting agents and private landlords.`,
-        // Filtered pages point search engines at the plain page and are not indexed.
+        description: SEARCH_PAGE.description(title),
+        // Filtered pages point search engines at the plain page and are not indexed. On
+        // `/to-rent` the plain page is the home page, so its results are never indexed.
         canonicalPath: path,
-        noindex: status !== 200 || hasFilters(formState),
+        noindex: status !== 200 || !areaPage || hasFilters(formState),
+        current: "rent",
+        towns,
       },
-      html`<h1>${title}</h1>
-${searchForm(path, formState, fieldErrors, all.towns.map((t) => t.name))}
-${status === 200 ? body : html`<p class="notice" role="alert">Please check the highlighted search options.</p>`}`,
+      searchBody(view),
     );
     return htmlResponse(doc, status, status === 200 ? undefined : NO_STORE);
   });
+}
+
+async function listingOr410(api: MarketplaceApi, slug: string): Promise<Listing | null> {
+  const found = await api.listing(slug);
+  if (found.ok) return found.data;
+  if (found.problem.status === 410 || found.problem.status === 404) return null;
+  throw apiFailure("listing", found.problem);
+}
+
+/**
+ * Other homes in the same town, newest first. A decoration: when the call fails or is limited
+ * the property page is shown without it.
+ */
+async function moreHomes(api: MarketplaceApi, listing: Listing): Promise<Card[]> {
+  try {
+    const found = await api.search({ town: listing.town, sort: "newest" });
+    if (!found.ok) return [];
+    return found.data.items.filter((c) => c.slug !== listing.slug).slice(0, MORE_HOMES);
+  } catch {
+    return [];
+  }
 }
 
 /** /property/{slug}: the listing, or 410 when it is closed, taken down or unknown. */
 export function listingPage(request: Request, slug: string): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     if (!SLUG.test(slug)) return gone(cfg);
-    const found = await api.listing(slug);
-    if (!found.ok) {
-      if (found.problem.status === 410 || found.problem.status === 404) return gone(cfg);
-      throw apiFailure("listing", found.problem);
-    }
-    const listing = found.data;
+    const listing = await listingOr410(api, slug);
+    if (!listing) return gone(cfg);
+    const more = await moreHomes(api, listing);
     const doc = page(
       cfg,
       {
@@ -161,8 +251,11 @@ export function listingPage(request: Request, slug: string): Promise<Response> {
         description: `${listing.headline} in ${listing.area_label}, ${listing.town}. ${listing.description}`.slice(0, 300),
         canonicalPath: `/property/${listing.slug}`,
         jsonLd: listingJsonLd(listing, cfg),
+        current: "rent",
+        bodyClass: "has-actbar",
+        towns: [{ name: listing.town, slug: areaSlug(listing.town) }],
       },
-      listingBody(listing, cfg, null),
+      listingBody({ listing, cfg, day: today(), more }),
     );
     return htmlResponse(doc);
   });
@@ -173,17 +266,14 @@ const EMPTY: ReportValues = { reason: "", note: "", contact_email: "" };
 function reportResponse(
   cfg: SiteConfig,
   slug: string,
-  headline: string,
+  listing: Listing | null,
   values: ReportValues,
   errors: FieldErrors,
   message: string | null,
   status: number,
 ): Response {
-  const doc = page(
-    cfg,
-    { title: "Report this listing", description: "Report this listing", canonicalPath: null, noindex: true },
-    reportForm(slug, headline, values, errors, message),
-  );
+  const title = REPORT_PAGE.title;
+  const doc = page(cfg, { title, description: title, canonicalPath: null, noindex: true, current: "rent" }, reportForm(listing, slug, values, errors, message));
   return htmlResponse(doc, status, NO_STORE);
 }
 
@@ -191,20 +281,14 @@ function reportResponse(
 export function reportPage(request: Request, slug: string): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     if (!SLUG.test(slug)) return gone(cfg);
-    const found = await api.listing(slug);
-    if (!found.ok) {
-      if (found.problem.status === 410 || found.problem.status === 404) return gone(cfg);
-      throw apiFailure("listing", found.problem);
-    }
+    const listing = await listingOr410(api, slug);
+    if (!listing) return gone(cfg);
     if (new URL(request.url).searchParams.get("sent") === "1") {
-      const doc = page(
-        cfg,
-        { title: "Report sent", description: "Report sent", canonicalPath: null, noindex: true },
-        html`<h1>Report sent</h1><p class="notice" role="status">${REPORT_SENT}</p><p><a href="/property/${slug}">Back to the listing</a></p>`,
-      );
+      const title = REPORT_PAGE.sent.title;
+      const doc = page(cfg, { title, description: title, canonicalPath: null, noindex: true, current: "rent" }, reportSent(listing, slug));
       return htmlResponse(doc, 200, NO_STORE);
     }
-    return reportResponse(cfg, slug, found.data.headline, EMPTY, {}, null, 200);
+    return reportResponse(cfg, slug, listing, EMPTY, {}, null, 200);
   });
 }
 
@@ -217,13 +301,9 @@ export function submitReport(request: Request, slug: string): Promise<Response> 
       form = await request.formData();
     } catch {
       // Not a form post (wrong content type or a broken body): show the form again.
-      const listing = await api.listing(slug);
-      if (!listing.ok) {
-        if (listing.problem.status === 410 || listing.problem.status === 404) return gone(cfg);
-        throw apiFailure("listing", listing.problem);
-      }
-      const errors = { reason: "Choose what is wrong with the listing" };
-      return reportResponse(cfg, slug, listing.data.headline, EMPTY, errors, null, 422);
+      const listing = await listingOr410(api, slug);
+      if (!listing) return gone(cfg);
+      return reportResponse(cfg, slug, listing, EMPTY, { reason: REPORT_PAGE.chooseReason }, null, 422);
     }
     const text = (k: string) => String(form.get(k) ?? "").trim();
     const values: ReportValues = { reason: text("reason"), note: text("note"), contact_email: text("contact_email") };
@@ -238,19 +318,31 @@ export function submitReport(request: Request, slug: string): Promise<Response> 
       return new Response(null, { status: 303, headers: { location: `/property/${slug}/report?sent=1`, "cache-control": NO_STORE } });
     }
     if (sent.problem.status === 410) return gone(cfg);
-    const listing = await api.listing(slug);
-    const headline = listing.ok ? listing.data.headline : "";
-    if (sent.problem.status === 429) return reportResponse(cfg, slug, headline, values, {}, TOO_MANY_REPORTS, 429);
+    const found = await api.listing(slug);
+    const listing = found.ok ? found.data : null;
+    if (sent.problem.status === 429) return reportResponse(cfg, slug, listing, values, {}, TOO_MANY_REPORTS, 429);
     if (sent.problem.status === 422) {
       const errors = apiFieldErrors(sent.problem.errors);
-      if (!values.reason) errors.reason = "Choose what is wrong with the listing";
-      return reportResponse(cfg, slug, headline, values, errors, null, 422);
+      if (!values.reason) errors.reason = REPORT_PAGE.chooseReason;
+      return reportResponse(cfg, slug, listing, values, errors, null, 422);
     }
     throw new ApiUnavailable(`report answered ${sent.problem.status}`);
   });
 }
 
-/** sitemap.xml: the search page, every area page with live listings and every listing. */
+/** /for-letting-agents. Fixed text and no API call, so it answers even when the API is down. */
+export function agentsPage(cfg: SiteConfig = config()): Response {
+  const { title, description, path } = AGENTS_PAGE;
+  return htmlResponse(page(cfg, { title, description, canonicalPath: path, current: "agents" }, agentsBody(cfg)));
+}
+
+/** /terms. Fixed text and no API call, so it answers even when the API is down. */
+export function termsPage(cfg: SiteConfig = config()): Response {
+  const { title, description, path } = TERMS_PAGE;
+  return htmlResponse(page(cfg, { title, description, canonicalPath: path }, termsBody()));
+}
+
+/** sitemap.xml: the search page, the pages with fixed text, every area page with live listings and every listing. */
 export function sitemap(request: Request): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     // Two calls, not a walk through the search pages (which spent the visitor's public limit).

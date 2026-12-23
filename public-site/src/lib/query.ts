@@ -19,6 +19,9 @@ export type SearchState = {
 
 export type FieldErrors = Record<string, string>;
 
+/** The distance the API searches within when a "near" search names none, in miles. */
+export const DEFAULT_RADIUS = "3";
+
 const TEXT = ["location", "near", "radius_miles", "min_rent_pcm", "max_rent_pcm", "min_beds", "max_beds", "available_by", "sort", "page"] as const;
 const WHOLE = ["min_rent_pcm", "max_rent_pcm", "min_beds", "max_beds", "page"] as const;
 
@@ -90,4 +93,64 @@ export function linkQuery(state: SearchState, overrides: Partial<Record<keyof Se
 
 export function hasFilters(state: SearchState): boolean {
   return linkQuery({ ...state, page: "", sort: "" }) !== "";
+}
+
+const KEYS: readonly string[] = [...TEXT, "property_type", "furnishing", "accepting_applications"];
+
+/**
+ * True when the address carries a search: any filter, place, order or page number, even an
+ * empty one (the home page's form sends its empty fields). `/to-rent` without one is the home
+ * page; other parameters, such as a campaign tag, do not make it a search.
+ */
+export function isSearch(params: URLSearchParams): boolean {
+  return KEYS.some((key) => params.has(key));
+}
+
+export const EMPTY_STATE: SearchState = {
+  location: "",
+  near: "",
+  radius_miles: "",
+  min_rent_pcm: "",
+  max_rent_pcm: "",
+  min_beds: "",
+  max_beds: "",
+  property_type: [],
+  furnishing: [],
+  available_by: "",
+  accepting_applications: false,
+  sort: "",
+  page: "",
+};
+
+/** The place of a search and nothing else: what "Clear all filters" keeps. */
+export function placeOnly(state: SearchState): SearchState {
+  return { ...EMPTY_STATE, location: state.location, near: state.near, radius_miles: state.near ? state.radius_miles : "", sort: state.sort };
+}
+
+/** One filter in use, as a removable label: the state without it is where its link goes. */
+export type ActiveFilter = { key: string; value: string; without: SearchState };
+
+const WHOLE_NUMBER = /^\d{1,9}$/;
+
+/**
+ * The filters in use, in the order of the form. The place is not one of them (it is the
+ * heading); values that are not usable (the form shows an error for those) are left out.
+ */
+export function activeFilters(state: SearchState): ActiveFilter[] {
+  const out: ActiveFilter[] = [];
+  const first: SearchState = { ...state, page: "" };
+  const text = (key: "radius_miles" | "min_rent_pcm" | "max_rent_pcm" | "min_beds" | "max_beds" | "available_by", ok: boolean) => {
+    if (state[key] && ok) out.push({ key, value: state[key], without: { ...first, [key]: "" } });
+  };
+  text("radius_miles", Boolean(state.near) && state.radius_miles !== DEFAULT_RADIUS && /^\d+(\.\d+)?$/.test(state.radius_miles));
+  text("min_rent_pcm", WHOLE_NUMBER.test(state.min_rent_pcm));
+  text("max_rent_pcm", WHOLE_NUMBER.test(state.max_rent_pcm));
+  text("min_beds", WHOLE_NUMBER.test(state.min_beds));
+  text("max_beds", WHOLE_NUMBER.test(state.max_beds));
+  for (const key of ["property_type", "furnishing"] as const) {
+    for (const value of state[key]) out.push({ key, value, without: { ...first, [key]: state[key].filter((v) => v !== value) } });
+  }
+  text("available_by", /^\d{4}-\d{2}-\d{2}$/.test(state.available_by));
+  if (state.accepting_applications) out.push({ key: "accepting_applications", value: "on", without: { ...first, accepting_applications: false } });
+  return out;
 }

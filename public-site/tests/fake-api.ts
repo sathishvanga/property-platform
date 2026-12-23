@@ -85,7 +85,15 @@ export const CARD = {
   advertiser_label: "Prime Property Management",
   photo: { ...PHOTO },
   distance_miles: null,
+  available_from: "2099-01-15",
+  accepting_applications: true,
+  advertiser_is_agent: true,
 };
+
+/** A card that differs from `CARD` where given, with its own slug. */
+export function card(n: number, over: Record<string, unknown> = {}) {
+  return { ...CARD, slug: `card${String(n).padStart(8, "0")}`, headline: `Home number ${n}`, ...over };
+}
 
 export const LISTING = {
   slug: "k3J9xQ2mP0aZ",
@@ -108,6 +116,15 @@ export const LISTING = {
   advertiser_label: "Prime Property Management",
   photos: [{ ...PHOTO }],
   apply_path: "/apply/k3J9xQ2mP0aZ",
+  advertiser: {
+    is_agent: true,
+    redress_scheme: "tpo",
+    redress_number: "T01234",
+    cmp_state: "member",
+    cmp_scheme: "propertymark",
+    cmp_number: "",
+    fees_url: "https://prime.example.test/fees",
+  },
 };
 
 export const AREAS = {

@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 from sqlalchemy import ColumnElement, Select, and_, exists, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.listings.media_keys import public_url
 from app.listings.schemas import PublicPhoto
@@ -218,8 +219,13 @@ async def search(db: AsyncSession, q: SearchQuery, base_url: str) -> SearchOut:
         # _check guarantees `near` (so a distance) whenever this order is chosen.
         "nearest": [distance.asc() if distance is not None else M.published_at.desc()],
     }
+    # `public_filter()` already requires the advertiser row, so the join drops nothing; it only
+    # brings the advertiser's kind, which the public listing shows too. An alias, so the
+    # subquery inside `public_filter()` keeps its own FROM.
+    advertiser = aliased(A)
     stmt: Select[Any] = (
-        select(M, distance if distance is not None else literal(None))
+        select(M, distance if distance is not None else literal(None), advertiser.is_agent)
+        .join(advertiser, advertiser.agency_id == M.agency_id)
         .where(and_(*where))
         .order_by(*orders[q.sort], M.listing_id)
         .offset((q.page - 1) * PAGE_SIZE)
@@ -237,11 +243,14 @@ async def search(db: AsyncSession, q: SearchQuery, base_url: str) -> SearchOut:
             rent_pcm_pence=row.rent_pcm_pence,
             bedrooms=row.bedrooms,
             property_type=row.property_type,
+            available_from=row.available_from,
+            accepting_applications=row.accepting_applications,
             advertiser_label=row.advertiser_label,
+            advertiser_is_agent=is_agent,
             photo=_photo(row.slug, row.photos[0], base_url) if row.photos else None,
             distance_miles=round_half_mile(miles) if miles is not None else None,
         )
-        for row, miles in (await db.execute(stmt)).all()
+        for row, miles, is_agent in (await db.execute(stmt)).all()
     ]
     return SearchOut(
         items=items,
@@ -337,6 +346,15 @@ def area_slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
 
 
+def district_order(district: str) -> tuple[str, int, str]:
+    """Sort key that puts postcode districts in the order people read them: M4 before M14,
+    EC1 before EC1A before EC2. As text, "M14" sorts before "M4"."""
+    found = re.fullmatch(r"([A-Z]+)([0-9]+)(.*)", district.upper())
+    if found is None:
+        return (district.upper(), 0, "")
+    return (found.group(1), int(found.group(2)), found.group(3))
+
+
 async def areas(db: AsyncSession) -> AreasOut:
     rows = await db.execute(
         select(M.town, M.postcode_district, func.count())
@@ -354,6 +372,8 @@ async def areas(db: AsyncSession) -> AreasOut:
         entry.districts.append(
             DistrictCountOut(district=district, slug=area_slug(district), count=count)
         )
+    for entry in towns.values():
+        entry.districts.sort(key=lambda d: district_order(d.district))
     return AreasOut(towns=sorted(towns.values(), key=lambda t: t.slug))
 
 
