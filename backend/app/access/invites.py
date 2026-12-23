@@ -26,7 +26,7 @@ GROUP_ROLES = {
     "tenants": ["tenant"],
 }
 DAILY_CAP_MESSAGE = (
-    "Your workspace has sent the most invites allowed in one day. Try again tomorrow."
+    "Your workspace has invited or added the most people allowed in one day. " "Try again tomorrow."
 )
 ON_TEAM_MESSAGE = "This person is already on the team. Change their role instead."
 # An invite into a suspended workspace waits (coordinator's ruling, spec 12, D45): sign-in
@@ -35,7 +35,8 @@ SUSPENDED_INVITE_MESSAGE = (
     "This workspace is suspended, so the invite cannot be accepted yet. "
     "You can accept it once the workspace is reinstated."
 )
-# Audit actions that record one invite email when their metadata says `sent: true`.
+# Audit actions that count toward the daily cap: one invite email when their metadata says
+# `sent: true`, and for `member.invite` also a person added with no email (`added: true`).
 SENT_ACTIONS = ("member.invite", "member.resend_invite", "member.restore")
 _QUEUE = "invite_emails"
 
@@ -90,23 +91,26 @@ def require_row_permission(ctx: "Ctx", role_key: str, team_permission: str) -> N
 
 
 async def check_daily_cap(db: AsyncSession, agency_id: UUID, cap: int, *, sending: int = 1) -> None:
-    """Refuse when `sending` more invite emails would take the workspace past `cap` in 24
-    hours. Counted from the audit rows in the caller's scope. Two requests at the same moment
-    can pass the cap by one; it is a brake on mass mailing, not an exact quota."""
+    """Refuse when `sending` more invites or adds would take the workspace past `cap` in 24
+    hours (spec 12, D23 and D49). Counted from the audit rows in the caller's scope. Two
+    requests at the same moment can pass the cap by one; it is a brake on mass mailing, not
+    an exact quota."""
     if await invites_sent_today(db, agency_id) + sending > cap:
         raise Conflict(DAILY_CAP_MESSAGE)
 
 
 async def invites_sent_today(db: AsyncSession, agency_id: UUID) -> int:
-    """Invite emails the workspace caused in the last 24 hours (the actions of
-    `SENT_ACTIONS` whose metadata says `sent: true`)."""
+    """What the workspace has used of its daily cap in the last 24 hours: every invite email
+    it caused (the actions of `SENT_ACTIONS` whose metadata says `sent: true`) and every
+    person it added without one (`member.invite` with `added: true`)."""
     sent: int = (
         await db.execute(
             text(
                 "SELECT count(*) FROM audit_log WHERE agency_id = :a AND outcome = 'allowed' "
                 "AND created_at > now() - interval '24 hours' "
                 "AND action IN ('member.invite', 'member.resend_invite', 'member.restore') "
-                "AND metadata->>'sent' = 'true'"
+                "AND (metadata->>'sent' = 'true' "
+                "OR (action = 'member.invite' AND metadata->>'added' = 'true'))"
             ),
             {"a": agency_id},
         )

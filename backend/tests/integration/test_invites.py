@@ -139,14 +139,16 @@ async def test_a_landlord_can_be_added_without_an_invite(
     )
     assert (r.status_code, r.json()["state"]) == (201, "not_invited")
     assert r.json()["invited_at"] is None
-    assert idp.invites_suppressed == [email] and outbox.sent == []
+    # Nothing is made at the provider until an invite is really sent (spec 12, D49).
+    assert email not in idp.users and idp.invites_suppressed == [] and outbox.sent == []
     membership = r.json()["membership_id"]
     added = await audit_rows(migrator_engine, who["agency"], "member.invite")
-    assert added[-1]["metadata"]["sent"] is False
+    assert (added[-1]["metadata"]["sent"], added[-1]["metadata"]["added"]) == (False, True)
     # "Send invite" is the resend action; there is no wait after "not invited".
     sent = await client.post(f"/api/v1/members/{membership}/resend-invite", headers=h)
     assert sent.status_code == 204
-    assert idp.invites_resent == [email]
+    # The first real invite: the provider makes the identity and emails the password.
+    assert email in idp.users and idp.invites_resent == [] and idp.invites_suppressed == []
     assert (await _row(migrator_engine, who["agency"], membership))["invite_sent_at"] is not None
     refused = await client.post(
         "/api/v1/members/invite",
@@ -442,11 +444,11 @@ async def test_a_workspace_cannot_pass_its_daily_cap(
     over = await client.post("/api/v1/members/invite", json=_invite(_email()), headers=h)
     assert (over.status_code, over.json()["detail"]) == (409, DAILY_CAP_MESSAGE)
     assert len(idp.users) == 2  # the third never reached the provider
-    # Adding a landlord without an invite sends nothing, so it is not counted.
+    # Adding a landlord without an invite counts too (spec 12, D49).
     quiet = await client.post(
         "/api/v1/members/invite", json=_invite(_email(), send_invite=False), headers=h
     )
-    assert quiet.status_code == 201
+    assert (quiet.status_code, quiet.json()["detail"]) == (409, DAILY_CAP_MESSAGE)
     # A resend is an invite email too.
     membership = first.json()["membership_id"]
     await set_invite_sent(

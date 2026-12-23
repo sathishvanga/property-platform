@@ -514,10 +514,18 @@ class Invitee:
     full_name: str
     erased: bool
     signed_in_before: bool
+    # False for a person added without an invite whom the provider has never been told
+    # about (spec 12, D49): their sign-in identity is made when an invite is first sent.
+    has_identity: bool = True
 
 
+# The `cognito_sub` of a person with no sign-in identity yet. It can never be a provider's
+# subject, so nobody can sign in as this row; a sign-in or an invite with the same verified
+# email links the row to the real identity (`find_or_create_user`, `link_identity`).
+UNLINKED_SUB_PREFIX = "unlinked:"
 _INVITEE_SELECT = (
-    "SELECT id, email, full_name, erased_at IS NOT NULL, last_login_at IS NOT NULL FROM users "
+    "SELECT id, email, full_name, erased_at IS NOT NULL, last_login_at IS NOT NULL, "
+    "cognito_sub NOT LIKE 'unlinked:%' FROM users "
 )
 
 
@@ -533,6 +541,42 @@ async def invitee_by_id(session: AsyncSession, user_id: UUID) -> Invitee | None:
         await session.execute(text(_INVITEE_SELECT + "WHERE id = :u"), {"u": user_id})
     ).one_or_none()
     return Invitee(*row) if row else None
+
+
+async def create_unlinked_user(session: AsyncSession, email: str) -> UUID:
+    """The row for a person added without an invite whom the platform has never seen: no
+    name (the workspace's typed name stays on its membership row) and no identity at the
+    provider. Returns the id of the row that holds the email, this one or one that another
+    request made a moment earlier."""
+    created: UUID | None = (
+        await session.execute(
+            text(
+                "INSERT INTO users (cognito_sub, email, full_name) "
+                "VALUES (:prefix || gen_random_uuid()::text, :email, '') "
+                "ON CONFLICT DO NOTHING RETURNING id"
+            ),
+            {"prefix": UNLINKED_SUB_PREFIX, "email": email},
+        )
+    ).scalar_one_or_none()
+    if created is not None:
+        return created
+    existing = await invitee_by_email(session, email)
+    if existing is None:  # pragma: no cover - the conflicting row vanished mid-transaction
+        raise RuntimeError("user not resolvable after insert conflict")
+    return existing.id
+
+
+async def link_identity(session: AsyncSession, user_id: UUID, sub: str) -> bool:
+    """Give a person who had no sign-in identity the one the provider just made (or already
+    held) for their email. False when that identity belongs to another person's row."""
+    holder = await get_user_by_sub(session, sub)
+    if holder is not None:
+        return holder.id == user_id
+    await session.execute(
+        text("UPDATE users SET cognito_sub = :sub, updated_at = now() WHERE id = :u"),
+        {"sub": sub, "u": user_id},
+    )
+    return True
 
 
 async def touch_last_login(session: AsyncSession, user_id: UUID) -> None:

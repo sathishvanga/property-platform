@@ -232,22 +232,28 @@ async def resolve_invitee(
     (spec 12, D19). Used by every invite, the workspace's and the operator's.
 
     - Signed in before: no provider call; the platform's email is owed.
-    - Never seen: the provider creates the identity and emails a temporary password (or
-      nothing when `send` is false).
+    - Added without an invite (`send` is false): no provider call either. An email the
+      platform has never seen gets a row with no sign-in identity (D49); the identity is
+      made when an invite is first really sent (`deliver_invite`, or this function with
+      `send`).
+    - Never seen: the provider creates the identity and emails a temporary password.
     - Known to the provider but never signed in here: the provider is asked for a new
       temporary password; if it cannot (the identity chose its own password), the platform's
       email is owed."""
     known = await repo.invitee_by_email(db, email)
     if known is not None and known.signed_in_before:
         return ResolvedInvitee(known.id, existing_identity=True, by_platform=send)
+    if not send:
+        user_id = known.id if known is not None else await repo.create_unlinked_user(db, email)
+        return ResolvedInvitee(user_id, existing_identity=known is not None, by_platform=False)
     async with _idp_errors():
-        created = await idp.create_user(email, full_name, send_invite=send)
+        created = await idp.create_user(email, full_name, send_invite=True)
     if not identity_matches_email(created, email):
         raise IdentityMismatch
     user = await repo.find_or_create_user(
         db, sub=created.sub, email=email, full_name=full_name, email_verified=True
     )
-    by_platform = created.existed and send and not await provider_resend(idp, email)
+    by_platform = created.existed and not await provider_resend(idp, email)
     return ResolvedInvitee(user.id, existing_identity=created.existed, by_platform=by_platform)
 
 
@@ -343,7 +349,10 @@ async def _invite(
         held[0] == MembershipStatus.active or (held[0] == MembershipStatus.pending and recent)
     )
     send = send_invite and not settled
-    if send:
+    # A new row, or a removed one brought back: it counts toward the daily cap whether or
+    # not an email goes (spec 12, D49), so adding people cannot be done without limit.
+    added = held is None or held[0] == MembershipStatus.removed
+    if send or added:
         await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
     try:
         person = await resolve_invitee(ctx.db, idp, email=email, full_name=typed_name, send=send)
@@ -384,6 +393,7 @@ async def _invite(
             "role": role_key,
             "existing_identity": person.existing_identity,
             "sent": send,
+            "added": added,
         },
     )
     member = await repo.get_member(ctx.db, m.id)
@@ -398,9 +408,29 @@ async def deliver_invite(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRo
     person = await repo.invitee_by_id(ctx.db, m.user_id)
     if person is None or person.erased:
         raise NotFound("member not found")
-    if person.signed_in_before or not await provider_resend(idp, person.email):
+    if person.signed_in_before:
+        invites.queue_invite_email(ctx.db, person.email)
+    elif not person.has_identity:
+        await _first_identity(ctx, idp, person)
+    elif not await provider_resend(idp, person.email):
         invites.queue_invite_email(ctx.db, person.email)
     await repo.mark_invite_sent(ctx.db, m.id)
+
+
+async def _first_identity(ctx: "Ctx", idp: IdentityProvider, person: repo.Invitee) -> None:
+    """The first real invite to a person who was added without one (spec 12, D49): only now
+    does the provider make their sign-in identity and email the temporary password. The name
+    it is given is the one this workspace typed."""
+    typed_name, _ = await repo.shown_person(ctx.db, ctx.agency_id, person.id)
+    async with _idp_errors():
+        created = await idp.create_user(person.email, typed_name, send_invite=True)
+    if not identity_matches_email(created, person.email) or not await repo.link_identity(
+        ctx.db, person.id, created.sub
+    ):
+        raise Conflict("This email can't be invited right now")
+    if created.existed and not await provider_resend(idp, person.email):
+        # The email already had an identity that chose its own password.
+        invites.queue_invite_email(ctx.db, person.email)
 
 
 async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:

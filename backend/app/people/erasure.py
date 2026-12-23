@@ -358,6 +358,8 @@ async def _agreement_notice(db: AsyncSession, user_id: UUID, settings: Settings)
 
 async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
     """Disable the identity-provider user: one attempt plus retries. True on success."""
+    if sub.startswith(access_repo.UNLINKED_SUB_PREFIX):
+        return True  # added without an invite and never invited: the provider holds nothing
     for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
         try:
             await idp.disable_user(sub)
