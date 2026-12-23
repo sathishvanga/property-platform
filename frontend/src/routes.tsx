@@ -12,7 +12,7 @@ import { AgreementsPage } from "@/pages/agreements/AgreementsPage";
 import { ApplyPage } from "@/pages/apply/ApplyPage";
 import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
-import { COMING_SOON_ROUTES, homePath, roleGroup } from "@/layout/nav";
+import { COMING_SOON_ROUTES, homePath, operatorHome, roleGroup } from "@/layout/nav";
 import { ComingSoon } from "@/pages/ComingSoon";
 import { ActivityPage } from "@/pages/activity/ActivityPage";
 import { Home } from "@/pages/Home";
@@ -35,10 +35,14 @@ import { ComplaintsList } from "@/pages/complaints/ComplaintsList";
 import { ConversationPage } from "@/pages/messages/ConversationPage";
 import { MessagesList } from "@/pages/messages/MessagesList";
 import { MyApplications } from "@/pages/MyApplications";
+import { CreateAgency } from "@/pages/operator/CreateAgency";
 import { ListingLookup } from "@/pages/operator/ListingLookup";
 import { OperatorLayout } from "@/pages/operator/OperatorLayout";
 import { OperatorListing } from "@/pages/operator/OperatorListing";
+import { Overview } from "@/pages/operator/Overview";
 import { ReportsQueue } from "@/pages/operator/ReportsQueue";
+import { WorkspacePage } from "@/pages/operator/WorkspacePage";
+import { Workspaces } from "@/pages/operator/Workspaces";
 import { NotFound } from "@/pages/NotFound";
 import { NotificationsPage } from "@/pages/notifications/NotificationsPage";
 import { Profile } from "@/pages/Profile";
@@ -93,11 +97,22 @@ export function AppRoutes() {
   );
 }
 
-/** The platform operator's area; OperatorLayout answers "not found" to everyone else. */
+/** Where an operator starts: Overview when they may see it, else the first page they may. */
+function OperatorHome() {
+  const { canOperate } = useAuth();
+  const home = operatorHome(canOperate);
+  return home === "/operator" ? <Overview /> : <Navigate to={home} replace />;
+}
+
+/** The platform operator's console; OperatorLayout answers "not found" to everyone else, and
+ * each page to an operator without its permission. */
 function operatorRoutes() {
   return (
     <Route path="/operator" element={<OperatorLayout />}>
-      <Route index element={<Navigate to="/operator/reports" replace />} />
+      <Route index element={<OperatorHome />} />
+      <Route path="workspaces" element={<Workspaces />} />
+      <Route path="workspaces/new" element={<CreateAgency />} />
+      <Route path="workspaces/:workspaceId" element={<WorkspacePage />} />
       <Route path="reports" element={<ReportsQueue />} />
       <Route path="listings" element={<ListingLookup />} />
       <Route path="listings/:slug" element={<OperatorListing />} />
@@ -115,12 +130,12 @@ function MainRoutes() {
     );
   }
   if (!me.active_membership_id) {
-    // An operator without a membership lands in the operator area (spec 7.2).
+    // An operator without a membership lands on the console's Overview (spec 9.10).
     return (
       <Routes>
         <Route path="/start-workspace" element={<StartWorkspace />} />
         {operatorRoutes()}
-        <Route path="*" element={isOperator ? <Navigate to="/operator/reports" replace /> : <AccessChanged />} />
+        <Route path="*" element={isOperator ? <Navigate to="/operator" replace /> : <AccessChanged />} />
       </Routes>
     );
   }

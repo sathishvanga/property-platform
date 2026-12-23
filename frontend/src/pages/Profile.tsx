@@ -167,7 +167,7 @@ export function Profile() {
       <YourWorkspaces />
       {isOperator && (
         <Card title="Platform">
-          <ListRow title="Operator area" subtitle="Reports and listings on the marketplace" onClick={() => navigate("/operator/reports")} />
+          <ListRow title="Operator console" subtitle="Agencies, reports and listings on the platform" onClick={() => navigate("/operator")} />
         </Card>
       )}
       {(can("people.view") || manages || !ownWorkspaceMembership(me)) && (

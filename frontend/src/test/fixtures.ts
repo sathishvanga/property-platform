@@ -1335,3 +1335,61 @@ export function operatorMe(withMembership = false, operator_permissions: string[
     ? { ...base, operator_permissions }
     : { ...base, memberships: [], active_membership_id: null, permissions: [], operator_permissions };
 }
+
+/** A workspace as the operator console shows it: an agency that is waiting to advertise. */
+export function operatorWorkspace(overrides: Partial<Schemas["OperatorWorkspaceOut"]> = {}): Schemas["OperatorWorkspaceOut"] {
+  return {
+    ...workspaceDetails(),
+    id: "ws-prime",
+    name: "Prime Property Management",
+    public_label: "Prime Lettings",
+    owner_name: null,
+    kind: "agency",
+    status: "active",
+    advertising_status: "waiting",
+    created_at: "2026-12-20T09:00:00Z",
+    admins: 1,
+    staff: 2,
+    properties: 14,
+    active_tenancies: 9,
+    live_listings: 0,
+    last_team_sign_in: "2026-12-22T08:00:00Z",
+    same_name_workspaces: 0,
+    people: [{ user_id: "u1", full_name: "Emma Carter", email: "emma.carter@example.test", role: "agency_admin", state: "active" }],
+    listings: [],
+    history: [],
+    ...overrides,
+  };
+}
+
+/** A private landlord's workspace as the operator console shows it: no contact or scheme details. */
+export function operatorLandlordWorkspace(overrides: Partial<Schemas["OperatorWorkspaceOut"]> = {}): Schemas["OperatorWorkspaceOut"] {
+  return operatorWorkspace({
+    ...workspaceDetails({
+      contact_email: "", contact_phone: "", office_address: "", office_postcode: "", redress_scheme: null, redress_number: "",
+      cmp_state: "not_recorded", cmp_scheme: null, cmp_number: "", fees_url: "", terms_accepted_at: null,
+    }),
+    id: "ws-carter",
+    name: "My properties",
+    public_label: "Private landlord",
+    owner_name: "Jane Carter",
+    kind: "self_managed",
+    advertising_status: "approved",
+    admins: 1,
+    staff: 0,
+    properties: 2,
+    active_tenancies: 1,
+    live_listings: 1,
+    people: [{ user_id: "u-jane", full_name: "Jane Carter", email: "jane.carter@example.test", role: "owner_landlord", state: "active" }],
+    ...overrides,
+  });
+}
+
+export const OPERATOR_OVERVIEW: Schemas["OverviewOut"] = {
+  agencies: { active: 12, suspended: 1 },
+  landlords: { active: 30, suspended: 0 },
+  waiting_to_advertise: 3,
+  open_report_listings: 2,
+  new_7_days: 4,
+  new_30_days: 9,
+};

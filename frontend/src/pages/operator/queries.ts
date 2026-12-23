@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
@@ -26,5 +26,107 @@ export function useListingLookup(q: string) {
     queryKey: [OPERATOR_KEY, "lookup", q],
     enabled: q.length >= 2,
     queryFn: async () => unwrap(await api.GET("/api/v1/operator/listings", { params: { query: { q } } })),
+  });
+}
+
+// ---- The console of sub-project 12: workspaces, their actions, operators, activity, accounts ----
+
+export type Overview = components["schemas"]["OverviewOut"];
+export type OperatorWorkspace = components["schemas"]["OperatorWorkspaceOut"];
+export type OperatorWorkspaceRow = components["schemas"]["OperatorWorkspaceRowOut"];
+export type OperatorActionResult = components["schemas"]["OperatorActionOut"];
+export type WorkspaceFilters = {
+  q?: string;
+  kind?: OperatorWorkspaceRow["kind"];
+  status?: OperatorWorkspaceRow["status"];
+  advertising?: OperatorWorkspaceRow["advertising_status"];
+  created_days?: number;
+  page: number;
+};
+
+/** What a screen does once the answer is in: `onSuccess` runs after the lists are read again. */
+type Then<T> = { onSuccess?: (result: T) => void };
+
+const workspaceKey = (workspace_id: string) => [OPERATOR_KEY, "workspace", workspace_id] as const;
+
+export function useOverview(enabled = true) {
+  return useQuery({
+    queryKey: [OPERATOR_KEY, "overview"],
+    enabled,
+    queryFn: async () => unwrap(await api.GET("/api/v1/operator/overview")),
+  });
+}
+
+/** Only the filters that are set are sent, with the page always. The rows stay on the screen
+ * while the next page or search loads. */
+export function useOperatorWorkspaces(filters: WorkspaceFilters, enabled = true) {
+  return useQuery({
+    queryKey: [OPERATOR_KEY, "workspaces", filters],
+    enabled,
+    placeholderData: keepPreviousData,
+    queryFn: async () => unwrap(await api.GET("/api/v1/operator/workspaces", { params: { query: filters } })),
+  });
+}
+
+export function useOperatorWorkspace(workspace_id: string, enabled = true) {
+  return useQuery({
+    queryKey: workspaceKey(workspace_id),
+    enabled,
+    queryFn: async () => unwrap(await api.GET("/api/v1/operator/workspaces/{workspace_id}", { params: { path: { workspace_id } } })),
+  });
+}
+
+export type WorkspaceAction =
+  | { kind: "advertising"; decision: "approve"; reason: string; public_label: string }
+  | { kind: "advertising"; decision: "refuse"; reason: string }
+  | { kind: "suspend" | "reinstate"; reason: string }
+  | { kind: "admins"; reason: string; email: string; full_name: string };
+
+/** Every operator write on one workspace (spec 8.3). The answer carries the workspace as it now
+ * is, which replaces the cached one; the lists, the counts and the activity log are read again.
+ * A refusal because the page is out of date reads the workspace again, so the operator sees
+ * what changed. */
+export function useWorkspaceAction(workspace_id: string, then: Then<OperatorActionResult> = {}) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (action: WorkspaceAction) => {
+      const params = { path: { workspace_id } };
+      const { reason } = action;
+      if (action.kind === "advertising") {
+        // An approval names the name on listings the operator was shown (spec D32); a refusal names none.
+        const body = action.decision === "approve" ? { decision: action.decision, reason, public_label: action.public_label } : { decision: action.decision, reason };
+        return unwrap(await api.POST("/api/v1/operator/workspaces/{workspace_id}/advertising", { params, body }));
+      }
+      if (action.kind === "admins") {
+        const body = { email: action.email, full_name: action.full_name, reason };
+        return unwrap(await api.POST("/api/v1/operator/workspaces/{workspace_id}/admins", { params, body }));
+      }
+      const body = { reason };
+      if (action.kind === "suspend") return unwrap(await api.POST("/api/v1/operator/workspaces/{workspace_id}/suspend", { params, body }));
+      return unwrap(await api.POST("/api/v1/operator/workspaces/{workspace_id}/reinstate", { params, body }));
+    },
+    onSuccess: async (result) => {
+      queryClient.setQueryData(workspaceKey(workspace_id), result.workspace);
+      await Promise.all(["workspaces", "overview", "activity"].map((part) => queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, part] })));
+      then.onSuccess?.(result);
+    },
+    onError: () => void queryClient.invalidateQueries({ queryKey: workspaceKey(workspace_id) }),
+  });
+}
+
+export type NewAgency = components["schemas"]["OperatorAgencyIn"];
+
+/** An agency made for someone (spec D34). The answer is the new workspace's page. */
+export function useCreateAgency(then: Then<OperatorActionResult> = {}) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async (body: NewAgency) => unwrap(await api.POST("/api/v1/operator/workspaces", { body })),
+    onSuccess: async (result) => {
+      queryClient.setQueryData(workspaceKey(result.workspace.id), result.workspace);
+      await Promise.all(["workspaces", "overview", "activity"].map((part) => queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, part] })));
+      then.onSuccess?.(result);
+    },
   });
 }

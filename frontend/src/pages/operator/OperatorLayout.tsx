@@ -1,5 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useId, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { Icon } from "@/layout/Icon";
@@ -7,10 +8,17 @@ import { OPERATOR_SIDEBAR } from "@/layout/nav";
 import { Button, useToast } from "@/ui";
 import { NotFound } from "../NotFound";
 
-/** The platform operator's area: reports and listings only, never agency data (spec 7.5). */
+/** The platform operator's console: agencies, reports, listings, accounts and its own record;
+ * never a workspace's records (spec 12, D30). On a small screen the menu sits behind one
+ * button, so seven items do not push the page down or scroll sideways. */
 export function OperatorLayout() {
   const { me, isOperator, canOperate, logout } = useAuth();
   const toast = useToast();
+  const menuId = useId();
+  const { pathname } = useLocation();
+  const [open, setOpen] = useState(false);
+  // Choosing a page closes the menu.
+  useEffect(() => setOpen(false), [pathname]);
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: (url) => externalRedirect.go(url),
@@ -20,17 +28,27 @@ export function OperatorLayout() {
   const items = OPERATOR_SIDEBAR.filter((i) => !i.permission || canOperate(i.permission));
   return (
     <div className="min-h-screen md:flex">
-      <aside className="flex shrink-0 flex-col bg-navy p-4 text-white md:w-64">
-        <div className="mb-6 flex items-center gap-3 px-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary"><Icon name="shield" /></div>
-          <p className="text-sm font-semibold">Platform operator</p>
+      <aside className="flex shrink-0 flex-col bg-navy p-4 text-white md:w-64 print:hidden">
+        <div className="flex items-center gap-3 px-2 md:mb-6">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary"><Icon name="shield" /></div>
+          <p className="min-w-0 flex-1 text-sm font-semibold">Platform operator</p>
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls={menuId}
+            onClick={() => setOpen((o) => !o)}
+            className="inline-flex h-11 items-center rounded-xl border border-white/20 px-4 text-sm font-semibold text-white hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60 md:hidden"
+          >
+            Menu
+          </button>
         </div>
-        <nav aria-label="Operator" className="flex flex-row gap-1 md:flex-col">
+        <nav id={menuId} aria-label="Operator" className={`${open ? "mt-3 flex" : "hidden"} flex-col gap-1 md:mt-0 md:flex`}>
           {items.map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
-              className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive ? "bg-white/10 text-white" : "text-white/70 hover:bg-white/5"}`}
+              end={item.end}
+              className={({ isActive }) => `flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${isActive ? "bg-white/10 text-white" : "text-white/70 hover:bg-white/5"}`}
             >
               <Icon name={item.icon} />
               {item.label}
@@ -38,10 +56,10 @@ export function OperatorLayout() {
           ))}
         </nav>
       </aside>
-      <div className="flex min-h-screen flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 px-5 pb-2 pt-6 md:px-8">
-          <p className="truncate text-sm font-semibold text-body">{me?.user.email}</p>
-          <div className="flex gap-2">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 pb-2 pt-6 md:px-8 print:hidden">
+          <p className="min-w-0 truncate text-sm font-semibold text-body">{me?.user.email}</p>
+          <div className="flex items-center gap-3">
             {me?.active_membership_id && <NavLink to="/home" className="text-sm font-semibold text-primary">Back to the app</NavLink>}
             <Button variant="secondary" loading={signOut.isPending} onClick={() => signOut.mutate()}>Log out</Button>
           </div>

@@ -7,7 +7,8 @@ type Sendable<V> = { mutate: (variables: V, options?: { onSettled?: () => void }
  * variables (a row's id) is given them as the second argument. */
 export function useSendOnce() {
   const sending = useRef(false);
-  return function sendOnce<V = void>(mutation: Sendable<V>, ...variables: V extends void ? [] : [V]): void {
+  // [V] in brackets: variables that are one of several shapes are still one argument.
+  return function sendOnce<V = void>(mutation: Sendable<V>, ...variables: [V] extends [void] ? [] : [V]): void {
     if (sending.current) return;
     sending.current = true;
     mutation.mutate(variables[0] as V, { onSettled: () => (sending.current = false) });

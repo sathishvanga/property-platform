@@ -1,7 +1,8 @@
 import type { IconName } from "./Icon";
 
 export type RoleGroup = "agency" | "owner" | "landlord" | "tenant" | "applicant";
-export type NavItem = { label: string; to: string; icon: IconName; permission?: string; badge?: "viewings" | "messages" };
+/** `end`: the item is open only on its own address, not on the pages under it. */
+export type NavItem = { label: string; to: string; icon: IconName; permission?: string; badge?: "viewings" | "messages"; end?: boolean };
 
 export const ROLE_LABELS: Record<string, string> = {
   agency_admin: "Agency admin",
@@ -142,11 +143,22 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
   ],
 };
 
-/** The platform operator's area (spec 2026-12-16, section 8). */
+/** The platform operator's console (spec 2026-12-22, section 9.10), in this order. Each item
+ * shows only with its permission key. */
 export const OPERATOR_SIDEBAR: NavItem[] = [
+  { label: "Overview", to: "/operator", icon: "home", permission: "platform.workspaces.view", end: true },
+  { label: "Agencies", to: "/operator/workspaces", icon: "building", permission: "platform.workspaces.view" },
   { label: "Reports", to: "/operator/reports", icon: "alert", permission: "marketplace.reports.view" },
   { label: "Listings", to: "/operator/listings", icon: "search", permission: "marketplace.listings.view" },
+  { label: "Accounts", to: "/operator/accounts", icon: "user", permission: "platform.accounts.lookup" },
+  { label: "Activity", to: "/operator/activity", icon: "activity", permission: "platform.activity.view" },
+  { label: "Operators", to: "/operator/operators", icon: "shield", permission: "platform.operators.manage" },
 ];
+
+/** Where the console opens: Overview when the operator may see it, else the first page they may. */
+export function operatorHome(canOperate: (permission: string) => boolean): string {
+  return OPERATOR_SIDEBAR.find((item) => !item.permission || canOperate(item.permission))?.to ?? "/operator/reports";
+}
 
 export const COMING_SOON_ROUTES = [
   { path: "/documents", title: "Documents" },

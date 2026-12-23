@@ -2,18 +2,12 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
-import { meFixture, type Schemas } from "@/test/fixtures";
+import { meFixture, OPERATOR_OVERVIEW, operatorMe, type Schemas } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
-const OPERATOR_PERMISSIONS = ["marketplace.listings.moderate", "marketplace.listings.view", "marketplace.reports.view"];
-
-function operatorMe(withMembership = false) {
-  const base = meFixture("agency_admin");
-  return withMembership
-    ? { ...base, operator_permissions: OPERATOR_PERMISSIONS }
-    : { ...base, memberships: [], active_membership_id: null, permissions: [], operator_permissions: OPERATOR_PERMISSIONS };
-}
+/** An operator of the marketplace alone: no workspaces, accounts, activity or operators. */
+const MARKETPLACE_ONLY = ["marketplace.listings.moderate", "marketplace.listings.view", "marketplace.reports.view"];
 
 const LISTING: Schemas["OperatorListingOut"] = {
   slug: "k3J9xQ2mP0aZ",
@@ -52,9 +46,9 @@ function detail(overrides: Partial<Schemas["OperatorListingDetailOut"]> = {}): S
   };
 }
 
-test("an operator without a membership lands on the reports queue", async () => {
+test("an operator of the marketplace alone lands on the reports queue, with only its menu", async () => {
   server.use(
-    http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe())),
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe(false, MARKETPLACE_ONLY))),
     http.get("*/api/v1/operator/reports", () =>
       HttpResponse.json({
         items: [
@@ -84,15 +78,27 @@ test("people who are not operators never see the operator area", async () => {
   expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
 });
 
-test("an operator with a membership reaches the area from Profile", async () => {
+test("an operator with a membership reaches the console from Profile", async () => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe(true))),
+    http.get("*/api/v1/operator/overview", () => HttpResponse.json(OPERATOR_OVERVIEW)),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const row = await screen.findByRole("button", { name: /Operator console/ });
+  expect(row).toHaveTextContent("Agencies, reports and listings on the platform");
+  await userEvent.click(row);
+  expect(await screen.findByRole("heading", { name: "Overview", level: 1 })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Back to the app" })).toHaveAttribute("href", "/home");
+});
+
+test("an operator of the marketplace alone goes from Profile to the reports queue", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe(true, MARKETPLACE_ONLY))),
     http.get("*/api/v1/operator/reports", () => HttpResponse.json({ items: [], page: 1, total: 0, total_pages: 1 })),
   );
   renderWithProviders(<AppRoutes />, { route: "/profile" });
-  await userEvent.click(await screen.findByRole("button", { name: /Operator area/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Operator console/ }));
   expect(await screen.findByText("No open reports")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Back to the app" })).toHaveAttribute("href", "/home");
 });
 
 test("take down needs a reason and a note, then shows the take-down", async () => {
