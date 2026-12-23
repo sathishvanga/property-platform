@@ -202,15 +202,20 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
       day: today(),
     };
     const title = headingText(view);
+    // Only an area page with no filter is indexed. Results on `/to-rent` never are (the plain
+    // address is the home page), nor a filtered area page, nor a search that could not be run.
+    const noindex = status !== 200 || !areaPage || hasFilters(formState);
     const doc = page(
       cfg,
       {
         title,
         description: SEARCH_PAGE.description(title),
-        // Filtered pages point search engines at the plain page and are not indexed. On
-        // `/to-rent` the plain page is the home page, so its results are never indexed.
-        canonicalPath: path,
-        noindex: status !== 200 || !areaPage || hasFilters(formState),
+        // A page that asks not to be indexed names no canonical page: "this is a copy of that
+        // page" and "do not index this" contradict each other, and on `/to-rent` the other
+        // page would be the home page, the one page that must stay indexed. An indexed area
+        // page names the plain area page (itself, or itself without `page` and `sort`).
+        canonicalPath: noindex ? null : path,
+        noindex,
         current: "rent",
         towns,
       },

@@ -193,10 +193,39 @@ describe("/to-rent is the home page until it carries a search", () => {
       api.seen.length = 0;
       const body = await toRent(path);
       expect([path, body.includes('class="search-layout"'), body.includes("hero__title")]).toEqual([path, true, false]);
-      // Results on /to-rent are never indexed: the plain address is the home page.
+      // Results on /to-rent are never indexed: the plain address is the home page. And they
+      // do not name the home page (or any page) as the page they are a copy of.
       expect(body).toContain('<meta name="robots" content="noindex">');
-      expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent">`);
+      expect(body).not.toContain('rel="canonical"');
     }
+  });
+
+  test("a results page that is not indexed names no canonical page, and an indexed one names its own", async () => {
+    const head = (body: string) => ({
+      noindex: body.includes('<meta name="robots" content="noindex">'),
+      canonical: /<link rel="canonical" href="([^"]*)">/.exec(body)?.[1] ?? null,
+    });
+    api.on("GET", paths.search, { status: 200, body: searchOut([CARD], 1, 30, 2) });
+    const town = async (query: string) => head(await (await areaPage(req(`/to-rent/leeds${query}`), params({ town: "leeds" }))).text());
+    const district = async (query: string) => head(await (await districtPage(req(`/to-rent/leeds/ls6${query}`), params({ town: "leeds", district: "ls6" }))).text());
+    // The home page and the plain area pages: indexed, canonical to themselves.
+    expect(head(await toRent("/to-rent", searchOut([CARD], 1, 30, 2)))).toEqual({ noindex: false, canonical: `${SITE}/to-rent` });
+    expect(await town("")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds` });
+    expect(await district("")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds/ls6` });
+    // Another page or order of the same area: indexed, canonical to the plain area page.
+    expect(await town("?page=2")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds` });
+    expect(await town("?sort=price_asc")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds` });
+    // Not indexed: no canonical at all.
+    for (const path of ["/to-rent?sort=newest", "/to-rent?location=Leeds", "/to-rent?location=Leeds&page=2", "/to-rent?min_beds=2"]) {
+      expect([path, head(await toRent(path, searchOut([CARD], 1, 30, 2)))]).toEqual([path, { noindex: true, canonical: null }]);
+    }
+    expect(await town("?min_beds=2")).toEqual({ noindex: true, canonical: null });
+    expect(await district("?furnishing=furnished&page=2")).toEqual({ noindex: true, canonical: null });
+    // A search that could not be run (422).
+    expect(head(await (await toRentRoute(req("/to-rent?min_beds=two"))).text())).toEqual({ noindex: true, canonical: null });
+    expect(head(await (await areaPage(req("/to-rent/leeds?max_rent_pcm=lots"), params({ town: "leeds" }))).text())).toEqual({ noindex: true, canonical: null });
+    // Nothing matched.
+    expect(head(await toRent("/to-rent?location=Leeds&min_beds=5", searchOut([])))).toEqual({ noindex: true, canonical: null });
   });
 
   test("the hero shows the photo of the newest home that has one, with a tag that goes to that home", async () => {
@@ -614,7 +643,7 @@ describe("area pages", () => {
     api.on("GET", paths.search, { status: 200, body: searchOut([CARD], 1, 2, 1) });
     const body = await (await areaPage(req("/to-rent/leeds?max_rent_pcm=1600&location=York&near=x"), params({ town: "leeds" }))).text();
     expect(body).toContain('<meta name="robots" content="noindex">');
-    expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent/leeds">`);
+    expect(body).not.toContain('rel="canonical"');
     expect(body).toContain('<span class="num">2</span> homes <span class="toolbar__of">of 3 in Leeds</span>');
     // The last filter comes off to the plain area page, and a place in the query is ignored.
     expect(body).toContain('<a class="chip" href="/to-rent/leeds"><span class="visually-hidden">Remove filter: </span>Up to £1,600 a month');

@@ -105,6 +105,9 @@ test("/to-rent is the home page, and the results as soon as it carries a search"
   expect(results.headers.get("cache-control")).toBe("public, max-age=60");
   expect(results.body).toContain('<h1 class="h1 search-head__title">Homes to rent</h1>');
   expect(results.body).toContain('<meta name="robots" content="noindex">');
+  // The home page names itself as canonical; results, which are not indexed, name no page.
+  expect(home.body).toContain('<link rel="canonical" href="https://homes.example.com/to-rent">');
+  expect(results.body).not.toContain('rel="canonical"');
 });
 
 test("the site's own files are served under the version of this build, to be kept for a year", async () => {
