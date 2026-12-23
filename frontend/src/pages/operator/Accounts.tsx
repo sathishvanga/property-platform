@@ -121,7 +121,7 @@ export function Accounts() {
   };
   const server = fieldErrors(lookup.error).email;
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="max-w-3xl space-y-4">
       <PageHeader title="Account lookup" />
       <p className="text-sm text-body">Type the exact email of the person. Every lookup is recorded.</p>
       <Card>

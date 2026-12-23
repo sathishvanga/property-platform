@@ -57,9 +57,9 @@ export function OperatorLayout() {
         </nav>
       </aside>
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 pb-2 pt-6 md:px-8 print:hidden">
+        <header className="flex items-center justify-between gap-3 px-5 pb-2 pt-6 md:px-8 print:hidden">
           <p className="min-w-0 truncate text-sm font-semibold text-body">{me?.user.email}</p>
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             {me?.active_membership_id && <NavLink to="/home" className="text-sm font-semibold text-primary">Back to the app</NavLink>}
             <Button variant="secondary" loading={signOut.isPending} onClick={() => signOut.mutate()}>Log out</Button>
           </div>

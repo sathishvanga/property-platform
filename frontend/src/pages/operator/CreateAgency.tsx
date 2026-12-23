@@ -86,7 +86,7 @@ export function CreateAgency() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
+    <div className="max-w-2xl space-y-4">
       <PageHeader title="Create an agency for someone" back={LIST} />
       <p className="text-sm text-body">The agency starts waiting to advertise, like any other. The admin is sent an invite.</p>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-4">

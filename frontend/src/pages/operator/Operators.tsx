@@ -170,7 +170,7 @@ export function Operators() {
   }, [open]);
   if (!allowed) return <NotFound />;
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="max-w-3xl space-y-4">
       <PageHeader title="Operators" subtitle="People who can use this console" actions={<Button className="w-full md:w-auto" onClick={() => setAdding(true)}>Add an operator</Button>} />
       {operators.isPending ? (
         <Spinner />
