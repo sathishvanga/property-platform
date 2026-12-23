@@ -40,6 +40,8 @@ const RETRY_AFTER_SECONDS = "60";
 const MAX_PAGE = 1000;
 // Homes shown under "More homes in {town}" on a property page.
 const MORE_HOMES = 3;
+// How long a property page waits for those homes before it is sent without them.
+export const MORE_HOMES_TIMEOUT_MS = 1500;
 export const TOO_MANY_REPORTS = REPORT_PAGE.tooMany;
 export const REPORT_SENT = REPORT_PAGE.sent.lede;
 
@@ -106,11 +108,13 @@ export function toRentPage(request: Request): Promise<Response> {
   return isSearch(new URL(request.url).searchParams) ? searchPage(request) : homePage(request);
 }
 
-/** The home page: the areas with homes and the newest homes, from two API calls. */
+/**
+ * The home page: the areas with homes and the newest homes, from two API calls. Neither needs
+ * the other's answer, so they are made at the same time.
+ */
 function homePage(request: Request): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
-    const all = await areas(api);
-    const found = await api.search({ sort: "newest" });
+    const [all, found] = await Promise.all([areas(api), api.search({ sort: "newest" })]);
     if (!found.ok) throw apiFailure("search", found.problem);
     const { title, description } = HOME_PAGE;
     const doc = page(
@@ -224,12 +228,13 @@ async function listingOr410(api: MarketplaceApi, slug: string): Promise<Listing 
 }
 
 /**
- * Other homes in the same town, newest first. A decoration: when the call fails or is limited
- * the property page is shown without it.
+ * Other homes in the same town, newest first. A decoration: when the call fails, is limited or
+ * takes longer than `MORE_HOMES_TIMEOUT_MS` the property page is shown without it. (The call
+ * needs the listing's town, so it cannot start before the listing has arrived.)
  */
 async function moreHomes(api: MarketplaceApi, listing: Listing): Promise<Card[]> {
   try {
-    const found = await api.search({ town: listing.town, sort: "newest" });
+    const found = await api.search({ town: listing.town, sort: "newest" }, MORE_HOMES_TIMEOUT_MS);
     if (!found.ok) return [];
     return found.data.items.filter((c) => c.slug !== listing.slug).slice(0, MORE_HOMES);
   } catch {

@@ -12,9 +12,10 @@ import { GET as agentsRoute } from "@/app/for-letting-agents/route";
 import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
+import { MORE_HOMES_TIMEOUT_MS } from "@/lib/pages";
 import { cssRules, declared } from "./css";
 import { byId, findAll, holders, lineage, matches, parseHtml, textOf, type El } from "./dom";
-import { AREAS, CARD, card, FakeApi, GONE, LISTING, PHOTO, paths, searchOut } from "./fake-api";
+import { AREAS, CARD, card, FakeApi, GONE, later, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 import { REFUSED_WORDS } from "./words";
 
 const api = new FakeApi();
@@ -145,10 +146,42 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body).toContain('<option value="1500">Up to £1,500 a month</option>');
     expect(body).toContain('<a href="/to-rent?near=#filters">Search near a postcode instead</a>');
     expect(body).not.toContain('class="search-layout"');
-    // Areas, then the newest homes: nothing else, each with the visitor's address.
-    expect(api.seen.map((s) => s.path)).toEqual([paths.areas, paths.search]);
-    expect(api.seen[1]?.query.toString()).toBe("sort=newest");
+    // The areas and the newest homes: nothing else, each with the visitor's address.
+    expect(api.seen.map((s) => s.path).sort()).toEqual([paths.areas, paths.search]);
+    expect(api.seen.find((s) => s.path === paths.search)?.query.toString()).toBe("sort=newest");
     expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
+  });
+
+  test("the two calls are made at the same time, not one after the other", async () => {
+    // Each answer is held back until the other request has arrived. Calls made one after the
+    // other would never meet: the first would give up waiting and answer 500, and the page
+    // would be a 503.
+    const arrived = (path: string) =>
+      new Promise<boolean>((resolve) => {
+        const started = Date.now();
+        const look = () => {
+          if (api.count(path) > 0) resolve(true);
+          else if (Date.now() - started > 1000) resolve(false);
+          else setTimeout(look, 5);
+        };
+        look();
+      });
+    api.on("GET", paths.areas, async () => ((await arrived(paths.search)) ? { status: 200, body: AREAS } : { status: 500, body: {} }));
+    api.on("GET", paths.search, async () => ((await arrived(paths.areas)) ? { status: 200, body: searchOut([CARD]) } : { status: 500, body: {} }));
+    const r = await toRentRoute(req("/to-rent"));
+    expect(r.status).toBe(200);
+    const body = await r.text();
+    expect(body).toContain('class="display hero__title"');
+    expect(body).toContain('<a href="/property/k3J9xQ2mP0aZ">Bright two-bed flat near the park</a>');
+    // When either call fails the page is the error page, whichever answers first.
+    for (const [failing, status] of [[paths.areas, 500], [paths.search, 500], [paths.areas, 429], [paths.search, 429]] as const) {
+      api.reset();
+      api.on("GET", paths.areas, { status: 200, body: AREAS });
+      api.on("GET", paths.search, { status: 200, body: searchOut([CARD]) });
+      api.on("GET", failing, { status, body: {} });
+      const failed = await toRentRoute(req("/to-rent"));
+      expect([failing, status, failed.status, failed.headers.get("cache-control")]).toEqual([failing, status, status === 429 ? 429 : 503, "no-store"]);
+    }
   });
 
   test("a parameter that is not a search, such as a campaign tag, still shows the home page", async () => {
@@ -784,6 +817,37 @@ describe("listing page", () => {
       expect([reply.status, r.status, page.includes("More homes in")]).toEqual([reply.status, 200, false]);
       expect(page).toContain("Before you pay anything");
     }
+  });
+
+  test("the page waits a short time for more homes, then is sent without them", { timeout: 15_000 }, async () => {
+    const others = searchOut([card(1), card(2)]);
+    const get = async () => {
+      const started = Date.now();
+      const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+      return { r, body: await r.text(), took: Date.now() - started };
+    };
+    // In time: the section is there.
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
+    api.on("GET", paths.search, later({ status: 200, body: others }, 150));
+    const quick = await get();
+    expect(quick.r.status).toBe(200);
+    expect(quick.body).toContain('id="more-title">More homes in Leeds</h2>');
+    expect(quick.took).toBeLessThan(MORE_HOMES_TIMEOUT_MS);
+    // Too slow: the page is sent when the limit is reached, whole apart from that section, and
+    // may be cached like any other. The listing itself is not held to the short limit: here it
+    // takes longer than that and is still shown.
+    const listingTakes = MORE_HOMES_TIMEOUT_MS + 200;
+    api.on("GET", paths.listing(LISTING.slug), later({ status: 200, body: LISTING }, listingTakes));
+    api.on("GET", paths.search, later({ status: 200, body: others }, MORE_HOMES_TIMEOUT_MS + 3000));
+    const slow = await get();
+    expect(slow.r.status).toBe(200);
+    expect(slow.r.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(slow.body).toContain('<h1 class="h1 listing-head__title">Bright two-bed flat near the park</h1>');
+    expect(slow.body).toContain("Before you pay anything");
+    expect(slow.body).not.toContain("More homes in");
+    expect(slow.took).toBeGreaterThanOrEqual(listingTakes + MORE_HOMES_TIMEOUT_MS - 50);
+    expect(slow.took).toBeLessThan(listingTakes + MORE_HOMES_TIMEOUT_MS + 1000);
+    expect(MORE_HOMES_TIMEOUT_MS).toBe(1500);
   });
 
   test("structured data lists only safe image URLs", async () => {

@@ -2,8 +2,13 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export type Seen = { method: string; path: string; query: URLSearchParams; headers: IncomingMessage["headers"]; body: unknown };
-type Reply = { status: number; body?: unknown };
-type Handler = (seen: Seen) => Reply;
+export type Reply = { status: number; body?: unknown };
+export type Handler = (seen: Seen) => Reply | Promise<Reply>;
+
+/** A handler that answers after `ms` milliseconds: a slow API. */
+export function later(reply: Reply, ms: number): Handler {
+  return () => new Promise((resolve) => setTimeout(() => resolve(reply), ms).unref());
+}
 
 /** A stand-in for the marketplace API: tests register answers per "METHOD /path". */
 export class FakeApi {
@@ -22,6 +27,11 @@ export class FakeApi {
     this.seen.length = 0;
   }
 
+  /** How many requests to `path` have arrived so far. */
+  count(path: string): number {
+    return this.seen.filter((s) => s.path === path).length;
+  }
+
   async start(): Promise<string> {
     this.server = createServer((req, res) => {
       let raw = "";
@@ -37,9 +47,13 @@ export class FakeApi {
         };
         this.seen.push(seen);
         const handler = this.routes.get(`${seen.method} ${seen.path}`);
-        const reply = handler ? handler(seen) : { status: 404, body: { type: "not-found", title: "Not found", status: 404 } };
-        res.writeHead(reply.status, { "content-type": "application/json" });
-        res.end(reply.body === undefined ? "" : JSON.stringify(reply.body));
+        const answer = handler ? handler(seen) : { status: 404, body: { type: "not-found", title: "Not found", status: 404 } };
+        // A handler may take its time (a promise); the caller may have gone by then.
+        void Promise.resolve(answer).then((reply) => {
+          if (res.destroyed) return;
+          res.writeHead(reply.status, { "content-type": "application/json" });
+          res.end(reply.body === undefined ? "" : JSON.stringify(reply.body));
+        });
       });
     });
     await new Promise<void>((resolve) => this.server?.listen(0, "127.0.0.1", resolve));

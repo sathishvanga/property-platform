@@ -55,11 +55,12 @@ export function marketplaceApi(cfg: SiteConfig, forwardedFor: string | null) {
     return { ok: false, problem: { ...body, status: result.response.status } };
   }
 
-  const signal = () => AbortSignal.timeout(TIMEOUT_MS);
+  const signal = (ms: number = TIMEOUT_MS) => AbortSignal.timeout(ms);
 
   return {
-    search: (query: SearchQuery) =>
-      call(() => client.GET(`${PREFIX}/search`, { params: { query }, headers, signal: signal() })),
+    /** `timeoutMs`: a shorter limit for a search a page can do without. */
+    search: (query: SearchQuery, timeoutMs?: number) =>
+      call(() => client.GET(`${PREFIX}/search`, { params: { query }, headers, signal: signal(timeoutMs) })),
     listing: (slug: string) =>
       call(() => client.GET(`${PREFIX}/listings/{slug}`, { params: { path: { slug } }, headers, signal: signal() })),
     locations: (q: string) =>
