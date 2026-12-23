@@ -470,3 +470,48 @@ async def test_operator_role_holds_the_new_keys(migrator_engine: AsyncEngine) ->
         "platform.activity.view",
         "platform.accounts.lookup",
     } <= keys
+
+
+async def test_activity_cuts_the_page_first_and_survives_ids_that_are_not_uuids(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review L7: ids are compared as uuid, behind a guard, and only the rows of the
+    page are looked up."""
+    agency = await create_agency(migrator_engine, "Paged Lettings")
+    rows = [
+        ("operator.workspace_suspend", "agency", str(agency), "{}", 3),
+        ("operator.workspace_suspend", "agency", "not-a-uuid", '{"action_id": "nor-this"}', 2),
+        ("operator.grant", "user", str(operator), '{"reason": "kept in the row"}', 1),
+    ]
+    async with migrator_engine.begin() as conn:
+        for action, target_type, target_id, metadata, minutes_ago in rows:
+            await conn.execute(
+                text(
+                    "INSERT INTO audit_log (actor_user_id, action, target_type, target_id, "
+                    "outcome, metadata, created_at) VALUES (:o, :act, :tt, :t, 'allowed', "
+                    "CAST(:m AS jsonb), now() - make_interval(mins => :ago))"
+                ),
+                {
+                    "o": operator,
+                    "act": action,
+                    "tt": target_type,
+                    "t": target_id,
+                    "m": metadata,
+                    "ago": minutes_ago,
+                },
+            )
+    call = "SELECT operator_activity(NULL, :o, 2, :off)"
+    first = await call_as(app_engine, operator, call, o=operator, off=0)
+    second = await call_as(app_engine, operator, call, o=operator, off=2)
+    assert (first["total"], second["total"]) == (3, 3)
+    assert [(i["target_id"], i["target_label"], i["reason"]) for i in first["items"]] == [
+        (str(operator), "Olive Operator", "kept in the row"),
+        ("not-a-uuid", None, None),
+    ]
+    assert [(i["target_id"], i["target_label"]) for i in second["items"]] == [
+        (str(agency), "Paged Lettings")
+    ]
+    only = await call_as(
+        app_engine, operator, "SELECT operator_activity('operator.grant', :o, 50, 0)", o=operator
+    )
+    assert (only["total"], [i["action"] for i in only["items"]]) == (1, ["operator.grant"])

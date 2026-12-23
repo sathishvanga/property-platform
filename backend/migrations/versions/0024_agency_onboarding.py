@@ -15,6 +15,8 @@ AGENCY = "nullif(current_setting('app.agency_id', true), '')::uuid"
 USER = "nullif(current_setting('app.user_id', true), '')::uuid"
 DEFINER = "SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
 PLAIN = "SET search_path = pg_catalog, public, pg_temp"
+# What a uuid looks like as text, as an SQL literal: the guard before a cast in a function.
+UUID_TEXT = "'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'"
 REDRESS = ("tpo", "property_redress", "other")
 CMP_SCHEMES = (
     "client_money_protect",
@@ -962,20 +964,31 @@ UPGRADE = [
       v_out jsonb;
     BEGIN
       PERFORM operator_check();
-      WITH matched AS (
+      -- The page is cut first, so the look-ups below run for its rows only, and the ids the
+      -- audit log keeps as text are compared as uuid (through the primary keys). The guard
+      -- makes a target that is not a uuid give no label instead of an error.
+      WITH page AS (
         SELECT al.id, al.created_at, al.action, al.actor_user_id, al.target_type, al.target_id,
-               al.metadata
+               al.metadata,
+               CASE WHEN al.target_id ~ {UUID_TEXT} THEN al.target_id::uuid END AS target_uuid,
+               CASE WHEN al.metadata->>'action_id' ~ {UUID_TEXT}
+                    THEN (al.metadata->>'action_id')::uuid END AS action_uuid
         FROM audit_log al
         WHERE al.agency_id IS NULL AND al.outcome = 'allowed'
           AND al.action IN {ACTIVITY_ACTIONS!r}
           AND (p_action IS NULL OR al.action = p_action)
           AND (p_operator IS NULL OR al.actor_user_id = p_operator)
-      ), page AS (
-        SELECT mt.*, row_number() OVER (ORDER BY mt.created_at DESC, mt.id DESC) AS rn
-        FROM matched mt ORDER BY rn LIMIT p_limit OFFSET p_offset
+        ORDER BY al.created_at DESC, al.id DESC
+        LIMIT p_limit OFFSET p_offset
       )
       SELECT jsonb_build_object(
-        'total', (SELECT count(*) FROM matched),
+        'total', (
+          SELECT count(*) FROM audit_log al
+          WHERE al.agency_id IS NULL AND al.outcome = 'allowed'
+            AND al.action IN {ACTIVITY_ACTIONS!r}
+            AND (p_action IS NULL OR al.action = p_action)
+            AND (p_operator IS NULL OR al.actor_user_id = p_operator)
+        ),
         'items', coalesce((
           SELECT jsonb_agg(jsonb_build_object(
             'id', pg.id, 'at', pg.created_at, 'action', pg.action,
@@ -988,17 +1001,16 @@ UPGRADE = [
                            WHERE u.id = a.owner_user_id AND u.erased_at IS NULL),
                          a.public_label)
                        ELSE a.name END
-                FROM agencies a WHERE a.id::text = pg.target_id)
+                FROM agencies a WHERE a.id = pg.target_uuid)
               WHEN pg.target_type = 'listing' THEN (
-                SELECT l.slug FROM listings l WHERE l.id::text = pg.target_id)
+                SELECT l.slug FROM listings l WHERE l.id = pg.target_uuid)
               WHEN pg.target_type = 'user' AND pg.action IN ('operator.grant', 'operator.revoke')
-                THEN (SELECT u.full_name FROM users u WHERE u.id::text = pg.target_id)
+                THEN (SELECT u.full_name FROM users u WHERE u.id = pg.target_uuid)
             END,
             'reason', coalesce(
-              (SELECT oa.reason FROM operator_actions oa
-                WHERE oa.id::text = pg.metadata->>'action_id'),
+              (SELECT oa.reason FROM operator_actions oa WHERE oa.id = pg.action_uuid),
               pg.metadata->>'reason')
-          ) ORDER BY pg.rn)
+          ) ORDER BY pg.created_at DESC, pg.id DESC)
           FROM page pg
         ), '[]'::jsonb)
       ) INTO v_out;
