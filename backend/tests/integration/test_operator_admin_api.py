@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.platform.service import OPERATOR_TARGET_MESSAGE, SUSPENDED_WORKSPACE_MESSAGE
@@ -321,3 +322,42 @@ async def test_an_operator_creates_an_agency_that_waits_like_any_other(
     # The same agency is found on the list, at the head of the review queue's newest.
     listed = (await client.get(f"{BASE}/workspaces", params={"q": f"fourth brand {tag}"})).json()
     assert [w["id"] for w in listed["items"]] == [workspace["id"]]
+
+
+async def test_an_admin_invite_for_a_person_who_was_only_added_elsewhere_makes_their_identity(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D49: a workspace added this email without an invite, so the person has no
+    sign-in identity and no name. The operator's invite is their first real one."""
+    email = _email()
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO users (cognito_sub, email, full_name) "
+                "VALUES ('unlinked:' || gen_random_uuid()::text, :e, '')"
+            ),
+            {"e": email},
+        )
+    operator = await login_as_operator(client, cognito, migrator_engine)
+    agency = await create_agency(migrator_engine)
+    r = await client.post(
+        f"{BASE}/workspaces/{agency}/admins",
+        json={"email": email, "full_name": "Rae Recovery", "reason": REASON},
+        headers={"X-CSRF-Token": operator["csrf"]},
+    )
+    assert r.status_code == 200, r.text
+    assert [(p["full_name"], p["email"], p["state"]) for p in r.json()["workspace"]["people"]] == [
+        ("Rae Recovery", email, "invited")
+    ]
+    assert email in idp.users and outbox.of_type("access.invite") == []
+    async with migrator_engine.connect() as conn:
+        sub = (
+            await conn.execute(text("SELECT cognito_sub FROM users WHERE email = :e"), {"e": email})
+        ).scalar_one()
+    assert sub == idp.users[email]
+    assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
+    assert [m["role"] for m in (await me(client))["memberships"]] == ["agency_admin"]

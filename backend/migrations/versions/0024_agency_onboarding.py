@@ -668,7 +668,11 @@ UPGRADE = [
         'people', coalesce((
           SELECT jsonb_agg(jsonb_build_object(
             'user_id', u.id,
-            'full_name', CASE WHEN u.erased_at IS NULL THEN u.full_name ELSE '' END,
+            -- An invited person whose account has no name yet (added somewhere without an
+            -- invite, D49) is shown by the name typed in this invite.
+            'full_name', CASE WHEN u.erased_at IS NULL
+                              THEN coalesce(nullif(u.full_name, ''), m.invite_full_name)
+                              ELSE '' END,
             'email', CASE WHEN u.erased_at IS NULL THEN u.email::text ELSE '' END,
             'role', r.key, 'status', m.status, 'invite_sent_at', m.invite_sent_at
           ) ORDER BY m.created_at, m.id)
