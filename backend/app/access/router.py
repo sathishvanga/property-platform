@@ -74,7 +74,7 @@ async def commit_and_send(ctx: Ctx, request: Request) -> tuple[int, int]:
     """Commit, then send the platform's invite emails the service queued: (sent, failed)."""
     await ctx.db.commit()
     return await send_queued_invite_emails(
-        ctx.db, request.app.state.email, request.app.state.settings.app_base_url
+        ctx.db, request.app.state.email, request.app.state.settings
     )
 
 

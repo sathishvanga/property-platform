@@ -9,6 +9,8 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.workspaces.names import CHARACTERS, PLATFORM, WEB_ADDRESS
+from app.workspaces.schemas import MEMBERSHIP_NUMBER
 from tests.auth_helpers import login_as, me
 from tests.factories import audit_rows, create_user
 from tests.fakes import FakeEmailSender, FakeIdentityProvider
@@ -80,7 +82,7 @@ async def test_optional_details_are_stored_and_normalised(
         "redress_number": "T01234",
         "cmp_state": "member",
         "cmp_scheme": "propertymark",
-        "cmp_number": "C0012345",
+        "cmp_number": " C/0012-345 A ",
         "fees_url": "https://hartley.example/fees",
     }
     created = (await client.post("/api/v1/agencies", json=body, headers=h)).json()
@@ -91,6 +93,7 @@ async def test_optional_details_are_stored_and_normalised(
     )
     details = (await client.get("/api/v1/workspaces/current")).json()["details"]
     assert details["office_postcode"] == "LS1 5HD"
+    assert (details["redress_number"], details["cmp_number"]) == ("T01234", "C/0012-345 A")
     assert (details["cmp_state"], details["cmp_scheme"]) == ("member", "propertymark")
     assert details["fees_url"] == "https://hartley.example/fees"
     assert details["terms_accepted_at"] is not None
@@ -110,6 +113,11 @@ async def test_optional_details_are_stored_and_normalised(
         ({"cmp_state": "member"}, "cmp_scheme"),
         ({"redress_scheme": "made-up"}, "redress_scheme"),
         ({"redress_number": "x" * 41}, "redress_number"),
+        # A membership number is a number: no link, no message, no other alphabet (L1).
+        ({"redress_number": "see https://pay.example"}, MEMBERSHIP_NUMBER),
+        ({"redress_number": "T01234 <b>"}, MEMBERSHIP_NUMBER),
+        ({"cmp_number": "C0012345, call 0113 496 0000"}, MEMBERSHIP_NUMBER),
+        ({"cmp_number": "\u0421 0012345"}, MEMBERSHIP_NUMBER),
     ],
 )
 async def test_validation(
@@ -124,6 +132,54 @@ async def test_validation(
     assert r.status_code == 422, r.text
     assert field in str(r.json())
     assert (await me(client))["memberships"] == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        # A Cyrillic "a": the name reads as "Hartley Lettings" and is not that name.
+        ({"public_label": "H\u0430rtley Lettings"}, CHARACTERS),
+        ({"name": "\uff28artley Lettings Ltd"}, CHARACTERS),
+        ({"public_label": "PropertyPlatform Lettings"}, PLATFORM),
+        ({"name": "Property-Platform Support Ltd"}, PLATFORM),
+        ({"public_label": "www.hartley-lets"}, WEB_ADDRESS),
+        ({"public_label": "Pay at hartley.co.uk"}, WEB_ADDRESS),
+        ({"name": "Hartley Lettings.com"}, WEB_ADDRESS),
+    ],
+)
+async def test_names_that_could_pass_for_something_else_are_refused(
+    change: dict[str, Any],
+    message: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review M4 (spec 12, D55), at sign-up and in the settings."""
+    _, _, h = await _signed_in(client, cognito, migrator_engine)
+    r = await client.post("/api/v1/agencies", json=BODY | change, headers=h)
+    assert r.status_code == 422, r.text
+    [error] = r.json()["errors"]
+    assert (error["loc"][-1], error["msg"]) == (next(iter(change)), f"Value error, {message}")
+    assert (await me(client))["memberships"] == []
+    created = (await client.post("/api/v1/agencies", json=BODY, headers=h)).json()
+    await client.post(
+        "/api/v1/auth/switch-membership",
+        json={"membership_id": created["membership_id"]},
+        headers=h,
+    )
+    changed = await client.patch("/api/v1/workspaces/current", json=change, headers=h)
+    assert changed.status_code == 422, changed.text
+    assert message in changed.text
+
+
+async def test_ordinary_names_with_full_stops_and_slashes_are_accepted(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    _, _, h = await _signed_in(client, cognito, migrator_engine)
+    body = BODY | {"name": "A. Smith & Co.", "public_label": "Lettings 24/7"}
+    r = await client.post("/api/v1/agencies", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["workspace"]["name"] == "A. Smith & Co."
 
 
 async def test_the_fourth_agency_is_refused(

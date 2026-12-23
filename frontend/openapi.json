@@ -1,6 +1,25 @@
 {
   "components": {
     "schemas": {
+      "AcceptInvitesIn": {
+        "description": "Which invite to accept. With no body, or no id, every waiting invite is accepted.",
+        "properties": {
+          "membership_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Membership Id"
+          }
+        },
+        "title": "AcceptInvitesIn",
+        "type": "object"
+      },
       "AccessEventOut": {
         "properties": {
           "action": {
@@ -10645,7 +10664,8 @@
                 "staff_member",
                 "already_erased",
                 "owns_workspace_properties",
-                "open_complaint"
+                "open_complaint",
+                "platform_operator"
               ],
               "type": "string"
             },
@@ -17397,11 +17417,38 @@
     },
     "/api/v1/auth/me/invites/accept": {
       "post": {
-        "description": "Accept every invite waiting for the signed-in person: exactly what their next sign-in\nwould do (spec 12, D21). There is no decline; an unwanted invite expires. An invite into a\nsuspended workspace is not accepted (D45): when it is the only thing waiting, the answer\nsays so.",
+        "description": "Accept the invites waiting for the signed-in person (spec 12, D21 and D51): the one\nnamed in the body, or every one when there is no body. This is the only way an invite\nbecomes access for a person who has signed in before. There is no decline; an unwanted\ninvite expires. An invite into a suspended workspace is not accepted (D45): when it is\nthe one asked for, or the only thing waiting, the answer says so.",
         "operationId": "accept_invites_api_v1_auth_me_invites_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AcceptInvitesIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Accept Invites",

@@ -30,9 +30,7 @@ _manage_or_own = require("properties.manage", "properties.manage_own")
 async def _send_invite_emails(ctx: Ctx, request: Request) -> None:
     """After the commit: the platform's invite email for a landlord who has signed in before
     (spec 12, D19)."""
-    await send_queued_invite_emails(
-        ctx.db, request.app.state.email, request.app.state.settings.app_base_url
-    )
+    await send_queued_invite_emails(ctx.db, request.app.state.email, request.app.state.settings)
 
 
 @router.get("", response_model=Page[PropertyListItem])

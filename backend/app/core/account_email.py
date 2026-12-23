@@ -13,7 +13,9 @@ log = logging.getLogger(__name__)
 @dataclass(frozen=True)
 class Template:
     subject: str
-    body: str  # `{app}` is the app's address
+    # `{app}` is the app's address; `{days}` is how long an invite lasts ("7 days"), from
+    # the setting `invite_valid_days`, so the email never promises more than is true.
+    body: str
 
 
 TEMPLATES: dict[str, Template] = {
@@ -26,7 +28,7 @@ TEMPLATES: dict[str, Template] = {
     "access.invite": Template(
         "You have been invited to a workspace on Property Platform",
         "You have been invited to a workspace on Property Platform. Sign in to see who "
-        "invited you and accept: {app}/join The invite can be used for 7 days.",
+        "invited you and accept: {app}/join The invite can be used for {days}.",
     ),
     "advertising.approved": Template(
         "You can now advertise on Property Platform",
@@ -66,12 +68,26 @@ TEMPLATES: dict[str, Template] = {
 }
 
 
+def days_text(days: int) -> str:
+    return "1 day" if days == 1 else f"{days} days"
+
+
 async def send_account_emails(
-    sender: EmailSender, type_: str, recipients: Iterable[str], app_base_url: str
+    sender: EmailSender,
+    type_: str,
+    recipients: Iterable[str],
+    app_base_url: str,
+    *,
+    invite_valid_days: int | None = None,
 ) -> tuple[int, int]:
-    """Send one message of `type_` to each address; returns (sent, failed). Never raises: the
-    action these emails report has already been committed. Erased accounts are skipped."""
+    """Send one message of `type_` to each address; returns (sent, failed). A failed send
+    never raises: the action these emails report has already been committed. Erased accounts
+    are skipped. A text that states how long an invite lasts needs `invite_valid_days`: a
+    caller that leaves it out is a mistake in the code and fails every time, in any test."""
     template = TEMPLATES[type_]
+    if "{days}" in template.body and invite_valid_days is None:
+        raise ValueError(f"{type_} needs invite_valid_days")
+    text = template.body.format(app=app_base_url, days=days_text(invite_valid_days or 0))
     sent = failed = 0
     addresses = dict.fromkeys(r.strip().lower() for r in recipients if r)
     for to in addresses:
@@ -82,7 +98,7 @@ async def send_account_emails(
                 Email(
                     to=to,
                     subject=template.subject,
-                    text=template.body.format(app=app_base_url),
+                    text=text,
                     type=type_,
                 )
             )

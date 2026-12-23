@@ -3,7 +3,7 @@ import logging
 import re
 import secrets
 import time
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -11,12 +11,13 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as repo
-from app.access.invites import SUSPENDED_INVITE_MESSAGE, invite_state
+from app.access.invites import SUSPENDED_INVITE_MESSAGE, open_invites
 from app.access.models import MembershipStatus
 from app.access.service import activate_invites, audit, load_active_membership
 from app.auth.deps import AuthState, current_auth, get_store
 from app.auth.oidc import InvalidToken, OidcClient, OidcError, new_pkce
 from app.auth.schemas import (
+    AcceptInvitesIn,
     LogoutOut,
     MembershipOut,
     MeOut,
@@ -29,7 +30,7 @@ from app.auth.service import finish_login
 from app.auth.sessions import OAUTH_STATE_TTL, SessionData, SessionStore, hash_binding
 from app.core.config import Settings
 from app.core.db import get_db, set_db_scope
-from app.core.errors import BadRequest, Forbidden, Unauthorized, WorkspaceSuspended
+from app.core.errors import BadRequest, Forbidden, NotFound, Unauthorized, WorkspaceSuspended
 from app.core.ratelimit import rate_limit
 from app.marketplace.operators import is_operator, operator_permissions
 
@@ -257,22 +258,10 @@ async def me(
                 expires_at=m.invite_sent_at + timedelta(days=valid_days),
                 agency_status=m.agency_status,
             )
-            for m in _open_invites(every, valid_days)
+            for m in open_invites(every, valid_days)
             if m.invite_sent_at is not None
         ],
     )
-
-
-def _open_invites(
-    memberships: list[repo.MembershipRow], valid_days: int
-) -> list[repo.MembershipRow]:
-    """The person's invites that have been sent and have not run out."""
-    now = datetime.now(UTC)
-    return [
-        m
-        for m in memberships
-        if invite_state(m.status, m.invite_sent_at, now=now, valid_days=valid_days) == "invited"
-    ]
 
 
 @router.post("/me/notices/dismiss", status_code=204, response_class=Response)
@@ -295,21 +284,29 @@ async def dismiss_notices(
 )
 async def accept_invites(
     request: Request,
+    body: AcceptInvitesIn | None = None,
     auth: AuthState = Depends(current_auth),
     store: SessionStore = Depends(get_store),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Accept every invite waiting for the signed-in person: exactly what their next sign-in
-    would do (spec 12, D21). There is no decline; an unwanted invite expires. An invite into a
-    suspended workspace is not accepted (D45): when it is the only thing waiting, the answer
-    says so."""
+    """Accept the invites waiting for the signed-in person (spec 12, D21 and D51): the one
+    named in the body, or every one when there is no body. This is the only way an invite
+    becomes access for a person who has signed in before. There is no decline; an unwanted
+    invite expires. An invite into a suspended workspace is not accepted (D45): when it is
+    the one asked for, or the only thing waiting, the answer says so."""
     valid_days = _settings(request).invite_valid_days
+    only = body.membership_id if body else None
+    await set_db_scope(db, user_id=auth.user_id)
+    waiting = open_invites(await repo.list_user_memberships(db, auth.user_id), valid_days)
+    if only is not None and only not in {m.id for m in waiting}:
+        raise NotFound("invite not found")
     activated = [
-        m_id for m_id, _ in await activate_invites(db, auth.user_id, valid_days=valid_days)
+        m_id
+        for m_id, _ in await activate_invites(db, auth.user_id, valid_days=valid_days, only=only)
     ]
     every = await repo.list_user_memberships(db, auth.user_id)
     if not activated:
-        if any(m.agency_status == "suspended" for m in _open_invites(every, valid_days)):
+        if any(m.agency_status == "suspended" for m in waiting if only in (None, m.id)):
             raise WorkspaceSuspended(SUSPENDED_INVITE_MESSAGE)
         return Response(status_code=204)
     await db.commit()

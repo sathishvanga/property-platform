@@ -92,7 +92,13 @@ async def seed_agency(
             email_verified=True,
         )
         membership = await repo.upsert_membership(
-            session, agency_id=agency_id, user_id=user.id, role_key="agency_admin", invited_by=None
+            session,
+            agency_id=agency_id,
+            user_id=user.id,
+            role_key="agency_admin",
+            invited_by=None,
+            typed_name=admin_name,
+            typed_email=admin_email,
         )
         await session.flush()
         return agency_id, membership.id

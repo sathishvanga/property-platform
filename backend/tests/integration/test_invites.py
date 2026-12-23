@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.access.invites import DAILY_CAP_MESSAGE, ON_TEAM_MESSAGE, SUSPENDED_INVITE_MESSAGE
-from tests.auth_helpers import login_as, login_with_role, me
+from tests.auth_helpers import login_as, login_as_operator, login_with_role, me
 from tests.factories import (
     audit_rows,
     create_agency,
@@ -84,9 +84,65 @@ async def test_a_person_who_has_signed_in_gets_the_platform_email_and_no_provide
     assert sent.to == email
     # The email names nobody and no workspace (spec D20).
     assert "Pat" not in sent.text and "Agency" not in sent.text and "/join" in sent.text
+    assert sent.text.endswith("The invite can be used for 7 days.")
     invited = await audit_rows(migrator_engine, who["agency"], "member.invite")
     assert invited[0]["metadata"]["sent"] is True
     assert email not in str(invited)
+
+
+async def test_the_invite_email_states_how_long_the_invite_really_lasts(
+    app: FastAPI,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review L9: the email said "7 days" whatever the setting was. Every way the
+    platform's invite email is sent: a workspace's invite and the operator's two."""
+    app.state.settings.invite_valid_days = 3
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    emails = [_email() for _ in range(3)]
+    people = []
+    for address in emails:
+        people.append(await create_user(migrator_engine, email=address))
+        await set_last_login(migrator_engine, people[-1])
+    r = await client.post("/api/v1/members/invite", json=_invite(emails[0]), headers=h)
+    assert r.status_code == 201, r.text
+    assert (
+        r.json()["invite_expires_at"][:10]
+        == (datetime.now(UTC) + timedelta(days=3)).date().isoformat()
+    )
+    waiting = await create_membership(
+        migrator_engine, who["agency"], people[1], "tenant", "pending"
+    )
+    await set_invite_sent(
+        migrator_engine, who["agency"], waiting, datetime.now(UTC) - timedelta(days=1)
+    )
+    client.cookies.clear()
+    operator = await login_as_operator(client, cognito, migrator_engine)
+    oh = {"X-CSRF-Token": operator["csrf"]}
+    resent = await client.post(f"/api/v1/operator/memberships/{waiting}/resend-invite", headers=oh)
+    assert resent.status_code == 204, resent.text
+    agency = await create_agency(migrator_engine)
+    added = await client.post(
+        f"/api/v1/operator/workspaces/{agency}/admins",
+        json={"email": emails[2], "full_name": "Ada Admin", "reason": "The only admin has left"},
+        headers=oh,
+    )
+    assert added.status_code == 200, added.text
+    sent = outbox.of_type("access.invite")
+    assert sorted(e.to for e in sent) == sorted(emails)
+    assert {e.text.rsplit("join ", 1)[1] for e in sent} == {"The invite can be used for 3 days."}
+
+    app.state.settings.invite_valid_days = 1
+    outbox.sent.clear()
+    client.cookies.clear()
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    one = await client.post("/api/v1/members/invite", json=_invite(emails[0]), headers=h)
+    assert one.status_code == 201, one.text
+    [single] = outbox.of_type("access.invite")
+    assert single.text.endswith("The invite can be used for 1 day.")
 
 
 async def test_a_new_person_gets_the_provider_email(
@@ -139,14 +195,16 @@ async def test_a_landlord_can_be_added_without_an_invite(
     )
     assert (r.status_code, r.json()["state"]) == (201, "not_invited")
     assert r.json()["invited_at"] is None
-    assert idp.invites_suppressed == [email] and outbox.sent == []
+    # Nothing is made at the provider until an invite is really sent (spec 12, D49).
+    assert email not in idp.users and idp.invites_suppressed == [] and outbox.sent == []
     membership = r.json()["membership_id"]
     added = await audit_rows(migrator_engine, who["agency"], "member.invite")
-    assert added[-1]["metadata"]["sent"] is False
+    assert (added[-1]["metadata"]["sent"], added[-1]["metadata"]["added"]) == (False, True)
     # "Send invite" is the resend action; there is no wait after "not invited".
     sent = await client.post(f"/api/v1/members/{membership}/resend-invite", headers=h)
     assert sent.status_code == 204
-    assert idp.invites_resent == [email]
+    # The first real invite: the provider makes the identity and emails the password.
+    assert email in idp.users and idp.invites_resent == [] and idp.invites_suppressed == []
     assert (await _row(migrator_engine, who["agency"], membership))["invite_sent_at"] is not None
     refused = await client.post(
         "/api/v1/members/invite",
@@ -311,10 +369,12 @@ async def test_an_invite_into_a_suspended_workspace_waits_for_reinstatement(
     assert after["pending_invites"] == []
 
 
-async def test_sign_in_activates_the_invite_once_the_workspace_is_reinstated(
+async def test_with_two_invites_waiting_sign_in_activates_neither(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
-    """Spec 12, D45, the sign-in path, with a second invite that is not held up."""
+    """Spec 12, D51 and D45: two invites wait, one of them into a suspended workspace. Sign-in
+    activates nothing; Accept takes the one that is not held up, and the other one waits for
+    its workspace."""
     suspended, working = [await create_agency(migrator_engine) for _ in range(2)]
     sub, email = f"sub-{uuid.uuid4()}", _email()
     user = await create_user(migrator_engine, sub=sub, email=email)
@@ -323,21 +383,33 @@ async def test_sign_in_activates_the_invite_once_the_workspace_is_reinstated(
     await set_workspace_state(migrator_engine, suspended, status="suspended")
     assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
     body = await me(client)
-    assert [m["id"] for m in body["memberships"]] == [str(free)]
+    assert body["memberships"] == []
+    assert {i["membership_id"] for i in body["pending_invites"]} == {str(held), str(free)}
+    h = {"X-CSRF-Token": body["csrf_token"]}
+    assert (await client.post(ACCEPT, headers=h)).status_code == 204
+    assert [m["id"] for m in (await me(client))["memberships"]] == [str(free)]
     # Nothing new can be accepted, and the one that is held up is the reason.
-    again = await client.post(ACCEPT, headers={"X-CSRF-Token": body["csrf_token"]})
+    again = await client.post(ACCEPT, headers=h)
     assert (again.status_code, again.json()["detail"]) == (409, SUSPENDED_INVITE_MESSAGE)
 
     # While suspended the invite can still run out, like any other.
     await set_invite_sent(migrator_engine, suspended, held, datetime.now(UTC) - timedelta(days=8))
     assert (await me(client))["pending_invites"] == []
-    expired = await client.post(ACCEPT, headers={"X-CSRF-Token": body["csrf_token"]})
+    expired = await client.post(ACCEPT, headers=h)
     assert expired.status_code == 204
     await set_invite_sent(migrator_engine, suspended, held, datetime.now(UTC) - timedelta(days=2))
 
+    # Reinstated: a later sign-in still activates nothing; the person accepts it.
     await set_workspace_state(migrator_engine, suspended, status="active")
     client.cookies.clear()
     assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
+    body = await me(client)
+    assert [m["id"] for m in body["memberships"]] == [str(free)]
+    assert [i["membership_id"] for i in body["pending_invites"]] == [str(held)]
+    accepted = await client.post(
+        ACCEPT, json={"membership_id": str(held)}, headers={"X-CSRF-Token": body["csrf_token"]}
+    )
+    assert accepted.status_code == 204
     assert {m["id"] for m in (await me(client))["memberships"]} == {str(held), str(free)}
 
 
@@ -442,11 +514,11 @@ async def test_a_workspace_cannot_pass_its_daily_cap(
     over = await client.post("/api/v1/members/invite", json=_invite(_email()), headers=h)
     assert (over.status_code, over.json()["detail"]) == (409, DAILY_CAP_MESSAGE)
     assert len(idp.users) == 2  # the third never reached the provider
-    # Adding a landlord without an invite sends nothing, so it is not counted.
+    # Adding a landlord without an invite counts too (spec 12, D49).
     quiet = await client.post(
         "/api/v1/members/invite", json=_invite(_email(), send_invite=False), headers=h
     )
-    assert quiet.status_code == 201
+    assert (quiet.status_code, quiet.json()["detail"]) == (409, DAILY_CAP_MESSAGE)
     # A resend is an invite email too.
     membership = first.json()["membership_id"]
     await set_invite_sent(

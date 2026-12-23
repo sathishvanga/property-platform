@@ -50,8 +50,10 @@ def test_account_emails_name_nobody_and_use_plain_words() -> None:
     for type_, template in TEMPLATES.items():
         text = f"{template.subject} {template.body}"
         assert not BANNED.search(text), type_
-        # Fixed text only: the one placeholder is the app's address.
-        assert set(re.findall(r"\{(\w+)\}", text)) <= {"app"}, type_
+        # Fixed text only: the app's address and, in the invite, the number of days an
+        # invite lasts, which comes from a setting and never from a person (spec 12, D58).
+        allowed = {"app", "days"} if type_ == "access.invite" else {"app"}
+        assert set(re.findall(r"\{(\w+)\}", text)) <= allowed, type_
         assert len(template.subject) <= 78, type_
 
 

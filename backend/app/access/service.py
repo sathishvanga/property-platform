@@ -64,15 +64,32 @@ async def complete_login(
     email_verified: bool = False,
     invite_valid_days: int = 7,
 ) -> LoginResult:
-    """The only path that refreshes profile fields from identity-provider claims."""
+    """The only path that refreshes profile fields from identity-provider claims.
+
+    An invite becomes access here only at the person's first ever sign-in, and only when it
+    is the one invite waiting for them (spec 12, D51): the usual arrival of someone who was
+    just invited. In every other case nothing is activated: the person is shown their
+    invites and presses Accept. So nobody can put a workspace into another person's account
+    by inviting them."""
     user = await repo.find_or_create_user(
         session, sub=sub, email=email, full_name=full_name, email_verified=email_verified
     )
+    before = await repo.invitee_by_id(session, user.id)
+    first_sign_in = before is not None and not before.signed_in_before
     user = await repo.refresh_profile(
         session, user.id, email=email, full_name=full_name, email_verified=email_verified
     )
     await repo.touch_last_login(session, user.id)
-    activated = await activate_invites(session, user.id, valid_days=invite_valid_days)
+    await set_db_scope(session, user_id=user.id)
+    activated: list[tuple[UUID, UUID]] = []
+    if first_sign_in:
+        waiting = invites.open_invites(
+            await repo.list_user_memberships(session, user.id), invite_valid_days
+        )
+        if len(waiting) == 1:
+            activated = await activate_invites(
+                session, user.id, valid_days=invite_valid_days, only=waiting[0].id
+            )
     memberships = [
         m
         for m in await repo.list_user_memberships(session, user.id)
@@ -84,13 +101,14 @@ async def complete_login(
 
 
 async def activate_invites(
-    session: AsyncSession, user_id: UUID, *, valid_days: int
+    session: AsyncSession, user_id: UUID, *, valid_days: int, only: UUID | None = None
 ) -> list[tuple[UUID, UUID]]:
-    """Turn the person's unexpired invites into access: at sign-in and for the Accept button
-    (spec 12, D21). Returns (membership_id, agency_id) pairs. Leaves the session scoped to the
-    last agency written to."""
+    """Turn the person's unexpired invites into access, all of them or just `only`: for the
+    Accept button, and at a first sign-in with one invite waiting (spec 12, D21 and D51).
+    Returns (membership_id, agency_id) pairs. Leaves the session scoped to the last agency
+    written to."""
     await set_db_scope(session, user_id=user_id)
-    activated = await repo.activate_pending(session, user_id, valid_days)
+    activated = await repo.activate_pending(session, user_id, valid_days, only=only)
     for membership_id, agency_id in activated:
         await set_db_scope(session, agency_id=agency_id)
         await audit(
@@ -232,22 +250,28 @@ async def resolve_invitee(
     (spec 12, D19). Used by every invite, the workspace's and the operator's.
 
     - Signed in before: no provider call; the platform's email is owed.
-    - Never seen: the provider creates the identity and emails a temporary password (or
-      nothing when `send` is false).
+    - Added without an invite (`send` is false): no provider call either. An email the
+      platform has never seen gets a row with no sign-in identity (D49); the identity is
+      made when an invite is first really sent (`deliver_invite`, or this function with
+      `send`).
+    - Never seen: the provider creates the identity and emails a temporary password.
     - Known to the provider but never signed in here: the provider is asked for a new
       temporary password; if it cannot (the identity chose its own password), the platform's
       email is owed."""
     known = await repo.invitee_by_email(db, email)
     if known is not None and known.signed_in_before:
         return ResolvedInvitee(known.id, existing_identity=True, by_platform=send)
+    if not send:
+        user_id = known.id if known is not None else await repo.create_unlinked_user(db, email)
+        return ResolvedInvitee(user_id, existing_identity=known is not None, by_platform=False)
     async with _idp_errors():
-        created = await idp.create_user(email, full_name, send_invite=send)
+        created = await idp.create_user(email, full_name, send_invite=True)
     if not identity_matches_email(created, email):
         raise IdentityMismatch
     user = await repo.find_or_create_user(
         db, sub=created.sub, email=email, full_name=full_name, email_verified=True
     )
-    by_platform = created.existed and send and not await provider_resend(idp, email)
+    by_platform = created.existed and not await provider_resend(idp, email)
     return ResolvedInvitee(user.id, existing_identity=created.existed, by_platform=by_platform)
 
 
@@ -267,13 +291,66 @@ async def invite_member(
 
     Nothing is sent to someone who already has this access, or who was sent this invite
     inside the resend gap (D22): the form cannot be used to send one person email after
-    email."""
+    email.
+
+    The answer carries only what the caller typed until the person accepts (D47): it is the
+    same for an email the platform knows and for one it has never seen."""
     email = email.strip().lower()
-    if role_key in invites.TEAM_ROLES:
-        # Two invites of one person to the two team roles at the same moment must not both
-        # pass the check below: the lock every membership change of the agency takes.
-        await lock_agency_members(ctx)
+    # The lock every membership change of the workspace takes, for every role (spec 12, D50).
+    # Two invites of one person to the two team roles at the same moment must not both pass
+    # the check below, and two requests at once must not both pass the resend gap or the
+    # daily cap. Held across the provider call, so a workspace's invites go one at a time.
+    await lock_agency_members(ctx)
     known = await repo.invitee_by_email(ctx.db, email)
+    return await _invite(
+        ctx,
+        idp,
+        known=known,
+        email=email,
+        typed_name=full_name,
+        typed_email=email,
+        role_key=role_key,
+        send_invite=send_invite,
+    )
+
+
+async def invite_listed_person(
+    ctx: "Ctx", idp: IdentityProvider, *, user_id: UUID, role_key: str
+) -> repo.MemberRow:
+    """Invite, in another role, someone the workspace already lists but who has not accepted
+    here (a landlord added without an invite who is now a tenant of a tenancy being
+    activated). Access is never given to such a person directly: they get an invite like
+    anyone else, and the workspace goes on reading only what it typed (spec 12, D47)."""
+    await lock_agency_members(ctx)
+    known = await repo.invitee_by_id(ctx.db, user_id)
+    if known is None or known.erased:
+        raise NotFound("member not found")
+    typed_name, typed_email = await repo.shown_person(ctx.db, ctx.agency_id, user_id)
+    return await _invite(
+        ctx,
+        idp,
+        known=known,
+        email=known.email.strip().lower(),
+        typed_name=typed_name,
+        typed_email=typed_email,
+        role_key=role_key,
+        send_invite=True,
+    )
+
+
+async def _invite(
+    ctx: "Ctx",
+    idp: IdentityProvider,
+    *,
+    known: repo.Invitee | None,
+    email: str,
+    typed_name: str,
+    typed_email: str,
+    role_key: str,
+    send_invite: bool,
+) -> repo.MemberRow:
+    """`email` is where the invite goes (the account's address for a person found by id);
+    `typed_name` and `typed_email` are what the workspace typed and may read back."""
     held = (
         await repo.membership_invite(ctx.db, ctx.agency_id, known.id, role_key) if known else None
     )
@@ -290,10 +367,13 @@ async def invite_member(
         held[0] == MembershipStatus.active or (held[0] == MembershipStatus.pending and recent)
     )
     send = send_invite and not settled
-    if send:
+    # A new row, or a removed one brought back: it counts toward the daily cap whether or
+    # not an email goes (spec 12, D49), so adding people cannot be done without limit.
+    added = held is None or held[0] == MembershipStatus.removed
+    if send or added:
         await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
     try:
-        person = await resolve_invitee(ctx.db, idp, email=email, full_name=full_name, send=send)
+        person = await resolve_invitee(ctx.db, idp, email=email, full_name=typed_name, send=send)
     except IdentityMismatch:
         # Never attach an agency invite to an identity whose provider email is unverified or
         # differs from the invited address.
@@ -316,6 +396,8 @@ async def invite_member(
         role_key=role_key,
         invited_by=ctx.user_id,
         sent=send,
+        typed_name=typed_name,
+        typed_email=typed_email,
     )
     await audit(
         ctx.db,
@@ -329,6 +411,7 @@ async def invite_member(
             "role": role_key,
             "existing_identity": person.existing_identity,
             "sent": send,
+            "added": added,
         },
     )
     member = await repo.get_member(ctx.db, m.id)
@@ -343,9 +426,29 @@ async def deliver_invite(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRo
     person = await repo.invitee_by_id(ctx.db, m.user_id)
     if person is None or person.erased:
         raise NotFound("member not found")
-    if person.signed_in_before or not await provider_resend(idp, person.email):
+    if person.signed_in_before:
+        invites.queue_invite_email(ctx.db, person.email)
+    elif not person.has_identity:
+        await _first_identity(ctx, idp, person)
+    elif not await provider_resend(idp, person.email):
         invites.queue_invite_email(ctx.db, person.email)
     await repo.mark_invite_sent(ctx.db, m.id)
+
+
+async def _first_identity(ctx: "Ctx", idp: IdentityProvider, person: repo.Invitee) -> None:
+    """The first real invite to a person who was added without one (spec 12, D49): only now
+    does the provider make their sign-in identity and email the temporary password. The name
+    it is given is the one this workspace typed."""
+    typed_name, _ = await repo.shown_person(ctx.db, ctx.agency_id, person.id)
+    async with _idp_errors():
+        created = await idp.create_user(person.email, typed_name, send_invite=True)
+    if not identity_matches_email(created, person.email) or not await repo.link_identity(
+        ctx.db, person.id, created.sub
+    ):
+        raise Conflict("This email can't be invited right now")
+    if created.existed and not await provider_resend(idp, person.email):
+        # The email already had an identity that chose its own password.
+        invites.queue_invite_email(ctx.db, person.email)
 
 
 async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRow) -> None:
@@ -359,6 +462,9 @@ async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.Membershi
 
 
 async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) -> None:
+    # The workspace lock first, then the row: the same order as every other membership
+    # change, and what makes the daily cap exact under requests at the same moment.
+    await lock_agency_members(ctx)
     m = await _membership_in_agency(ctx, membership_id, for_update=True)
     invites.require_row_permission(ctx, m.role_key, "staff.invite")
     if m.status != MembershipStatus.pending:
@@ -382,11 +488,16 @@ async def grant_membership(
     """Give the user an active membership with this role in the agency (idempotent: an existing
     pending or removed one becomes active; reactivating a removed membership is deliberate, so
     callers must decide that). Elevated roles are refused: they are granted deliberately
-    (an invite or the workspace function), not as a side effect of this call. Sets the agency
-    scope; the caller audits."""
+    (an invite or the workspace function), not as a side effect of this call. So is any role
+    but applicant for a person who has never accepted an invite here: use
+    `invite_listed_person`. Sets the agency scope; the caller audits."""
     if role_key in ELEVATED_ROLES:
         raise ValueError(f"role {role_key} cannot be granted directly")
     await set_db_scope(db, agency_id=agency_id)
+    if role_key != "applicant" and not await repo.person_accepted(db, agency_id, user_id):
+        # Applying (or asking for a viewing) is the person's own act. Any other access given
+        # here would hand the workspace a person who never accepted it (spec 12, D47).
+        raise ValueError("access can only be given directly to a person who has accepted here")
     membership_id = await repo.grant_active_membership(
         db, agency_id=agency_id, user_id=user_id, role_key=role_key, invited_by=invited_by
     )
@@ -410,9 +521,11 @@ async def remove_role_membership(
 
 
 async def lock_agency_members(ctx: "Ctx") -> None:
-    """The per-agency lock every change to who is on the team takes first, so two requests at
-    once cannot each see "another admin remains" (or "no other team role") and together break
-    the rule. Released at commit or rollback."""
+    """The per-agency lock every change to who has access takes first, so two requests at
+    once cannot each see "another admin remains" (or "no other team role", or "one invite
+    left under the cap") and together break the rule. Always taken before a membership row
+    is locked or written; `operator_add_admin` (migration 0024) takes it in the same order.
+    Released at commit or rollback."""
     await ctx.db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:a, 0))"), {"a": str(ctx.agency_id)}
     )

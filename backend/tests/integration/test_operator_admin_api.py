@@ -4,14 +4,17 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.platform.service import OPERATOR_TARGET_MESSAGE, SUSPENDED_WORKSPACE_MESSAGE
 from tests.auth_helpers import login_as, login_as_operator, me
 from tests.factories import (
     create_agency,
     create_membership,
     create_self_managed_workspace,
     create_user,
+    make_operator,
     operator_audit_rows,
     set_last_login,
     set_workspace_state,
@@ -141,23 +144,33 @@ async def test_active_staff_become_admin_at_once_and_known_people_get_the_platfo
     assert idp.users == {}  # refused before any identity was created
 
 
-async def test_an_admin_invited_to_a_suspended_agency_waits_for_it_to_be_reinstated(
+async def test_nobody_is_invited_into_a_suspended_agency(
     client: AsyncClient,
     cognito: FakeCognito,
     idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
     migrator_engine: AsyncEngine,
 ) -> None:
-    """D45 holds for the operator's invite too: it is an ordinary invite."""
+    """Spec 12, D54: refused before any identity is made, with a plain reason. An invite that
+    was already waiting when the agency was suspended still waits for it (D45)."""
     operator = await login_as_operator(client, cognito, migrator_engine)
+    h = {"X-CSRF-Token": operator["csrf"]}
     agency = await create_agency(migrator_engine)
-    await set_workspace_state(migrator_engine, agency, status="suspended")
     email = _email()
-    r = await client.post(
-        f"{BASE}/workspaces/{agency}/admins",
-        json={"email": email, "full_name": "Rae Recovery", "reason": REASON},
-        headers={"X-CSRF-Token": operator["csrf"]},
+    url = f"{BASE}/workspaces/{agency}/admins"
+    body = {"email": email, "full_name": "Rae Recovery", "reason": REASON}
+    await set_workspace_state(migrator_engine, agency, status="suspended")
+    refused = await client.post(url, json=body, headers=h)
+    assert (refused.status_code, refused.json()["detail"]) == (409, SUSPENDED_WORKSPACE_MESSAGE)
+    assert idp.users == {} and outbox.sent == []
+    assert (
+        await operator_audit_rows(migrator_engine, operator["user"], "operator.admin_invite") == []
     )
+
+    await set_workspace_state(migrator_engine, agency, status="active")
+    r = await client.post(url, json=body, headers=h)
     assert r.status_code == 200, r.text
+    await set_workspace_state(migrator_engine, agency, status="suspended")
     assert (await login_as(client, cognito, sub=idp.users[email], email=email)).status_code == 302
     waiting = await me(client)
     assert waiting["memberships"] == []
@@ -168,6 +181,89 @@ async def test_an_admin_invited_to_a_suspended_agency_waits_for_it_to_be_reinsta
     )
     assert accepted.status_code == 204
     assert [m["role"] for m in (await me(client))["memberships"]] == ["agency_admin"]
+
+
+async def test_an_operator_is_never_made_an_admin_from_the_console(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review M3 (spec 12, D52): an operator could name their own email, or a
+    colleague's, and so read any agency's records. Refused for a new agency too."""
+    sub, own_email = f"sub-{uuid.uuid4()}", _email()
+    operator = await create_user(
+        migrator_engine, sub=sub, email=own_email, full_name="Olive Operator"
+    )
+    await make_operator(migrator_engine, operator)
+    signed_in = await login_as(client, cognito, sub=sub, email=own_email, name="Olive Operator")
+    assert signed_in.status_code == 302, signed_in.text
+    h = {"X-CSRF-Token": (await me(client))["csrf_token"]}
+    colleague_email = _email()
+    colleague = await create_user(migrator_engine, email=colleague_email)
+    await set_last_login(migrator_engine, colleague)
+    granted = await client.post(
+        f"{BASE}/operators", json={"email": colleague_email, "reason": REASON}, headers=h
+    )
+    assert granted.status_code in (200, 201), granted.text
+    outbox.sent.clear()
+    agency = await create_agency(migrator_engine)
+    for target in (own_email, colleague_email, colleague_email.upper()):
+        r = await client.post(
+            f"{BASE}/workspaces/{agency}/admins",
+            json={"email": target, "full_name": "Olive Operator", "reason": REASON},
+            headers=h,
+        )
+        assert (r.status_code, r.json()["detail"]) == (409, OPERATOR_TARGET_MESSAGE), target
+    made = await client.post(
+        f"{BASE}/workspaces",
+        json={
+            "name": f"Console Lettings {uuid.uuid4().hex[:6]}",
+            "public_label": f"Console Lettings {uuid.uuid4().hex[:6]}",
+            "admin_email": own_email,
+            "admin_full_name": "Olive Operator",
+            "reason": REASON,
+        },
+        headers=h,
+    )
+    assert (made.status_code, made.json()["detail"]) == (409, OPERATOR_TARGET_MESSAGE)
+    assert idp.users == {} and outbox.sent == []
+    assert [m for m in (await me(client))["memberships"] if m["role"] == "agency_admin"] == []
+    assert await operator_audit_rows(migrator_engine, operator, "operator.admin_invite") == []
+    assert await operator_audit_rows(migrator_engine, operator, "operator.workspace_create") == []
+
+
+async def test_an_admin_invite_is_not_sent_twice_inside_ten_minutes(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review L5 (spec 12, D53): checked before the provider is called, for a person
+    who has never signed in and for one who has."""
+    operator = await login_as_operator(client, cognito, migrator_engine)
+    h = {"X-CSRF-Token": operator["csrf"]}
+    agency = await create_agency(migrator_engine)
+    url = f"{BASE}/workspaces/{agency}/admins"
+    new_email, known_email = _email(), _email()
+    known = await create_user(migrator_engine, email=known_email)
+    await set_last_login(migrator_engine, known)
+    for email in (new_email, known_email):
+        body = {"email": email, "full_name": "Rae Recovery", "reason": REASON}
+        assert (await client.post(url, json=body, headers=h)).status_code == 200
+        again = await client.post(url, json=body, headers=h)
+        assert (again.status_code, again.json()["detail"]) == (
+            409,
+            "An invite was sent to this person in the last 10 minutes.",
+        )
+    assert idp.invites_resent == []  # no second temporary password
+    assert [e.to for e in outbox.of_type("access.invite")] == [known_email]
+    assert (
+        len(await operator_audit_rows(migrator_engine, operator["user"], "operator.admin_invite"))
+        == 2
+    )
 
 
 async def test_an_operator_creates_an_agency_that_waits_like_any_other(
@@ -226,3 +322,42 @@ async def test_an_operator_creates_an_agency_that_waits_like_any_other(
     # The same agency is found on the list, at the head of the review queue's newest.
     listed = (await client.get(f"{BASE}/workspaces", params={"q": f"fourth brand {tag}"})).json()
     assert [w["id"] for w in listed["items"]] == [workspace["id"]]
+
+
+async def test_an_admin_invite_for_a_person_who_was_only_added_elsewhere_makes_their_identity(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D49: a workspace added this email without an invite, so the person has no
+    sign-in identity and no name. The operator's invite is their first real one."""
+    email = _email()
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO users (cognito_sub, email, full_name) "
+                "VALUES ('unlinked:' || gen_random_uuid()::text, :e, '')"
+            ),
+            {"e": email},
+        )
+    operator = await login_as_operator(client, cognito, migrator_engine)
+    agency = await create_agency(migrator_engine)
+    r = await client.post(
+        f"{BASE}/workspaces/{agency}/admins",
+        json={"email": email, "full_name": "Rae Recovery", "reason": REASON},
+        headers={"X-CSRF-Token": operator["csrf"]},
+    )
+    assert r.status_code == 200, r.text
+    assert [(p["full_name"], p["email"], p["state"]) for p in r.json()["workspace"]["people"]] == [
+        ("Rae Recovery", email, "invited")
+    ]
+    assert email in idp.users and outbox.of_type("access.invite") == []
+    async with migrator_engine.connect() as conn:
+        sub = (
+            await conn.execute(text("SELECT cognito_sub FROM users WHERE email = :e"), {"e": email})
+        ).scalar_one()
+    assert sub == idp.users[email]
+    assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
+    assert [m["role"] for m in (await me(client))["memberships"]] == ["agency_admin"]

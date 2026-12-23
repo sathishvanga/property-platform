@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.access.models import User
+from app.access.shown import shown_name
 from app.agreements.models import (
     CLOSED_STATUSES,
     Agreement,
@@ -261,7 +262,8 @@ async def list_signers(db: AsyncSession, agreement_id: UUID) -> list[SignerRow]:
             AgreementSigner.correction_reason,
             AgreementSigner.accepted_at,
             AgreementSigner.created_at,
-            _SignerUser.full_name,
+            # What this workspace may read (spec 12, D47): the typed name until they accept.
+            shown_name(AgreementSigner.agency_id, AgreementSigner.user_id),
             _SignerUser.erased_at.is_not(None),
             TenancyTenant.invite_full_name,
         )

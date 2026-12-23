@@ -194,6 +194,7 @@ async def test_list_search_filters_and_paging(
         rent_pence=185000,
     )
     tenant = await create_user(migrator_engine, full_name="Tia Tenant")
+    await create_membership(migrator_engine, agency, tenant, "tenant")
     await add_tenancy_tenant(migrator_engine, agency, tenancy, user_id=tenant, is_lead=True)
 
     items = (await client.get("/api/v1/properties")).json()["items"]

@@ -30,10 +30,15 @@ _FROM = """
     FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
     WHERE m.agency_id = :a AND r.key = ANY(:roles)
 """
+# The name and email this workspace may read (spec 12, D47): the account's once the person
+# has accepted here, otherwise what the workspace typed. The search and the order use the
+# same values, so neither can be used to learn an account's name.
+_NAME = "workspace_person_name(m.agency_id, u.id)"
+_EMAIL = "workspace_person_email(m.agency_id, u.id)"
 # An erased person keeps their row (the access record) and is never found by a search.
-_SEARCH = """
+_SEARCH = f"""
       AND u.erased_at IS NULL
-      AND (u.full_name ILIKE :like ESCAPE '!' OR u.email::text ILIKE :like ESCAPE '!')
+      AND ({_NAME} ILIKE :like ESCAPE '!' OR {_EMAIL} ILIKE :like ESCAPE '!')
 """
 
 
@@ -84,15 +89,16 @@ async def list_people(
         text(
             f"""
             SELECT m.id, u.id AS user_id,
-                   CASE WHEN u.erased_at IS NULL THEN u.full_name ELSE '' END AS full_name,
-                   CASE WHEN u.erased_at IS NULL THEN u.email::text ELSE '' END AS email,
+                   CASE WHEN u.erased_at IS NULL THEN {_NAME} ELSE '' END AS full_name,
+                   CASE WHEN u.erased_at IS NULL THEN {_EMAIL} ELSE '' END AS email,
                    r.key AS role, m.status, m.invite_sent_at, m.status_changed_at,
                    (SELECT count(*) FROM property_landlords pl
                      WHERE pl.agency_id = m.agency_id AND pl.user_id = u.id) AS properties,
                    (SELECT count(DISTINCT tt.tenancy_id) FROM tenancy_tenants tt
                      WHERE tt.agency_id = m.agency_id AND tt.user_id = u.id) AS tenancies
             {where}
-            ORDER BY lower(u.full_name), u.email, m.id
+            ORDER BY lower(CASE WHEN u.erased_at IS NULL THEN {_NAME} ELSE '' END),
+                     CASE WHEN u.erased_at IS NULL THEN {_EMAIL} ELSE u.email::text END, m.id
             LIMIT :lim OFFSET :off
             """  # noqa: S608 - fixed fragments, every value is bound
         ),

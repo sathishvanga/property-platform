@@ -43,15 +43,21 @@ async def test_grant_creates_active_membership_and_is_idempotent(
     session: AsyncSession, migrator_engine: AsyncEngine
 ) -> None:
     agency, user = await create_agency(migrator_engine), await create_user(migrator_engine)
+    # Applying is the person's own act, so a stranger can be given the applicant role.
     first = await grant_membership(
-        session, agency_id=agency, user_id=user, role_key="tenant", invited_by=None
+        session, agency_id=agency, user_id=user, role_key="applicant", invited_by=None
     )
     again = await grant_membership(
+        session, agency_id=agency, user_id=user, role_key="applicant", invited_by=None
+    )
+    # Having come to the workspace themselves, they can be made a tenant directly.
+    tenant = await grant_membership(
         session, agency_id=agency, user_id=user, role_key="tenant", invited_by=None
     )
     await session.commit()
     assert first.id == again.id
-    assert (first.role_key, first.status, first.agency_id) == ("tenant", "active", agency)
+    assert (first.role_key, first.status, first.agency_id) == ("applicant", "active", agency)
+    assert (tenant.role_key, tenant.status) == ("tenant", "active")
     assert await _status(migrator_engine, agency, user, "tenant") == ["active"]
 
 
@@ -59,14 +65,32 @@ async def test_grant_creates_active_membership_and_is_idempotent(
 async def test_grant_activates_pending_or_removed(
     session: AsyncSession, migrator_engine: AsyncEngine, existing: str
 ) -> None:
+    """For a person who has held access here before (spec 12, D47)."""
     agency, user = await create_agency(migrator_engine), await create_user(migrator_engine)
-    await create_membership(migrator_engine, agency, user, "tenant", status=existing)
+    await create_membership(migrator_engine, agency, user, "tenant", status=existing, accepted=True)
     m = await grant_membership(
         session, agency_id=agency, user_id=user, role_key="tenant", invited_by=None
     )
     await session.commit()
     assert m.status == "active"
     assert await _status(migrator_engine, agency, user, "tenant") == ["active"]
+
+
+@pytest.mark.parametrize("existing", [None, "pending"])
+async def test_grant_refuses_a_person_who_never_accepted_here(
+    session: AsyncSession, migrator_engine: AsyncEngine, existing: str | None
+) -> None:
+    """A stranger, or someone with an invite they have not accepted, is never handed access
+    (and the workspace their account) as a side effect (spec 12, D47)."""
+    agency, user = await create_agency(migrator_engine), await create_user(migrator_engine)
+    if existing:
+        await create_membership(migrator_engine, agency, user, "landlord", status=existing)
+    with pytest.raises(ValueError, match="accepted here"):
+        await grant_membership(
+            session, agency_id=agency, user_id=user, role_key="tenant", invited_by=None
+        )
+    await session.rollback()
+    assert await _status(migrator_engine, agency, user, "tenant") == []
 
 
 async def test_remove_role_membership(session: AsyncSession, migrator_engine: AsyncEngine) -> None:

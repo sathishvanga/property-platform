@@ -30,7 +30,8 @@ OPERATOR_CALLS = [
     "SELECT operator_workspace(gen_random_uuid())",
     "SELECT operator_workspace_action(gen_random_uuid(), 'suspend', 'a reason long enough', NULL)",
     "SELECT operator_create_agency('A B', 'A B', 'a reason long enough')",
-    "SELECT operator_add_admin(gen_random_uuid(), gen_random_uuid(), 'a reason long enough')",
+    "SELECT operator_add_admin(gen_random_uuid(), gen_random_uuid(), 'a reason long enough', "
+    "'A Name', 'a@example.test')",
     "SELECT operator_account(gen_random_uuid())",
     "SELECT operator_resend_invite(gen_random_uuid())",
     "SELECT operator_grant(gen_random_uuid(), 'a reason long enough')",
@@ -219,7 +220,7 @@ async def test_add_admin_invites_a_stranger_and_promotes_active_staff(
     stranger = await create_user(migrator_engine)
     staff = await create_user(migrator_engine)
     staff_membership = await create_membership(migrator_engine, agency, staff, "agency_staff")
-    add = "SELECT operator_add_admin(:a, :u, :r)"
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'Typed@Example.test ')"
     invited = await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
     promoted = await call_as(app_engine, operator, add, a=agency, u=staff, r=REASON)
     assert invited["active"] is False and promoted["active"] is True
@@ -238,6 +239,23 @@ async def test_add_admin_invites_a_stranger_and_promotes_active_staff(
     assert rows[(stranger, "agency_admin")] == "pending"
     assert rows[(staff, "agency_admin")] == "active"
     assert rows[(staff, "agency_staff")] == "removed"
+    # What the operator typed is kept for a row not accepted yet (D47); an accepted one
+    # (the promoted member of staff) keeps nothing typed.
+    async with migrator_engine.connect() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        typed = {
+            r[0]: (r[1], r[2], r[3] is not None)
+            for r in await conn.execute(
+                text(
+                    "SELECT m.user_id, m.invite_full_name, m.invite_email, m.accepted_at "
+                    "FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND r.key = 'agency_admin'"
+                ),
+                {"a": agency},
+            )
+        }
+    assert typed[stranger] == ("Typed Name", "typed@example.test", False)
+    assert typed[staff] == ("", "", True)
     assert staff_membership != UUID(promoted["membership_id"])
     with pytest.raises(DBAPIError, match="already_admin"):
         await call_as(app_engine, operator, add, a=agency, u=staff, r=REASON)
@@ -247,6 +265,123 @@ async def test_add_admin_invites_a_stranger_and_promotes_active_staff(
     workspace, _ = await create_self_managed_workspace(migrator_engine, owner)
     with pytest.raises(DBAPIError, match="not_agency"):
         await call_as(app_engine, operator, add, a=workspace, u=stranger, r=REASON)
+
+
+async def test_add_admin_refuses_a_platform_operator(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review M3 (spec 12, D52): themselves or a colleague, and a colleague who is
+    on the agency's staff is not promoted either."""
+    agency = await create_agency(migrator_engine)
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'typed@example.test')"
+    colleague = await create_user(migrator_engine)
+    await set_last_login(migrator_engine, colleague)
+    await call_as(app_engine, operator, "SELECT operator_grant(:u, :r)", u=colleague, r=REASON)
+    for target in (operator, colleague):
+        with pytest.raises(DBAPIError, match="operator_target"):
+            await call_as(app_engine, operator, add, a=agency, u=target, r=REASON)
+    await create_membership(migrator_engine, agency, colleague, "agency_staff")
+    with pytest.raises(DBAPIError, match="operator_target"):
+        await call_as(app_engine, operator, add, a=agency, u=colleague, r=REASON)
+    async with migrator_engine.connect() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        admins = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND r.key = 'agency_admin'"
+                ),
+                {"a": agency},
+            )
+        ).scalar_one()
+    assert admins == 0
+
+
+async def test_add_admin_refuses_a_suspended_agency_and_a_second_invite_at_once(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review L5 and L6 (spec 12, D53 and D54)."""
+    from datetime import UTC, datetime, timedelta
+
+    from tests.factories import set_invite_sent, set_workspace_state
+
+    agency = await create_agency(migrator_engine)
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'typed@example.test')"
+    stranger = await create_user(migrator_engine)
+    invited = await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    with pytest.raises(DBAPIError, match="too_soon"):
+        await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    membership = UUID(invited["membership_id"])
+    await set_invite_sent(migrator_engine, agency, membership, datetime.now(UTC) - timedelta(1))
+    again = await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    assert again["membership_id"] == invited["membership_id"]
+
+    await set_workspace_state(migrator_engine, agency, status="suspended")
+    await set_invite_sent(migrator_engine, agency, membership, datetime.now(UTC) - timedelta(1))
+    with pytest.raises(DBAPIError, match="workspace_suspended"):
+        await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    with pytest.raises(DBAPIError, match="workspace_suspended"):
+        await call_as(app_engine, operator, "SELECT operator_resend_invite(:m)", m=membership)
+    async with migrator_engine.connect() as conn:
+        actions = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM operator_actions "
+                    "WHERE agency_id = :a AND action = 'workspace.admin_invite'"
+                ),
+                {"a": agency},
+            )
+        ).scalar_one()
+    assert actions == 2  # the two invites that went; no refusal left a row
+
+
+async def test_add_admin_waits_for_the_agency_lock_without_holding_the_agency_row(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review L3: the app takes the per-agency advisory lock and then writes rows
+    that point at the agency. The function used to lock the agency row first and then wait
+    for the advisory lock, so the two could wait for each other and one was aborted as a
+    deadlock. Now it takes the advisory lock first: the app's write goes through at once and
+    the function carries on after the app commits."""
+    import asyncio
+
+    agency = await create_agency(migrator_engine)
+    stranger, landlord = await create_user(migrator_engine), await create_user(migrator_engine)
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'typed@example.test')"
+    async with app_engine.connect() as app_conn:
+        tx = await app_conn.begin()
+        await app_conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)}
+        )
+        await app_conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:a, 0))"), {"a": str(agency)}
+        )
+        waiting = asyncio.create_task(
+            call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+        )
+        await asyncio.sleep(0.5)
+        assert not waiting.done()  # it waits for the lock the app holds
+        # The app's own change: a new membership, which takes a key-share lock on the agency.
+        await asyncio.wait_for(
+            app_conn.execute(
+                text(
+                    "INSERT INTO memberships (agency_id, user_id, role_id, status) VALUES "
+                    "(:a, :u, (SELECT id FROM roles WHERE key = 'landlord'), 'pending')"
+                ),
+                {"a": agency, "u": landlord},
+            ),
+            timeout=0.8,  # under Postgres's one second deadlock check: it must not wait at all
+        )
+        await tx.commit()
+    invited = await asyncio.wait_for(waiting, timeout=5)
+    assert invited["active"] is False
+    async with migrator_engine.connect() as conn:
+        source: str = (
+            await conn.execute(
+                text("SELECT prosrc FROM pg_proc WHERE proname = 'operator_add_admin'")
+            )
+        ).scalar_one()
+    assert "FOR SHARE" in source and "FOR UPDATE" not in source
 
 
 async def test_grant_and_revoke_guard_self_and_the_last_operator(
@@ -335,3 +470,48 @@ async def test_operator_role_holds_the_new_keys(migrator_engine: AsyncEngine) ->
         "platform.activity.view",
         "platform.accounts.lookup",
     } <= keys
+
+
+async def test_activity_cuts_the_page_first_and_survives_ids_that_are_not_uuids(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review L7: ids are compared as uuid, behind a guard, and only the rows of the
+    page are looked up."""
+    agency = await create_agency(migrator_engine, "Paged Lettings")
+    rows = [
+        ("operator.workspace_suspend", "agency", str(agency), "{}", 3),
+        ("operator.workspace_suspend", "agency", "not-a-uuid", '{"action_id": "nor-this"}', 2),
+        ("operator.grant", "user", str(operator), '{"reason": "kept in the row"}', 1),
+    ]
+    async with migrator_engine.begin() as conn:
+        for action, target_type, target_id, metadata, minutes_ago in rows:
+            await conn.execute(
+                text(
+                    "INSERT INTO audit_log (actor_user_id, action, target_type, target_id, "
+                    "outcome, metadata, created_at) VALUES (:o, :act, :tt, :t, 'allowed', "
+                    "CAST(:m AS jsonb), now() - make_interval(mins => :ago))"
+                ),
+                {
+                    "o": operator,
+                    "act": action,
+                    "tt": target_type,
+                    "t": target_id,
+                    "m": metadata,
+                    "ago": minutes_ago,
+                },
+            )
+    call = "SELECT operator_activity(NULL, :o, 2, :off)"
+    first = await call_as(app_engine, operator, call, o=operator, off=0)
+    second = await call_as(app_engine, operator, call, o=operator, off=2)
+    assert (first["total"], second["total"]) == (3, 3)
+    assert [(i["target_id"], i["target_label"], i["reason"]) for i in first["items"]] == [
+        (str(operator), "Olive Operator", "kept in the row"),
+        ("not-a-uuid", None, None),
+    ]
+    assert [(i["target_id"], i["target_label"]) for i in second["items"]] == [
+        (str(agency), "Paged Lettings")
+    ]
+    only = await call_as(
+        app_engine, operator, "SELECT operator_activity('operator.grant', :o, 50, 0)", o=operator
+    )
+    assert (only["total"], [i["action"] for i in only["items"]]) == (1, ["operator.grant"])

@@ -15,6 +15,8 @@ AGENCY = "nullif(current_setting('app.agency_id', true), '')::uuid"
 USER = "nullif(current_setting('app.user_id', true), '')::uuid"
 DEFINER = "SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp"
 PLAIN = "SET search_path = pg_catalog, public, pg_temp"
+# What a uuid looks like as text, as an SQL literal: the guard before a cast in a function.
+UUID_TEXT = "'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'"
 REDRESS = ("tpo", "property_redress", "other")
 CMP_SCHEMES = (
     "client_money_protect",
@@ -75,6 +77,9 @@ ROLE_GRANTS = {
     "platform.accounts.lookup": ("platform_operator",),
 }
 RUNTIME_FUNCTIONS = (
+    "workspace_person_accepted(uuid, uuid)",
+    "workspace_person_name(uuid, uuid)",
+    "workspace_person_email(uuid, uuid)",
     "create_agency(uuid, text, text, jsonb, text)",
     "request_advertising_review(uuid)",
     "agencies_for_reminders()",
@@ -83,7 +88,7 @@ RUNTIME_FUNCTIONS = (
     "operator_workspace(uuid)",
     "operator_workspace_action(uuid, text, text, text)",
     "operator_create_agency(text, text, text)",
-    "operator_add_admin(uuid, uuid, text)",
+    "operator_add_admin(uuid, uuid, text, text, text)",
     "operator_account(uuid)",
     "operator_resend_invite(uuid)",
     "operator_grant(uuid, text)",
@@ -276,20 +281,58 @@ UPGRADE = [
       FOR EACH ROW WHEN (OLD.public_label IS DISTINCT FROM NEW.public_label)
       EXECUTE FUNCTION agencies_label_review()
     """,
-    # --- memberships: invite timing (spec D18) --------------------------------------------------
+    # --- memberships: invite timing (spec D18), acceptance and what the inviter typed (D47) ------
     """
     ALTER TABLE memberships
       ADD COLUMN invite_sent_at timestamptz DEFAULT now(),
-      ADD COLUMN status_changed_at timestamptz NOT NULL DEFAULT now()
+      ADD COLUMN status_changed_at timestamptz NOT NULL DEFAULT now(),
+      -- When the person first held this access: they accepted the invite, or the access came
+      -- from their own act (an application, their own workspace). Never cleared.
+      ADD COLUMN accepted_at timestamptz,
+      -- The name and email the workspace typed. All it may read until the person accepts.
+      ADD COLUMN invite_full_name text NOT NULL DEFAULT ''
+        CONSTRAINT memberships_invite_full_name_length CHECK (char_length(invite_full_name) <= 200),
+      ADD COLUMN invite_email text NOT NULL DEFAULT ''
+        CONSTRAINT memberships_invite_email_length CHECK (char_length(invite_email) <= 320)
     """,
     # memberships has FORCE ROW LEVEL SECURITY, which also binds the owner (RDS). Lift it.
     "ALTER TABLE memberships NO FORCE ROW LEVEL SECURITY",
     """
     UPDATE memberships SET
       invite_sent_at = CASE WHEN status = 'pending' THEN now() ELSE created_at END,
-      status_changed_at = updated_at
+      status_changed_at = updated_at,
+      -- Every row that is not waiting today was accepted under the old rule (sign-in).
+      accepted_at = CASE WHEN status = 'pending' THEN NULL ELSE created_at END
+    """,
+    # An invite that is waiting today was made when the workspace could already read the
+    # account's name and email, so those stand in for what was typed.
+    """
+    UPDATE memberships m SET
+      invite_full_name = left(u.full_name, 200), invite_email = left(u.email::text, 320)
+      FROM users u
+      WHERE u.id = m.user_id AND m.status = 'pending' AND u.erased_at IS NULL
     """,
     "ALTER TABLE memberships FORCE ROW LEVEL SECURITY",
+    # Every path that makes a membership active passes here, so `accepted_at` cannot be missed.
+    # Once accepted, the typed name and email are of no more use and are blanked.
+    f"""
+    CREATE FUNCTION memberships_accepted() RETURNS trigger LANGUAGE plpgsql {PLAIN} AS $fn$
+    BEGIN
+      IF NEW.status = 'active' AND NEW.accepted_at IS NULL THEN
+        NEW.accepted_at := now();
+      END IF;
+      IF NEW.accepted_at IS NOT NULL THEN
+        NEW.invite_full_name := '';
+        NEW.invite_email := '';
+      END IF;
+      RETURN NEW;
+    END
+    $fn$
+    """,
+    """
+    CREATE TRIGGER memberships_accepted BEFORE INSERT OR UPDATE ON memberships
+      FOR EACH ROW EXECUTE FUNCTION memberships_accepted()
+    """,
     f"""
     CREATE FUNCTION memberships_status_changed() RETURNS trigger LANGUAGE plpgsql {PLAIN} AS $fn$
     BEGIN
@@ -352,6 +395,46 @@ UPGRADE = [
     CREATE POLICY audit_log_owner_select ON audit_log FOR SELECT TO app_migrator
       USING (agency_id IS NULL)
     """,
+    # --- what a workspace may read about a person (spec D47) -------------------------------------
+    # Caller's rights, so row-level security keeps each to the caller's own workspace: asked
+    # about another workspace they answer "not accepted" and an empty name.
+    f"""
+    CREATE FUNCTION workspace_person_accepted(p_agency uuid, p_user uuid) RETURNS boolean
+      LANGUAGE sql STABLE STRICT {PLAIN} AS $fn$
+        SELECT EXISTS (
+          SELECT 1 FROM memberships m
+          WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.accepted_at IS NOT NULL
+        )
+    $fn$
+    """,  # noqa: S608 - constants only, no user input
+    f"""
+    CREATE FUNCTION workspace_person_name(p_agency uuid, p_user uuid) RETURNS text
+      LANGUAGE sql STABLE STRICT {PLAIN} AS $fn$
+        SELECT CASE
+          WHEN workspace_person_accepted(p_agency, p_user)
+            THEN coalesce((SELECT u.full_name FROM users u WHERE u.id = p_user), '')
+          ELSE coalesce((
+            SELECT m.invite_full_name FROM memberships m
+            WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.invite_full_name <> ''
+            ORDER BY m.updated_at DESC, m.id LIMIT 1
+          ), '')
+        END
+    $fn$
+    """,  # noqa: S608 - constants only, no user input
+    f"""
+    CREATE FUNCTION workspace_person_email(p_agency uuid, p_user uuid) RETURNS text
+      LANGUAGE sql STABLE STRICT {PLAIN} AS $fn$
+        SELECT CASE
+          WHEN workspace_person_accepted(p_agency, p_user)
+            THEN coalesce((SELECT u.email::text FROM users u WHERE u.id = p_user), '')
+          ELSE coalesce((
+            SELECT m.invite_email FROM memberships m
+            WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.invite_email <> ''
+            ORDER BY m.updated_at DESC, m.id LIMIT 1
+          ), '')
+        END
+    $fn$
+    """,  # noqa: S608 - constants only, no user input
     # --- functions for a workspace's own people -------------------------------------------------
     f"""
     CREATE FUNCTION create_agency(
@@ -572,15 +655,24 @@ UPGRADE = [
         'redress_scheme', a.redress_scheme, 'redress_number', a.redress_number,
         'cmp_state', a.cmp_state, 'cmp_scheme', a.cmp_scheme, 'cmp_number', a.cmp_number,
         'fees_url', a.fees_url, 'terms_accepted_at', a.terms_accepted_at,
+        -- Compared on the folded name (lower case, letters and digits only), the form
+        -- app.workspaces.names.fold gives: "Hartley-Lettings" is "hartley lettings" (D55).
         'same_name_workspaces', (
           SELECT count(*) FROM agencies o
-          WHERE o.id <> a.id AND lower(btrim(o.public_label)) = lower(btrim(a.public_label))
-            AND lower(btrim(a.public_label)) <> 'private landlord'
+          WHERE o.id <> a.id
+            AND lower(regexp_replace(o.public_label, '[^A-Za-z0-9]', '', 'g'))
+              = lower(regexp_replace(a.public_label, '[^A-Za-z0-9]', '', 'g'))
+            AND lower(regexp_replace(a.public_label, '[^A-Za-z0-9]', '', 'g'))
+              NOT IN ('', 'privatelandlord')
         ),
         'people', coalesce((
           SELECT jsonb_agg(jsonb_build_object(
             'user_id', u.id,
-            'full_name', CASE WHEN u.erased_at IS NULL THEN u.full_name ELSE '' END,
+            -- An invited person whose account has no name yet (added somewhere without an
+            -- invite, D49) is shown by the name typed in this invite.
+            'full_name', CASE WHEN u.erased_at IS NULL
+                              THEN coalesce(nullif(u.full_name, ''), m.invite_full_name)
+                              ELSE '' END,
             'email', CASE WHEN u.erased_at IS NULL THEN u.email::text ELSE '' END,
             'role', r.key, 'status', m.status, 'invite_sent_at', m.invite_sent_at
           ) ORDER BY m.created_at, m.id)
@@ -686,11 +778,13 @@ UPGRADE = [
     $fn$
     """,  # noqa: S608 - constants only, no user input
     f"""
-    CREATE FUNCTION operator_add_admin(p_agency uuid, p_user uuid, p_reason text)
-      RETURNS jsonb LANGUAGE plpgsql VOLATILE {DEFINER} AS $fn$
+    CREATE FUNCTION operator_add_admin(
+      p_agency uuid, p_user uuid, p_reason text, p_full_name text, p_email text
+    ) RETURNS jsonb LANGUAGE plpgsql VOLATILE {DEFINER} AS $fn$
     DECLARE
       v_operator uuid;
       v_kind text;
+      v_status text;
       v_admin smallint := (SELECT r.id FROM roles r WHERE r.key = 'agency_admin');
       v_staff smallint := (SELECT r.id FROM roles r WHERE r.key = 'agency_staff');
       v_was_staff boolean;
@@ -698,7 +792,15 @@ UPGRADE = [
       v_id uuid;
     BEGIN
       v_operator := operator_check();
-      SELECT a.kind INTO v_kind FROM agencies a WHERE a.id = p_agency FOR UPDATE;
+      -- First, the lock every membership change of the agency takes in the app
+      -- (access.service.lock_agency_members), so the admin count cannot move underneath
+      -- and the two sides never wait for each other in opposite orders.
+      PERFORM pg_advisory_xact_lock(hashtextextended(p_agency::text, 0));
+      -- FOR SHARE: the agency cannot be suspended underneath, and an app transaction that
+      -- holds a key-share lock on the row (any insert that points at the agency) is not
+      -- made to wait.
+      SELECT a.kind, a.status INTO v_kind, v_status
+        FROM agencies a WHERE a.id = p_agency FOR SHARE;
       IF NOT FOUND
          OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p_user AND u.erased_at IS NULL) THEN
         RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0001';
@@ -706,14 +808,30 @@ UPGRADE = [
       IF v_kind <> 'agency' THEN
         RAISE EXCEPTION 'not_agency' USING ERRCODE = 'P0001';
       END IF;
-      -- The same lock remove_member takes, so the admin count cannot move underneath.
-      PERFORM pg_advisory_xact_lock(hashtextextended(p_agency::text, 0));
+      -- Nobody is invited into a suspended workspace: reinstate it first (D54).
+      IF v_status <> 'active' THEN
+        RAISE EXCEPTION 'workspace_suspended' USING ERRCODE = 'P0001';
+      END IF;
+      -- An operator is never made an admin of an agency from the console, themselves or a
+      -- colleague (D52): the console must not be a way into an agency's records.
+      IF EXISTS (SELECT 1 FROM platform_operators po WHERE po.user_id = p_user) THEN
+        RAISE EXCEPTION 'operator_target' USING ERRCODE = 'P0001';
+      END IF;
       IF EXISTS (
         SELECT 1 FROM memberships m
         WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.role_id = v_admin
           AND m.status = 'active'
       ) THEN
         RAISE EXCEPTION 'already_admin' USING ERRCODE = 'P0001';
+      END IF;
+      -- The same ten minutes as every resend (D22 and D53): an admin invite that is still
+      -- waiting is not sent again at once.
+      IF EXISTS (
+        SELECT 1 FROM memberships m
+        WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.role_id = v_admin
+          AND m.status = 'pending' AND m.invite_sent_at > now() - interval '10 minutes'
+      ) THEN
+        RAISE EXCEPTION 'too_soon' USING ERRCODE = 'P0001';
       END IF;
       v_was_staff := EXISTS (
         SELECT 1 FROM memberships m
@@ -724,12 +842,18 @@ UPGRADE = [
       UPDATE memberships SET status = 'removed', updated_at = now()
         WHERE agency_id = p_agency AND user_id = p_user AND role_id = v_staff
           AND status <> 'removed';
-      INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by, invite_sent_at)
+      -- The typed name and email are what the agency reads until the person accepts (D47);
+      -- the trigger memberships_accepted blanks them on a row that was ever accepted.
+      INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by, invite_sent_at,
+                               invite_full_name, invite_email)
         VALUES (p_agency, p_user, v_admin,
-                CASE WHEN v_was_staff THEN 'active' ELSE 'pending' END, v_operator, now())
+                CASE WHEN v_was_staff THEN 'active' ELSE 'pending' END, v_operator, now(),
+                left(btrim(coalesce(p_full_name, '')), 200),
+                left(lower(btrim(coalesce(p_email, ''))), 320))
         ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
           status = EXCLUDED.status, removed_by_retention = false,
-          invited_by = EXCLUDED.invited_by, invite_sent_at = now(), updated_at = now()
+          invited_by = EXCLUDED.invited_by, invite_sent_at = now(), updated_at = now(),
+          invite_full_name = EXCLUDED.invite_full_name, invite_email = EXCLUDED.invite_email
         RETURNING id INTO v_membership;
       INSERT INTO operator_actions (action, agency_id, target_user_id, operator_user_id, reason)
         VALUES ('workspace.admin_invite', p_agency, p_user, v_operator, btrim(p_reason))
@@ -770,6 +894,12 @@ UPGRADE = [
       SELECT m.* INTO v_row FROM memberships m WHERE m.id = p_membership FOR UPDATE;
       IF NOT FOUND OR v_row.status <> 'pending' OR v_row.invite_sent_at IS NULL THEN
         RAISE EXCEPTION 'not_pending' USING ERRCODE = 'P0001';
+      END IF;
+      -- Nobody is invited into a suspended workspace: reinstate it first (D54).
+      IF EXISTS (
+        SELECT 1 FROM agencies a WHERE a.id = v_row.agency_id AND a.status <> 'active'
+      ) THEN
+        RAISE EXCEPTION 'workspace_suspended' USING ERRCODE = 'P0001';
       END IF;
       IF v_row.invite_sent_at > now() - interval '10 minutes' THEN
         RAISE EXCEPTION 'too_soon' USING ERRCODE = 'P0001';
@@ -838,20 +968,31 @@ UPGRADE = [
       v_out jsonb;
     BEGIN
       PERFORM operator_check();
-      WITH matched AS (
+      -- The page is cut first, so the look-ups below run for its rows only, and the ids the
+      -- audit log keeps as text are compared as uuid (through the primary keys). The guard
+      -- makes a target that is not a uuid give no label instead of an error.
+      WITH page AS (
         SELECT al.id, al.created_at, al.action, al.actor_user_id, al.target_type, al.target_id,
-               al.metadata
+               al.metadata,
+               CASE WHEN al.target_id ~ {UUID_TEXT} THEN al.target_id::uuid END AS target_uuid,
+               CASE WHEN al.metadata->>'action_id' ~ {UUID_TEXT}
+                    THEN (al.metadata->>'action_id')::uuid END AS action_uuid
         FROM audit_log al
         WHERE al.agency_id IS NULL AND al.outcome = 'allowed'
           AND al.action IN {ACTIVITY_ACTIONS!r}
           AND (p_action IS NULL OR al.action = p_action)
           AND (p_operator IS NULL OR al.actor_user_id = p_operator)
-      ), page AS (
-        SELECT mt.*, row_number() OVER (ORDER BY mt.created_at DESC, mt.id DESC) AS rn
-        FROM matched mt ORDER BY rn LIMIT p_limit OFFSET p_offset
+        ORDER BY al.created_at DESC, al.id DESC
+        LIMIT p_limit OFFSET p_offset
       )
       SELECT jsonb_build_object(
-        'total', (SELECT count(*) FROM matched),
+        'total', (
+          SELECT count(*) FROM audit_log al
+          WHERE al.agency_id IS NULL AND al.outcome = 'allowed'
+            AND al.action IN {ACTIVITY_ACTIONS!r}
+            AND (p_action IS NULL OR al.action = p_action)
+            AND (p_operator IS NULL OR al.actor_user_id = p_operator)
+        ),
         'items', coalesce((
           SELECT jsonb_agg(jsonb_build_object(
             'id', pg.id, 'at', pg.created_at, 'action', pg.action,
@@ -864,17 +1005,16 @@ UPGRADE = [
                            WHERE u.id = a.owner_user_id AND u.erased_at IS NULL),
                          a.public_label)
                        ELSE a.name END
-                FROM agencies a WHERE a.id::text = pg.target_id)
+                FROM agencies a WHERE a.id = pg.target_uuid)
               WHEN pg.target_type = 'listing' THEN (
-                SELECT l.slug FROM listings l WHERE l.id::text = pg.target_id)
+                SELECT l.slug FROM listings l WHERE l.id = pg.target_uuid)
               WHEN pg.target_type = 'user' AND pg.action IN ('operator.grant', 'operator.revoke')
-                THEN (SELECT u.full_name FROM users u WHERE u.id::text = pg.target_id)
+                THEN (SELECT u.full_name FROM users u WHERE u.id = pg.target_uuid)
             END,
             'reason', coalesce(
-              (SELECT oa.reason FROM operator_actions oa
-                WHERE oa.id::text = pg.metadata->>'action_id'),
+              (SELECT oa.reason FROM operator_actions oa WHERE oa.id = pg.action_uuid),
               pg.metadata->>'reason')
-          ) ORDER BY pg.rn)
+          ) ORDER BY pg.created_at DESC, pg.id DESC)
           FROM page pg
         ), '[]'::jsonb)
       ) INTO v_out;
@@ -921,9 +1061,15 @@ DOWNGRADE = [
     "ALTER TABLE platform_operators DROP COLUMN granted_by_user_id",
     "ALTER TABLE users DROP COLUMN last_login_at",
     "DROP POLICY memberships_owner_update ON memberships",
+    "DROP TRIGGER memberships_accepted ON memberships",
+    "DROP FUNCTION memberships_accepted()",
     "DROP TRIGGER memberships_status_changed ON memberships",
     "DROP FUNCTION memberships_status_changed()",
-    "ALTER TABLE memberships DROP COLUMN status_changed_at, DROP COLUMN invite_sent_at",
+    """
+    ALTER TABLE memberships
+      DROP COLUMN invite_email, DROP COLUMN invite_full_name, DROP COLUMN accepted_at,
+      DROP COLUMN status_changed_at, DROP COLUMN invite_sent_at
+    """,
     "DROP TRIGGER agencies_label_review ON agencies",
     "DROP FUNCTION agencies_label_review()",
     "DROP TRIGGER agencies_advertiser_sync ON agencies",

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from app import cli
 from app.auth.sessions import SessionStore
 from app.core.config import Settings
+from app.marketplace import operators
 from app.marketplace.operators import (
     OperatorRefused,
     grant_operator,
@@ -54,6 +55,8 @@ async def _operator_rows(engine: AsyncEngine, action: str, user: uuid.UUID) -> l
 
 
 async def test_grant_list_and_revoke_by_command(migrator_engine: AsyncEngine) -> None:
+    # Another operator stays, so the one made here is never the last (it could not go).
+    await make_operator(migrator_engine, await create_user(migrator_engine))
     email = f"ops-{uuid.uuid4().hex[:8]}@example.com"
     user = await create_user(migrator_engine, email=email)
     assert await grant_operator(migrator_engine, email=email.upper(), granted_by="Owner") == user
@@ -67,6 +70,29 @@ async def test_grant_list_and_revoke_by_command(migrator_engine: AsyncEngine) ->
         await revoke_operator(migrator_engine, email=email)
     assert await _operator_rows(migrator_engine, "operator.grant", user) == ["allowed"]
     assert await _operator_rows(migrator_engine, "operator.revoke", user) == ["allowed"]
+
+
+async def test_the_command_refuses_to_remove_the_last_operator(
+    migrator_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Security review L11. The shared test database holds other operators, so the count is
+    patched here; the migration chain test removes the real last operator of a new
+    database."""
+    email = f"last-{uuid.uuid4().hex[:8]}@example.com"
+    user = await create_user(migrator_engine, email=email)
+    await grant_operator(migrator_engine, email=email, granted_by="Owner")
+
+    async def nobody_else(db: object, user_id: uuid.UUID) -> int:
+        assert user_id == user
+        return 0
+
+    monkeypatch.setattr(operators, "other_operators", nobody_else)
+    with pytest.raises(OperatorRefused, match="the last platform operator"):
+        await revoke_operator(migrator_engine, email=email)
+    assert email in {o["email"] for o in await list_operators(migrator_engine)}
+    assert await _operator_rows(migrator_engine, "operator.revoke", user) == []
+    monkeypatch.undo()
+    assert await revoke_operator(migrator_engine, email=email) == user
 
 
 async def test_grant_refuses_unknown_and_erased_people(migrator_engine: AsyncEngine) -> None:
@@ -97,6 +123,7 @@ async def test_operator_commands_run_as_the_owner_and_print_json(
     migrator_engine: AsyncEngine,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    await make_operator(migrator_engine, await create_user(migrator_engine))  # one stays
     email = f"ops-{uuid.uuid4().hex[:8]}@example.com"
     user = await create_user(migrator_engine, email=email)
     assert not {"grant-operator", "revoke-operator", "list-operators"} & cli.APP_USER_COMMANDS

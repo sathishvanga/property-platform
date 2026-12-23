@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import aliased
 
 from app.access.models import User
+from app.access.shown import shown_name
 from app.auth.deps import Ctx
 from app.cases.counters import format_reference
 from app.core.display import display_name
@@ -71,16 +72,18 @@ def period(from_: date | None, to: date | None, today: date) -> tuple[date, date
 async def landlords(ctx: Ctx) -> list[StatementLandlordOut]:
     """Everyone linked to a property of the workspace (row-level security) for the managing
     side; only the caller for a landlord."""
+    # The name this workspace may read (spec 12, D47): the typed one until they accept.
+    name = shown_name(PropertyLandlord.agency_id, PropertyLandlord.user_id)
     stmt = (
         select(
             PropertyLandlord.user_id,
-            User.full_name,
+            name,
             User.erased_at.is_not(None),
             func.count(PropertyLandlord.property_id),
         )
         .join(User, User.id == PropertyLandlord.user_id)
-        .group_by(PropertyLandlord.user_id, User.full_name, User.erased_at)
-        .order_by(User.full_name, PropertyLandlord.user_id)
+        .group_by(PropertyLandlord.user_id, PropertyLandlord.agency_id, User.erased_at)
+        .order_by(name, PropertyLandlord.user_id)
     )
     if not ctx.has("rent.manage"):
         stmt = stmt.where(PropertyLandlord.user_id == ctx.user_id)

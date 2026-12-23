@@ -12,7 +12,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import Depends, Request
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.access import repository as access_repo
@@ -134,10 +134,36 @@ async def grant_operator(engine: AsyncEngine, *, email: str, granted_by: str) ->
     return user_id
 
 
+LAST_OPERATOR = (
+    "this is the last platform operator: give the role to another person first "
+    "(grant-operator), so that the console is never left with nobody"
+)
+
+
+async def other_operators(db: AsyncSession, user_id: UUID) -> int:
+    count: int = (
+        await db.execute(
+            select(func.count())
+            .select_from(PlatformOperator)
+            .where(PlatformOperator.user_id != user_id)
+        )
+    ).scalar_one()
+    return count
+
+
 async def revoke_operator(engine: AsyncEngine, *, email: str) -> UUID:
+    """The same guard as the console's `operator_revoke` (migration 0024): under the lock
+    every change of the operators takes, the last operator is never removed."""
     async with AsyncSession(engine) as db:
         async with db.begin():
             user_id, _ = await _user_by_email(db, email)
+            await db.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended('platform-operators', 0))")
+            )
+            if not await is_operator(db, user_id):
+                raise OperatorRefused("this person is not a platform operator")
+            if await other_operators(db, user_id) == 0:
+                raise OperatorRefused(LAST_OPERATOR)
             removed = await db.execute(
                 delete(PlatformOperator)
                 .where(PlatformOperator.user_id == user_id)

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.access import repository as repo
-from app.access.service import complete_login, load_active_membership
+from app.access.service import activate_invites, complete_login, load_active_membership
 from app.core.db import set_db_scope
 from tests.factories import create_agency, create_membership, create_user
 
@@ -224,7 +224,10 @@ async def test_activation_writes_one_audit_row_per_membership_in_its_agency(
     user_id = await create_user(migrator_engine, email=email, sub=sub)
     m1 = await create_membership(migrator_engine, a1, user_id, "landlord", status="pending")
     m2 = await create_membership(migrator_engine, a2, user_id, "tenant", status="pending")
-    await complete_login(session, sub=sub, email=email, full_name="x", email_verified=True)
+    # With two invites waiting, sign-in activates neither (spec 12, D51); Accept does.
+    result = await complete_login(session, sub=sub, email=email, full_name="x", email_verified=True)
+    assert result.activated == [] and result.memberships == []
+    await activate_invites(session, user_id, valid_days=7)
     seen: dict[str, tuple[object, object]] = {}
     for agency in (a1, a2):
         await set_db_scope(session, agency_id=agency)

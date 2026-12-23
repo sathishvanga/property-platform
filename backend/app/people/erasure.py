@@ -15,7 +15,10 @@ Confirmation: the exact current name, or the email (case-insensitive) when the n
   invite_email -> ''. The draft then shows "Erased person" and cannot be activated until the
   row is replaced.
 - move-out records of their tenancies: forwarding address -> '' (spec 9, D21).
-- memberships in this agency: removed.
+- memberships in this agency: removed, and the name and email the workspace typed for an
+  invite (invite_full_name, invite_email) -> ''.
+Who can be erased (spec 12, D48): only a person who has accepted an invite to this workspace
+or came to it by their own act (an application, a viewing request). Never a platform operator.
 Agreements are not touched (agreements spec section 8): signer records and every stored file
 stay until the agreement's retention ends, and the person page says until when. A person who is
 signing an agreement still in progress cannot be erased.
@@ -36,6 +39,7 @@ from uuid import UUID
 from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access import repository as access_repo
 from app.access.models import Membership, User
 from app.access.service import audit
 from app.agreements.retention import kept_until
@@ -74,7 +78,14 @@ BLOCKER_TEXT = {
         "first)"
     ),
     "open_complaint": "they have an open complaint",
+    "platform_operator": "they are a platform operator",
 }
+# Spec 12, D48: a workspace erases only people who came to it. The same words whether or not
+# the email has an account, so the refusal says nothing about the person.
+NEVER_ACCEPTED_MESSAGE = (
+    "This person has not accepted an invite to this workspace, so their data cannot be "
+    "erased here. You can remove their access instead."
+)
 
 
 async def blank_application_personal_data(db: AsyncSession, *, application_ids: list[UUID]) -> None:
@@ -167,6 +178,10 @@ async def erase_blockers(ctx: Ctx, user: repo.UserRecord) -> list[str]:
         blockers.append("owns_workspace_properties")
     if await repo.has_open_complaint(ctx.db, user.id):
         blockers.append("open_complaint")
+    if await repo.is_platform_operator(ctx.db, user.id):
+        # Spec 12, D48: erasure disables the sign-in, and nobody's workspace may take a
+        # platform operator's account away.
+        blockers.append("platform_operator")
     return blockers
 
 
@@ -343,6 +358,8 @@ async def _agreement_notice(db: AsyncSession, user_id: UUID, settings: Settings)
 
 async def disable_identity(idp: IdentityProvider, sub: str) -> bool:
     """Disable the identity-provider user: one attempt plus retries. True on success."""
+    if sub.startswith(access_repo.UNLINKED_SUB_PREFIX):
+        return True  # added without an invite and never invited: the provider holds nothing
     for attempt in range(len(RETRY_DELAYS_SECONDS) + 1):
         try:
             await idp.disable_user(sub)
@@ -364,6 +381,10 @@ async def erase_person(
     On return the session is scoped to the caller's agency again, ready for reads."""
     if not await repo.is_known_to_agency(ctx.db, ctx.agency_id, user_id):
         raise NotFound("person not found")
+    if not await access_repo.person_accepted(ctx.db, ctx.agency_id, user_id):
+        # Checked before anything about the account is read: a row that was never accepted
+        # can be removed, not erased (spec 12, D48).
+        raise Conflict(NEVER_ACCEPTED_MESSAGE)
     user = await repo.get_user_record(ctx.db, user_id, for_update=True)
     if user is None:  # pragma: no cover - known to the agency implies the row exists
         raise NotFound("person not found")
@@ -435,6 +456,12 @@ async def erase_person(
             .returning(Membership.id)
         )
     ).all()
+    # What the workspace typed when it invited them to a role they never took up.
+    await ctx.db.execute(
+        update(Membership)
+        .where(Membership.agency_id == ctx.agency_id, Membership.user_id == user_id)
+        .values(invite_full_name="", invite_email="")
+    )
     await ctx.db.execute(
         update(User)
         .where(User.id == user_id)

@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import User
+from app.access.shown import scoped_agency, shown_name
 from app.core.display import display_name
 from app.properties.address import property_address_expr
 from app.properties.models import Property
@@ -218,10 +219,15 @@ async def reverse_setup(db: AsyncSession, tenancy_id: UUID, *, actor: UUID, reas
 
 
 async def user_names(db: AsyncSession, user_ids: set[UUID]) -> dict[UUID, str]:
+    """Names as the caller's workspace may read them (spec 12, D47): the account's name for
+    anyone who has ever held access here (everyone who acted here has), the typed name for a
+    landlord or tenant who has not accepted yet."""
     if not user_ids:
         return {}
     rows = await db.execute(
-        select(User.id, User.full_name, User.erased_at.is_not(None)).where(User.id.in_(user_ids))
+        select(User.id, shown_name(scoped_agency(), User.id), User.erased_at.is_not(None)).where(
+            User.id.in_(user_ids)
+        )
     )
     return {r[0]: display_name(r[1], erased=r[2]) for r in rows}
 

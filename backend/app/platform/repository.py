@@ -67,6 +67,16 @@ async def account(db: AsyncSession, email: str) -> Any | None:
     ).one_or_none()
 
 
+async def is_operator(db: AsyncSession, user_id: UUID) -> bool:
+    found: bool = (
+        await db.execute(
+            text("SELECT EXISTS (SELECT 1 FROM platform_operators WHERE user_id = :u)"),
+            {"u": user_id},
+        )
+    ).scalar_one()
+    return found
+
+
 async def contact(db: AsyncSession, user_id: UUID) -> Any | None:
     """email and signed_in_before of a person whose data has not been erased, or None."""
     return (

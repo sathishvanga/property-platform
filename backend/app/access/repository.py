@@ -210,12 +210,13 @@ async def get_membership(
 
 
 async def activate_pending(
-    session: AsyncSession, user_id: UUID, valid_days: int
+    session: AsyncSession, user_id: UUID, valid_days: int, *, only: UUID | None = None
 ) -> list[tuple[UUID, UUID]]:
-    """Activate the user's invites that have not expired; returns (membership_id, agency_id)
-    pairs. A row with no `invite_sent_at` was added without an invite and is left alone
-    (spec 12, D24). An invite into a suspended workspace is left pending: it waits for the
-    workspace to be reinstated and can still expire meanwhile (spec 12, D45)."""
+    """Activate the user's invites that have not expired (all of them, or just `only`);
+    returns (membership_id, agency_id) pairs. A row with no `invite_sent_at` was added
+    without an invite and is left alone (spec 12, D24). An invite into a suspended workspace
+    is left pending: it waits for the workspace to be reinstated and can still expire
+    meanwhile (spec 12, D45)."""
     rows = await session.execute(
         text(
             "UPDATE memberships m SET status = 'active', updated_at = now() "
@@ -223,9 +224,10 @@ async def activate_pending(
             "WHERE a.id = m.agency_id AND a.status = 'active' "
             "AND m.user_id = :u AND m.status = 'pending' "
             "AND m.invite_sent_at > now() - make_interval(days => :days) "
+            "AND (CAST(:only AS uuid) IS NULL OR m.id = CAST(:only AS uuid)) "
             "RETURNING m.id, m.agency_id"
         ),
-        {"u": user_id, "days": valid_days},
+        {"u": user_id, "days": valid_days, "only": only},
     )
     return [(r[0], r[1]) for r in rows]
 
@@ -249,19 +251,26 @@ async def upsert_membership(
     role_key: str,
     invited_by: UUID | None,
     sent: bool = True,
+    typed_name: str = "",
+    typed_email: str = "",
 ) -> MembershipRow:
     """Insert the membership as pending, or bring a removed one back as pending. `sent` says
     an invite goes out now, which starts its days; without it a new or returning row is "not
     invited" (spec 12, D24) and a waiting one keeps the time of its last invite. An active
-    membership is left as it is."""
+    membership is left as it is.
+
+    `typed_name` and `typed_email` are what the inviter typed: all the workspace reads about
+    the person until they accept (spec 12, D47). The latest typed values win; the trigger
+    memberships_accepted blanks them on a row that was ever accepted."""
     membership_id = (
         await session.execute(
             text(
                 """
                 INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by,
-                                         invite_sent_at)
+                                         invite_sent_at, invite_full_name, invite_email)
                 VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), 'pending', :by,
-                        CASE WHEN CAST(:sent AS boolean) THEN now() END)
+                        CASE WHEN CAST(:sent AS boolean) THEN now() END,
+                        CAST(:name AS text), CAST(:email AS text))
                 ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
                   status = CASE WHEN memberships.status = 'removed' THEN 'pending'
                                 ELSE memberships.status END,
@@ -272,11 +281,23 @@ async def upsert_membership(
                     WHEN CAST(:sent AS boolean) THEN now()
                     WHEN memberships.status = 'removed' THEN NULL
                     ELSE memberships.invite_sent_at END,
+                  invite_full_name = CASE WHEN EXCLUDED.invite_full_name <> ''
+                    THEN EXCLUDED.invite_full_name ELSE memberships.invite_full_name END,
+                  invite_email = CASE WHEN EXCLUDED.invite_email <> ''
+                    THEN EXCLUDED.invite_email ELSE memberships.invite_email END,
                   updated_at = now()
                 RETURNING id
                 """
             ),
-            {"a": agency_id, "u": user_id, "r": role_key, "by": invited_by, "sent": sent},
+            {
+                "a": agency_id,
+                "u": user_id,
+                "r": role_key,
+                "by": invited_by,
+                "sent": sent,
+                "name": typed_name.strip()[:200],
+                "email": typed_email.strip().lower()[:320],
+            },
         )
     ).scalar_one()
     row = await get_membership(session, membership_id)
@@ -373,7 +394,8 @@ async def list_members(
     rows = await session.execute(
         text(
             f"""
-            SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at,
+            SELECT m.id, u.id, workspace_person_email(m.agency_id, u.id),
+                   workspace_person_name(m.agency_id, u.id), r.key, m.status, m.created_at,
                    m.invite_sent_at, m.status_changed_at
             FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
             WHERE m.agency_id = :a AND m.status <> 'removed' {keyset}
@@ -389,7 +411,8 @@ async def get_member(session: AsyncSession, membership_id: UUID) -> MemberRow | 
     row = (
         await session.execute(
             text(
-                "SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at, "
+                "SELECT m.id, u.id, workspace_person_email(m.agency_id, u.id), "
+                "workspace_person_name(m.agency_id, u.id), r.key, m.status, m.created_at, "
                 "m.invite_sent_at, m.status_changed_at "
                 "FROM memberships m JOIN users u ON u.id = m.user_id "
                 "JOIN roles r ON r.id = m.role_id WHERE m.id = :id"
@@ -398,6 +421,30 @@ async def get_member(session: AsyncSession, membership_id: UUID) -> MemberRow | 
         )
     ).one_or_none()
     return MemberRow(*row) if row else None
+
+
+async def person_accepted(session: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """Whether the person has ever held access to this workspace: they accepted an invite, or
+    the access came from their own act (spec 12, D47). Until then the workspace reads only
+    what it typed. Needs the agency scope."""
+    accepted: bool = (
+        await session.execute(
+            text("SELECT workspace_person_accepted(:a, :u)"), {"a": agency_id, "u": user_id}
+        )
+    ).scalar_one()
+    return accepted
+
+
+async def shown_person(session: AsyncSession, agency_id: UUID, user_id: UUID) -> tuple[str, str]:
+    """(name, email) of the person as this workspace may read them (spec 12, D47): the
+    account's once they have accepted here, otherwise what the workspace typed."""
+    row = (
+        await session.execute(
+            text("SELECT workspace_person_name(:a, :u), workspace_person_email(:a, :u)"),
+            {"a": agency_id, "u": user_id},
+        )
+    ).one()
+    return row[0], row[1]
 
 
 async def insert_audit(
@@ -469,10 +516,18 @@ class Invitee:
     full_name: str
     erased: bool
     signed_in_before: bool
+    # False for a person added without an invite whom the provider has never been told
+    # about (spec 12, D49): their sign-in identity is made when an invite is first sent.
+    has_identity: bool = True
 
 
+# The `cognito_sub` of a person with no sign-in identity yet. It can never be a provider's
+# subject, so nobody can sign in as this row; a sign-in or an invite with the same verified
+# email links the row to the real identity (`find_or_create_user`, `link_identity`).
+UNLINKED_SUB_PREFIX = "unlinked:"
 _INVITEE_SELECT = (
-    "SELECT id, email, full_name, erased_at IS NOT NULL, last_login_at IS NOT NULL FROM users "
+    "SELECT id, email, full_name, erased_at IS NOT NULL, last_login_at IS NOT NULL, "
+    "cognito_sub NOT LIKE 'unlinked:%' FROM users "
 )
 
 
@@ -488,6 +543,42 @@ async def invitee_by_id(session: AsyncSession, user_id: UUID) -> Invitee | None:
         await session.execute(text(_INVITEE_SELECT + "WHERE id = :u"), {"u": user_id})
     ).one_or_none()
     return Invitee(*row) if row else None
+
+
+async def create_unlinked_user(session: AsyncSession, email: str) -> UUID:
+    """The row for a person added without an invite whom the platform has never seen: no
+    name (the workspace's typed name stays on its membership row) and no identity at the
+    provider. Returns the id of the row that holds the email, this one or one that another
+    request made a moment earlier."""
+    created: UUID | None = (
+        await session.execute(
+            text(
+                "INSERT INTO users (cognito_sub, email, full_name) "
+                "VALUES (:prefix || gen_random_uuid()::text, :email, '') "
+                "ON CONFLICT DO NOTHING RETURNING id"
+            ),
+            {"prefix": UNLINKED_SUB_PREFIX, "email": email},
+        )
+    ).scalar_one_or_none()
+    if created is not None:
+        return created
+    existing = await invitee_by_email(session, email)
+    if existing is None:  # pragma: no cover - the conflicting row vanished mid-transaction
+        raise RuntimeError("user not resolvable after insert conflict")
+    return existing.id
+
+
+async def link_identity(session: AsyncSession, user_id: UUID, sub: str) -> bool:
+    """Give a person who had no sign-in identity the one the provider just made (or already
+    held) for their email. False when that identity belongs to another person's row."""
+    holder = await get_user_by_sub(session, sub)
+    if holder is not None:
+        return holder.id == user_id
+    await session.execute(
+        text("UPDATE users SET cognito_sub = :sub, updated_at = now() WHERE id = :u"),
+        {"sub": sub, "u": user_id},
+    )
+    return True
 
 
 async def touch_last_login(session: AsyncSession, user_id: UUID) -> None:
