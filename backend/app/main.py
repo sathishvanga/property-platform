@@ -34,6 +34,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.core.redis import build_redis
 from app.core.request_text import refuse_nul
 from app.core.scanning import build_scanner
+from app.core.telemetry import QueryHiddenFromTelemetry
 from app.evidence.router import router as evidence_router
 from app.inspections.resolver import InspectionResolver
 from app.inspections.router import router as inspections_router
@@ -69,8 +70,9 @@ def _exclude_from_telemetry(scope: MutableMapping[str, Any]) -> bool:
     return path == AUTH_PATH_PREFIX or path.startswith(AUTH_PATH_PREFIX + "/")
 
 
-# FastAPI has no switch to drop url.query, so auth routes are excluded entirely and
-# exception/validation-failure recording (messages, original inputs) is disabled.
+# Auth routes are excluded entirely and exception/validation-failure recording (messages,
+# original inputs) is disabled. FastAPI has no switch to drop url.query, so the app is built
+# from `QueryHiddenFromTelemetry`, which keeps every query string out of the spans.
 TELEMETRY_CONFIG: TelemetryConfig = {"exclude": _exclude_from_telemetry, "logs": False}
 
 
@@ -124,7 +126,7 @@ def create_app(
             await app.state.engine.dispose()
 
     docs_enabled = settings.env == "local"  # no public API schema outside local development
-    app = FastAPI(
+    app = QueryHiddenFromTelemetry(
         title="Property Platform API",
         version="0.1.0",
         docs_url="/api/docs" if docs_enabled else None,
