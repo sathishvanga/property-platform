@@ -340,7 +340,8 @@ test("deleting a draft returns to the property", async () => {
   const dialog = screen.getByRole("dialog", { name: "Delete this draft tenancy?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Delete draft" }));
   expect(await screen.findByRole("heading", { level: 1, name: "15 Alder Court" })).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Draft tenancy deleted");
+  // The page's own cards may still be loading (each a "status"), so the toast is found by its words.
+  expect(await screen.findByText("Draft tenancy deleted")).toHaveAttribute("role", "status");
   expect(calls).toBe(1);
 });
 

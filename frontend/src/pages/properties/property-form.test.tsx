@@ -69,7 +69,8 @@ test("creates a property with an existing landlord and delegated approval", asyn
   await userEvent.selectOptions(screen.getByLabelText("Who decides applications"), "agency");
   await userEvent.click(screen.getByRole("button", { name: "Add property" }));
   expect(await screen.findByRole("heading", { level: 1, name: "15 Alder Court" })).toBeInTheDocument();
-  expect(screen.getByRole("status")).toHaveTextContent("Property added");
+  // The page's own cards may still be loading (each a "status"), so the toast is found by its words.
+  expect(await screen.findByText("Property added")).toHaveAttribute("role", "status");
   expect(body).toEqual({
     reference: null,
     address_line1: "15 Alder Court",
