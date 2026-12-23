@@ -67,6 +67,33 @@ describe("the words of the public pages", () => {
     for (const text of about) expect(text).not.toMatch(/review(ed|s)? (this|every|each|a) landlord|landlords? (is|are) reviewed/i);
   });
 
+  test("no sentence promises what the platform does not do", () => {
+    // The platform reviews letting agents once, takes reports and takes no payments. It does
+    // not end scams, does not know who a private landlord is and does not look at each advert.
+    const promises = [
+      /\bwe (take away|remove|prevent|stop|block|end|eliminate|rule out)\b/i,
+      /\b(scam|fraud)[- ](free|proof)\b/i,
+      /\bno (scams?|fraud|fake (advertisers?|adverts?|landlords?|listings?))\b/i,
+      /\bguarantee/i,
+      /\bknow who is letting\b/i,
+      /\b(is|are) let directly by\b/i,
+      /\b(genuine|trusted|safe|secure|real) (advertisers?|landlords?|agents?|adverts?|listings?|homes?)\b/i,
+      /\b(every|all|each) (advertisers?|landlords?|adverts?|listings?|homes?) (is|are|has been|have been) (reviewed|checked|looked at)\b/i,
+    ];
+    for (const text of strings(CONTENT)) {
+      for (const promise of promises) expect([text, promise.test(text)]).toEqual([text, false]);
+    }
+    // The patterns do catch the sentences they were written for.
+    for (const text of ["We take away both.", "Find a home to rent. Know who is letting it.", "This home is let directly by its landlord.", "Every advert is checked."]) {
+      expect([text, promises.some((promise) => promise.test(text))]).toEqual([text, true]);
+    }
+    expect(HOME_PAGE.safer.lede).toBe("Most rental scams rely on a fake advertiser and a payment made in a hurry. Here is what we do about both.");
+    expect(HOME_PAGE.safer.items).toHaveLength(3);
+    // What a private landlord's block says rests on the advertiser's word, and says so.
+    expect(ABOUT_AGENT.landlordLead).toBe("This advertiser says they are the landlord.");
+    expect(ABOUT_AGENT.landlordText).toBe("We have not checked this, and we do not check each advert.");
+  });
+
   test("the site's name is written in one place", () => {
     const files = [...sourceFiles("src"), ...sourceFiles("public/site-assets")].filter((f) => /\.(ts|css|js)$/.test(f) && !f.endsWith("schema.d.ts"));
     const naming = files.filter((f) => readFileSync(f, "utf8").includes(SITE_NAME));

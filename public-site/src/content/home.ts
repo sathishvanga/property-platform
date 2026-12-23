@@ -7,13 +7,17 @@ import { SITE_NAME } from "./site";
  * What is said about review is what the platform does: a letting agency is looked at once
  * before its first advert goes live. A landlord letting their own home under the name
  * "Private landlord" is not looked at, so nothing here says that every landlord is.
+ *
+ * Nothing here says more than that. The platform shows who advertises a home; it does not know
+ * who a private landlord is. It gives renters ways to deal with a fake advertiser or a hurried
+ * payment (a review of agents, reports, no payments on the site); it does not take either away.
  */
 export const HOME_PAGE = {
   title: "Homes to rent from letting agents and landlords",
   description:
     "Search homes to rent by town, area or postcode district. Every letting agent is reviewed before their first advert goes live.",
   hero: {
-    heading: "Find a home to rent. Know who is letting it.",
+    heading: "Find a home to rent. See who is advertising it.",
     lede: "Every letting agent here is reviewed before their first advert goes live. Browse without an account, then ask for a viewing when you find the one.",
     label: "Where do you want to live?",
     placeholder: "Town, area or postcode",
@@ -58,7 +62,7 @@ export const HOME_PAGE = {
   },
   safer: {
     heading: "Why renting here is safer",
-    lede: "Most rental scams rely on a fake advertiser and a payment made in a hurry. We take away both.",
+    lede: "Most rental scams rely on a fake advertiser and a payment made in a hurry. Here is what we do about both.",
     items: [
       { title: "Letting agents are reviewed first", text: "We review every letting agent once, before their first advert goes live." },
       {

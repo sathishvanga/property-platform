@@ -163,7 +163,7 @@ function advertiserBlock(listing: Listing): Html {
 <h2 class="h2 block__title" id="adv-title">${text.heading}</h2>
 <div class="advertiser">
 ${head(advertiser ? landlordTag(listing.advertiser_label, false) : "")}
-<p class="advertiser__foot advertiser__foot--plain">${advertiser ? html`<strong>${text.landlordLead}</strong> ` : ""}${text.notChecked}</p>
+<p class="advertiser__foot advertiser__foot--plain">${advertiser ? html`<strong>${text.landlordLead}</strong> ${text.landlordText}` : text.notChecked}</p>
 </div>
 </section>`;
   }

@@ -137,7 +137,7 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body).toContain("<title>Homes to rent from letting agents and landlords | Property Platform</title>");
     expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent">`);
     expect(body).not.toContain("noindex");
-    expect(body).toContain('<h1 class="display hero__title">Find a home to rent. Know who is letting it.</h1>');
+    expect(body).toContain('<h1 class="display hero__title">Find a home to rent. See who is advertising it.</h1>');
     expect(body).toContain('<form class="searchslab hero__search on-dark" id="search" action="/to-rent" method="get" role="search">');
     expect(body).toContain('<input id="location" name="location" type="text"');
     expect(body).toContain('<select class="select" name="min_beds">');
@@ -263,6 +263,14 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body).toContain("Every letting agent here is reviewed before their first advert goes live.");
     expect(body).toContain("We review every letting agent once, before their first advert goes live.");
     expect(body).toContain("We do not visit homes or check each advert, so see a home in person before you pay anyone.");
+    // "Why renting here is safer" says what the platform does about scams, not that it ends them.
+    const safer = body.slice(body.indexOf('id="safer"'), body.indexOf('aria-labelledby="agents-title"'));
+    expect(safer).toContain('<p class="lede">Most rental scams rely on a fake advertiser and a payment made in a hurry. Here is what we do about both.</p>');
+    expect(safer.match(/<li class="safer__item">/g)).toHaveLength(3);
+    expect(safer).toContain('<h3 class="h3">Letting agents are reviewed first</h3>');
+    expect(safer).toContain('<h3 class="h3">Anyone can report a listing</h3>');
+    expect(safer).toContain('<h3 class="h3">Nothing to pay on this site</h3>');
+    expect(body).not.toMatch(/take away both|know who is letting/i);
     expect(body).toContain('<a class="btn btn--secondary btn--lg" href="/for-letting-agents">See how it works for agents</a>');
   });
 
@@ -1080,9 +1088,11 @@ describe("who is letting this home", () => {
   test("a private landlord is named and tagged, with no stated details and no claim of a review", async () => {
     const body = block(await page({ ...LISTING.advertiser, is_agent: false }, { advertiser_label: "R. Whitcombe" }));
     expect(body).toContain('<p class="advertiser__name">R. Whitcombe</p><span class="tag">Private landlord</span>');
+    // Who the landlord is rests on the advertiser's word, and the block says so.
     expect(body).toContain(
-      '<p class="advertiser__foot advertiser__foot--plain"><strong>This home is let directly by its landlord.</strong> We do not check each advert.</p>',
+      '<p class="advertiser__foot advertiser__foot--plain"><strong>This advertiser says they are the landlord.</strong> We have not checked this, and we do not check each advert.</p>',
     );
+    expect(body).not.toContain("is let directly by its landlord");
     expect(body).not.toContain('class="stated"');
     expect(body).not.toMatch(/review/i);
     expect(body).not.toContain("Redress scheme");
