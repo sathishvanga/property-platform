@@ -1,5 +1,9 @@
+import { useEffect, type ReactElement } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
+import { loginRedirect } from "@/auth/loginRedirect";
+import { Join } from "@/pages/agency/Join";
+import { StartAgency } from "@/pages/agency/StartAgency";
 import { ApplicationDetail } from "@/pages/applications/ApplicationDetail";
 import { ApplicationsList } from "@/pages/applications/ApplicationsList";
 import { AgreementsPage } from "@/pages/agreements/AgreementsPage";
@@ -60,6 +64,16 @@ function PeopleSoon() {
   return roleGroup(role) === "owner" ? <ComingSoon title="People" /> : <NotFound />;
 }
 
+/** A page that needs sign-in but no workspace. Signed out, the person goes to sign-in and comes
+ * back to the same page (`to` is one of the paths the API accepts as `return_to`). */
+function SignedIn({ to, children }: { to: string; children: ReactElement }) {
+  const { me } = useAuth();
+  useEffect(() => {
+    if (!me) loginRedirect.go(to);
+  }, [me, to]);
+  return me ? children : <Spinner />;
+}
+
 export function AppRoutes() {
   const { me, loading, error, retry } = useAuth();
   if (loading) return <Spinner />;
@@ -71,10 +85,13 @@ export function AppRoutes() {
     );
   }
   // The apply page sits outside the sign-in branches so it works signed out, without memberships,
-  // and stays mounted while /me changes after an application is sent.
+  // and stays mounted while /me changes after an application is sent. Starting an agency and the
+  // invite link are the same: each ends by opening a workspace, which changes /me under the page.
   return (
     <Routes>
       <Route path="/apply/:slug" element={<ApplyPage />} />
+      <Route path="/start-agency" element={<SignedIn to="/start-agency"><StartAgency /></SignedIn>} />
+      <Route path="/join" element={<SignedIn to="/join"><Join /></SignedIn>} />
       <Route path="*" element={<MainRoutes />} />
     </Routes>
   );

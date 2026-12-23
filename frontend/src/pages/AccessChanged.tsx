@@ -5,6 +5,7 @@ import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { membershipTitle } from "@/auth/workspace";
+import { PendingInvites } from "@/pages/agency/PendingInvites";
 import { Button, Card, EmptyState, ListRow, useToast } from "@/ui";
 
 export function AccessChanged() {
@@ -46,6 +47,7 @@ export function AccessChanged() {
       <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold text-navy outline-none">
         {changed ? "Your access has changed" : "Welcome to Property Platform"}
       </h1>
+      <PendingInvites />
       {memberships.length > 0 ? (
         <>
           <p className="text-sm text-body">{changed ? "The role you were using is no longer available. " : ""}Choose where to continue.</p>
@@ -71,18 +73,24 @@ export function AccessChanged() {
           {logoutButton}
         </>
       ) : (
-        <EmptyState
-          title="You don't have access to any properties yet"
-          text="If you were sent a link to apply for a property, open that link again to continue. If you are a landlord, you can manage your own properties here. If you had access before, it may have been removed."
-          action={
-            <div className="flex w-full flex-col gap-2">
-              <Button className="w-full" onClick={() => navigate("/start-workspace")}>
-                Manage my own properties
-              </Button>
-              {logoutButton}
-            </div>
-          }
-        />
+        <>
+          <EmptyState
+            title="You don't have access to any properties yet"
+            text="If a letting agent or landlord invited you, use the email address they invited. You can also start your own workspace."
+            action={
+              <div className="mt-2 flex w-full flex-col gap-2">
+                <Button className="w-full" onClick={() => navigate("/start-agency")}>
+                  Set up a letting agency
+                </Button>
+                <Button variant="secondary" className="w-full" onClick={() => navigate("/start-workspace")}>
+                  Manage my own properties
+                </Button>
+              </div>
+            }
+          />
+          <p className="text-center text-xs text-body [overflow-wrap:anywhere]">Signed in as {me?.user.email}</p>
+          {logoutButton}
+        </>
       )}
     </div>
   );

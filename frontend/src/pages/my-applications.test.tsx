@@ -70,7 +70,7 @@ test("a signed-in user with no memberships is told how to continue", async () =>
   );
   renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByText("You don't have access to any properties yet")).toBeInTheDocument();
-  expect(screen.getByText(/open that link again to continue/)).toBeInTheDocument();
+  expect(screen.getByText(/You can also start your own workspace\./)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "My applications" })).toBeNull();
 });
 

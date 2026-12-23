@@ -1,4 +1,4 @@
-import { useEffect, useId, type RefObject } from "react";
+import { useEffect, useId, type ReactNode, type RefObject } from "react";
 import { ApiError, bodyErrors, errorText, fieldErrors } from "@/api/errors";
 
 const LABEL = "block text-sm font-semibold text-navy";
@@ -128,9 +128,12 @@ export function DateField({
   );
 }
 
-export function CheckboxField({ label, name, checked, onChange, hint }: { label: string; name: string; checked: boolean; onChange: (v: boolean) => void; hint?: string }) {
+/** `label` may hold a link (the terms box); `error` is for a box that must be ticked. */
+export function CheckboxField({
+  label, name, checked, onChange, hint, error, required,
+}: { label: ReactNode; name: string; checked: boolean; onChange: (v: boolean) => void; hint?: string; error?: string; required?: boolean }) {
   const id = useId();
-  const hintId = hint ? `${id}-hint` : undefined;
+  const { hintId, errorId, describedBy } = describe(id, hint, error);
   return (
     <div className="flex min-h-11 items-start gap-3 py-2">
       <input
@@ -138,13 +141,16 @@ export function CheckboxField({ label, name, checked, onChange, hint }: { label:
         name={name}
         type="checkbox"
         checked={checked}
-        aria-describedby={hintId}
+        required={required}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
         onChange={(e) => onChange(e.target.checked)}
         className="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-primary focus:ring-2 focus:ring-primary/40"
       />
       <div>
         <label htmlFor={id} className="text-sm font-semibold text-navy">{label}</label>
         {hint && <p id={hintId} className="text-xs text-body">{hint}</p>}
+        {error && <p id={errorId} className="mt-1 text-xs font-semibold text-red-700">{error}</p>}
       </div>
     </div>
   );

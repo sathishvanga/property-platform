@@ -82,7 +82,7 @@ test("with no memberships left the user is told and can log out", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Property Platform" })).toHaveFocus();
   expect(screen.queryByText("Your access has changed")).toBeNull();
   expect(screen.getByText("You don't have access to any properties yet")).toBeInTheDocument();
-  expect(screen.getByText(/If you had access before, it may have been removed\./)).toBeInTheDocument();
+  expect(screen.getByText(/If a letting agent or landlord invited you, use the email address they invited\./)).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Log out" }));
   await vi.waitFor(() => expect(go).toHaveBeenCalledWith("https://auth.test/logout?x=1"));
 });
