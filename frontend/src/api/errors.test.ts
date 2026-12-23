@@ -1,4 +1,4 @@
-import { ApiError, errorText, fieldErrors, isNotFound } from "./errors";
+import { ApiError, bodyErrors, errorText, fieldErrors, isNotFound } from "./errors";
 
 const validation = new ApiError({
   type: "validation-error",
@@ -32,4 +32,24 @@ test("errorText prefers the problem detail and falls back otherwise", () => {
   const conflict = new ApiError({ type: "conflict", title: "Conflict", status: 409, detail: "the last landlord cannot be removed" });
   expect(errorText(conflict, "fallback")).toBe("the last landlord cannot be removed");
   expect(errorText(new Error("boom"), "Could not save")).toBe("Could not save");
+});
+
+test("the validator's own prefix is dropped from a message, and nothing else is changed", () => {
+  const refused = new ApiError({
+    type: "validation-error",
+    title: "Invalid request",
+    status: 422,
+    errors: [
+      { loc: ["body", "office_postcode"], msg: "Value error, Enter a full UK postcode" },
+      { loc: ["body"], msg: "Value error, Send at least one field to change" },
+      { loc: ["query", "q"], msg: "Type at least 2 characters to search" },
+      { loc: ["body", "note"], msg: "Say why: Value error, was typed by the person" },
+    ],
+  });
+  expect(fieldErrors(refused)).toEqual({
+    office_postcode: "Enter a full UK postcode",
+    "query.q": "Type at least 2 characters to search",
+    note: "Say why: Value error, was typed by the person",
+  });
+  expect(bodyErrors(refused)).toEqual(["Send at least one field to change"]);
 });

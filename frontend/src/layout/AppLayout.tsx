@@ -5,6 +5,7 @@ import { NotificationBell } from "@/pages/notifications/NotificationBell";
 import { ViewingsBadge } from "@/pages/viewings/ViewingsBadge";
 import { Icon } from "./Icon";
 import { MOBILE_TABS, ROLE_LABELS, SIDEBAR, initials, roleGroup } from "./nav";
+import { WorkspaceBanner } from "./WorkspaceBanner";
 
 export function AppLayout() {
   const { me, role, activeMembership, can } = useAuth();
@@ -47,6 +48,7 @@ export function AppLayout() {
             </NavLink>
           </div>
         </header>
+        <WorkspaceBanner />
         <main className="mx-auto w-full max-w-5xl flex-1 px-5 pb-28 md:px-8 md:pb-10">
           <Outlet />
         </main>

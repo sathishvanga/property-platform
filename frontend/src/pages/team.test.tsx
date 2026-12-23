@@ -64,7 +64,7 @@ test("admin invites a tenant", async () => {
   await userEvent.selectOptions(within(dialog).getByLabelText("Role"), "tenant");
   await userEvent.click(within(dialog).getByRole("button", { name: "Send invitation" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Invitation sent to new@example.test");
-  expect(body).toEqual({ full_name: "New Person", email: "new@example.test", role: "tenant" });
+  expect(body).toEqual({ full_name: "New Person", email: "new@example.test", role: "tenant", send_invite: true });
 });
 
 test("admin resends a pending invite", async () => {

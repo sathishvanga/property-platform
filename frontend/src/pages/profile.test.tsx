@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { AppRoutes } from "@/routes";
-import { meFixture } from "@/test/fixtures";
+import { meFixture, membershipFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
 const TWO = meFixture("landlord", {
   memberships: [
-    { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency", role: "landlord" },
-    { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", agency_kind: "agency", role: "tenant" },
+    membershipFixture({ id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency", role: "landlord" }),
+    membershipFixture({ id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", agency_kind: "agency", role: "tenant" }),
   ],
   active_membership_id: "m-landlord",
 });
@@ -77,8 +77,8 @@ test("a tenant membership in someone else's workspace is not called Your propert
   let switched: unknown = null;
   const me = meFixture("owner_landlord", {
     memberships: [
-      { id: "m-own", agency_id: "w1", agency_name: "My flats", agency_kind: "self_managed", role: "owner_landlord" },
-      { id: "m-tenant", agency_id: "w2", agency_name: "Private landlord", agency_kind: "self_managed", role: "tenant" },
+      membershipFixture({ id: "m-own", agency_id: "w1", agency_name: "My flats", agency_kind: "self_managed", role: "owner_landlord" }),
+      membershipFixture({ id: "m-tenant", agency_id: "w2", agency_name: "Private landlord", agency_kind: "self_managed", role: "tenant" }),
     ],
     active_membership_id: "m-own",
   });

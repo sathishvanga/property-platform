@@ -4,7 +4,7 @@ import { http, HttpResponse } from "msw";
 import { homePath, roleGroup } from "@/layout/nav";
 import { AppRoutes } from "@/routes";
 import {
-  LANDLORD_JAMES, PROPERTY_LIST, applicationFixture, TENANCY_LIST, listingFixture, meFixture, personFixture, propertyFixture, tenancyFixture,
+  LANDLORD_JAMES, PROPERTY_LIST, applicationFixture, TENANCY_LIST, listingFixture, meFixture, personFixture, propertyFixture, tenancyFixture, membershipFixture,
 } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
@@ -292,7 +292,7 @@ test("the agency property form still asks who decides applications", async () =>
 });
 
 function signInToPrivateLandlordAs(role: "tenant" | "landlord") {
-  const m = { id: "m-pl", agency_id: "a-pl", agency_name: "Private landlord", agency_kind: "self_managed" as const, role };
+  const m = membershipFixture({ id: "m-pl", agency_id: "a-pl", agency_name: "Private landlord", agency_kind: "self_managed", role });
   server.use(
     http.get("*/api/v1/auth/me", () =>
       HttpResponse.json(meFixture(role, { memberships: [m], active_membership_id: "m-pl", permissions: ["profile.view", "tenancies.view"] })),

@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { AppRoutes } from "@/routes";
-import { meFixture } from "@/test/fixtures";
+import { meFixture, membershipFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
 const MEMBERSHIPS = [
-  { id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency" as const, role: "landlord" },
-  { id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", agency_kind: "agency" as const, role: "tenant" },
+  membershipFixture({ id: "m-landlord", agency_id: "a1", agency_name: "Prime Property Management", role: "landlord" }),
+  membershipFixture({ id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", role: "tenant" }),
 ];
 
 test("home shows a dismissible notice for newly added roles", async () => {

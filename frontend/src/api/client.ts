@@ -6,6 +6,9 @@ export type Membership = components["schemas"]["MembershipOut"];
 export type WorkspaceCreated = components["schemas"]["WorkspaceCreatedOut"];
 export type PropertyAccess = components["schemas"]["PropertyAccessOut"];
 export type Member = components["schemas"]["MemberOut"];
+export type Workspace = components["schemas"]["WorkspaceOut"];
+export type PendingInvite = components["schemas"]["PendingInviteOut"];
+export type PeopleRow = components["schemas"]["PeopleRowOut"];
 
 export const SESSION_EXPIRED_EVENT = "pp:session-expired";
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);

@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { AppRoutes } from "@/routes";
-import { meFixture, myApplicationOut, MY_APPLICATIONS, PUBLIC_LISTING } from "@/test/fixtures";
+import { meFixture, myApplicationOut, MY_APPLICATIONS, PUBLIC_LISTING, membershipFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
 const ROUTE = "/apply/k3J9xQ2mP0aZ";
-const APPLICANT_MEMBERSHIP = { id: "m-app", agency_id: "00000000-0000-0000-0000-00000000aa01", agency_name: "Prime Property Management", agency_kind: "agency" as const, role: "applicant" };
+const APPLICANT_MEMBERSHIP = membershipFixture({ id: "m-app", role: "applicant" });
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -47,12 +47,19 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.problem.status === 404;
 }
 
+/** A message written by one of the API's own checks arrives as "Value error, Enter a full UK
+ * postcode". The prefix is the validator's, not part of the message: it is dropped here, the one
+ * place every field message passes, and nothing else about a server message is ever changed. */
+export function plainMessage(msg: string): string {
+  return msg.replace(/^Value error, /, "");
+}
+
 /** Messages for validation issues that point at the whole body, not at one field. */
 export function bodyErrors(error: unknown): string[] {
   if (!(error instanceof ApiError) || !error.problem.errors) return [];
   return error.problem.errors
     .filter((issue) => issue.loc.filter((part, i) => !(i === 0 && part === "body")).length === 0)
-    .map((issue) => issue.msg);
+    .map((issue) => plainMessage(issue.msg));
 }
 
 export function fieldErrors(error: unknown): FieldErrors {
@@ -60,7 +67,7 @@ export function fieldErrors(error: unknown): FieldErrors {
   const out: FieldErrors = {};
   for (const issue of error.problem.errors) {
     const path = issue.loc.filter((part, i) => !(i === 0 && part === "body")).join(".");
-    if (path && !(path in out)) out[path] = issue.msg;
+    if (path && !(path in out)) out[path] = plainMessage(issue.msg);
   }
   return out;
 }

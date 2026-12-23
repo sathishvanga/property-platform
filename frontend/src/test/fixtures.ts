@@ -6,7 +6,7 @@ export type Role = "agency_admin" | "agency_staff" | "landlord" | "tenant" | "ap
 
 const AGENCY_PERMS = [
   "agreements.manage", "agreements.view",
-  "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view",
+  "applications.decide", "applications.review", "applications.view", "listings.manage", "people.view", "people.manage",
   "profile.view", "properties.manage", "properties.view", "staff.view", "tenancies.manage", "tenancies.view",
   "viewings.manage", "viewings.view", "messages.manage", "messages.use",
   "issues.view", "issues.update", "issues.manage", "complaints.view", "complaints.manage",
@@ -15,13 +15,14 @@ const AGENCY_PERMS = [
   "move_out.view", "move_out.manage",
 ];
 
-const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove"].sort();
+// workspace.manage: the owner of a workspace held it from the start; an agency admin holds it from migration 0024.
+const ADMIN_PERMS = [...AGENCY_PERMS, "audit.view", "personal_data.erase", "staff.invite", "staff.remove", "workspace.manage"].sort();
 const OWNER_EXCLUDED = new Set(["staff.view", "staff.invite", "staff.remove", "properties.set_approval"]);
 
 const PERMS: Record<Role, string[]> = {
   agency_admin: ADMIN_PERMS,
-  // Overview contract (S-B1): agency_admin's grants minus the staff and approval keys, plus workspace.manage.
-  owner_landlord: [...ADMIN_PERMS.filter((p) => !OWNER_EXCLUDED.has(p)), "agreements.sign", "workspace.manage"].sort(),
+  // Overview contract (S-B1): agency_admin's grants minus the staff and approval keys.
+  owner_landlord: [...ADMIN_PERMS.filter((p) => !OWNER_EXCLUDED.has(p)), "agreements.sign"].sort(),
   agency_staff: AGENCY_PERMS,
   // listings.manage_own and properties.manage_own: migration 0012 (agency landlords only).
   landlord: [
@@ -43,15 +44,27 @@ const PERMS: Record<Role, string[]> = {
   applicant: ["agreements.sign", "agreements.view", "applications.apply", "applications.view", "profile.view", "viewings.request", "viewings.view", "messages.use"],
 };
 
-export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
-  const owner = role === "owner_landlord";
-  const membership: Membership = {
+/** A membership as `/auth/me` lists it: in a working workspace that can advertise unless a test says otherwise. */
+export function membershipFixture(overrides: Partial<Membership> = {}): Membership {
+  return {
     id: "00000000-0000-0000-0000-0000000000a1",
     agency_id: "00000000-0000-0000-0000-00000000aa01",
+    agency_name: "Prime Property Management",
+    agency_kind: "agency",
+    role: "agency_admin",
+    agency_status: "active",
+    advertising_status: "approved",
+    ...overrides,
+  };
+}
+
+export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
+  const owner = role === "owner_landlord";
+  const membership = membershipFixture({
     agency_name: owner ? "My properties" : "Prime Property Management",
     agency_kind: owner ? "self_managed" : "agency",
     role,
-  };
+  });
   return {
     user: { id: "00000000-0000-0000-0000-0000000000u1", email: "emma.carter@example.test", full_name: "Emma Carter" },
     memberships: [membership],
@@ -61,6 +74,8 @@ export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
     new_memberships: [],
     role_lost: false,
     operator_permissions: [],
+    pending_invites: [],
+    support_email: null,
     ...overrides,
   };
 }
@@ -486,6 +501,8 @@ export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Sc
     memberships: [{ role_key: "applicant", status: "active" }],
     tenancies: [],
     applications: [{ id: "a-amelia", property_address: "15 Alder Court, London E14 9XY", status: "rejected" }],
+    access: [],
+    history: [],
     can_erase: true,
     erase_blockers: [],
     erase_confirm_with: "full_name",
@@ -495,17 +512,26 @@ export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Sc
 }
 
 // ---- Workspaces (S-F1) ----
-export const OWNER_MEMBERSHIP: Membership = {
+export const OWNER_MEMBERSHIP: Membership = membershipFixture({
   id: "00000000-0000-0000-0000-0000000000b1",
   agency_id: "00000000-0000-0000-0000-00000000bb01",
   agency_name: "My properties",
   agency_kind: "self_managed",
   role: "owner_landlord",
-};
+});
 
 export function workspaceCreatedFixture(overrides: Partial<WorkspaceCreated["workspace"]> = {}): WorkspaceCreated {
   return {
-    workspace: { id: OWNER_MEMBERSHIP.agency_id, name: "My properties", kind: "self_managed", public_label: "Private landlord", ...overrides },
+    workspace: {
+      id: OWNER_MEMBERSHIP.agency_id,
+      name: "My properties",
+      kind: "self_managed",
+      public_label: "Private landlord",
+      status: "active",
+      advertising_status: "approved",
+      details: null,
+      ...overrides,
+    },
     membership_id: OWNER_MEMBERSHIP.id,
   };
 }
@@ -1206,4 +1232,106 @@ export function statementFixture(overrides: Partial<Schemas["StatementOut"]> = {
 
 export function landlordFixture(overrides: Partial<Schemas["StatementLandlordOut"]> = {}): Schemas["StatementLandlordOut"] {
   return { user_id: "u-lorna", name: "Lorna Landlord", properties: 1, ...overrides };
+}
+
+// ---- Agency onboarding, People and the operator console (sub-project 12) ----
+
+/** The active workspace as a person who manages it reads it (`details` is null for everyone else). */
+export function workspaceFixture(overrides: Partial<Schemas["WorkspaceOut"]> = {}): Schemas["WorkspaceOut"] {
+  return {
+    id: "00000000-0000-0000-0000-00000000aa01",
+    name: "Prime Property Management",
+    kind: "agency",
+    public_label: "Prime Lettings",
+    status: "active",
+    advertising_status: "approved",
+    details: workspaceDetails(),
+    ...overrides,
+  };
+}
+
+export function workspaceDetails(overrides: Partial<Schemas["WorkspaceDetailsOut"]> = {}): Schemas["WorkspaceDetailsOut"] {
+  return {
+    advertising_note: "",
+    suspension_note: "",
+    contact_email: "office@example.com",
+    contact_phone: "020 7946 0000",
+    office_address: "1 High Street, London",
+    office_postcode: "E14 5AB",
+    redress_scheme: "tpo",
+    redress_number: "T01234",
+    cmp_state: "member",
+    cmp_scheme: "propertymark",
+    cmp_number: "C0123",
+    fees_url: "https://prime.example.com/fees",
+    terms_accepted_at: "2026-12-01T09:00:00Z",
+    ...overrides,
+  };
+}
+
+/** What `POST /agencies` answers: a new agency always starts waiting for review. */
+export function agencyCreatedFixture(overrides: Partial<WorkspaceCreated["workspace"]> = {}): WorkspaceCreated {
+  return {
+    workspace: workspaceFixture({ advertising_status: "waiting", ...overrides }),
+    membership_id: "00000000-0000-0000-0000-0000000000a1",
+  };
+}
+
+export function pendingInvite(overrides: Partial<Schemas["PendingInviteOut"]> = {}): Schemas["PendingInviteOut"] {
+  return {
+    membership_id: "00000000-0000-0000-0000-0000000000c1",
+    agency_name: "Prime Property Management",
+    agency_kind: "agency",
+    role: "agency_staff",
+    invited_at: "2026-12-20T10:00:00Z",
+    expires_at: "2026-12-27T10:00:00Z",
+    agency_status: "active",
+    ...overrides,
+  };
+}
+
+export function peopleRow(overrides: Partial<Schemas["PeopleRowOut"]> = {}): Schemas["PeopleRowOut"] {
+  return {
+    membership_id: "m-sam",
+    user_id: "u-sam",
+    full_name: "Sam Staff",
+    email: "sam@example.com",
+    role: "agency_staff",
+    state: "active",
+    invited_at: "2026-12-01T09:00:00Z",
+    invite_expires_at: null,
+    since: "2026-12-02T09:00:00Z",
+    properties: 0,
+    tenancies: 0,
+    is_you: false,
+    ...overrides,
+  };
+}
+
+export function peoplePage(items: Schemas["PeopleRowOut"][], overrides: Partial<Schemas["PeoplePageOut"]> = {}): Schemas["PeoplePageOut"] {
+  const pending = items.filter((i) => i.state === "invited" || i.state === "invite_expired").length;
+  return { items, page: 1, total: items.length, total_pages: 1, pending, ...overrides };
+}
+
+const AGENCY_STEPS = ["details", "team", "landlord", "property", "tenancy", "listing"];
+const OWNER_STEPS = ["property", "tenancy", "listing"];
+
+/** The Get started list: six steps for an agency, three for a self-managed workspace (spec 8.1). */
+export function gettingStarted(done: string[] = [], { dismissed = false, selfManaged = false } = {}): Schemas["GettingStartedOut"] {
+  const keys = selfManaged ? OWNER_STEPS : AGENCY_STEPS;
+  return { dismissed, steps: keys.map((key) => ({ key, done: done.includes(key) })) };
+}
+
+export const OPERATOR_PERMS = [
+  "marketplace.listings.moderate", "marketplace.listings.view", "marketplace.reports.view",
+  "platform.accounts.lookup", "platform.activity.view", "platform.operators.manage",
+  "platform.workspaces.manage", "platform.workspaces.view",
+];
+
+/** An operator: with no membership by default (they land in the operator area). */
+export function operatorMe(withMembership = false, operator_permissions: string[] = OPERATOR_PERMS): Me {
+  const base = meFixture("agency_admin");
+  return withMembership
+    ? { ...base, operator_permissions }
+    : { ...base, memberships: [], active_membership_id: null, permissions: [], operator_permissions };
 }

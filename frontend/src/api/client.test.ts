@@ -17,7 +17,7 @@ test("sends the CSRF token on unsafe requests only", async () => {
   );
   setCsrfToken("tok-1");
   await api.GET("/api/v1/members");
-  await api.POST("/api/v1/members/invite", { body: { email: "a@b.test", full_name: "A", role: "tenant" } });
+  await api.POST("/api/v1/members/invite", { body: { email: "a@b.test", full_name: "A", role: "tenant", send_invite: true } });
   expect(seen).toEqual({ get: null, post: "tok-1" });
 });
 
@@ -112,6 +112,6 @@ test("a mutation answered 503 is not retried", async () => {
       return HttpResponse.json({ type: "service-unavailable" }, { status: 503, headers: { "Retry-After": "0" } });
     }),
   );
-  await api.POST("/api/v1/members/invite", { body: { email: "a@b.test", full_name: "A", role: "tenant" } });
+  await api.POST("/api/v1/members/invite", { body: { email: "a@b.test", full_name: "A", role: "tenant", send_invite: true } });
   expect(calls).toBe(1);
 });

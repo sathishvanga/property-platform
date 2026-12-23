@@ -1,7 +1,8 @@
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
-import { meFixture } from "@/test/fixtures";
+import { meFixture, workspaceDetails, workspaceFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 import { homePath, initials, roleGroup } from "./nav";
@@ -77,4 +78,87 @@ test("other roles still land on home", async () => {
   expect(roleGroup("applicant")).toBe("applicant");
   expect(homePath("applicant")).toBe("/my-applications");
   expect(homePath("agency")).toBe("/home");
+});
+
+function suspended(role: "agency_admin" | "agency_staff" | "tenant" | "owner_landlord", support_email: string | null) {
+  const me = meFixture(role);
+  me.memberships[0] = { ...me.memberships[0], agency_status: "suspended" };
+  return { ...me, support_email };
+}
+
+test("a suspended workspace says so on every page, with the reason for people who manage it", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(suspended("agency_admin", "help@example.com"))),
+    http.get("*/api/v1/workspaces/current", () =>
+      HttpResponse.json(workspaceFixture({ status: "suspended", details: workspaceDetails({ suspension_note: "Reports about adverts" }) })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const banner = await screen.findByRole("region", { name: "Workspace suspended" });
+  expect(banner).toHaveTextContent("This workspace is suspended. You can read your records but cannot change anything.");
+  expect(await within(banner).findByText("Reason: Reports about adverts")).toBeInTheDocument();
+  expect(banner).toHaveTextContent("Contact support: help@example.com");
+  expect(within(banner).getByRole("link", { name: "help@example.com" })).toHaveAttribute("href", "mailto:help@example.com");
+  // Before the page's own content, in reading order (spec 13).
+  const main = screen.getByRole("main");
+  expect(banner.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("with no support address the banner says to contact support in plain words", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(suspended("owner_landlord", null))),
+    http.get("*/api/v1/workspaces/current", () =>
+      HttpResponse.json(workspaceFixture({ kind: "self_managed", status: "suspended", details: workspaceDetails({ suspension_note: "" }) })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  const banner = await screen.findByRole("region", { name: "Workspace suspended" });
+  expect(within(banner).getByText("Contact support.")).toBeInTheDocument();
+  expect(within(banner).queryByText(/^Reason:/)).toBeNull();
+});
+
+test("a tenant or a staff member of a suspended workspace reads the banner without the reason", async () => {
+  let asked = 0;
+  server.use(
+    http.get("*/api/v1/workspaces/current", () => {
+      asked += 1;
+      return HttpResponse.json(workspaceFixture());
+    }),
+  );
+  for (const role of ["tenant", "agency_staff"] as const) {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(suspended(role, "help@example.com"))));
+    const view = renderWithProviders(<AppRoutes />, { route: "/profile" });
+    const banner = await screen.findByRole("region", { name: "Workspace suspended" });
+    expect(banner).toHaveTextContent("This workspace is suspended. You can read your records but cannot change anything.");
+    expect(within(banner).queryByText(/^Reason:/)).toBeNull();
+    expect(banner).not.toHaveTextContent("Contact support");
+    view.unmount();
+  }
+  expect(asked).toBe(0);
+});
+
+test("when the reason cannot be loaded the banner still shows and offers to try again", async () => {
+  let fail = true;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(suspended("agency_admin", null))),
+    http.get("*/api/v1/workspaces/current", () =>
+      fail
+        ? HttpResponse.json({ type: "http-error", title: "Request failed", status: 500 }, { status: 500 })
+        : HttpResponse.json(workspaceFixture({ status: "suspended", details: workspaceDetails({ suspension_note: "Reports about adverts" }) })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const banner = await screen.findByRole("region", { name: "Workspace suspended" });
+  expect(await within(banner).findByText(/The reason could not be loaded/)).toBeInTheDocument();
+  fail = false;
+  await userEvent.click(within(banner).getByRole("button", { name: "Try again" }));
+  expect(await within(banner).findByText("Reason: Reports about adverts")).toBeInTheDocument();
+  expect(within(banner).queryByText(/The reason could not be loaded/)).toBeNull();
+});
+
+test("an active workspace has no banner", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))));
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  expect(await screen.findByRole("heading", { name: "Profile" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Workspace suspended" })).toBeNull();
 });

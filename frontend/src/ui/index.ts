@@ -9,6 +9,7 @@ export { KeyValue } from "./KeyValue";
 export { LinkRow } from "./LinkRow";
 export { ListRow } from "./ListRow";
 export { LoadError } from "./LoadError";
+export { Notice, type NoticeTone } from "./Notice";
 export { PageHeader } from "./PageHeader";
 export { Spinner } from "./Spinner";
 export { StatusBadge, statusLabel } from "./StatusBadge";

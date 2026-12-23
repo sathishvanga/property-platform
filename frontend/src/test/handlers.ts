@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { moveOutFixture } from "./fixtures";
+import { moveOutFixture, workspaceFixture } from "./fixtures";
 
 export const handlers = [
   http.get("*/api/v1/auth/me", () =>
@@ -95,6 +95,10 @@ export const handlers = [
   http.get("*/api/v1/rent/summary", () =>
     HttpResponse.json({ month_start: "2027-03-01", expected_pence: 0, received_pence: 0, outstanding_pence: 0, tracked: 0, untracked: 0 }),
   ),
+  // Onboarding (sub-project 12): the Home card is hidden once dismissed, so pages that do not
+  // care about it need no handler of their own. A test that cares overrides these.
+  http.get("*/api/v1/workspaces/current/getting-started", () => HttpResponse.json({ dismissed: true, steps: [] })),
+  http.get("*/api/v1/workspaces/current", () => HttpResponse.json(workspaceFixture())),
   // S-F3: landlords' property pages ask who can access the property; 404 means the card stays hidden.
   http.get("*/api/v1/properties/:propertyId/access", () =>
     HttpResponse.json({ type: "not-found", title: "Not found", status: 404 }, { status: 404 }),

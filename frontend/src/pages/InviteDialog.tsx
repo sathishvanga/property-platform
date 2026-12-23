@@ -19,7 +19,7 @@ export function InviteDialog({ open, onClose }: { open: boolean; onClose: () => 
 
   const invite = useMutation({
     mutationFn: async () =>
-      unwrap(await api.POST("/api/v1/members/invite", { body: { full_name: fullName.trim(), email: email.trim(), role } })),
+      unwrap(await api.POST("/api/v1/members/invite", { body: { full_name: fullName.trim(), email: email.trim(), role, send_invite: true } })),
     onSuccess: async (member) => {
       await queryClient.invalidateQueries({ queryKey: ["members"] });
       toast.show(`Invitation sent to ${member.email}`);

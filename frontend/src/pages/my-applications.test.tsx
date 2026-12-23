@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
-import { meFixture, myApplicationOut, MY_APPLICATIONS } from "@/test/fixtures";
+import { meFixture, myApplicationOut, MY_APPLICATIONS, membershipFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -48,7 +48,7 @@ test("the no-access screen offers My applications to applicants", async () => {
     http.get("*/api/v1/auth/me", () =>
       HttpResponse.json(
         meFixture("applicant", {
-          memberships: [{ id: "m-app", agency_id: "a1", agency_name: "Prime Property Management", agency_kind: "agency", role: "applicant" }],
+          memberships: [membershipFixture({ id: "m-app", agency_id: "a1", role: "applicant" })],
           active_membership_id: active,
           permissions: active ? ["applications.apply", "applications.view", "profile.view"] : [],
         }),
