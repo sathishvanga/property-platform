@@ -7,6 +7,7 @@ export { CheckboxField, DateField, FormError, SelectField, TextArea, TextField, 
 export { Hero } from "./Hero";
 export { KeyValue } from "./KeyValue";
 export { LinkRow } from "./LinkRow";
+export { Pager, TabLinks } from "./ListNav";
 export { ListRow } from "./ListRow";
 export { LoadError } from "./LoadError";
 export { Notice, type NoticeTone } from "./Notice";

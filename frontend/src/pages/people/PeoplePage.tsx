@@ -5,7 +5,7 @@ import { useSelfManaged } from "@/auth/workspace";
 import { Icon } from "@/layout/Icon";
 import { useFocusFallback } from "@/lib/useFocusFallback";
 import { useLastPage } from "@/lib/useLastPage";
-import { Button, Card, EmptyState, LoadError, PageHeader, SelectField, Spinner, TAP_TARGET } from "@/ui";
+import { Button, Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TabLinks, TAP_TARGET } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { InviteDialog } from "./InviteDialog";
 import { GROUPS, STATE_FILTER, STATE_LABELS, TENANT_INVITE_NOTE, type InviteRole, type PeopleGroup, type PeopleState } from "./labels";
@@ -59,7 +59,9 @@ export function PeoplePage() {
     }
     setParams(next, { replace: true });
   };
-  const pastTheEnd = useLastPage(people.data, !people.isPlaceholderData, (last) => set({ page: last > 1 ? String(last) : "" }));
+  // Page 1 is the address with no page in it.
+  const goTo = (to: number) => set({ page: to > 1 ? String(to) : "" });
+  const pastTheEnd = useLastPage(people.data, !people.isPlaceholderData, goTo);
   const wanted = typed.trim().length >= SEARCH_MIN ? typed.trim() : "";
   useEffect(() => {
     if (wanted === q) return;
@@ -116,21 +118,7 @@ export function PeoplePage() {
           )
         }
       />
-      <nav aria-label="People lists" className="flex flex-wrap gap-x-2 border-b border-line">
-        {groups.map((g) => {
-          const open = g.key === group;
-          return (
-            <Link
-              key={g.key}
-              to={`/people?tab=${g.key}`}
-              aria-current={open ? "page" : undefined}
-              className={`-mb-px inline-flex h-11 items-center border-b-2 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${open ? "border-primary text-primary-dark" : "border-transparent text-body hover:border-line hover:text-navy"}`}
-            >
-              {g.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <TabLinks label="People lists" current={group} tabs={groups.map((g) => ({ key: g.key, label: g.label, to: `/people?tab=${g.key}` }))} />
       {group === "tenants" && (
         <p className="text-sm text-body">
           {TENANT_INVITE_NOTE}{" "}
@@ -191,17 +179,7 @@ export function PeoplePage() {
             </ul>
           </Card>
           {onlyYou && <EmptyState title={empty.title} text={empty.text} action={canInviteHere ? invite : undefined} />}
-          {data.total_pages > 1 && (
-            <nav aria-label="Pages" className="flex items-center justify-between gap-3">
-              <Button variant="secondary" disabled={data.page <= 1} onClick={() => set({ page: data.page > 2 ? String(data.page - 1) : "" })}>
-                Previous
-              </Button>
-              <span className="text-sm text-body">{`Page ${data.page} of ${data.total_pages}`}</span>
-              <Button variant="secondary" disabled={data.page >= data.total_pages} onClick={() => set({ page: String(data.page + 1) })}>
-                Next
-              </Button>
-            </nav>
-          )}
+          <Pager page={data.page} totalPages={data.total_pages} onPage={goTo} />
         </>
       )}
       </div>
