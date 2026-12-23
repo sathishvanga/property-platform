@@ -6,6 +6,8 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS, roleGroup } from "@/layout/nav";
 import { RecentActivityCard } from "@/pages/activity/ActivityCards";
+import { AdvertisingNotice } from "@/pages/agency/AdvertisingNotice";
+import { GetStartedCard } from "@/pages/agency/GetStarted";
 import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
@@ -58,6 +60,8 @@ export function Home() {
         <p className="text-sm text-body">{activeMembership?.agency_name}</p>
       </div>
       <NewAccessNotice />
+      <AdvertisingNotice />
+      <GetStartedCard />
       <ActionNeededCard />
       {can("agreements.manage") && <AgreementSummaryCard />}
       {(can("issues.manage") || (role === "landlord" && can("issues.view"))) && (
@@ -83,7 +87,7 @@ export function Home() {
             ? "Add your properties, publish listings, choose tenants and run tenancies from the menu."
             : selfManaged
               ? "See the properties you co-own, and manage your profile and sign-in security."
-              : "Manage your profile and sign-in security. Agency admins can invite their team, landlords and tenants."}
+              : "Manage your profile and sign-in security. Agency admins invite the team and landlords under People."}
         </p>
       </Card>
     </div>

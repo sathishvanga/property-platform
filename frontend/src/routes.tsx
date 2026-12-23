@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { loginRedirect } from "@/auth/loginRedirect";
+import { GetStartedPage } from "@/pages/agency/GetStarted";
 import { Join } from "@/pages/agency/Join";
 import { StartAgency } from "@/pages/agency/StartAgency";
 import { ApplicationDetail } from "@/pages/applications/ApplicationDetail";
@@ -164,6 +165,7 @@ function MainRoutes() {
         <Route path="/tenancies" element={<TenanciesList />} />
         <Route path="/tenancies/new" element={<TenancyNew />} />
         <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
+        <Route path="/get-started" element={<GetStartedPage />} />
         <Route path="/people" element={<PeopleSoon />} />
         <Route path="/people/:userId" element={<PersonPage />} />
         <Route path="/tenancy" element={<MyTenancy />} />

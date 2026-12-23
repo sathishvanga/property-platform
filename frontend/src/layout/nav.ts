@@ -83,6 +83,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Documents", to: "/documents", icon: "receipt" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Team", to: "/team", icon: "team", permission: "staff.view" },
+    { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   // Self-managing landlords: no Team (co-owners are added from a property's Landlords card).
@@ -102,6 +103,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "People", to: "/people", icon: "team" },
     { label: "Activity", to: "/activity", icon: "activity" },
+    { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
   landlord: [
