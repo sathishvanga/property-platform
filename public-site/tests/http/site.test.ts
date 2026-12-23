@@ -60,6 +60,13 @@ async function get(path: string): Promise<{ status: number; body: string; header
   return { status: r.status, body: await r.text(), headers: r.headers };
 }
 
+/** Whether a Cache-Control header lets nothing keep the answer for more than a minute. */
+function briefly(cacheControl: string | null): boolean {
+  if (!cacheControl || /no-store|no-cache/.test(cacheControl)) return true;
+  const age = /max-age=(\d+)/.exec(cacheControl);
+  return !cacheControl.includes("immutable") && age !== null && Number(age[1]) <= 60;
+}
+
 test("every page type answers the right status with no cookies and no script but the site's own file", async () => {
   const pages: [string, number][] = [
     ["/to-rent", 200],
@@ -131,15 +138,46 @@ test("only a file this build holds, under this build's version, is told to be ke
   const plain = await fetch(`${base}/site-assets/site.css`);
   expect(plain.status).toBe(200);
   expect(plain.headers.get("cache-control")).not.toContain("immutable");
-  // No such file: our own 404, never to be kept.
+  // No such file: our own 404, never to be kept for long.
   for (const path of [`${ASSETS}/nothing.css`, `${ASSETS}/fonts/nothing.woff2`, "/site-assets/nothing.css", "/site-assets", ASSETS, `${ASSETS}/fonts`, `${ASSETS}/../../package.json`, `${ASSETS}/%2e%2e/%2e%2e/package.json`]) {
     const r = await get(path);
     expect([path, r.status]).toEqual([path, 404]);
-    expect([path, r.headers.get("cache-control") ?? ""]).not.toEqual([path, YEAR]);
+    expect([path, briefly(r.headers.get("cache-control"))]).toEqual([path, true]);
     expect(r.body).not.toContain('"dependencies"');
   }
   // Something that only looks like a version is not one.
   expect((await get("/site-assets/vXYZ/site.css")).status).toBe(404);
+});
+
+test("a file name in other letter case is not this build's file: a 404 that is not kept", async () => {
+  // The files are found by their exact names, so the header rules must be matched the same
+  // way. When they were not, these addresses answered 404 with the one-year lifetime.
+  const paths = [
+    `${ASSETS}/SITE.CSS`,
+    `${ASSETS}/Site.Js`,
+    `${ASSETS}/fonts/ARCHIVO-variable-latin.woff2`,
+    `${ASSETS}/Fonts/archivo-variable-latin.woff2`,
+    `${ASSETS}/IMG/int-living-plants-large.webp`,
+    "/site-assets/SITE.CSS",
+  ];
+  for (const path of paths) {
+    for (const method of ["GET", "HEAD"]) {
+      const r = await fetch(`${base}${path}`, { method, redirect: "manual" });
+      await r.arrayBuffer();
+      expect([method, path, r.status]).toEqual([method, path, 404]);
+      expect([method, path, r.headers.get("cache-control")]).toEqual([method, path, "public, max-age=60"]);
+    }
+  }
+  // The version or the folder in other letter case is not this build's address either: like
+  // another release's version it may still find the file, but never with the long lifetime.
+  for (const path of [`/site-assets/${VERSION.toUpperCase()}/site.css`, `/SITE-ASSETS/${VERSION}/site.css`, `/Site-Assets/${VERSION}/fonts/archivo-variable-latin.woff2`]) {
+    const r = await fetch(`${base}${path}`, { redirect: "manual" });
+    await r.arrayBuffer();
+    expect([path, briefly(r.headers.get("cache-control"))]).toEqual([path, true]);
+  }
+  // The right names keep the year, so the rule above did not simply switch the lifetime off.
+  const right = await fetch(`${base}${ASSETS}/site.css`, { method: "HEAD" });
+  expect([right.status, right.headers.get("cache-control")]).toEqual([200, YEAR]);
 });
 
 test("the stylesheet finds its fonts beside it, under the same version", async () => {
