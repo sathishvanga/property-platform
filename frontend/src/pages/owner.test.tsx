@@ -4,10 +4,12 @@ import { http, HttpResponse } from "msw";
 import { homePath, roleGroup } from "@/layout/nav";
 import { AppRoutes } from "@/routes";
 import {
-  LANDLORD_JAMES, PROPERTY_LIST, applicationFixture, TENANCY_LIST, listingFixture, meFixture, personFixture, propertyFixture, tenancyFixture, membershipFixture,
+  LANDLORD_JAMES, PROPERTY_LIST, applicationFixture, TENANCY_LIST, listingFixture, meFixture, peoplePage, peopleRow, personFixture, propertyFixture, tenancyFixture, membershipFixture,
 } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
+
+const OWNER_TENANT = peopleRow({ membership_id: "m-sarah", user_id: "u-sarah", full_name: "Sarah Williams", email: "sarah@example.test", role: "tenant", tenancies: 1 });
 
 // Owners lack staff.view, so GET /members would answer 403: no owner screen may call it.
 let membersCalls = 0;
@@ -24,6 +26,9 @@ function signInAsOwner() {
       membersCalls += 1;
       return HttpResponse.json({ type: "forbidden", title: "You don't have permission", status: 403 }, { status: 403 });
     }),
+    http.get("*/api/v1/people", ({ request }) =>
+      HttpResponse.json(peoplePage(new URL(request.url).searchParams.get("group") === "tenants" ? [OWNER_TENANT] : [])),
+    ),
   );
 }
 
@@ -42,7 +47,7 @@ test("owners get their own navigation, without Team", async () => {
   expect(homePath("owner")).toBe("/home");
 });
 
-test.each(["/home", "/profile", "/team", "/listings", "/tenancies", "/applications", "/properties/new", "/properties/p-riverside", "/applications/a-amelia"])("owner copy on %s never says agency", async (route) => {
+test.each(["/home", "/profile", "/team", "/people", "/people?tab=tenants", "/get-started", "/listings", "/tenancies", "/applications", "/properties/new", "/properties/p-riverside", "/applications/a-amelia"])("owner copy on %s never says agency", async (route) => {
   signInAsOwner();
   renderWithProviders(<AppRoutes />, { route });
   await screen.findByRole("navigation", { name: "Main" });
@@ -50,17 +55,17 @@ test.each(["/home", "/profile", "/team", "/listings", "/tenancies", "/applicatio
   expect(document.body.textContent).not.toMatch(/agency/i);
 });
 
-test("owners cannot open the Team page and the profile has no Team link", async () => {
+test("the old Team address opens People for an owner, and the profile links to People, never Team", async () => {
   signInAsOwner();
   const first = renderWithProviders(<AppRoutes />, { route: "/team" });
-  expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
-  expect(screen.getByText("This page is not part of managing your own properties.")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "People" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Team" })).toBeNull();
   first.unmount();
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   await screen.findByRole("button", { name: "Log out" });
   expect(screen.queryByRole("button", { name: /Team/ })).toBeNull();
-  // An owner has nothing left under Settings, so the empty card is not shown.
-  expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
+  await userEvent.click(within(screen.getByRole("region", { name: "Settings" })).getByRole("button", { name: /People/ }));
+  expect(await screen.findByRole("heading", { level: 1, name: "People" })).toBeInTheDocument();
 });
 
 test("the listings page lists every listing and opens its editor", async () => {
@@ -93,11 +98,17 @@ test("the tenancies page lists tenancies and links to each", async () => {
   expect(within(row).getByText("01 Dec 2026 to 30 Nov 2027")).toBeInTheDocument();
 });
 
-test("people is not built yet and says so", async () => {
+test("an owner's People lists landlords and tenants, with no team and nobody to invite", async () => {
   signInAsOwner();
   renderWithProviders(<AppRoutes />, { route: "/people" });
   expect(await screen.findByRole("heading", { level: 1, name: "People" })).toBeInTheDocument();
-  expect(screen.getByText("Coming soon")).toBeInTheDocument();
+  expect(screen.getByText("Add a joint landlord from the property's page.")).toBeInTheDocument();
+  expect(within(screen.getByRole("navigation", { name: "People lists" })).getAllByRole("link").map((a) => a.textContent)).toEqual(["Landlords", "Tenants"]);
+  expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "Tenants" }));
+  const sarah = (await screen.findByRole("link", { name: "Sarah Williams" })).closest("li")!;
+  expect(within(sarah).getByText("1 tenancy")).toBeInTheDocument();
+  expect(within(sarah).getByRole("button", { name: "Remove access" })).toBeInTheDocument();
 });
 
 test("landlords cannot open the tenancies list and tenants cannot open the listings list", async () => {
@@ -279,10 +290,14 @@ test("a failed first page offers Retry", async () => {
   expect(await screen.findByRole("link", { name: /Bright two-bed flat near the river/ })).toBeInTheDocument();
 });
 
-test("/people exists only for owners", async () => {
-  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))));
+test("/people is the agency's page too, where it starts on the team", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people", () => HttpResponse.json(peoplePage([]))),
+  );
   renderWithProviders(<AppRoutes />, { route: "/people" });
-  expect(await screen.findByRole("heading", { level: 1, name: "Page not found" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { level: 1, name: "People" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Team" })).toHaveAttribute("aria-current", "page");
 });
 
 test("the agency property form still asks who decides applications", async () => {

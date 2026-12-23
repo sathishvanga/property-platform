@@ -82,11 +82,11 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
     { label: "Documents", to: "/documents", icon: "receipt" },
     { label: "Activity", to: "/activity", icon: "activity" },
-    { label: "Team", to: "/team", icon: "team", permission: "staff.view" },
+    { label: "People", to: "/people", icon: "team", permission: "people.view" },
     { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
-  // Self-managing landlords: no Team (co-owners are added from a property's Landlords card).
+  // Self-managing landlords: People has no Team tab (co-owners are added from a property's Landlords card).
   owner: [
     { label: "Dashboard", to: "/home", icon: "home" },
     { label: "Properties", to: "/properties", icon: "building" },
@@ -101,7 +101,7 @@ export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
     { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
     { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
     { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
-    { label: "People", to: "/people", icon: "team" },
+    { label: "People", to: "/people", icon: "team", permission: "people.view" },
     { label: "Activity", to: "/activity", icon: "activity" },
     { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
     { label: "Profile", to: "/profile", icon: "user" },

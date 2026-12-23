@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes } from "react";
 
 const VARIANTS = {
   primary: "bg-primary text-white hover:bg-primary-dark",
@@ -12,10 +12,15 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
 };
 
-export function Button({ variant = "primary", loading = false, className = "", disabled, children, ...rest }: Props) {
+/** A ref reaches the button itself: for a control that must take focus back (a menu's own button). */
+export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
+  { variant = "primary", loading = false, className = "", disabled, children, ...rest },
+  ref,
+) {
   return (
     <button
       {...rest}
+      ref={ref}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition disabled:opacity-60 ${VARIANTS[variant]} ${className}`}
@@ -24,4 +29,4 @@ export function Button({ variant = "primary", loading = false, className = "", d
       {children}
     </button>
   );
-}
+});

@@ -64,9 +64,9 @@ export function Profile() {
           <ListRow title="Operator area" subtitle="Reports and listings on the marketplace" onClick={() => navigate("/operator/reports")} />
         </Card>
       )}
-      {(can("staff.view") || !ownWorkspaceMembership(me)) && (
+      {(can("people.view") || !ownWorkspaceMembership(me)) && (
         <Card title="Settings">
-          {can("staff.view") && <ListRow title="Team" subtitle="Invite and manage people" onClick={() => navigate("/team")} />}
+          {can("people.view") && <ListRow title="People" subtitle="Invite and manage people" onClick={() => navigate("/people")} />}
           {!ownWorkspaceMembership(me) && (
             <ListRow title="Manage my own properties" subtitle="Let and manage your own properties" onClick={() => navigate("/start-workspace")} />
           )}

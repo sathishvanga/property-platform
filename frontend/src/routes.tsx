@@ -43,6 +43,7 @@ import { NotificationsPage } from "@/pages/notifications/NotificationsPage";
 import { Profile } from "@/pages/Profile";
 import { ListingEditor } from "@/pages/listings/ListingEditor";
 import { ListingsList } from "@/pages/listings/ListingsList";
+import { PeoplePage } from "@/pages/people/PeoplePage";
 import { PersonPage } from "@/pages/people/PersonPage";
 import { PropertiesList } from "@/pages/properties/PropertiesList";
 import { PropertyEdit, PropertyNew } from "@/pages/properties/PropertyForm";
@@ -54,16 +55,9 @@ import { ViewingsList } from "@/pages/viewings/ViewingsList";
 import { TenanciesList } from "@/pages/tenancies/TenanciesList";
 import { TenancyDetail } from "@/pages/tenancies/TenancyDetail";
 import { TenancyNew } from "@/pages/tenancies/TenancyNew";
-import { Team } from "@/pages/Team";
 import { Welcome } from "@/pages/Welcome";
 import { StartWorkspace } from "@/pages/workspaces/StartWorkspace";
 import { Button, EmptyState, Spinner } from "@/ui";
-
-/** Only owners have a People menu entry; for everyone else the path does not exist. */
-function PeopleSoon() {
-  const { role } = useAuth();
-  return roleGroup(role) === "owner" ? <ComingSoon title="People" /> : <NotFound />;
-}
 
 /** A page that needs sign-in but no workspace. Signed out, the person goes to sign-in and comes
  * back to the same page (`to` is one of the paths the API accepts as `return_to`). */
@@ -156,7 +150,7 @@ function MainRoutes() {
         <Route path="/complaints" element={<ComplaintsList />} />
         <Route path="/complaints/new" element={<ComplaintNew />} />
         <Route path="/complaints/:complaintId" element={<ComplaintDetail />} />
-        <Route path="/team" element={<Team />} />
+        <Route path="/team" element={<Navigate to="/people?tab=team" replace />} />
         <Route path="/properties" element={<PropertiesList />} />
         <Route path="/properties/new" element={<PropertyNew />} />
         <Route path="/properties/:propertyId/edit" element={<PropertyEdit />} />
@@ -166,7 +160,7 @@ function MainRoutes() {
         <Route path="/tenancies/new" element={<TenancyNew />} />
         <Route path="/tenancies/:tenancyId" element={<TenancyDetail />} />
         <Route path="/get-started" element={<GetStartedPage />} />
-        <Route path="/people" element={<PeopleSoon />} />
+        <Route path="/people" element={<PeoplePage />} />
         <Route path="/people/:userId" element={<PersonPage />} />
         <Route path="/tenancy" element={<MyTenancy />} />
         <Route path="/properties/:propertyId/listing" element={<ListingEditor />} />

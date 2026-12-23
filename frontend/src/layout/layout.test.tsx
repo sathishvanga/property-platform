@@ -11,23 +11,26 @@ function signIn(role: Parameters<typeof meFixture>[0]) {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture(role))));
 }
 
-test("agency admin sees the full agency sidebar including Team", async () => {
+test("agency admin sees the full agency sidebar including People", async () => {
   signIn("agency_admin");
   renderWithProviders(<AppRoutes />, { route: "/home" });
   const main = await screen.findByRole("navigation", { name: "Main" });
-  for (const label of ["Dashboard", "Properties", "Agreements", "Applications", "Issues", "Complaints", "Team", "Profile"]) {
+  for (const label of ["Dashboard", "Properties", "Agreements", "Applications", "Issues", "Complaints", "People", "Get started", "Profile"]) {
     expect(within(main).getByRole("link", { name: label })).toBeInTheDocument();
   }
+  expect(within(main).getByRole("link", { name: "People" })).toHaveAttribute("href", "/people");
+  expect(within(main).queryByRole("link", { name: "Team" })).toBeNull();
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
   expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Agreements", "Rent", "Profile"]);
 });
 
-test("tenant navigation has tenancy items and no Team", async () => {
+test("tenant navigation has tenancy items and no People", async () => {
   signIn("tenant");
   renderWithProviders(<AppRoutes />, { route: "/home" });
   const main = await screen.findByRole("navigation", { name: "Main" });
   expect(within(main).getByRole("link", { name: "My tenancy" })).toBeInTheDocument();
-  expect(within(main).queryByRole("link", { name: "Team" })).toBeNull();
+  expect(within(main).queryByRole("link", { name: "People" })).toBeNull();
+  expect(within(main).queryByRole("link", { name: "Get started" })).toBeNull();
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
   expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "My Tenancy", "Payments", "Issues", "Profile"]);
   expect(within(main).getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/issues");
