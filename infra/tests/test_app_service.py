@@ -491,15 +491,31 @@ def test_site_paths_go_to_the_site_before_the_api_rule(cfg: EnvConfig) -> None:
     t, _ = build(cfg)
     rules = [r["Properties"] for r in t.find_resources("AWS::ElasticLoadBalancingV2::ListenerRule").values()]
     by_priority = {r["Priority"]: r for r in rules}
-    assert sorted(by_priority) == [5, 6, 10]
+    assert sorted(by_priority) == [5, 6, 7, 10]
+    groups = t.find_resources("AWS::ElasticLoadBalancingV2::TargetGroup")
+
+    def target_port(rule: dict) -> int:
+        (action,) = rule["Actions"]
+        assert action["Type"] == "forward"
+        return int(groups[action["TargetGroupArn"]["Ref"]]["Properties"]["Port"])
+
+    assert target_port(by_priority[10]) == 8000  # everything else from CloudFront: the API
     paths = []
-    for priority in (5, 6):
+    for priority in (5, 6, 7):
+        assert target_port(by_priority[priority]) == 3000  # the public site
         conditions = by_priority[priority]["Conditions"]
         assert {c["Field"] for c in conditions} == {"http-header", "path-pattern"}
         values = [c for c in conditions if c["Field"] == "path-pattern"][0]["PathPatternConfig"]["Values"]
         assert len(values) + 1 <= 5  # the load balancer's limit on condition values per rule
         paths += values
-    assert paths == ["/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt"]
+    assert paths == [
+        "/to-rent*",
+        "/property/*",
+        "/sitemap.xml",
+        "/robots.txt",
+        "/for-letting-agents",
+        "/terms",
+    ]
     t.has_resource_properties(
         "AWS::ElasticLoadBalancingV2::TargetGroup", {"Port": 3000, "HealthCheckPath": "/robots.txt"}
     )

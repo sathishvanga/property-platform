@@ -30,9 +30,16 @@ PURGE_COMMAND = ["python", "-m", "app.cli", "purge-applications"]
 PURGE_TASK_GROUP = "purge-applications"
 # Transactional email (agreements spec section 6) is sent from this local part of the domain.
 EMAIL_FROM_LOCAL_PART = "no-reply"
-# Paths CloudFront and the load balancer send to the public marketplace site (spec 5a, section 9).
-# Two listener rules: a rule allows at most five condition values in total.
-SITE_PATHS = (("/to-rent*", "/property/*"), ("/sitemap.xml", "/robots.txt"))
+# Paths CloudFront and the load balancer send to the public site (spec 5a, section 9; spec 12,
+# section 9.11). One listener rule per tuple: a rule allows at most five condition values in
+# total, and the origin header is one of them. Priorities 5, 6, 7... stay below the API rule (10),
+# so there can be at most five tuples. Every page the site serves must be matched here, or in AWS
+# its path falls through to the app (tests/test_site_paths.py checks the site's routes).
+SITE_PATHS = (
+    ("/to-rent*", "/property/*"),
+    ("/sitemap.xml", "/robots.txt"),
+    ("/for-letting-agents", "/terms"),
+)
 SITE_PORT = 3000
 
 
