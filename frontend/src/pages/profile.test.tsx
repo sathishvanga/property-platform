@@ -227,6 +227,7 @@ test("pending invites are offered on Profile, above the workspaces", async () =>
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   const invites = await screen.findByRole("region", { name: "Invites" });
   expect(within(invites).getByText("Prime Property Management - Agency staff, invited 20 Dec 2026")).toBeInTheDocument();
+  expect(within(invites).getByText("Only accept an invite from an agent or landlord you know.")).toBeInTheDocument();
   expect(within(invites).getByRole("button", { name: "Accept" })).toBeInTheDocument();
   const workspaces = screen.getByRole("region", { name: "Your workspaces" });
   expect(invites.compareDocumentPosition(workspaces) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

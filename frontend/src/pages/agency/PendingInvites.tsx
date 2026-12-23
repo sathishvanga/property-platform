@@ -1,6 +1,7 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
+import { useId } from "react";
 import { api, type Me, type PendingInvite } from "@/api/client";
-import { ApiError, unwrap } from "@/api/errors";
+import { errorText, unwrap } from "@/api/errors";
 import { ME_KEY, useAuth } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
@@ -13,59 +14,95 @@ export const inviteLine = (i: PendingInvite) => `${i.agency_name} - ${ROLE_LABEL
 /** An invite into a suspended workspace waits until the workspace is reinstated (D45). */
 export const canAccept = (i: PendingInvite) => i.agency_status !== "suspended";
 
-/** Accept every invite that is waiting (D21), then read again who the person is. Resolves to how
- * many workspaces were joined: none when the invites ran out or were cancelled a moment ago.
- * The callbacks run even when the screen that asked has gone (accepting opens the workspace). */
-export function useAcceptInvites(options: { onSuccess?: (joined: number) => void; onError?: (error: Error) => void } = {}) {
-  const { me, refresh } = useAuth();
+/** The one caution the card always carries (spec D64): the person decides whom to join. */
+export const INVITE_CAUTION = "Only accept an invite from an agent or landlord you know.";
+
+/** The invite stopped waiting between the page being read and the press: it ran out or was cancelled. */
+class InviteGone extends Error {}
+
+export type AcceptInvite = UseMutationResult<PendingInvite, Error, PendingInvite>;
+
+/** Accept one invite, the one the person pressed (spec D51, D64), then read again who the person
+ * is. The API answers 404 when the invite is no longer waiting; that is also what it answers when
+ * the invite was accepted a moment ago in another tab, so what `/auth/me` says afterwards decides:
+ * the workspace is there (accepted) or it is not (the invite can no longer be used). */
+export function useAcceptInvite(): AcceptInvite {
+  const { refresh } = useAuth();
   const queryClient = useQueryClient();
+  const toast = useToast();
   return useMutation({
     networkMode: "always",
-    mutationFn: async () => {
-      const before = me?.memberships.length ?? 0;
-      unwrap(await api.POST("/api/v1/auth/me/invites/accept"));
+    mutationFn: async (invite: PendingInvite) => {
+      const result = await api.POST("/api/v1/auth/me/invites/accept", { body: { membership_id: invite.membership_id } });
+      if (result.response.status !== 404) unwrap(result);
       await refresh();
-      return (queryClient.getQueryData<Me | null>(ME_KEY)?.memberships.length ?? before) - before;
+      const joined = queryClient.getQueryData<Me | null>(ME_KEY)?.memberships.some((m) => m.id === invite.membership_id);
+      if (!joined) throw new InviteGone(`The invite from ${invite.agency_name} can no longer be used. Ask the person who invited you to send it again.`);
+      return invite;
     },
-    ...options,
+    // Runs even when the screen that asked has gone (accepting can open the workspace).
+    onSuccess: () => toast.show("Invite accepted"),
   });
 }
 
-/** "You have been invited" (spec 9.1, 9.7). Renders nothing when there are no invites. */
-export function PendingInvites() {
+/** Why the last Accept did not work, in the API's own words when it gave any. */
+const refusalText = (error: unknown) => (error instanceof InviteGone ? error.message : errorText(error, "Could not accept the invite. Please try again."));
+
+/** "You have been invited" (spec 9.1, 9.3, 9.7, 9.9): shown wherever a signed-in person has
+ * invites waiting. Each invite has its own Accept, and a refusal is shown beside the invite it is
+ * about. Renders nothing when there is nothing to show. A screen that needs to know how an
+ * Accept went (Join) passes its own `accept`. */
+export function PendingInvites({ accept: given }: { accept?: AcceptInvite }) {
   const { me } = useAuth();
-  const toast = useToast();
   const sendOnce = useSendOnce();
-  const accept = useAcceptInvites({
-    onSuccess: (joined) => {
-      if (joined > 0) toast.show(joined === 1 ? "Invite accepted" : `${joined} invites accepted`);
-      else toast.show("That invite can no longer be used. Ask the person who invited you to send it again.", "error");
-    },
-    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not accept the invite. Please try again.", "error"),
-  });
+  const own = useAcceptInvite();
+  const accept = given ?? own;
+  const id = useId();
   const invites = me?.pending_invites ?? [];
-  if (invites.length === 0) return null;
+  const refusedId = accept.isError ? accept.variables?.membership_id : undefined;
+  const listed = invites.some((i) => i.membership_id === refusedId);
+  if (invites.length === 0) {
+    // The invite the person pressed is gone from the list: say why, where the list was.
+    if (!accept.isError) return null;
+    return (
+      <Notice label="Invites" tone="attention" icon="alert">
+        <p role="alert" className="font-semibold text-navy">{refusalText(accept.error)}</p>
+      </Notice>
+    );
+  }
   return (
-    <Notice
-      label="Invites"
-      icon="bell"
-      title="You have been invited"
-      actions={
-        invites.some(canAccept) && (
-          <Button loading={accept.isPending} onClick={() => sendOnce(accept)}>
-            Accept
-          </Button>
-        )
-      }
-    >
-      <ul className="space-y-1">
-        {invites.map((i) => (
-          <li key={i.membership_id}>
-            {inviteLine(i)}
-            {!canAccept(i) && <span className="block text-xs">This workspace is suspended. The invite can be accepted once it is reinstated.</span>}
-          </li>
-        ))}
+    <Notice label="Invites" icon="bell" title="You have been invited">
+      <p>{INVITE_CAUTION}</p>
+      <ul className="divide-y divide-primary/20">
+        {invites.map((i) => {
+          const lineId = `${id}-${i.membership_id}`;
+          const refused = refusedId === i.membership_id;
+          return (
+            <li key={i.membership_id} className="flex flex-col gap-2 py-2.5 last:pb-0 md:flex-row md:items-center">
+              <div className="min-w-0 flex-1">
+                <p id={lineId} className="font-semibold text-navy">{inviteLine(i)}</p>
+                {refused ? (
+                  <p role="alert" className="mt-0.5 font-semibold text-red-700">{refusalText(accept.error)}</p>
+                ) : (
+                  !canAccept(i) && <p className="mt-0.5 text-xs">This workspace is suspended. The invite can be accepted once it is reinstated.</p>
+                )}
+              </div>
+              {canAccept(i) && (
+                <Button
+                  className="w-full md:w-auto"
+                  aria-describedby={lineId}
+                  loading={accept.isPending && accept.variables?.membership_id === i.membership_id}
+                  disabled={accept.isPending}
+                  onClick={() => sendOnce(accept, i)}
+                >
+                  Accept
+                </Button>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      {accept.isError && !listed && <p role="alert" className="font-semibold text-red-700">{refusalText(accept.error)}</p>}
     </Notice>
   );
 }

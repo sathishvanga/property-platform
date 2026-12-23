@@ -245,12 +245,22 @@ test("the limit of three agencies is the API's sentence, with the support addres
   expect(screen.getByRole("button", { name: "Create agency" })).toBeEnabled();
 });
 
+const INVITE = pendingInvite();
+const OTHER_INVITE = pendingInvite({ membership_id: "00000000-0000-0000-0000-0000000000c2", agency_name: "Harbour Homes", role: "landlord" });
+const CAUTION = "Only accept an invite from an agent or landlord you know.";
+/** `/auth/me` once the invite has been accepted: the workspace it was for is there, and open. */
+const JOINED = meFixture("agency_staff", {
+  memberships: [membershipFixture({ id: INVITE.membership_id, role: "agency_staff" })],
+  active_membership_id: INVITE.membership_id,
+});
+const inviteRow = (card: HTMLElement, text: RegExp) => within(card).getByText(text).closest("li")!;
+
 test("a pending invite is offered on the no-access screen and accepting it opens the workspace", async () => {
-  let accepted = 0;
+  const accepted: unknown[] = [];
   server.use(
-    http.get("*/api/v1/auth/me", () => HttpResponse.json(accepted ? meFixture("agency_staff") : { ...NO_ACCESS, pending_invites: [pendingInvite()] })),
-    http.post("*/api/v1/auth/me/invites/accept", async () => {
-      accepted += 1;
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(accepted.length ? JOINED : { ...NO_ACCESS, pending_invites: [INVITE] })),
+    http.post("*/api/v1/auth/me/invites/accept", async ({ request }) => {
+      accepted.push(await request.json());
       await delay(50);
       return new HttpResponse(null, { status: 204 });
     }),
@@ -258,13 +268,45 @@ test("a pending invite is offered on the no-access screen and accepting it opens
   renderWithProviders(<AppRoutes />, { route: "/" });
   const card = await screen.findByRole("region", { name: "Invites" });
   expect(within(card).getByRole("heading", { name: "You have been invited" })).toBeInTheDocument();
+  expect(within(card).getByText(CAUTION)).toBeInTheDocument();
   expect(within(card).getByText("Prime Property Management - Agency staff, invited 20 Dec 2026")).toBeInTheDocument();
   const button = within(card).getByRole("button", { name: "Accept" });
+  // The button is read with the invite it accepts.
+  expect(button).toHaveAccessibleDescription("Prime Property Management - Agency staff, invited 20 Dec 2026");
   fireEvent.click(button);
   fireEvent.click(button);
   expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
   expect(screen.getByText("Invite accepted")).toHaveAttribute("role", "status");
-  expect(accepted).toBe(1);
+  // One request, for the one invite that was pressed (D64).
+  expect(accepted).toEqual([{ membership_id: INVITE.membership_id }]);
+});
+
+test("each invite has its own Accept, and only the one pressed is accepted", async () => {
+  const accepted: unknown[] = [];
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(
+        accepted.length
+          ? { ...JOINED, memberships: [membershipFixture({ id: OTHER_INVITE.membership_id, agency_name: "Harbour Homes", role: "landlord" })], active_membership_id: OTHER_INVITE.membership_id, pending_invites: [INVITE] }
+          : { ...NO_ACCESS, pending_invites: [INVITE, OTHER_INVITE] },
+      ),
+    ),
+    http.post("*/api/v1/auth/me/invites/accept", async ({ request }) => {
+      accepted.push(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  const card = await screen.findByRole("region", { name: "Invites" });
+  expect(within(card).getAllByRole("button", { name: "Accept" })).toHaveLength(2);
+  await userEvent.click(within(inviteRow(card, /Harbour Homes - Landlord/)).getByRole("button", { name: "Accept" }));
+  expect(await screen.findByText("Invite accepted")).toBeInTheDocument();
+  expect(accepted).toEqual([{ membership_id: OTHER_INVITE.membership_id }]);
+  // Home, in the workspace that was accepted, still offers the invite that was not.
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  const left = within(screen.getByRole("region", { name: "Invites" }));
+  expect(left.getByText(/Prime Property Management - Agency staff/)).toBeInTheDocument();
+  expect(left.queryByText(/Harbour Homes/)).toBeNull();
 });
 
 test("an invite into a suspended workspace is listed with the reason it waits and no Accept button", async () => {
@@ -280,37 +322,140 @@ test("an invite into a suspended workspace is listed with the reason it waits an
   expect(within(card).queryByRole("button", { name: "Accept" })).toBeNull();
 });
 
-test("a refused Accept shows the API's sentence", async () => {
+test("a refused Accept shows the API's sentence beside the invite it is about", async () => {
   server.use(
-    http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...NO_ACCESS, pending_invites: [pendingInvite()] })),
+    http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...NO_ACCESS, pending_invites: [OTHER_INVITE, INVITE] })),
     http.post("*/api/v1/auth/me/invites/accept", () =>
       HttpResponse.json({ type: "workspace-suspended", title: "Conflict", status: 409, detail: SUSPENDED_INVITE }, { status: 409 }),
     ),
   );
   renderWithProviders(<AppRoutes />, { route: "/" });
-  await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(SUSPENDED_INVITE);
-  expect(screen.getByRole("button", { name: "Accept" })).toBeEnabled();
+  const card = await screen.findByRole("region", { name: "Invites" });
+  const row = inviteRow(card, /Prime Property Management - Agency staff/);
+  await userEvent.click(within(row).getByRole("button", { name: "Accept" }));
+  // In the card, in the row of that invite, and it stays: not a toast that goes after a moment.
+  expect(await within(row).findByRole("alert")).toHaveTextContent(SUSPENDED_INVITE);
+  expect(within(inviteRow(card, /Harbour Homes/)).queryByRole("alert")).toBeNull();
+  expect(within(row).getByRole("button", { name: "Accept" })).toBeEnabled();
 });
 
-test("the join link accepts a pending invite and goes Home", async () => {
-  let accepted = 0;
-  const joined = meFixture("agency_staff", { new_memberships: [{ id: membershipFixture().id, agency_name: "Prime Property Management", agency_kind: "agency", role: "agency_staff" }] });
+test("an invite that is no longer waiting says so in place, and leaves the list", async () => {
+  let asked = false;
   server.use(
-    http.get("*/api/v1/auth/me", () => HttpResponse.json(accepted ? joined : { ...NO_ACCESS, pending_invites: [pendingInvite()] })),
+    http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...NO_ACCESS, pending_invites: asked ? [] : [INVITE] })),
     http.post("*/api/v1/auth/me/invites/accept", () => {
-      accepted += 1;
+      asked = true;
+      return HttpResponse.json({ type: "not-found", title: "Not found", status: 404, detail: "invite not found" }, { status: 404 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
+  const card = screen.getByRole("region", { name: "Invites" });
+  expect(await within(card).findByRole("alert")).toHaveTextContent(
+    "The invite from Prime Property Management can no longer be used. Ask the person who invited you to send it again.",
+  );
+  expect(within(card).queryByRole("button", { name: "Accept" })).toBeNull();
+  expect(screen.queryByText("Invite accepted")).toBeNull();
+});
+
+test("an invite that was accepted a moment ago in another tab counts as accepted", async () => {
+  let asked = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(asked ? JOINED : { ...NO_ACCESS, pending_invites: [INVITE] })),
+    http.post("*/api/v1/auth/me/invites/accept", () => {
+      asked = true;
+      return HttpResponse.json({ type: "not-found", title: "Not found", status: 404, detail: "invite not found" }, { status: 404 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/" });
+  await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("Home offers a waiting invite to a person who already has a workspace", async () => {
+  const accepted: unknown[] = [];
+  const added = { id: INVITE.membership_id, agency_name: "Harbour Homes", agency_kind: "agency", role: "landlord" };
+  const invite = pendingInvite({ agency_name: "Harbour Homes", role: "landlord" });
+  const before = meFixture("tenant", { pending_invites: [invite] });
+  const after = meFixture("tenant", {
+    memberships: [membershipFixture({ role: "tenant" }), membershipFixture({ id: INVITE.membership_id, agency_name: "Harbour Homes", role: "landlord" })],
+    new_memberships: [added] as Me["new_memberships"],
+  });
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(accepted.length ? after : before)),
+    http.post("*/api/v1/auth/me/invites/accept", async ({ request }) => {
+      accepted.push(await request.json());
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/join", strict: true });
-  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "New access" })).toHaveTextContent("You've been added as Agency staff at Prime Property Management");
-  expect(screen.queryByRole("heading", { name: "Nothing to accept" })).toBeNull();
-  expect(accepted).toBe(1);
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  await screen.findByRole("heading", { level: 1, name: /Emma/ });
+  const card = screen.getByRole("region", { name: "Invites" });
+  expect(within(card).getByText(CAUTION)).toBeInTheDocument();
+  expect(within(card).getByText("Harbour Homes - Landlord, invited 20 Dec 2026")).toBeInTheDocument();
+  await userEvent.click(within(card).getByRole("button", { name: "Accept" }));
+  expect(await screen.findByText("Invite accepted")).toHaveAttribute("role", "status");
+  expect(accepted).toEqual([{ membership_id: INVITE.membership_id }]);
+  // The card goes, the notice about the new access names what was added, and the person stays where they were.
+  expect(await screen.findByRole("region", { name: "New access" })).toHaveTextContent("You've been added as Landlord at Harbour Homes");
+  expect(screen.queryByRole("region", { name: "Invites" })).toBeNull();
 });
 
-test("the join link says so when there is nothing to accept", async () => {
+test("the join link shows who invited the person and accepts nothing by itself", async () => {
+  const accepted: unknown[] = [];
+  const both = { ...JOINED, memberships: [...JOINED.memberships, membershipFixture({ id: OTHER_INVITE.membership_id, agency_name: "Harbour Homes", role: "landlord" })] };
+  server.use(
+    http.get("*/api/v1/auth/me", () =>
+      HttpResponse.json(accepted.length > 1 ? both : accepted.length ? { ...JOINED, pending_invites: [OTHER_INVITE] } : { ...NO_ACCESS, pending_invites: [INVITE, OTHER_INVITE] }),
+    ),
+    http.post("*/api/v1/auth/me/invites/accept", async ({ request }) => {
+      accepted.push(await request.json());
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  // Strict, as the dev server runs: the page is mounted twice and still sends nothing by itself.
+  renderWithProviders(<AppRoutes />, { route: "/join", strict: true });
+  const heading = await screen.findByRole("heading", { level: 1, name: "Your invites" });
+  expect(heading).toHaveFocus();
+  const card = screen.getByRole("region", { name: "Invites" });
+  expect(within(card).getByText(CAUTION)).toBeInTheDocument();
+  expect(within(card).getByText("Prime Property Management - Agency staff, invited 20 Dec 2026")).toBeInTheDocument();
+  expect(within(card).getByText("Harbour Homes - Landlord, invited 20 Dec 2026")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", "/");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(accepted).toEqual([]);
+  // One is accepted: the page stays while another waits, so the person can read it too.
+  await userEvent.click(within(inviteRow(card, /Prime Property Management/)).getByRole("button", { name: "Accept" }));
+  expect(await screen.findByText("Invite accepted")).toBeInTheDocument();
+  expect(accepted).toEqual([{ membership_id: INVITE.membership_id }]);
+  expect(screen.getByRole("heading", { level: 1, name: "Your invites" })).toBeInTheDocument();
+  expect(screen.queryByText(/Prime Property Management - Agency staff/)).toBeNull();
+  // The last one is accepted: nothing waits, so the person goes Home.
+  await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  expect(accepted).toHaveLength(2);
+});
+
+test("the join link goes Home when the invite has been accepted already", async () => {
+  // What `/auth/me` answers after a first ever sign-in accepted the one invite (D51), or after
+  // Accept on another screen: a workspace is open and nothing waits.
+  let asked = 0;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff"))),
+    http.post("*/api/v1/auth/me/invites/accept", () => {
+      asked += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/join" });
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Nothing to accept" })).toBeNull();
+  expect(screen.queryByText(/Ask the person who invited you to send it again/)).toBeNull();
+  expect(asked).toBe(0);
+});
+
+test("the join link says so when there is nothing to accept and no workspace is open", async () => {
   let asked = 0;
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(NO_ACCESS)),
@@ -329,25 +474,41 @@ test("the join link says so when there is nothing to accept", async () => {
   expect(asked).toBe(0);
 });
 
-test("the join link shows why an invite cannot be accepted yet, and can be tried again", async () => {
+test("the join link shows why an invite cannot be accepted yet, and it can be tried again", async () => {
   let reinstated = false;
+  let accepted = false;
   server.use(
-    http.get("*/api/v1/auth/me", () =>
-      HttpResponse.json(reinstated ? meFixture("landlord") : { ...NO_ACCESS, pending_invites: [pendingInvite({ role: "landlord", agency_status: "suspended" })] }),
-    ),
-    http.post("*/api/v1/auth/me/invites/accept", () =>
-      reinstated
-        ? new HttpResponse(null, { status: 204 })
-        : HttpResponse.json({ type: "workspace-suspended", title: "Conflict", status: 409, detail: SUSPENDED_INVITE }, { status: 409 }),
-    ),
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(accepted ? JOINED : { ...NO_ACCESS, pending_invites: [INVITE] })),
+    http.post("*/api/v1/auth/me/invites/accept", () => {
+      if (!reinstated) return HttpResponse.json({ type: "workspace-suspended", title: "Conflict", status: 409, detail: SUSPENDED_INVITE }, { status: 409 });
+      accepted = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
   );
   renderWithProviders(<AppRoutes />, { route: "/join" });
-  expect(await screen.findByRole("heading", { level: 1, name: "This invite could not be accepted" })).toBeInTheDocument();
-  expect(screen.getByRole("alert")).toHaveTextContent(SUSPENDED_INVITE);
-  expect(screen.getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", "/");
+  await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(SUSPENDED_INVITE);
+  expect(screen.getByRole("heading", { level: 1, name: "Your invites" })).toBeInTheDocument();
   reinstated = true;
-  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await userEvent.click(screen.getByRole("button", { name: "Accept" }));
   expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+});
+
+test("on the join link, a last invite that can no longer be used is said before anything else", async () => {
+  let asked = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant", { pending_invites: asked ? [] : [INVITE] }))),
+    http.post("*/api/v1/auth/me/invites/accept", () => {
+      asked = true;
+      return HttpResponse.json({ type: "not-found", title: "Not found", status: 404, detail: "invite not found" }, { status: 404 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/join" });
+  await userEvent.click(await screen.findByRole("button", { name: "Accept" }));
+  // The person has a workspace, but is not sent Home past the reason.
+  expect(await screen.findByRole("alert")).toHaveTextContent("The invite from Prime Property Management can no longer be used.");
+  expect(screen.getByRole("heading", { level: 1, name: "Nothing to accept" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Go to Home" })).toBeInTheDocument();
 });
 
 test("signed out, the join and start-agency links go to sign-in and come back", async () => {
