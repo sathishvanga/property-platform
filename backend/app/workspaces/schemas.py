@@ -45,6 +45,8 @@ CmpScheme = Literal[
 ]
 PHONE = re.compile(r"[0-9+() -]{7,30}")
 FEES_LINK = "Enter a link that starts with https://"
+MEMBERSHIP_NUMBER = "Use letters, numbers, spaces, / and - only"
+_MEMBERSHIP_NUMBER = re.compile(r"[A-Za-z0-9 /-]*")
 # The link is shown on public listing pages, so nothing that could break out of an attribute.
 FEES_LINK_REFUSED = frozenset("<>\"'`\\")
 
@@ -126,10 +128,22 @@ class AgencyDetails(BaseModel):
     def _check_fees(cls, v: str | None) -> str | None:
         return None if v is None else _fees_url(v)
 
-    @field_validator("office_address", "redress_number", "cmp_number")
+    @field_validator("office_address")
     @classmethod
     def _trim(cls, v: str | None) -> str | None:
         return None if v is None else v.strip()
+
+    @field_validator("redress_number", "cmp_number")
+    @classmethod
+    def _check_number(cls, v: str | None) -> str | None:
+        """A membership number is shown on every listing of the agency once it advertises:
+        it is a number, never a place for a message or a link."""
+        if v is None:
+            return None
+        number = v.strip()
+        if not _MEMBERSHIP_NUMBER.fullmatch(number):
+            raise ValueError(MEMBERSHIP_NUMBER)
+        return number
 
 
 class AgencyIn(AgencyDetails):

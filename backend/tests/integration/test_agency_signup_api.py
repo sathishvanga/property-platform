@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.workspaces.names import CHARACTERS, PLATFORM, WEB_ADDRESS
+from app.workspaces.schemas import MEMBERSHIP_NUMBER
 from tests.auth_helpers import login_as, me
 from tests.factories import audit_rows, create_user
 from tests.fakes import FakeEmailSender, FakeIdentityProvider
@@ -81,7 +82,7 @@ async def test_optional_details_are_stored_and_normalised(
         "redress_number": "T01234",
         "cmp_state": "member",
         "cmp_scheme": "propertymark",
-        "cmp_number": "C0012345",
+        "cmp_number": " C/0012-345 A ",
         "fees_url": "https://hartley.example/fees",
     }
     created = (await client.post("/api/v1/agencies", json=body, headers=h)).json()
@@ -92,6 +93,7 @@ async def test_optional_details_are_stored_and_normalised(
     )
     details = (await client.get("/api/v1/workspaces/current")).json()["details"]
     assert details["office_postcode"] == "LS1 5HD"
+    assert (details["redress_number"], details["cmp_number"]) == ("T01234", "C/0012-345 A")
     assert (details["cmp_state"], details["cmp_scheme"]) == ("member", "propertymark")
     assert details["fees_url"] == "https://hartley.example/fees"
     assert details["terms_accepted_at"] is not None
@@ -111,6 +113,11 @@ async def test_optional_details_are_stored_and_normalised(
         ({"cmp_state": "member"}, "cmp_scheme"),
         ({"redress_scheme": "made-up"}, "redress_scheme"),
         ({"redress_number": "x" * 41}, "redress_number"),
+        # A membership number is a number: no link, no message, no other alphabet (L1).
+        ({"redress_number": "see https://pay.example"}, MEMBERSHIP_NUMBER),
+        ({"redress_number": "T01234 <b>"}, MEMBERSHIP_NUMBER),
+        ({"cmp_number": "C0012345, call 0113 496 0000"}, MEMBERSHIP_NUMBER),
+        ({"cmp_number": "\u0421 0012345"}, MEMBERSHIP_NUMBER),
     ],
 )
 async def test_validation(
