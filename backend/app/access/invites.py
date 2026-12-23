@@ -92,9 +92,9 @@ def require_row_permission(ctx: "Ctx", role_key: str, team_permission: str) -> N
 
 async def check_daily_cap(db: AsyncSession, agency_id: UUID, cap: int, *, sending: int = 1) -> None:
     """Refuse when `sending` more invites or adds would take the workspace past `cap` in 24
-    hours (spec 12, D23 and D49). Counted from the audit rows in the caller's scope. Two
-    requests at the same moment can pass the cap by one; it is a brake on mass mailing, not
-    an exact quota."""
+    hours (spec 12, D23 and D49). Counted from the audit rows in the caller's scope. Every
+    caller holds the workspace lock (`access.service.lock_agency_members`, D50), so requests
+    at the same moment cannot pass the cap together."""
     if await invites_sent_today(db, agency_id) + sending > cap:
         raise Conflict(DAILY_CAP_MESSAGE)
 

@@ -8,7 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access import repository as access_repo
 from app.access.resources import require_resource, visible_ids
-from app.access.service import audit, grant_membership, invite_listed_person, invite_member
+from app.access.service import (
+    audit,
+    grant_membership,
+    invite_listed_person,
+    invite_member,
+    lock_agency_members,
+)
 from app.agreements import repository as agreements_repo
 from app.agreements.models import CLOSED_STATUSES, RELEASED_STATUSES
 from app.agreements.service import create_for_tenancy
@@ -309,6 +315,10 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
     ):
         raise Conflict(OVERLAP_MESSAGE)
 
+    # Before the first membership is written: the workspace lock every access change takes
+    # (the invites below take it again, which is harmless), so this request never holds a
+    # membership row while it waits for the lock.
+    await lock_agency_members(ctx)
     invites = []
     for t in tenants:
         if t.user_id is not None or t.invite_email is None or t.invite_full_name is None:

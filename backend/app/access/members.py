@@ -38,14 +38,14 @@ async def _member(ctx: Ctx, membership_id: UUID) -> repo.MemberRow:
 
 async def restore_member(ctx: Ctx, idp: IdentityProvider, membership_id: UUID) -> repo.MemberRow:
     """Removed access becomes a new invite; nobody gets access back silently (spec 12, D25).
-    A team row takes the agency lock first, so the person cannot end up with both team roles."""
+    The workspace lock is taken first, so the person cannot end up with both team roles and
+    the daily cap holds under requests at the same moment (D50)."""
     probe = await repo.get_membership(ctx.db, membership_id)
     # RLS also shows the caller's own memberships in other agencies; never act on those here.
     if probe is None or probe.agency_id != ctx.agency_id:
         raise NotFound("member not found")
     invites.require_row_permission(ctx, probe.role_key, "staff.invite")
-    if probe.role_key in invites.TEAM_ROLES:
-        await lock_agency_members(ctx)
+    await lock_agency_members(ctx)
     m = await repo.get_membership(ctx.db, membership_id, for_update=True)
     if m is None:  # pragma: no cover - memberships are never deleted
         raise NotFound("member not found")
@@ -137,6 +137,7 @@ async def resend_pending(ctx: Ctx, idp: IdentityProvider, group: str) -> ResendP
     roles = invites.GROUP_ROLES[group]
     invites.require_row_permission(ctx, roles[0], "staff.invite")
     rules = ctx.invite_rules
+    await lock_agency_members(ctx)  # before any row lock, as everywhere (spec 12, D50)
     rows = await ctx.db.execute(
         text(
             "SELECT m.id FROM memberships m JOIN roles r ON r.id = m.role_id "

@@ -2,6 +2,7 @@
 the identity provider for a person who was only added (spec 12, D49). Under requests at the
 same moment the cap and the resend gap still hold (D50)."""
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -159,3 +160,53 @@ async def test_an_added_person_who_signs_up_themselves_is_the_same_person_with_n
     assert body["user"]["full_name"] == ""
     assert body["memberships"] == [] and body["pending_invites"] == []
     assert await _sub_of(migrator_engine, email) == own_sub
+
+
+async def test_two_first_invites_of_one_person_at_the_same_moment_send_one_email(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """The review's finding: for a landlord or a tenant the two requests ran side by side,
+    so the person was sent a temporary password and at once a second one."""
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    target = _email()
+    real_create = idp.create_user
+
+    async def slow_create(email: str, full_name: str, *, send_invite: bool = True) -> Any:
+        await asyncio.sleep(0.3)  # a provider call takes time: both requests are under way
+        return await real_create(email, full_name, send_invite=send_invite)
+
+    idp.create_user = slow_create  # type: ignore[method-assign]
+    body = _add(target, send_invite=True)
+    a, b = await asyncio.gather(
+        client.post(INVITE, json=body, headers=h), client.post(INVITE, json=body, headers=h)
+    )
+    assert (a.status_code, b.status_code) == (201, 201)
+    assert a.json()["membership_id"] == b.json()["membership_id"]
+    assert target in idp.users and idp.invites_resent == [] and outbox.sent == []
+    rows = await audit_rows(migrator_engine, who["agency"], "member.invite")
+    assert sorted(r["metadata"]["sent"] for r in rows) == [False, True]
+
+
+async def test_the_daily_cap_holds_for_requests_at_the_same_moment(
+    app: FastAPI,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    app.state.settings.invite_daily_cap = 3
+    answers = await asyncio.gather(
+        *(client.post(INVITE, json=_add(_email()), headers=h) for _ in range(4)),
+        *(
+            client.post(INVITE, json=_add(_email(), role="tenant", send_invite=True), headers=h)
+            for _ in range(4)
+        ),
+    )
+    assert sorted(r.status_code for r in answers) == [201] * 3 + [409] * 5
+    rows = await audit_rows(migrator_engine, who["agency"], "member.invite")
+    assert len([r for r in rows if r["outcome"] == "allowed"]) == 3

@@ -278,10 +278,11 @@ async def invite_member(
     The answer carries only what the caller typed until the person accepts (D47): it is the
     same for an email the platform knows and for one it has never seen."""
     email = email.strip().lower()
-    if role_key in invites.TEAM_ROLES:
-        # Two invites of one person to the two team roles at the same moment must not both
-        # pass the check below: the lock every membership change of the agency takes.
-        await lock_agency_members(ctx)
+    # The lock every membership change of the workspace takes, for every role (spec 12, D50).
+    # Two invites of one person to the two team roles at the same moment must not both pass
+    # the check below, and two requests at once must not both pass the resend gap or the
+    # daily cap. Held across the provider call, so a workspace's invites go one at a time.
+    await lock_agency_members(ctx)
     known = await repo.invitee_by_email(ctx.db, email)
     return await _invite(
         ctx,
@@ -302,8 +303,7 @@ async def invite_listed_person(
     here (a landlord added without an invite who is now a tenant of a tenancy being
     activated). Access is never given to such a person directly: they get an invite like
     anyone else, and the workspace goes on reading only what it typed (spec 12, D47)."""
-    if role_key in invites.TEAM_ROLES:
-        await lock_agency_members(ctx)
+    await lock_agency_members(ctx)
     known = await repo.invitee_by_id(ctx.db, user_id)
     if known is None or known.erased:
         raise NotFound("member not found")
@@ -444,6 +444,9 @@ async def send_invite_again(ctx: "Ctx", idp: IdentityProvider, m: repo.Membershi
 
 
 async def resend_invite(ctx: "Ctx", idp: IdentityProvider, membership_id: UUID) -> None:
+    # The workspace lock first, then the row: the same order as every other membership
+    # change, and what makes the daily cap exact under requests at the same moment.
+    await lock_agency_members(ctx)
     m = await _membership_in_agency(ctx, membership_id, for_update=True)
     invites.require_row_permission(ctx, m.role_key, "staff.invite")
     if m.status != MembershipStatus.pending:
@@ -500,9 +503,11 @@ async def remove_role_membership(
 
 
 async def lock_agency_members(ctx: "Ctx") -> None:
-    """The per-agency lock every change to who is on the team takes first, so two requests at
-    once cannot each see "another admin remains" (or "no other team role") and together break
-    the rule. Released at commit or rollback."""
+    """The per-agency lock every change to who has access takes first, so two requests at
+    once cannot each see "another admin remains" (or "no other team role", or "one invite
+    left under the cap") and together break the rule. Always taken before a membership row
+    is locked or written; `operator_add_admin` (migration 0024) takes it in the same order.
+    Released at commit or rollback."""
     await ctx.db.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:a, 0))"), {"a": str(ctx.agency_id)}
     )
