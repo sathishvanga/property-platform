@@ -7,7 +7,10 @@ import pytest
 
 from pp_infra.app_service import SITE_PATHS
 
-SITE_ROUTES = Path(__file__).resolve().parents[2] / "public-site" / "src" / "app"
+SITE = Path(__file__).resolve().parents[2] / "public-site"
+SITE_ROUTES = SITE / "src" / "app"
+# Files the site serves as they are (its stylesheet, script, fonts and fixed photos).
+SITE_FILES = SITE / "public"
 # The priority of the load balancer rule that sends every other path from CloudFront to the API.
 API_RULE_PRIORITY = 10
 FIRST_SITE_PRIORITY = 5
@@ -62,3 +65,23 @@ def test_every_page_of_the_public_site_is_routed_to_it() -> None:
         samples.append("/" + "/".join("x" if segment.startswith("[") else segment for segment in segments))
     assert "/for-letting-agents" in samples and "/terms" in samples and "/property/x/report" in samples
     assert [path for path in samples if not _routed(path)] == []
+
+
+def test_the_sites_own_files_go_to_the_site_and_nothing_near_them() -> None:
+    # Pages link to a file with a version in the address; the plain address works too.
+    assert _routed("/site-assets/v0123456789/site.css")
+    assert _routed("/site-assets/v0123456789/fonts/archivo-variable-latin.woff2")
+    assert _routed("/site-assets/site.js")
+    # The app keeps its own files, and the pattern swallows nothing beside its folder.
+    for path in ("/assets/index-abc123.js", "/site-assets", "/site-assetsx/site.css", "/index.html"):
+        assert not _routed(path), path
+
+
+def test_every_file_the_public_site_serves_is_routed_to_it() -> None:
+    """A file put in the site's `public` folder outside a routed path would be served locally and
+    by the container, but in AWS the request would fall through to the app."""
+    if not SITE_FILES.is_dir():
+        pytest.skip("the public site has no files of its own in this checkout")
+    files = ["/" + f.relative_to(SITE_FILES).as_posix() for f in sorted(SITE_FILES.rglob("*")) if f.is_file()]
+    assert any(path.endswith(".css") for path in files) and any(path.endswith(".woff2") for path in files)
+    assert [path for path in files if not _routed(path)] == []

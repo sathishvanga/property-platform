@@ -35,9 +35,11 @@ EMAIL_FROM_LOCAL_PART = "no-reply"
 # total, and the origin header is one of them. Priorities 5, 6, 7... stay below the API rule (10),
 # so there can be at most five tuples. Every page the site serves must be matched here, or in AWS
 # its path falls through to the app (tests/test_site_paths.py checks the site's routes).
+# `/site-assets/*` is the site's own stylesheet, script, fonts and fixed photos (the files under
+# `public-site/public/site-assets`): without it every page would arrive unstyled.
 SITE_PATHS = (
     ("/to-rent*", "/property/*"),
-    ("/sitemap.xml", "/robots.txt"),
+    ("/sitemap.xml", "/robots.txt", "/site-assets/*"),
     ("/for-letting-agents", "/terms"),
 )
 SITE_PORT = 3000

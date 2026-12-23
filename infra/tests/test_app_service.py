@@ -513,6 +513,7 @@ def test_site_paths_go_to_the_site_before_the_api_rule(cfg: EnvConfig) -> None:
         "/property/*",
         "/sitemap.xml",
         "/robots.txt",
+        "/site-assets/*",
         "/for-letting-agents",
         "/terms",
     ]

@@ -263,7 +263,15 @@ def test_public_site_paths_are_cached_for_sixty_seconds(cfg: EnvConfig) -> None:
     assert key["QueryStringsConfig"] == {"QueryStringBehavior": "all"}
     assert key["CookiesConfig"] == {"CookieBehavior": "none"}
     assert key["HeadersConfig"] == {"HeaderBehavior": "none"}
-    for path in ("/to-rent*", "/property/*", "/sitemap.xml", "/robots.txt", "/for-letting-agents", "/terms"):
+    for path in (
+        "/to-rent*",
+        "/property/*",
+        "/sitemap.xml",
+        "/robots.txt",
+        "/site-assets/*",
+        "/for-letting-agents",
+        "/terms",
+    ):
         behaviour = _behaviour(web, path)
         assert behaviour["TargetOriginId"] == _behaviour(web, "/api/*")["TargetOriginId"]
         assert behaviour["ViewerProtocolPolicy"] == "redirect-to-https"
@@ -280,6 +288,7 @@ def test_public_site_paths_are_cached_for_sixty_seconds(cfg: EnvConfig) -> None:
             "/property/*",
             "/sitemap.xml",
             "/robots.txt",
+            "/site-assets/*",
             "/for-letting-agents",
             "/terms",
             "/api/*",
