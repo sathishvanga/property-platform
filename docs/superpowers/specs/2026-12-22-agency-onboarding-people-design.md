@@ -685,11 +685,13 @@ Result toast for every action: "Done. {n} emails sent.", or "Done. {n} emails se
 
 ### 9.11 Public site
 
-**`/for-letting-agents`**: title **For letting agents**. Heading "Run your lettings in one place". Three short paragraphs: "Set up your agency in about two minutes. You can invite your team, add landlords and properties and create tenancies straight away."; "Advertise your properties on Property Platform. We look at each new agency once before its first listing goes live."; "Your landlords and tenants get their own sign-in to see their tenancy, rent record, repairs and messages." Button **Set up your agency** (to the app's `/start-agency`). Footer link in every public page: **For letting agents**.
+Brought up to date on 2026-12-24: the public site was redesigned after this section was first written, and its pages no longer use the words given here before. The words below are the ones in `public-site/src/content/`. The rule is unchanged: the site shows what an advertiser states and never says the platform checked it.
 
-**`/terms`**: title **Terms of use**, the version line "Version {version}", and the owner's text (D5).
+**`/for-letting-agents`**: title **For letting agents and landlords**. Heading "Advertise a home. Run the whole let from one place." Button **Create your agency account** (to the app's `/start-agency`), with "Already have an account? Sign in" beside it. The header of every public page links to it as **For agents and landlords**; the footer as **How it works**.
 
-**Listing page**, for an agent, under "Listed by {name}": heading **About this agent**, the line "These details are as stated by the agent. Property Platform has not checked them.", then "Redress scheme: {scheme}, membership number {number}" (or "Redress scheme: Not recorded"), "Client money protection: {scheme}, membership number {number}" or "The agent states that it does not hold client money" or "Client money protection: Not recorded", and "Fees: See the agent's fees" (a link) or "Fees: Not recorded". Nothing is added for a private landlord.
+**`/terms`**: title **Terms of use**, the version line "Version {version}", and the owner's text (D5). While the version has the word "draft" in it, the page shows "This is a draft. The final terms will replace it before the service opens to agencies.", asks search engines not to index it and is left out of the sitemap.
+
+**Listing page**: a block headed **Who is letting this home**, with the name shown on listings and the tag "Letting agent" or "Private landlord". For an agent: "As stated by the agent." and "Property Platform has not checked these details. We reviewed this agent once, before their first advert went live, and we do not check each advert.", then "Redress scheme" with the scheme and its membership number (or "Not recorded"), "Client money protection" with the scheme and its number, or "The agent states that it does not hold client money", or "Not recorded", and "Fees" with the link "See this agent's fees" or "Not recorded". For a private landlord: "This advertiser says they are the landlord. We have not checked this, and we do not check each advert."
 
 ## 10. Emails and notifications
 
@@ -754,7 +756,7 @@ No in-app notification types are added. A workspace's state is shown by the bann
 - Forms use the kit's fields: a visible label, errors under the field tied to it, focus moved to the first error on submit. The long sign-up form is one column with the optional group under a heading.
 - Toasts are announced politely; the suspended banner is in the page's landmark order before the main content and is not a pop-up.
 - Operator tiles are links with the count in the link text ("Waiting to advertise - 3").
-- The public pages stay plain HTML with no script and no cookie, like the rest of the public site.
+- The public pages stay plain HTML with no cookie. Since the redesign every public page loads one small script that only adds comforts (sorting as soon as a choice is made, keys and focus in the photo viewer and the filter panel); every page works without it.
 
 ## 14. Out of scope (later work)
 
