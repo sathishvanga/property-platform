@@ -322,7 +322,11 @@ valid for **7 days** (`INVITE_VALID_DAYS` in `infra/pp_infra/auth.py`); resendin
 
 The Playwright project lives in `e2e/` in this repository. It is not part of CI. It has three suites, run in file order:
 
-- `tests/foundation.spec.ts`: admin login, invites, role switching and removal.
+- `tests/foundation.spec.ts`: sign-in, **People** and **Your workspaces**. The admin signs in, opens the old `/team`
+  address (which lands on **People**), checks that the **Tenants** tab has no **Invite**, and invites a member of staff
+  and a landlord. The landlord's first sign-in accepts the invite by itself. The member of staff is then invited as a
+  landlord too, chooses **Accept** on **Profile**, switches between the two under **Your workspaces**, and loses the
+  landlord access when the admin removes it. The admin removes both people at the end.
 - `tests/lettings.spec.ts`: the applicant-to-tenant journey. The admin adds a property (inviting a landlord), creates a
   listing with a generated photo and publishes it, and checks the photo is served through `/media/`; an applicant signs up
   through the Cognito page from the apply link and applies; the admin records Right to Rent, approves, and activates the
@@ -337,7 +341,8 @@ applicant, which the suite does not need to read). They use AWS credentials (def
 to manage those test users, so the session needs these actions on the dev user pool:
 `cognito-idp:AdminSetUserPassword`, `cognito-idp:AdminDeleteUser`, `cognito-idp:AdminConfirmSignUp` and
 `cognito-idp:AdminUpdateUserAttributes`. Use an inbox that supports `+` addressing; test addresses are
-`local+e2e-<run>-<label>@domain` (labels `landlord`, `tenant`, `lettings-landlord`, `applicant`, `owner`).
+`local+e2e-<run>-<label>@domain` (labels `landlord`, `staff`, `lettings-landlord`, `applicant`, `owner`). The second
+invite of the foundation suite is the platform's own email, sent through SES; the suite does not need it to arrive.
 
 ```bash
 export E2E_BASE_URL="https://dev.$PP_DOMAIN_NAME"
@@ -357,12 +362,19 @@ The self-managed suite does not sign the admin in, so it needs no admin variable
 
 Two things changed with sub-project 12 (section 22). The admin's agency must be able to advertise, or the lettings
 suite cannot publish its listing: approve it in the operator console first. And `tests/foundation.spec.ts` was
-written for the old Team page (it opens `/team`, presses **Send invitation**, invites a tenant from the list and
-looks for "Switch role"). It has not been brought up to date with **People** and **Your workspaces**, so expect it
-to fail until it is rewritten.
+rewritten for **People** and **Your workspaces**, and the lettings suite now reaches the tenant's access through
+**Your workspaces** on **Profile**. **Neither change has been run against a deployed environment yet.** The new steps
+were written from the design spec's wording and the screens' code, and they type-check, so on the first real run
+expect to correct a name or two, as with the sign-in page selectors in `support/cognito.ts`. The foundation suite
+reads no toast: each step waits for what the page shows afterwards.
 
-Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes its memberships in its
-last test; the lettings suite ends its tenancy (reason "Created in error"), which removes the tenant membership, and then
+After changing a suite, run `npm run typecheck` in `e2e/`: it checks the types and writes nothing. `npx playwright
+test --list` then reads the files without opening a browser or signing in; it needs the five `E2E_` variables set,
+to any value.
+
+Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes the access it gave in
+its last test (the two people stay in the dev database with access removed, and **People** lists them only when
+**State** is **Access removed**); the lettings suite ends its tenancy (reason "Created in error"), which removes the tenant membership, and then
 archives its property. Its property, listing, application and tenancy rows stay in the dev database as synthetic history
 (address `<run id> E2E Street`). Two leftovers also stay after every lettings run: the invited landlord (`lettings-landlord`,
 shown as invited under **People**, **Landlords**, with its Cognito user deleted) and the applicant's user row and
@@ -1426,7 +1438,8 @@ again, and a suspended one works again. Do not roll back after real use without 
 - People and the operator's list are searched by exact email in the address. The app keeps that out of its traces,
   but an access log at the edge still records it.
 - No import of landlords and properties from a spreadsheet (12b).
-- The foundation end-to-end suite still drives the old Team page (section 8).
+- The foundation end-to-end suite was rewritten for People, but has not been run against a deployed environment yet
+  (section 8).
 
 **Live check:** after the first deploy that includes this release, follow "Trying agency sign-up, People and the
 operator console locally" in `docs/runbooks/local-dev.md` on `https://dev.<domain>`. There the emails are real, the

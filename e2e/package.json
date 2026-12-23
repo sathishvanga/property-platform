@@ -1,7 +1,7 @@
 {
   "private": true,
   "type": "module",
-  "scripts": { "test": "playwright test", "test:headed": "playwright test --headed" },
+  "scripts": { "test": "playwright test", "test:headed": "playwright test --headed", "typecheck": "tsc -p ." },
   "devDependencies": {
     "@aws-sdk/client-cognito-identity-provider": "3.1189.0",
     "@playwright/test": "1.66.0",
