@@ -30,6 +30,10 @@
    `AWS_SESSION_TOKEN`, `AWS_REGION`), for example
    `eval "$(aws configure export-credentials --profile <profile> --format env)"; export AWS_REGION=eu-west-2`.
    Named profiles are not forwarded (`~/.aws` is not mounted). Cognito emails a temporary password.
+   Locally this is a shortcut. To try the real sign-up, follow "Trying agency sign-up, People and the operator console
+   locally" below. The command runs only on a local stack (`PP_ENV=local`): anywhere else it prints
+   `seed-agency is a local development seed: it runs only with PP_ENV=local` and stops. An agency made by it can
+   advertise at once, with no review; an agency made by the real sign-up waits for an operator.
 7. Frontend: `cd frontend && npm ci && npm run dev` (Vite on :5173 proxies `/api` to :8000).
 8. Open http://localhost:5173 and log in.
 
@@ -59,8 +63,9 @@
 A landlord in an agency adds and lets their own properties (`properties.manage_own` and `listings.manage_own`,
 migration 0012). This is the live check for that change; agents do not run it.
 
-1. As the agency admin, open **Team** and invite a landlord with a throwaway address on a real inbox (role
-   **Landlord**). Cognito emails a temporary password. Sign in as the landlord in a private window.
+1. As the agency admin, open **People**, choose **Invite**, pick the role **Landlord** and invite a throwaway address on
+   a real inbox that has never signed in. Cognito emails a temporary password. Sign in as the landlord in a private
+   window.
 2. As the landlord, open **My properties** and choose **Add property**. There is no landlord or "who decides" step;
    the form says "You will be this property's landlord and decide its applications." Add the property.
 3. On the new property's page, **Edit** is shown; **Archive** and the landlord controls are not. Choose
@@ -85,12 +90,17 @@ access: it calls the API on the compose network. This is the live check for sub-
 4. Make a platform operator: sign in once at http://localhost:5173 with a throwaway address on a real inbox (you see the
    "no access" page), then
    `docker compose run --rm migrate python -m app.cli grant-operator <that address> --by "<your name>"`.
-   `python -m app.cli list-operators` lists operators; `revoke-operator <address>` removes one.
+   `python -m app.cli list-operators` lists operators; `revoke-operator <address>` removes one (it refuses to remove
+   the last one). The command is needed once, for the first operator: later operators are added and removed on the
+   console's **Operators** page.
 5. As the agency admin, publish a listing for a property with postcode `E14 5AB` and a deposit. Open
-   http://localhost:3000/to-rent: the listing is there; search **near** `E14 5AB` within 1 mile and it shows
-   "about 0.5 miles". Open it: rent, deposit, photos and **Apply for this home** (back to the app) are shown.
+   http://localhost:3000/to-rent: this is now the home page, and the listing is under **Newest homes**. Choose
+   **Search near a postcode instead**, type `E14 5AB` under **Near a postcode or place**, pick **Within** 1 mile and
+   choose **Show homes**: the listing shows "about 0.5 miles". Open it: rent, deposit, photos and
+   **Apply for this home** (back to the app) are shown.
 6. Choose **Report this listing**, pick a reason and send it. The page thanks you.
-7. Sign in as the operator in a private window: you land on **Reports** with the listing. Open it, choose **Take down**,
+7. Sign in as the operator in a private window: you land on **Overview**, and **Listings with open reports** counts
+   one. Choose **Reports** in the menu: the listing is there. Open it, choose **Take down**,
    pick a reason, write a note and confirm. Reload the listing on :3000: "This property is no longer available" (410),
    and the search no longer shows it. As the admin, the listing's page in the app shows the banner
    "Removed from the marketplace by the platform: ... Contact support to appeal."
@@ -452,6 +462,195 @@ and an inspection.
 
 Push and SMS are not part of this (they wait for open questions 12.3 and 12.4 of the messages spec).
 
+## Trying agency sign-up, People and the operator console locally
+
+An agency now signs itself up in the app, its admin invites people from **People**, and a platform operator decides in
+the operator console who may advertise. The walk below takes about 40 minutes and touches every part once. This is the
+live check for sub-project 12; agents do not run it.
+
+### Before you start
+
+- The stack is running (`docker compose up --build`) and so is the app (`cd frontend && npm run dev`). The app is at
+  http://localhost:5173 and the public site at http://localhost:3000.
+- You need three email addresses with inboxes you can read, none of them used on this local stack before. The steps
+  call them **A** (starts an agency), **B** (becomes the operator) and **C** (joins the agency). They become real
+  accounts in the dev sign-in pool, which the deployed dev site shares, so use throwaway addresses.
+- Keep each person in their own browser or browser profile. In most browsers every private window shares one sign-in,
+  so two private windows are not enough for three people.
+- **Emails are not sent locally.** Each of the platform's own emails is written to the API's log instead, as one line
+  that says `email not sent (log sender)` and the email's type, for example `access.invite`. The line never shows the
+  address or the words. Keep a second terminal open on `docker compose logs -f api` and look for these lines when a
+  step says so. Only the sign-in service's own emails are real: the code when somebody signs up, and a temporary
+  password when somebody who has never signed in is invited (that one also needs the AWS credentials of first-run
+  step 6). This walk invites only people who have already signed in, so it needs no AWS credentials.
+- **How to see an invite when its email is only logged.** The invite email holds no secret: its link is always
+  http://localhost:5173/join. The invited person opens that address (or just reloads the app) while signed in with
+  the invited address, and the invite is there with an **Accept** button.
+- **An older local database.** Migration `0024` was changed several times while this was built, always under the same
+  number, and nothing notices an old copy by itself: pages fail and the API log names a missing column or function.
+  If this local database was first made while the sub-project was still being built, make it new before you start:
+  `docker compose down -v`, then `docker compose up --build`. That removes every local record.
+
+### Part 1: an agency signs itself up (person A)
+
+1. In A's browser open http://localhost:3000/for-letting-agents. You see the heading "Advertise a home. Run the whole
+   let from one place."
+2. Choose **Create your agency account**. The browser moves to the app and shows the sign-in page.
+3. Choose **Sign up**, enter A's address and a password, then the code that arrives in A's inbox. You come back to the
+   form **Set up your letting agency**.
+4. Fill in **Agency name** (for example `Hartley Lettings`), **Name shown on listings** (the same), **Contact email**,
+   **Contact phone** (for example `0113 496 0000`) and **Office postcode** (for example `LS6 2AB`). Leave the rest
+   empty.
+5. Choose **Create agency** without ticking the box. You see "You must agree to the terms to continue" and nothing is
+   created.
+6. Open http://localhost:3000/terms in a new tab. You see **Terms of use**, "Version 2026-12-draft" and the notice
+   "This is a draft. The final terms will replace it before the service opens to agencies." (The **terms of use** link
+   beside the box opens `/terms` on the app's own address. In AWS that is the same page. Locally the app and the site
+   are on different ports, so the link shows the app's welcome screen instead.)
+7. Back on the form, tick **I agree to the terms of use** and choose **Create agency**. You see "Your agency is ready"
+   and land on **Dashboard**. The API log shows `agency.welcome`.
+8. On **Dashboard** you see the notice "**Waiting for review.** Your agency can be used now. Listings can be published
+   once we have looked at your agency. We will email you." and the card **Get started** with "0 of 6 done".
+9. Open **Agency settings**. Choose a **Redress scheme** and type a **Membership number** (for example `T01234`), set
+   **Client money protection** to **We do not hold client money**, type a **Link to your fees** (for example
+   `https://example.com/fees`) and choose **Save changes**. You see "Saved". **Get started** now shows "1 of 6 done",
+   with "Complete your agency details" marked **Done**.
+
+### Part 2: People and invites (persons A and C)
+
+10. In C's browser open http://localhost:5173, choose **Log in**, then **Sign up**, and finish with the emailed code.
+    C sees "Welcome to Property Platform" and "You don't have access to any properties yet". Leave the window open.
+11. As A, open **People**. You see the tabs **Team**, **Landlords** and **Tenants**; **Team** lists A as
+    "Agency admin".
+12. Choose **Invite**. In **Invite someone** pick the role **Staff**, type C's name and C's address, and choose
+    **Send invite**. You see "Invite sent to" and the address. C's row on **Team** says "Invited" with today's date
+    and the date the invite runs out, and offers **Resend invite** and **Cancel invite**. The API log shows
+    `access.invite`.
+13. As C, reload the page. A card **You have been invited** names the agency, the role "Agency staff" and the date,
+    with an **Accept** button. Opening http://localhost:5173/join shows the same invite. (C must press a button because
+    C has signed in before. Only a person's very first sign-in, with exactly one invite waiting, accepts it for them.)
+14. As C, choose **Accept**. You see "Invite accepted" and C lands on the agency's **Dashboard**. C's menu has
+    **People** but not **Agency settings** or **Get started**: those are for admins.
+15. As A, reload **People**. C's row now says "Active since" with today's date. Open the row: the person page has the
+    cards **Access** and **Access history**, and the history lists "Invited" and "Joined".
+16. As A, on **People** choose **Invite** again, pick **Landlord**, type `Lena Landlord` and a made-up address such as
+    `lena@example.com`, untick **Send the invite now** and choose **Add landlord**. You see "Lena Landlord added. They
+    have not been invited." The **Landlords** tab shows her as "Added" with today's date, "not invited", with a
+    **Send invite** button. Do not press **Send invite** for a made-up address: it would create a real sign-in
+    account for it in the dev pool.
+17. Open the **Tenants** tab. It says "Tenants are invited when their tenancy is made active." with **Go to
+    tenancies**. There is no way to invite a tenant from here.
+
+### Part 3: a listing cannot go live before the review (person A)
+
+18. As A, open **Properties** and choose **Add property**. Fill in the address with postcode `E14 5AB`, keep
+    **Choose an existing landlord**, pick Lena Landlord and choose **Add property**.
+19. On the property's page choose **Create listing**, fill in the form and choose **Create draft listing**. Add one
+    photo (photos need the `moto` line in `/etc/hosts`, first-run step 4).
+20. Choose **Publish listing**. It is refused with "Your agency is waiting for review before it can advertise. Your
+    listing is saved as a draft." http://localhost:3000/to-rent does not show the home.
+
+### Part 4: the first operator (person B)
+
+21. In B's browser open http://localhost:5173, choose **Log in**, then **Sign up**, and finish with the emailed code.
+    B sees "Welcome to Property Platform".
+22. In a terminal, from the project folder, run
+    `docker compose run --rm migrate python -m app.cli grant-operator <B's address> --by "<your name>"`.
+    It prints `{"user_id": "...", "operator": true}`. This command is for the first operator only.
+23. As B, reload the page. B lands on **Overview**. Under **Waiting for an operator**, **Waiting to advertise** counts
+    one (more if other local workspaces are waiting). The menu holds **Overview**, **Agencies**, **Reports**,
+    **Listings**, **Accounts**, **Activity** and **Operators**.
+24. As A, open http://localhost:5173/operator. You see "Page not found": the console does not exist for anyone who is
+    not an operator.
+
+### Part 5: the operator decides (persons B and A)
+
+25. As B, choose **Waiting to advertise**. The page **Agencies and landlords** opens on the tab
+    **Waiting to advertise (1)** and lists Hartley Lettings with the words "Agency", "Active" and "Waiting".
+26. Open Hartley Lettings. You see **Decisions**, then **Details** (with "Terms accepted" and a date),
+    **As stated by the agent** (the scheme and fees details from step 9, under "The platform has not checked these."),
+    **People who run it**, **Counts**, **Public listings** and **History**.
+27. Choose **Refuse**. Type a **Reason** of at least 10 characters, for example `Please add your office address.`, and
+    choose **Refuse**. A message starting "Done." says how many emails were sent. The API log shows
+    `advertising.refused`.
+28. As A, reload **Dashboard**. The notice now says "**Your agency cannot advertise yet.**" with "Reason:" and the
+    words B typed, and the buttons **Ask for another review** and **Open agency settings**.
+29. As A, choose **Ask for another review**. You see "Review requested" and the notice goes back to
+    "Waiting for review".
+30. As B, reload the workspace page and choose **Approve advertising**. The dialog shows "Name shown on listings:"
+    and the name. Type a reason and choose **Approve**. The Advertising row now says "Can advertise". The API log shows
+    `advertising.approved`.
+31. As A, reload **Dashboard**: the notice has gone. On the property's page choose **Manage listing**, then
+    **Publish listing**. You see "Listing published".
+32. Open http://localhost:3000/to-rent. The home is under **Newest homes**. Open it: the block
+    **Who is letting this home** shows the agency's name, "Letting agent", "As stated by the agent.", the redress
+    scheme and number from step 9 and "The agent states that it does not hold client money".
+33. As B, choose **Withdraw approval**, give a reason and choose **Refuse**. Reload the home's page on port 3000 (allow
+    up to a minute, pages are kept for 60 seconds): "This property is no longer available". Then choose
+    **Approve advertising** again, and the page comes back.
+34. As B, choose **Suspend**, give a reason and choose **Suspend**. The API log shows `workspace.suspended`.
+35. As A, reload. Every page carries "**This workspace is suspended.** You can read your records but cannot change
+    anything.", the reason B typed and "Contact support." Try to add a property: it is refused with the same
+    sentence. The home has gone from port 3000 again.
+36. As B, choose **Reinstate**, give a reason and choose **Reinstate**. As A, reload: the banner has gone, and the
+    home is back on port 3000 within a minute. The API log shows `workspace.reinstated`.
+37. As A, open **Agency settings**, change **Name shown on listings** and choose **Save changes**. The dialog
+    **Change the name on your listings?** warns "Your listings will come off the public site until we have looked at
+    the new name." Choose **Change name**. The **Advertising** card says "Waiting for review" and the home has gone
+    from port 3000.
+38. As B, open **Overview**: **Waiting to advertise** counts 1 again. Open the workspace and approve it as in step 30.
+
+### Part 6: the rest of the console (person B)
+
+39. As B, open Hartley Lettings again and, under **People who run it**, choose **Invite an admin**. Type C's name,
+    C's address and a reason, and choose **Invite admin**. You see that C "was already on the team and is now an
+    admin". The API log shows `workspace.made_admin` and `workspace.admin_invited` (the note to the other admin).
+40. Choose **Invite an admin** again with B's own name and address. It is refused with "A platform operator cannot be
+    made an admin of an agency from the console. The agency's own admin can invite them."
+41. Open **Agencies** and choose **Create an agency**. Type `Second Lettings` in **Agency name** and
+    **Name shown on listings**, A's name in **Admin's full name**, A's address in **Admin's email** and a reason, and
+    choose **Create agency**. The new agency's page opens: it is "Waiting", like any other, and **History** lists
+    "Agency created". The API log shows `access.invite`.
+42. As A, reload **Dashboard**. The card **You have been invited** lists Second Lettings with the role
+    "Agency admin" and its own **Accept**. Choose **Accept**: you see "Invite accepted".
+43. As A, open **Profile**. **Your workspaces** lists both agencies, with "Current" on one and **Switch** on the
+    other.
+44. As B, open **Accounts**, type C's address under **Email** and choose **Look up**. You see "Account found", C's
+    name, "Last signed in" and the workspaces C belongs to. Look up `nobody@example.com`: "No account uses this
+    email."
+45. Open **Operators**. B is listed as granted "by command line", marked "You", with no **Remove** button. Choose
+    **Add an operator**, type C's address and a reason, and choose **Add operator**. You see "Operator added" and the
+    API log shows `operator.granted`.
+46. As C, reload and open **Profile**. A card **Platform** has the row **Operator console**.
+47. As B, on **Operators** choose **Remove** on C's row, give a reason and choose **Remove operator**. You see
+    "Operator removed" and the API log shows `operator.revoked`.
+48. Open **Activity**. Everything B did is there, newest first, including "Account looked up", "Operator added" and
+    "Operator removed". Pick **Advertising approved** under **Action**: only the approvals stay.
+
+### Part 7: leaving (person C)
+
+49. As C, open **Profile**. On the row of Hartley Lettings choose **Leave**, then **Leave** in the dialog
+    "Leave Hartley Lettings?". You see "You have left Hartley Lettings" and C is back on the welcome screen.
+50. As A, open **People** and set **State** to **Access removed** (the list leaves removed people out until you ask
+    for them). C's row says "Access removed" with today's date and offers **Restore access**.
+
+### Other things worth trying
+
+- **Names that are refused.** In **Agency settings** try `Property Platform Lettings` as a name: "A name cannot
+  include the platform's name". Try `www.hartley.co.uk`: "A name cannot be a web address."
+- **The last admin.** With one admin left, **Leave** and **Make staff** on that admin are refused with "An agency must
+  keep at least one active admin."
+- **A person who has never signed in.** Export AWS credentials as in first-run step 6, restart the stack, and invite
+  an address that has never been used. The sign-in service sends a real email with a temporary password, good for 7
+  days. That person's first sign-in accepts the invite without a button, because it is their first sign-in and only
+  one invite is waiting.
+- **Hide the checklist.** On **Dashboard** choose **Hide this** on the **Get started** card, then **Hide this** in
+  the dialog. The card goes for every admin; **Get started** in the menu still opens the list.
+
+To start again from nothing, `docker compose down -v` and `docker compose up --build` remove every local record. The
+three sign-in accounts stay in the dev pool; delete them there only if they are throwaway and never used on the
+deployed dev site.
+
 ## Using the dev S3 bucket from your laptop
 
 Optional. Both modes use the **dev Cognito pool** (client `LocalClient`, values in `backend/.env`, see step 2 above), and it
@@ -460,9 +659,9 @@ bucket**. Everything stays in eu-west-2. The **database stays local**: the dev R
 reachable from your laptop, and migrations reach dev only through the deploy pipeline (`Deploy dev`), never from here.
 Sessions are throwaway (local Redis).
 
-Because the pool is the dev one, anything the local API does to identities is real: `seed-agency` creates a real dev-pool
-user and sends a real invitation email, and a local erasure or `purge-applications` disables real dev-pool users. Use
-throwaway addresses.
+Because the pool is the dev one, anything the local API does to identities is real: `seed-agency`, and any invite to an
+address that has never signed in, creates a real dev-pool user and sends a real invitation email, and a local erasure
+or `purge-applications` disables real dev-pool users. Use throwaway addresses.
 
 1. Make sure `PpAuth-dev` and `PpData-dev` are deployed with `LocalClient` and the local CORS origin (operator only; agents
    and CI do not run this): `npx cdk deploy PpData-dev PpAuth-dev --require-approval broadening` from `infra/`. The
@@ -486,6 +685,8 @@ throwaway addresses.
 5. First admin, in either mode: `docker compose [-f docker-compose.yml -f docker-compose.dev-aws.yml] run --rm migrate python -m app.cli seed-agency ...`
    (arguments as in step 6 above). The `migrate` service reads only `backend/.env`, so it uses the Cognito values there
    (the dev pool) and the exported AWS credentials; it creates a real dev-pool user and Cognito sends a real email.
+   Or use no command: sign up at http://localhost:5173 and choose **Set up a letting agency** (see "Trying agency
+   sign-up, People and the operator console locally").
 6. `cd frontend && npm ci && npm run dev` and open http://localhost:5173. Sign in through the dev pool. Photos you upload go
    to the real dev bucket.
 

@@ -220,51 +220,34 @@ Check the origin is not reachable around CloudFront (the ALB only admits CloudFr
 curl -s -o /dev/null --max-time 10 -w '%{http_code}\n' "https://origin.dev.$PP_DOMAIN_NAME/api/health/ready"
 ```
 
-## 4. Seed the first agency admin
+## 4. The first agency
 
-The migrate task definition is the only place with migrator database access, and its role can create Cognito users
-(`AdminCreateUser`, `AdminGetUser`). Run the CLI there (`backend/app/cli.py`, subcommand `seed-agency`, all three options
-required):
+Agencies are not created by command. An agency signs itself up at `/start-agency` (linked from the public page
+`/for-letting-agents` and from the screen a signed-in person with no access sees), or an operator creates one for
+someone in the operator console (**Agencies**, **Create an agency**). Both leave the agency waiting to advertise
+until an operator approves it. See section 22.
 
-```bash
-out() { aws cloudformation describe-stacks --stack-name PpApp-dev \
-  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
-CLUSTER="$(out ClusterName)"; FAMILY="$(out MigrateTaskFamily)"
-SG="$(out MigrateSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
+The command `seed-agency` is a local development seed only: it refuses to run unless `PP_ENV=local`
+("seed-agency is a local development seed: it runs only with PP_ENV=local", exit code 2).
 
-AGENCY_NAME="Demo Agency"; ADMIN_EMAIL="you@example.com"; ADMIN_NAME="Your Name"
-OVERRIDES="$(jq -n --arg n "$AGENCY_NAME" --arg e "$ADMIN_EMAIL" --arg a "$ADMIN_NAME" \
-  '{containerOverrides:[{name:"migrate",command:["python","-m","app.cli","seed-agency","--name",$n,"--admin-email",$e,"--admin-name",$a]}]}')"
-TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type FARGATE \
-  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
-  --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text)"
-aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
-aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
-  --query "tasks[0].containers[?name=='migrate'] | [0].exitCode" --output text   # expect 0
-aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "migrate/migrate/${TASK_ARN##*/}" \
-  --query 'events[].message' --output text
-```
+On a new environment, do this in a browser once the web app is published (step 3f):
 
-On success the log shows `{"agency_id": "...", "membership_id": "..."}`. The command is idempotent for the same agency name
-and email. Cognito emails a temporary password to `ADMIN_EMAIL` (the email address is also stored lowercased).
+1. Open `https://dev.<your domain>/for-letting-agents` and choose **Create your agency account**.
+2. On the sign-in page choose **Sign up**. Use the address that will run the first agency, choose a password and enter
+   the code that arrives by email. You come back to the form **Set up your letting agency**.
+3. Fill in the form, tick **I agree to the terms of use** and choose **Create agency**. You land on the agency's
+   dashboard, which says "Waiting for review".
+4. Save the password in your password manager: the E2E run (section 8) signs in as this admin and needs it as
+   `E2E_ADMIN_PASSWORD`.
+5. Sign up with a second address, make it the first operator (section 12.3), sign in with it and approve the agency
+   (section 22.4). Until then the agency can be used but cannot publish a listing.
 
-If a Cognito user for that email already exists but its email is unverified or differs from `ADMIN_EMAIL`, the command prints
-`error: refusing to seed: ...` to stderr, exits 1 and creates no database rows; fix the user in Cognito first.
+An environment that already had agencies before this release needs none of these steps: the migration leaves them as
+they were, able to advertise (section 22.7, check 5).
 
-The temporary password is valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`). If it expires or the
-email is lost, re-running `seed-agency` does not resend it for an existing user (`idp.py` returns the existing user without
-sending anything). Resend it with:
-
-```bash
-aws cognito-idp admin-create-user --user-pool-id "$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
-  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)" \
-  --username "$ADMIN_EMAIL" --message-action RESEND
-```
-
-Then, in a browser (the web app must already be published, step 3f):
-
-1. Open `https://dev.<your domain>` and log in with the emailed temporary password; choose a new password. You land on
-   the agency dashboard. Save the new password in your password manager: the E2E run needs it as `E2E_ADMIN_PASSWORD`.
+If an invite email is lost, resend it from **People** (the agency's admin) or from **Accounts** in the operator
+console. A person who has never signed in gets the sign-in service's own email with a temporary password, which is
+valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`); resending asks for a new one.
 
 ## 5. Connect GitHub
 
@@ -353,7 +336,7 @@ to manage those test users, so the session needs these actions on the dev user p
 
 ```bash
 export E2E_BASE_URL="https://dev.$PP_DOMAIN_NAME"
-export E2E_ADMIN_EMAIL=you@example.com              # the seeded admin
+export E2E_ADMIN_EMAIL=you@example.com              # an agency admin (section 4)
 read -rs E2E_ADMIN_PASSWORD; export E2E_ADMIN_PASSWORD         # admin permanent password (no echo)
 export E2E_INBOX=you@example.com
 export E2E_USER_POOL_ID="$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
@@ -367,14 +350,21 @@ npm run test:headed                 # or: npm test; one suite only: npx playwrig
 
 The self-managed suite does not sign the admin in, so it needs no admin variables.
 
+Two things changed with sub-project 12 (section 22). The admin's agency must be able to advertise, or the lettings
+suite cannot publish its listing: approve it in the operator console first. And `tests/foundation.spec.ts` was
+written for the old Team page (it opens `/team`, presses **Send invitation**, invites a tenant from the list and
+looks for "Switch role"). It has not been brought up to date with **People** and **Your workspaces**, so expect it
+to fail until it is rewritten.
+
 Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes its memberships in its
 last test; the lettings suite ends its tenancy (reason "Created in error"), which removes the tenant membership, and then
 archives its property. Its property, listing, application and tenancy rows stay in the dev database as synthetic history
 (address `<run id> E2E Street`). Two leftovers also stay after every lettings run: the invited landlord (`lettings-landlord`,
-shown as invited on the Team page, with its Cognito user deleted) and the applicant's user row and `applicant` membership.
-Remove the invited landlord on the Team page now and then, so real members stay easy to tell apart. If a run is aborted, delete leftover users with
-`aws cognito-idp admin-delete-user --user-pool-id "$E2E_USER_POOL_ID" --username <email>`, remove remaining members on the
-Team page, and end or archive leftover `E2E Street` tenancies and properties in the app. Test results and traces
+shown as invited under **People**, **Landlords**, with its Cognito user deleted) and the applicant's user row and
+`applicant` membership. Remove the invited landlord there now and then, so real members stay easy to tell apart. If a
+run is aborted, delete leftover users with
+`aws cognito-idp admin-delete-user --user-pool-id "$E2E_USER_POOL_ID" --username <email>`, remove remaining members
+under **People**, and end or archive leftover `E2E Street` tenancies and properties in the app. Test results and traces
 (`e2e/test-results`, `e2e/playwright-report`) can contain emails and screenshots, so do not share them.
 
 The self-managed suite deletes its Cognito user in `afterAll` and archives its property. Its workspace (`My properties`,
@@ -385,8 +375,9 @@ so the listing may stay published until someone with database access closes it; 
 
 ## 9. Local development
 
-`AWS_PROFILE` is not forwarded into Docker Compose and `~/.aws` is not mounted. To run `seed-agency` locally, export
-temporary credentials into the shell as described in [local-dev.md](local-dev.md) (`aws configure export-credentials`).
+`AWS_PROFILE` is not forwarded into Docker Compose and `~/.aws` is not mounted. To run `seed-agency` locally (it is a
+local seed only, section 4), or to invite a person who has never signed in, export temporary credentials into the
+shell as described in [local-dev.md](local-dev.md) (`aws configure export-credentials`).
 Do not duplicate those steps here; use that file as the source of truth.
 
 ## 10. Listings, applications and scheduled jobs
@@ -512,8 +503,8 @@ The purge runs every day at **03:00 Europe/London** (the schedule `pp-dev-purge-
 runs the command `python -m app.cli purge-applications` on the jobs task definition and erases applications that were
 rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` (180) days ago. The command has an overall time limit, so
 a hang exits non-zero instead of running on; a non-zero exit is what the failure alarm below reports. The purge also
-removes the `applicant` membership of a lead who has no unerased application left, so that person disappears from the
-Team page.
+removes the `applicant` membership of a lead who has no unerased application left, so that person no longer belongs to
+the agency.
 
 Two alerts cover failed runs, and both reach the alarm email:
 
@@ -549,8 +540,8 @@ one in the session and refreshes each session under a Redis lock, so parallel re
 
 ### 10.6 Creating a listing and sharing the apply link
 
-The public listings pages are not built yet (blocked on a business decision), so the apply page is the only public page and
-staff share its link directly.
+Published homes are listed on the public site (sections 12 and 23). Staff can also share a listing's apply link
+directly.
 
 1. Sign in as agency staff or admin. **Properties**, **Add property**: enter the address, choose who decides applications
    (the landlord, or the agency where the landlord has delegated it) and add the landlord (an existing landlord member, or
@@ -559,7 +550,8 @@ staff share its link directly.
    available-from date, tick **Accepting applications**, and save.
 3. Add photos (JPEG, PNG or WebP, up to 10 MB each, up to 20). Each is checked and resized by the API; a photo that is not
    a real image is rejected.
-4. **Publish.** This needs at least one ready photo and the property must be vacant on the available-from date.
+4. **Publish.** This needs at least one ready photo, the property must be vacant on the available-from date, and the
+   agency must be able to advertise (an operator has approved it, section 22).
 5. **Copy apply link** gives `https://dev.<domain>/apply/<12 characters>`. Send that link to applicants. They create an
    account (or sign in) from that page and come straight back to the form.
 6. Closing the listing (or activating a tenancy on the property) stops new applications and removes the public photo
@@ -586,13 +578,15 @@ sign-up (10.5) is already on.
 - The owner's role is **Owner** (`owner_landlord`). Creating the workspace switches the user into it straight away and
   opens the owner dashboard. Like agency admins and staff, the role is only ever granted deliberately (by creating a
   workspace, or for agency roles by an invite), never as a side effect of another action.
-- Owners see Dashboard, Properties, Listings, Applications, Tenancies, People (coming soon) and Profile. There is no Team
-  page: a co-owner is invited from a property's **Landlords** card (**Invite co-owner**, by name and email) and gets the
-  landlord role for that property. Invitations use Cognito's email quota (10.5).
+- Owners have their own menu. It includes **People** (the tabs **Landlords** and **Tenants**; there is no **Team**
+  tab), **Get started** and **Workspace settings**. A co-owner is invited from a property's **Landlords** card
+  (**Invite co-owner**, by name and email) and gets the landlord role for that property. Invitations to a person who
+  has never signed in use Cognito's email quota (10.5).
 - Every property the owner adds has the owner as primary landlord, and the owner always decides applications.
   The owner cannot be removed as a landlord, and no other landlord can be made primary (409 "You manage this property, so
   you stay its main landlord").
-- Public listings show the workspace's "name shown on listings", never the owner's name or email.
+- Public listings show the workspace's "name shown on listings", never the owner's name or email. A workspace that
+  keeps the name `Private landlord` can advertise at once. Under any other name it waits for an operator (section 22).
 - Workspaces are isolated exactly like agencies: agency staff never see a self-managed workspace's records, and the owner
   never sees an agency's.
 
@@ -608,8 +602,10 @@ is audited as `property.access_view`.
 - **Erasing an owner** is refused only while their workspace has any property, archived or not. The person page says "They
   manage their own properties. Archive or hand over the properties first." With no property left, the owner can be erased. Closing or deleting a workspace, and moving a
   property to an agency, are not built yet (sub-project 10); leave such workspaces in place.
-- **Renaming:** only the owner can change the workspace name or the name shown on listings (`PATCH
-  /api/v1/workspaces/current`); agencies cannot rename themselves in this release.
+- **Renaming:** a workspace's owner, and since sub-project 12 an agency's admin, can change the workspace name and the
+  name shown on listings (**Workspace settings** or **Agency settings**, `PATCH /api/v1/workspaces/current`). A new
+  name on listings takes the listings off the public site until an operator has looked at it; a landlord's own
+  workspace that goes back to exactly `Private landlord` advertises again at once (section 22).
 
 ## 12. Public marketplace and platform operators (sub-project 5a)
 
@@ -648,8 +644,10 @@ If the rebuild after the import fails, the postcode tables are already replaced,
 
 ### 12.3 Platform operators
 
-Operators are granted and revoked only by command, on the **migration** task definition (the commands use the owner
-login). The person must have signed in once (or signed up) first.
+The commands below run on the **migration** task definition (they use the owner login). The person must have signed
+in once (or signed up) first.
+This command is needed once, for the very first operator, who has nobody to add them. Every later operator is added
+and removed in the console (**Operators**).
 A person granted operator rights mid-session should sign out and in again so the 30-minute idle limit applies from the
 start.
 
@@ -666,10 +664,14 @@ aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type 
   --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text
 ```
 
-Read the result in the `/pp-dev/api` log group, stream `migrate/migrate/<task id>`. Review the list of operators every
-month with `list-operators` and revoke anyone who no longer needs access. Operators have no two-factor sign-in (owner
-decision); their sessions end after 30 minutes without activity, they can only take down and restore listings, and every
-action is audited (`marketplace.take_down`, `marketplace.restore`, `marketplace.dismiss`, no agency).
+Read the result in the `/pp-dev/api` log group, stream `migrate/migrate/<task id>`. A refusal prints `error: ...` and
+the task exits 1. `revoke-operator` refuses to remove the last operator ("this is the last platform operator: give
+the role to another person first (grant-operator), so that the console is never left with nobody"): grant another
+first. Review the operators every month on the console's **Operators** page (or with `list-operators`) and remove
+anyone who no longer needs access. Operators have no two-factor sign-in (owner decision); their sessions end after 30
+minutes without activity, and every action is audited with no agency (`marketplace.take_down`,
+`marketplace.restore`, `marketplace.dismiss`, and the `operator.*` actions of section 22). What an operator can and
+cannot do is in section 22.4.
 
 ### 12.4 Reports and their retention
 
@@ -1136,6 +1138,375 @@ deduction meets any requirement.
   unarchived; reminders are not sent for periodic tenancies; renewals awaiting attention are not yet listed on Home.
 - **Live check:** after the first deploy that includes this release, follow "Trying renewals and move-out locally" in
   `docs/runbooks/local-dev.md` on `https://dev.<domain>`.
+
+Sub-project 12 is in section 22.
+
+## 22. Agency onboarding, People and the operator console (sub-project 12)
+
+### 22.1 What the release adds
+
+Migration `0024` adds to `agencies` a status (`active`, `suspended`), an advertising status (`waiting`, `approved`,
+`refused`), the note that goes with each, the contact and office fields, the details an agency states about itself
+(redress scheme, client money protection, fees link), the accepted terms version, time and person, who created it and
+when "Get started" was hidden. Existing workspaces are set to `active` and `approved`. It adds `users.last_login_at`;
+on `memberships` the columns `invite_sent_at`, `status_changed_at`, `accepted_at`, `invite_full_name` and
+`invite_email`; `platform_operators.granted_by_user_id`; the table `operator_actions` (the runtime role cannot read it
+directly) and the table `marketplace_advertisers`, kept by a trigger, which every public read checks. Permissions 50
+`people.manage` (admins, staff, workspace owners) and 51 to 55 for the operator (`platform.workspaces.view`,
+`platform.workspaces.manage`, `platform.operators.manage`, `platform.activity.view`, `platform.accounts.lookup`) are
+added, and `workspace.manage` is also given to agency admins. There are seven settings, all with defaults (22.6), and
+ten new emails (22.5). Two public pages, `/for-letting-agents` and `/terms`, and the site's static files under
+`/site-assets/` are routed to the public site: one more load balancer rule (three in all) and three more CloudFront
+behaviours (seven in all). The platform records what an agency states about itself and shows it as stated; it does
+not check it.
+
+### 22.2 How an agency gets started
+
+Nobody runs a command. There are two ways.
+
+**The agency signs itself up.**
+
+1. The person opens `/for-letting-agents` on the public site and chooses **Create your agency account**. Or they sign
+   in to the app with an account that has no access yet and choose **Set up a letting agency**.
+2. They fill in **Set up your letting agency**: the agency's name, the name shown on listings, a contact email, a
+   contact phone and the office postcode. The scheme details and the fees link can wait.
+3. They tick **I agree to the terms of use** and choose **Create agency**.
+4. They are the agency's admin at once. They can invite the team, add landlords and properties and create tenancies.
+   The dashboard says "Waiting for review" and a **Get started** card lists six steps.
+5. Publishing a listing is refused ("Your agency is waiting for review before it can advertise. Your listing is saved
+   as a draft.") until an operator approves the agency (22.4). The agency's admins are emailed when that happens.
+
+**An operator creates it for someone.** In the console open **Agencies** and choose **Create an agency**. Give the
+two names, the admin's name and email and a reason. The admin is sent an invite. The agency starts waiting to
+advertise, like any other, so approve it as a second step.
+
+Rules worth knowing when somebody asks for help:
+
+- One account can set up at most three agencies: "You have already set up 3 agencies with this account. Contact
+  support if you need another."
+- Sign-ups are limited to 5 a minute from one IP address (`PP_RATE_LIMIT_AGENCY_CREATE_PER_MINUTE`).
+- A name uses the letters A to Z, numbers, spaces and `& ' . , ( ) / + -` only. It cannot be a web address and cannot
+  include the platform's name.
+- A landlord's own workspace follows the same rule for advertising: under the name `Private landlord` it can advertise
+  at once, and under any other name it waits for an operator.
+- Changing the name shown on listings after approval sends the workspace back to waiting, and its listings leave the
+  public site until an operator approves the new name. The app asks the person to confirm first.
+
+### 22.3 The first operator
+
+1. The person signs in to the app once (or signs up). They see the welcome screen.
+2. Run `grant-operator` for their address as in 12.3. This is the only time the command is needed.
+3. They reload the page and land on **Overview** in the operator console.
+4. For every later operator, open **Operators** and choose **Add an operator**. Type the exact email of someone who
+   has signed in before and a reason, and choose **Add operator**. The new operator is emailed.
+5. To take the role away, choose **Remove** on the person's row, type a reason and choose **Remove operator**. They
+   lose the console at once and are emailed.
+
+You cannot remove yourself ("You cannot remove yourself."). The last operator cannot be removed, in the console ("The
+last operator cannot be removed.") or by command. To replace the only operator, add the new one first. Keep at least
+two operators, so that one can always remove the other.
+
+### 22.4 The operator console day to day
+
+The console is at `/operator`. An operator who belongs to no workspace lands on it after signing in. An operator who
+also belongs to a workspace opens **Profile** and, under **Platform**, chooses **Operator console**; **Back to the
+app** returns. To everyone else the address answers "Page not found". An operator's session ends after 30 minutes
+without activity. On a phone the menu is behind one **Menu** button.
+
+**Every working day, look at the two queues.** Open **Overview**. Under **Waiting for an operator** there are two
+numbers:
+
+- **Waiting to advertise**: workspaces that cannot publish until you decide.
+- **Listings with open reports**: listings a visitor reported (12.4).
+
+Nothing emails an operator when a queue grows, so somebody has to look.
+
+**To decide on a workspace that is waiting:**
+
+1. On **Overview** choose **Waiting to advertise**. The list is oldest first.
+2. Open the workspace.
+3. Read **Details**. The name shown on listings is what the public will see. If the page warns that other workspaces
+   use this name on listings, find out why before you go on.
+4. Read **As stated by the agent**: the redress scheme, the client money protection and the fees link the agency
+   typed. The platform has not checked them, and approving does not check them either.
+5. To let it advertise, choose **Approve advertising**, type a reason and choose **Approve**.
+6. To turn it down, choose **Refuse**, type the reason and choose **Refuse**. The agency's admins read this reason on
+   their dashboard, so write what they should change and put no personal details in it.
+
+Every decision needs a reason of 10 to 500 characters. After each one a message says how many emails were sent.
+
+| You choose | On | What happens |
+|---|---|---|
+| **Approve advertising** | A workspace that is waiting or refused | It can publish listings. Its admins are emailed. |
+| **Refuse** | A workspace that is waiting | It still cannot publish. Its admins read your reason and can choose **Ask for another review**, which puts it back in the queue. |
+| **Withdraw approval** | A workspace that can advertise | Its listings leave the public site within a minute. Its admins read your reason. Everything else in the workspace works as before. |
+| **Suspend** | A workspace that is active | Its people can sign in and read, but every change is refused ("This workspace is suspended. You can read your records but cannot change anything."). Its listings leave the public site and its reminder emails stop. Its admins read your reason. |
+| **Reinstate** | A workspace that is suspended | Everything **Suspend** stopped starts again. |
+| **Invite an admin** | An agency, under **People who run it** | For an agency whose admin has gone. The person is invited as an admin; a member of staff becomes an admin at once. The agency's other admins are told by email. |
+| **Create an agency** | **Agencies** | See 22.2. |
+
+**The other pages:**
+
+- **Agencies** lists every workspace, with the tabs **All**, **Waiting to advertise** and **Suspended**, a search by
+  name or by an admin's exact email, and a **Kind** filter. A workspace's page shows what it stated, who runs it,
+  counts, its public listings and the history of operator decisions. It never shows the workspace's records.
+- **Accounts** is for when somebody says they cannot get in. Type their exact email and choose **Look up**. You see
+  whether an account exists, when it last signed in and which workspaces it belongs to, with the state of each. Where
+  an invite is waiting, **Resend invite** sends it again. Every lookup is recorded, and lookups are limited to 10 a
+  minute from one IP address (`PP_RATE_LIMIT_ACCOUNT_LOOKUP_PER_MINUTE`).
+- **Activity** lists what operators did, newest first. Filter it by **Action** or **Operator**.
+- **Operators** lists who can use the console (22.3).
+- **Reports** and **Listings** are unchanged (section 12).
+
+**When the console says no:**
+
+| Message | What to do |
+|---|---|
+| "This workspace advertises as Private landlord, which needs no review, so there is nothing to refuse. Suspend the workspace if it must stop advertising." | A landlord's own workspace under the name `Private landlord` is never reviewed, so a refusal would not hold. Suspend it instead. |
+| "A platform operator cannot be made an admin of an agency from the console. The agency's own admin can invite them." | You cannot put yourself or another operator into an agency. |
+| "This workspace is suspended, so nobody can be invited into it. Reinstate it first." | Reinstate it, invite the admin, and suspend it again if you must. |
+| "An invite was sent to this person in the last 10 minutes." | Wait ten minutes before you send it again. |
+| "The name shown on listings changed while you were reading. Reload and look again." | The agency renamed itself after you opened the page. Reload, read the new name, then decide. |
+| "No account uses this email. The person must sign in once first." | An operator can be added only from an account that has signed in. |
+
+**What an operator cannot do:** open a workspace's properties, tenancies, rent, messages or documents; sign in as
+someone else; change a role inside a workspace, other than adding an admin; change a workspace's name or details;
+make an operator an agency's admin; delete a workspace.
+
+### 22.5 People and invites: support notes
+
+- **People** (`/people`) replaces the Team page. It has the tabs **Team**, **Landlords** and **Tenants**. Tenants are
+  not invited from here: they are invited when their tenancy is made active.
+- **Two kinds of invite email.** A person who has signed in before gets the platform's own email ("You have been
+  invited to a workspace on Property Platform"), which names nobody and links to `/join`. A person who never has gets
+  the sign-in service's email with a temporary password. Both last `PP_INVITE_VALID_DAYS` days (7).
+- **Accepting.** A person's very first sign-in accepts their invite for them, when exactly one is waiting. Everyone
+  else sees a card **You have been invited** (on the dashboard, on **Profile**, on the welcome screen and at `/join`)
+  and chooses **Accept** on the invite they want. An invite into a suspended workspace waits until the workspace is
+  reinstated.
+- **Until a person accepts**, the workspace sees only the name and email it typed, never the account's own name or
+  phone, and cannot erase that person. It can remove the row.
+- **Limits.** The same person cannot be sent an invite twice within `PP_INVITE_RESEND_GAP_MINUTES` (10): "An invite
+  was sent to this person in the last 10 minutes." A workspace can invite or add `PP_INVITE_DAILY_CAP` (200) people
+  in 24 hours: "Your workspace has invited or added the most people allowed in one day. Try again tomorrow." Invites
+  are also limited to 20 a minute from one IP address.
+- **A landlord without access.** Unticking **Send the invite now** adds a landlord to the records with no email and no
+  sign-in account. **Send invite** on their row invites them later.
+- **Roles.** An admin can **Make admin**, **Make staff**, **Remove access** and **Restore access**. An agency must keep
+  one active admin ("An agency must keep at least one active admin."). If the only admin has gone, an operator uses
+  **Invite an admin** (22.4).
+- **Removed people** are left out of the list until **State** is set to **Access removed**.
+- **Leaving.** A team member leaves from **Profile**, **Your workspaces**, **Leave**.
+- **Erasing.** A workspace can erase only a person who accepted there, and never a platform operator.
+- **Emails this release sends**, by the type the logs show: `agency.welcome`, `access.invite`,
+  `advertising.approved`, `advertising.refused`, `workspace.suspended`, `workspace.reinstated`,
+  `workspace.admin_invited`, `workspace.made_admin`, `operator.granted` and `operator.revoked`. None holds a person's
+  name, a workspace's name or a reason. They are sent through SES (14.1, step 2): while the account is in the SES
+  sandbox only verified addresses receive them, and the message after an operator's decision then counts the others
+  as "could not be sent".
+- **Audit actions:** `operator.workspace_create`, `operator.advertising_approve`, `operator.advertising_refuse`,
+  `operator.workspace_suspend`, `operator.workspace_reinstate`, `operator.admin_invite`, `operator.grant`,
+  `operator.revoke`, `operator.account_lookup` and `operator.invite_resend`, all with no agency and ids only. The
+  reason an operator typed is kept in `operator_actions`, which only operators read. The looked-up email is never
+  stored.
+
+### 22.6 Deploying it
+
+The release arrives through `Deploy dev` like any other. Four things need care.
+
+1. **Run the migration in a quiet window.** `0024` alters `agencies`, `memberships`, `audit_log` and `users`,
+   rewrites every membership row and scans the audit log, all in one transaction. The app waits while it runs.
+2. **Migration `0024` was changed in place while it was built**, always under the same number. A database that ran
+   an earlier copy looks up to date and is not: the app fails on missing columns and functions, and nothing notices
+   by itself. The deployed dev database is safe as long as this release reaches it only through `Deploy dev` from
+   `main`, because no earlier copy was ever merged. A local database made from the branch while it was being built is
+   not: make it new (`docker compose down -v`, then `docker compose up --build`). Going down to `0023` and up again
+   also works when the down step succeeds, but today's down step drops things the earliest copies never made. On
+   such a database it stops with "does not exist" and changes nothing (each migration is one transaction).
+3. **The settings.** All seven have defaults and no infrastructure code sets any of them, so after a plain deploy the
+   defaults apply.
+
+   | Setting | Default | What it does |
+   |---|---|---|
+   | `PP_TERMS_VERSION` | `2026-12-draft` | The terms version recorded when an agency signs up. It must equal the version the page `/terms` shows (22.7, check 1). |
+   | `PP_SUPPORT_EMAIL` | empty | The address shown where the app says "Contact support". While empty the app shows the words without an address. |
+   | `PP_INVITE_VALID_DAYS` | 7 (1 to 30) | How long an invite lasts, and the number of days the invite email states. It must equal the sign-in pool's temporary password life (`temp_password_validity` in `infra/pp_infra/auth.py`, 7 days). |
+   | `PP_INVITE_DAILY_CAP` | 200 | The people one workspace may invite or add in 24 hours. |
+   | `PP_INVITE_RESEND_GAP_MINUTES` | 10 (0 to 1440) | The wait before the same person can be sent an invite again. |
+   | `PP_RATE_LIMIT_AGENCY_CREATE_PER_MINUTE` | 5 | Agency sign-ups a minute from one IP address. |
+   | `PP_RATE_LIMIT_ACCOUNT_LOOKUP_PER_MINUTE` | 10 | Operator account lookups a minute from one IP address. |
+
+   To change one, add a line to `common_env` in `infra/pp_infra/app_service.py` (for example
+   `"PP_SUPPORT_EMAIL": "help@<your domain>",`), merge it and let `Deploy dev` deploy `PpApp-dev`. A value typed into
+   the ECS console is lost at the next deploy.
+4. **The new paths.** The load balancer and CloudFront send `/for-letting-agents`, `/terms` and `/site-assets/*` to
+   the public site (`SITE_PATHS` in `infra/pp_infra/app_service.py`). Both `PpApp-dev` and `PpWeb-dev` must be
+   deployed, which `Deploy dev` does. If one is missing, those addresses show the app instead and the public pages
+   arrive with no styling.
+
+### 22.7 Release checks
+
+Do these before people outside the team use it.
+
+1. **Real terms text.** The page `/terms` ships a short draft. While its version has the word `draft` in it, the
+   page says it is a draft, asks search engines not to index it and is left out of the sitemap. When the owner
+   supplies the final text, in one commit: replace the `TERMS` text in `public-site/src/content/terms.ts`; give
+   `TERMS_VERSION` in that file a name without the word `draft` (for example `2027-01`); change the default of
+   `terms_version` in `backend/app/core/config.py` to the same value; and update the site test that expects the draft
+   (`public-site/tests/pages.test.ts`, "the terms shipped with this build are a draft").
+   `backend/tests/unit/test_terms_version.py` fails while the two values differ. The notice, the request not to index
+   and the gap in the sitemap all end by themselves. Do not set `PP_TERMS_VERSION` in AWS to anything else. Agencies
+   that signed up earlier accepted the draft version, which stays on their row; nothing asks them to accept the new
+   one.
+2. **Real support address.** Set `PP_SUPPORT_EMAIL` (22.6, item 3) to the address the owner chooses. Until then a
+   suspended agency is told "Contact support." with no way to do it.
+3. **Replace the placeholder photographs.** Three photographs of the public site are placeholders (23.4).
+4. **Invite days.** Leave `PP_INVITE_VALID_DAYS` at 7 unless the sign-in pool's temporary password life changes with
+   it. The invite form in the app says "7 days" whatever the setting is.
+5. **Existing workspaces.** After the migration, **Agencies** shows every workspace that existed before as "Can
+   advertise", although no operator looked at it. The public site tells visitors that every letting agent is reviewed
+   before its first advert goes live. Open each one, read it as in 22.4, and choose **Withdraw approval** or
+   **Suspend** for any that should not advertise.
+6. **Operators.** **Operators** lists at least two people. If it lists none, grant the first by command (22.3).
+7. **Email.** The SES account has production access (14.1, step 2). Without it the ten emails of 22.5 reach verified
+   addresses only.
+8. **Somebody owns the queues.** One named person opens **Overview** every working day (22.4).
+
+### 22.8 Rolling back
+
+1. Take a database snapshot.
+2. Deploy the previous images.
+3. Run the migration down to `0023`: the command of 12.3 with `COMMAND='["alembic","downgrade","0023"]'`. This has
+   not yet been tried on dev.
+
+The down step drops the new columns, tables, functions and permissions. Agencies made by sign-up stay as ordinary
+agencies. Lost for good: who accepted which terms, every advertising decision and its reason, every suspension, the
+operator history, invite dates and the names typed for people who have not accepted. Every workspace can advertise
+again, and a suspended one works again. Do not roll back after real use without the snapshot.
+
+### 22.9 Known limits
+
+- The platform checks nothing an agency states: not Companies House, not the redress scheme, not the client money
+  protection scheme. Stated details can change after approval without a new look.
+- An agency cannot be closed or deleted, and a portfolio cannot be moved between agencies.
+- An operator cannot change a workspace's name or details and has nowhere to keep notes.
+- A new name on listings takes the listings off the site until it is approved; the old name is not kept live.
+- An invite cannot be declined, only left to run out. An account's email cannot be changed.
+- An agency made by an operator has no terms acceptance on record ("Terms: Not recorded" on its page).
+- The operator's own invites keep a fixed 10 minute gap, whatever `PP_INVITE_RESEND_GAP_MINUTES` is.
+- A name saved before this release that breaks the new name rule stays until the settings form is next saved with
+  it. A look-alike made with digits ("Pr0perty Platform") passes the rule.
+- A hidden listing's pages go at once, but a photo address somebody already holds keeps working until the listing is
+  unpublished.
+- People and the operator's list are searched by exact email in the address. The app keeps that out of its traces,
+  but an access log at the edge still records it.
+- No import of landlords and properties from a spreadsheet (12b).
+- The foundation end-to-end suite still drives the old Team page (section 8).
+
+**Live check:** after the first deploy that includes this release, follow "Trying agency sign-up, People and the
+operator console locally" in `docs/runbooks/local-dev.md` on `https://dev.<domain>`. There the emails are real, the
+**terms of use** link opens the real page, and the first operator is granted as in 12.3.
+
+## 23. The redesigned public site
+
+The public site (section 12) was redesigned alongside sub-project 12. It is the same service, `pp-dev-public-site`,
+and needs nothing new in AWS beyond the paths of 22.6. It still has no database access and sets no cookie.
+
+### 23.1 What changed for a visitor
+
+- **A home page.** `/to-rent` with no search is now a home page: a search box with **Search homes**, then
+  **Homes to rent by area**, **Newest homes**, **How renting works here**, **Why renting here is safer** and a pointer
+  for agents and landlords.
+- **Results.** A search lists the homes beside a **Filters** panel (place or near a postcode, rent, bedrooms, property
+  type, furnishing, available by) with **Sort by** above them. The filters in use are shown and each can be taken
+  off. When nothing matches, the page suggests what to try next.
+- **A home's page.** The block **Who is letting this home** says whether the advertiser is a letting agent or a
+  private landlord. For an agent it shows what the agent states (redress scheme, client money protection, fees),
+  marked "As stated by the agent." For a private landlord it says only that the advertiser says they are the
+  landlord. The page also has **Request a viewing**, **Apply for this home**, **Before you pay anything**,
+  **Report this listing** and more homes in the same town.
+- **Two new pages.** `/for-letting-agents` ("For letting agents and landlords", with the button
+  **Create your agency account**) and `/terms` (**Terms of use**).
+- **The top of every page** has **Homes to rent**, **For agents and landlords** and **Sign in**.
+- Every page loads one stylesheet, one small script and the site's own fonts. The pages work without the script.
+
+### 23.2 How the home page and the results share `/to-rent`
+
+One address serves both.
+
+- `/to-rent` with nothing after it is the home page.
+- `/to-rent` with any of the search form's own fields in the address, even an empty one, is the results page. Examples:
+  `/to-rent?location=leeds`, `/to-rent?location=` and `/to-rent?sort=newest`.
+- **Homes to rent** at the top of every page goes to `/to-rent?sort=newest`, which lists every home.
+- Anything else in the address, such as a tracking tag, is ignored: the visitor gets the home page.
+- `/to-rent/<town>` and `/to-rent/<town>/<district>` are the area pages, as before.
+
+For search engines, the home page and the area pages can be indexed. Results on `/to-rent`, and an area page with
+filters, are marked `noindex` and name no canonical page. The terms are treated the same way while they are a draft
+(22.7, check 1).
+
+### 23.3 How static files are versioned and cached
+
+- The files are in `public-site/public/site-assets/`: `site.css`, `site.js`, `fonts/` and `img/`. The `Dockerfile`
+  copies them into the image.
+- Pages link each one as `/site-assets/<version>/<file>`, for example `/site-assets/v3fa9c01b2d/site.css`. The
+  version is `v` and ten characters worked out at build time from the name and content of every file in the folder
+  (`public-site/src/lib/assets.ts`). Change any file and every address changes with the next build. Nobody sets the
+  version by hand.
+- A file asked for under the build's own version is sent with `Cache-Control: public, max-age=31536000, immutable`: a
+  browser keeps it for a year and does not ask again. That is safe because a changed file gets a new address.
+- A file asked for under any other version is still served, without that header, so it is not kept. This covers a
+  page opened just before a deploy, and the minutes of a deploy when old and new tasks answer side by side.
+- Pages are kept for 60 seconds (`Cache-Control: public, max-age=60`). CloudFront keeps nothing from the site for
+  longer than 60 seconds, static files included; the one year is the browser's.
+- So within about a minute of a deploy every page links the new files. There is nothing to invalidate.
+
+### 23.4 The placeholder photographs
+
+`public-site/SITE-IMAGES.md` lists the only photographs kept in the repository and where each is shown: one on the
+home page ("How renting works here") and two on the page for agents. All three are placeholders taken from the design
+mockup, from Unsplash, with no photographer recorded. Replace each with an owned or licensed image before launch:
+
+1. Save the new image as WebP in two sizes: 1600 pixels on the long edge as `<name>-large.webp` and 800 pixels as
+   `<name>-thumb.webp`.
+2. Put both files in `public-site/public/site-assets/img/`.
+3. Change the name where the image is used, in `public-site/src/views/home.ts` or `public-site/src/views/agents.ts`.
+4. Update the table in `SITE-IMAGES.md` with the new source and licence.
+
+The version in the files' addresses changes by itself. The photograph at the top of the home page is not one of
+these: it is the photo of the newest listing that has one, and the page has a plain layout for when there is none.
+
+### 23.5 What to check after a release
+
+`Deploy dev` already checks `/robots.txt` and `/to-rent`. From a laptop, once it has finished:
+
+```bash
+SITE="https://dev.$PP_DOMAIN_NAME"
+for path in /to-rent "/to-rent?sort=newest" /for-letting-agents /terms /sitemap.xml /robots.txt; do
+  printf '%s %s\n' "$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$SITE$path")" "$path"   # 200 each
+done
+CSS="$(curl -s --max-time 10 "$SITE/to-rent" | grep -o '/site-assets/v[0-9a-f]\{10\}/site\.css' | head -1)"
+echo "$CSS"   # /site-assets/v<ten characters>/site.css
+curl -s -o /dev/null -D - --max-time 10 "$SITE$CSS" | grep -i '^cache-control'       # public, max-age=31536000, immutable
+curl -s -o /dev/null -D - --max-time 10 "$SITE/to-rent" | grep -i '^cache-control\|^set-cookie'   # public, max-age=60 only
+```
+
+Then in a browser:
+
+1. Open `/to-rent`. The page is styled. If it is plain text with no layout, `/site-assets/*` is not reaching the site:
+   check that `PpApp-dev` and `PpWeb-dev` were both deployed (22.6, item 4).
+2. Search for a town that has a home. The address gains `?location=` and the page lists homes.
+3. Choose **Homes to rent** at the top. Every home is listed, newest first.
+4. Open a home. **Who is letting this home** names the advertiser and, for an agent, shows what it states.
+5. Open `/for-letting-agents` and choose **Create your agency account**. You arrive at the app's sign-in page.
+6. Open `/terms`. The version line shows the same value as `PP_TERMS_VERSION`. While the text is the draft, the page
+   says so and `/sitemap.xml` does not list it.
+7. Narrow the window to the width of a phone. **Filters** opens the panel and nothing scrolls sideways.
+
+Known limits: a home's page makes one more API call than before, for the other homes in its town; it waits 1.5
+seconds at most and is shown without them if they have not arrived. What the pages say about review ("We reviewed
+this agent once, before their first advert went live") is only true if an operator really looks at each agency (22.7,
+checks 5 and 8).
 
 ## Cost control (dev)
 
