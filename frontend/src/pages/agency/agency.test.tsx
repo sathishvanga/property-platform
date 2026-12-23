@@ -204,6 +204,38 @@ test("a fast double press creates one agency", async () => {
   expect(calls.created).toHaveLength(1);
 });
 
+test("an agency that was created but could not be opened is opened on the next press, never created twice", async () => {
+  let switches = 0;
+  const created: unknown[] = [];
+  const after = meFixture("agency_admin", { memberships: [membershipFixture({ advertising_status: "waiting" })] });
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(switches >= 2 ? after : NO_ACCESS)),
+    http.post("*/api/v1/agencies", async ({ request }) => {
+      created.push(await request.json());
+      return HttpResponse.json(agencyCreatedFixture(), { status: 201 });
+    }),
+    http.post("*/api/v1/auth/switch-membership", () => {
+      switches += 1;
+      // The first try fails: a dropped connection, or the session store is busy.
+      if (switches === 1) return HttpResponse.json({ type: "unavailable", title: "Service unavailable", status: 503, detail: "Please try again." }, { status: 503 });
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/start-agency" });
+  await fillRequired();
+  await userEvent.click(screen.getByRole("checkbox", { name: /I agree to the terms of use/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Create agency" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Your agency was created but could not be opened. Try again.");
+  // The agency exists: the form can no longer be changed or sent, only the opening is tried again.
+  expect(screen.queryByRole("button", { name: "Create agency" })).toBeNull();
+  expect(screen.getByLabelText("Agency name")).toBeDisabled();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByText("Your agency is ready")).toHaveAttribute("role", "status");
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  expect(created).toHaveLength(1);
+  expect(switches).toBe(2);
+});
+
 test("the API's refusal of a field is shown under that field, in its own words", async () => {
   signUpApi(() =>
     HttpResponse.json(
