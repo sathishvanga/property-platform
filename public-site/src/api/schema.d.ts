@@ -1699,7 +1699,8 @@ export interface paths {
         put?: never;
         /**
          * Leave
-         * @description A team member removes their own access to the active workspace (spec 12, D26).
+         * @description A team member removes their own access to the active workspace (spec 12, D26). The
+         *     body names the workspace the page showed; a different open workspace is 409 (D61).
          */
         post: operations["leave_api_v1_members_leave_post"];
         delete?: never;
@@ -5560,6 +5561,58 @@ export interface components {
              */
             send_invite: boolean;
         };
+        /**
+         * InviteSentOut
+         * @description The answer to a resend: whether the new invite email really went.
+         */
+        InviteSentOut: {
+            /** Email Sent */
+            email_sent: boolean;
+        };
+        /**
+         * InvitedMemberOut
+         * @description The answer to an invite or a restore. `email_sent` is true only when an invite email
+         *     really went to the person in this call: false for a person added without an invite, for
+         *     someone who already has the access, for the same invite asked for again inside the gap
+         *     between two sends, and when the platform's email could not be handed to the sender.
+         */
+        InvitedMemberOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Email Sent */
+            email_sent: boolean;
+            /** Full Name */
+            full_name: string;
+            /** Invite Expires At */
+            invite_expires_at?: string | null;
+            /** Invited At */
+            invited_at?: string | null;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            /** Role */
+            role: string;
+            /**
+             * State
+             * @default active
+             * @enum {string}
+             */
+            state: "not_invited" | "invited" | "invite_expired" | "active" | "removed";
+            /** Status */
+            status: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /** IssueFileIn */
         IssueFileIn: {
             /** Filename */
@@ -5874,6 +5927,14 @@ export interface components {
             employment_status: "employed" | "self_employed" | "student" | "retired" | "unemployed" | "other";
             /** Full Name */
             full_name: string;
+        };
+        /** LeaveIn */
+        LeaveIn: {
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
         };
         /** ListingIn */
         ListingIn: {
@@ -6570,6 +6631,8 @@ export interface components {
             emails_failed: number;
             /** Emails Sent */
             emails_sent: number;
+            /** Invite Email Sent */
+            invite_email_sent?: boolean | null;
             workspace: components["schemas"]["OperatorWorkspaceOut"];
         };
         /** OperatorActivityItemOut */
@@ -12673,7 +12736,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemberOut"];
+                    "application/json": components["schemas"]["InvitedMemberOut"];
                 };
             };
             /** @description Validation Error */
@@ -12694,7 +12757,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeaveIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -12702,6 +12769,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
@@ -12740,7 +12816,10 @@ export interface operations {
     };
     remove_api_v1_members__membership_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Sent by Cancel invite: the row is expected to be an invite that still waits. 409 when the person has accepted meanwhile. */
+                expect?: "pending" | null;
+            };
             header?: never;
             path: {
                 membership_id: string;
@@ -12779,11 +12858,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InviteSentOut"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -12813,7 +12894,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemberOut"];
+                    "application/json": components["schemas"]["InvitedMemberOut"];
                 };
             };
             /** @description Validation Error */
@@ -13203,11 +13284,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["InviteSentOut"];
+                };
             };
             /** @description Validation Error */
             422: {

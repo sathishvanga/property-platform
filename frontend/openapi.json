@@ -6008,6 +6008,108 @@
         "title": "InviteIn",
         "type": "object"
       },
+      "InviteSentOut": {
+        "description": "The answer to a resend: whether the new invite email really went.",
+        "properties": {
+          "email_sent": {
+            "title": "Email Sent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "email_sent"
+        ],
+        "title": "InviteSentOut",
+        "type": "object"
+      },
+      "InvitedMemberOut": {
+        "description": "The answer to an invite or a restore. `email_sent` is true only when an invite email\nreally went to the person in this call: false for a person added without an invite, for\nsomeone who already has the access, for the same invite asked for again inside the gap\nbetween two sends, and when the platform's email could not be handed to the sender.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "email_sent": {
+            "title": "Email Sent",
+            "type": "boolean"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "invite_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Expires At"
+          },
+          "invited_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invited At"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "state": {
+            "default": "active",
+            "enum": [
+              "not_invited",
+              "invited",
+              "invite_expired",
+              "active",
+              "removed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "user_id",
+          "email",
+          "full_name",
+          "role",
+          "status",
+          "created_at",
+          "email_sent"
+        ],
+        "title": "InvitedMemberOut",
+        "type": "object"
+      },
       "IssueFileIn": {
         "properties": {
           "filename": {
@@ -6915,6 +7017,20 @@
           "employment_status"
         ],
         "title": "LeadApplicantIn",
+        "type": "object"
+      },
+      "LeaveIn": {
+        "properties": {
+          "workspace_id": {
+            "format": "uuid",
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id"
+        ],
+        "title": "LeaveIn",
         "type": "object"
       },
       "ListingIn": {
@@ -8691,6 +8807,17 @@
           "emails_sent": {
             "title": "Emails Sent",
             "type": "integer"
+          },
+          "invite_email_sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invite Email Sent"
           },
           "workspace": {
             "$ref": "#/components/schemas/OperatorWorkspaceOut"
@@ -21754,7 +21881,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberOut"
+                  "$ref": "#/components/schemas/InvitedMemberOut"
                 }
               }
             },
@@ -21779,11 +21906,31 @@
     },
     "/api/v1/members/leave": {
       "post": {
-        "description": "A team member removes their own access to the active workspace (spec 12, D26).",
+        "description": "A team member removes their own access to the active workspace (spec 12, D26). The\nbody names the workspace the page showed; a different open workspace is 409 (D61).",
         "operationId": "leave_api_v1_members_leave_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaveIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "Leave",
@@ -21846,6 +21993,25 @@
               "title": "Membership Id",
               "type": "string"
             }
+          },
+          {
+            "description": "Sent by Cancel invite: the row is expected to be an invite that still waits. 409 when the person has accepted meanwhile.",
+            "in": "query",
+            "name": "expect",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "pending",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sent by Cancel invite: the row is expected to be an invite that still waits. 409 when the person has accepted meanwhile.",
+              "title": "Expect"
+            }
           }
         ],
         "responses": {
@@ -21885,7 +22051,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteSentOut"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
@@ -21925,7 +22098,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MemberOut"
+                  "$ref": "#/components/schemas/InvitedMemberOut"
                 }
               }
             },
@@ -22513,7 +22686,14 @@
           }
         ],
         "responses": {
-          "204": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteSentOut"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "422": {
