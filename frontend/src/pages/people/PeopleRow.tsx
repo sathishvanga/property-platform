@@ -127,13 +127,14 @@ export function PeopleRow({
             <Badge tone={STATE_TONES[state] ?? "gray"}>{STATE_LABELS[state] ?? row.state}</Badge>
           </p>
           <p className="mt-0.5 text-sm text-body [overflow-wrap:anywhere]">{row.email}</p>
-          <p className="mt-0.5 flex flex-wrap gap-x-1.5 text-xs text-body">
+          {/* One line with dots between on a wide screen; a line each on a small one, where a dot would be left hanging. */}
+          <p className="mt-0.5 flex flex-col gap-x-1.5 text-xs text-body md:flex-row md:flex-wrap">
             <span className="font-semibold text-navy">{ROLE_LABELS[row.role] ?? row.role}</span>
-            <span aria-hidden>·</span>
+            <span aria-hidden className="hidden md:inline">·</span>
             <span>{dateLine(row)}</span>
             {counts && (
               <>
-                <span aria-hidden>·</span>
+                <span aria-hidden className="hidden md:inline">·</span>
                 <span>{counts}</span>
               </>
             )}
