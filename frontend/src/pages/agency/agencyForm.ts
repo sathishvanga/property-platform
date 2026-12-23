@@ -5,6 +5,10 @@ import { isEmail, isUkPostcode } from "@/lib/validation";
 
 export type AgencyBody = Omit<components["schemas"]["AgencyIn"], "accept_terms">;
 export type WorkspaceChanges = components["schemas"]["WorkspaceUpdate"];
+type RedressScheme = NonNullable<AgencyBody["redress_scheme"]>;
+type CmpState = AgencyBody["cmp_state"];
+type CmpScheme = NonNullable<AgencyBody["cmp_scheme"]>;
+/** The choices are typed as the API types them, so a choice it gains or loses is noticed here. */
 export type AgencyValues = {
   name: string;
   public_label: string;
@@ -12,13 +16,17 @@ export type AgencyValues = {
   contact_phone: string;
   office_postcode: string;
   office_address: string;
-  redress_scheme: string; // "" is "Not recorded"
+  redress_scheme: RedressScheme | ""; // "" is "Not recorded"
   redress_number: string;
-  cmp_state: string;
-  cmp_scheme: string;
+  cmp_state: CmpState;
+  cmp_scheme: CmpScheme | ""; // "" is "Choose a scheme"
   cmp_number: string;
   fees_url: string;
 };
+
+/** The one name on listings that needs no look by an operator (spec D9), compared as the API
+ * compares it. One test for the settings form and the operator console. */
+export const isDefaultLabel = (label: string) => label.trim().toLowerCase() === "private landlord";
 
 export const EMPTY_AGENCY: AgencyValues = {
   name: "",
@@ -35,18 +43,18 @@ export const EMPTY_AGENCY: AgencyValues = {
   fees_url: "",
 };
 
-export const REDRESS_OPTIONS = [
+export const REDRESS_OPTIONS: { value: RedressScheme | ""; label: string }[] = [
   { value: "", label: "Not recorded" },
   { value: "tpo", label: "The Property Ombudsman" },
   { value: "property_redress", label: "Property Redress" },
   { value: "other", label: "Another scheme" },
 ];
-export const CMP_STATE_OPTIONS = [
+export const CMP_STATE_OPTIONS: { value: CmpState; label: string }[] = [
   { value: "not_recorded", label: "Not recorded" },
   { value: "member", label: "We are a member of a scheme" },
   { value: "no_client_money", label: "We do not hold client money" },
 ];
-export const CMP_SCHEME_OPTIONS = [
+export const CMP_SCHEME_OPTIONS: { value: CmpScheme | ""; label: string }[] = [
   { value: "", label: "Choose a scheme" },
   { value: "client_money_protect", label: "Client Money Protect" },
   { value: "money_shield", label: "Money Shield" },
@@ -103,14 +111,19 @@ export function agencyBody(v: AgencyValues): AgencyBody {
     contact_phone: v.contact_phone.trim(),
     office_postcode: v.office_postcode.trim(),
     office_address: orNull(v.office_address),
-    redress_scheme: orNull(v.redress_scheme),
+    redress_scheme: v.redress_scheme || null,
     redress_number: v.redress_scheme ? orNull(v.redress_number) : null,
     cmp_state: v.cmp_state,
-    cmp_scheme: member ? orNull(v.cmp_scheme) : null,
+    cmp_scheme: member ? v.cmp_scheme || null : null,
     cmp_number: member ? orNull(v.cmp_number) : null,
     fees_url: orNull(v.fees_url),
-  } as AgencyBody;
+  };
 }
+
+/** The API answers these three as plain text: this reads one as a choice of the form, or as
+ * undefined when it is a choice this form does not know (which is then left as it is saved). */
+const choice = <T extends string>(options: { value: T }[], value: string | null | undefined): T | undefined =>
+  options.find((o) => o.value === value)?.value;
 
 /** The form's values for a workspace as the API gives it (Agency settings, spec 9.6). */
 export function valuesFromWorkspace(w: Workspace): AgencyValues {
@@ -122,10 +135,10 @@ export function valuesFromWorkspace(w: Workspace): AgencyValues {
     contact_phone: d?.contact_phone ?? "",
     office_postcode: d?.office_postcode ?? "",
     office_address: d?.office_address ?? "",
-    redress_scheme: d?.redress_scheme ?? "",
+    redress_scheme: choice(REDRESS_OPTIONS, d?.redress_scheme) ?? "",
     redress_number: d?.redress_number ?? "",
-    cmp_state: d?.cmp_state || "not_recorded",
-    cmp_scheme: d?.cmp_scheme ?? "",
+    cmp_state: choice(CMP_STATE_OPTIONS, d?.cmp_state) ?? "not_recorded",
+    cmp_scheme: choice(CMP_SCHEME_OPTIONS, d?.cmp_scheme) ?? "",
     cmp_number: d?.cmp_number ?? "",
     fees_url: d?.fees_url ?? "",
   };
@@ -141,7 +154,11 @@ export function validateNames(v: Pick<AgencyValues, "name" | "public_label">): F
   return errors;
 }
 
-const NAMES = ["name", "public_label"];
+const NAMES = ["name", "public_label"] as const;
+const AGENCY_FIELDS = [
+  ...NAMES, "contact_email", "contact_phone", "office_postcode", "office_address",
+  "redress_scheme", "redress_number", "cmp_state", "cmp_scheme", "cmp_number", "fees_url",
+] as const satisfies readonly (keyof WorkspaceChanges)[];
 
 /** What `PATCH /workspaces/current` is sent: only the fields that differ from the workspace as
  * saved, so the record of the change names what really changed (spec 7.7). An emptied text
@@ -152,7 +169,12 @@ const NAMES = ["name", "public_label"];
 export function workspaceChanges(v: AgencyValues, saved: Workspace): WorkspaceChanges {
   const member = v.cmp_state === "member";
   const d = saved.details;
-  const next: Record<string, string | null> = {
+  const was = valuesFromWorkspace(saved);
+  // A saved scheme this form does not know shows as "Not recorded" and is left as it is saved,
+  // with its number, until the person chooses one.
+  const keepsRedress = Boolean(d?.redress_scheme) && !was.redress_scheme && !v.redress_scheme;
+  // Typed as the request is, so a field of the wrong kind cannot be sent.
+  const next: Required<WorkspaceChanges> = {
     name: v.name.trim(),
     public_label: v.public_label.trim(),
     contact_email: v.contact_email.trim(),
@@ -160,28 +182,32 @@ export function workspaceChanges(v: AgencyValues, saved: Workspace): WorkspaceCh
     office_postcode: v.office_postcode.trim(),
     office_address: v.office_address.trim(),
     redress_scheme: v.redress_scheme || null,
-    redress_number: v.redress_scheme ? v.redress_number.trim() : "",
+    redress_number: v.redress_scheme ? v.redress_number.trim() : keepsRedress ? (d?.redress_number ?? "") : "",
     cmp_state: v.cmp_state,
     cmp_scheme: member ? v.cmp_scheme || null : null,
     cmp_number: member ? v.cmp_number.trim() : "",
     fees_url: v.fees_url.trim(),
   };
-  const before: Record<string, string | null> = {
+  const before: Required<WorkspaceChanges> = {
     name: saved.name,
     public_label: saved.public_label,
     contact_email: d?.contact_email ?? "",
     contact_phone: d?.contact_phone ?? "",
     office_postcode: d?.office_postcode ?? "",
     office_address: d?.office_address ?? "",
-    redress_scheme: d?.redress_scheme || null,
+    redress_scheme: was.redress_scheme || null,
     redress_number: d?.redress_number ?? "",
-    cmp_state: d?.cmp_state || "not_recorded",
-    cmp_scheme: d?.cmp_scheme || null,
+    cmp_state: was.cmp_state,
+    cmp_scheme: was.cmp_scheme || null,
     cmp_number: d?.cmp_number ?? "",
     fees_url: d?.fees_url ?? "",
   };
-  const keys = saved.kind === "agency" ? Object.keys(next) : NAMES;
-  const changed = Object.fromEntries(keys.filter((key) => next[key] !== before[key]).map((key) => [key, next[key]]));
+  const keys: readonly (keyof WorkspaceChanges)[] = saved.kind === "agency" ? AGENCY_FIELDS : NAMES;
+  const changed: WorkspaceChanges = {};
+  const copy = <K extends keyof WorkspaceChanges>(key: K) => {
+    if (next[key] !== before[key]) changed[key] = next[key];
+  };
+  keys.forEach(copy);
   if ("cmp_scheme" in changed) changed.cmp_state = next.cmp_state;
-  return changed as WorkspaceChanges;
+  return changed;
 }

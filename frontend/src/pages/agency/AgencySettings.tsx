@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { Workspace } from "@/api/client";
-import { fieldErrors, type FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
+import { useFormErrors } from "@/lib/useFormErrors";
 import { useSendOnce } from "@/lib/useSendOnce";
-import { Badge, Button, Card, Dialog, FormError, LoadError, PageHeader, Spinner, TextField, useFocusFirstError, useToast, type BadgeTone } from "@/ui";
+import { Badge, Button, Card, Dialog, FormError, LoadError, PageHeader, Spinner, TextField, useToast, type BadgeTone } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { AgencyFields } from "./AgencyFields";
-import { validateAgency, validateNames, valuesFromWorkspace, workspaceChanges, type AgencyValues, type WorkspaceChanges } from "./agencyForm";
+import { isDefaultLabel, validateAgency, validateNames, valuesFromWorkspace, workspaceChanges, type AgencyValues, type WorkspaceChanges } from "./agencyForm";
 import { useAskForReview, useSaveWorkspace, useWorkspace } from "./queries";
 
 /** The advertising state in words (spec 5.2, 9.6). The colour only supports the words. */
@@ -17,8 +17,6 @@ export const ADVERTISING_WORDS: Record<string, { words: string; tone: BadgeTone 
   refused: { words: "Cannot advertise", tone: "red" },
 };
 const STATED_NOTE = "These details are shown on your public listings as stated by you. Property Platform does not check them.";
-/** The one name on listings that needs no look (spec D9), compared as the API compares it. */
-const isDefaultLabel = (label: string) => label.trim().toLowerCase() === "private landlord";
 
 /** What the state means for the workspace's listings, in one line. */
 function meaning(workspace: Workspace): string | null {
@@ -90,8 +88,6 @@ function AdvertisingCard({ workspace }: { workspace: Workspace }) {
   );
 }
 
-const without = (all: FieldErrors, keys: string[]) => Object.fromEntries(Object.entries(all).filter(([k]) => !keys.includes(k)));
-
 function SettingsForm({ workspace }: { workspace: Workspace }) {
   const agency = workspace.kind === "agency";
   const toast = useToast();
@@ -101,12 +97,7 @@ function SettingsForm({ workspace }: { workspace: Workspace }) {
   // puts back a field somebody else changed in the meantime.
   const [saved, setSaved] = useState(workspace);
   const [values, setValues] = useState<AgencyValues>(() => valuesFromWorkspace(workspace));
-  const [clientErrors, setClientErrors] = useState<FieldErrors>({});
-  // Fields changed since the last answer: their message from the API no longer describes them.
-  const [changed, setChanged] = useState<string[]>([]);
-  const [attempt, setAttempt] = useState(0);
   const [confirming, setConfirming] = useState<WorkspaceChanges | null>(null);
-  useFocusFirstError(formRef, attempt);
 
   const save = useSaveWorkspace({
     onSuccess: (now) => {
@@ -118,34 +109,23 @@ function SettingsForm({ workspace }: { workspace: Workspace }) {
     },
   });
   // A refusal is shown in the form, with focus on the first field it names.
+  const { errors, touch, check } = useFormErrors(save.error, formRef);
   useEffect(() => {
-    if (!save.error) return;
-    setConfirming(null);
-    setAttempt((a) => a + 1);
+    if (save.error) setConfirming(null);
   }, [save.error]);
 
-  const errors: FieldErrors = { ...without(fieldErrors(save.error), changed), ...clientErrors };
-  const set = (key: keyof AgencyValues, value: string) => {
+  const set = <K extends keyof AgencyValues>(key: K, value: AgencyValues[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
     // A message goes as soon as the person starts to put the field right.
-    setClientErrors((prev) => without(prev, [key]));
-    setChanged((prev) => (prev.includes(key) ? prev : [...prev, key]));
+    touch(key);
   };
-  const send = (changes: WorkspaceChanges) => {
-    setChanged([]);
-    sendOnce(save, changes);
-  };
+  const send = (changes: WorkspaceChanges) => sendOnce(save, changes);
   const busy = save.isPending;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const found = agency ? validateAgency(values, { terms: null }) : validateNames(values);
-    setClientErrors(found);
-    if (Object.keys(found).length > 0) {
-      setAttempt((a) => a + 1);
-      return;
-    }
+    if (!check(agency ? validateAgency(values, { terms: null }) : validateNames(values))) return;
     const changes = workspaceChanges(values, saved);
     if (Object.keys(changes).length === 0) {
       save.reset();

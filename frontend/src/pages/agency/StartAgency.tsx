@@ -54,7 +54,7 @@ export function StartAgency() {
   });
   const form = useFormErrors(create.error, formRef);
   const errors = form.errors;
-  const set = (key: keyof AgencyValues, value: string) => {
+  const set = <K extends keyof AgencyValues>(key: K, value: AgencyValues[K]) => {
     setValues((prev) => ({ ...prev, [key]: value }));
     form.touch(key);
   };

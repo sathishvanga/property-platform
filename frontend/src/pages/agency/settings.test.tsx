@@ -63,6 +63,17 @@ test("only what changed is sent, in the form the API takes", () => {
   expect(workspaceChanges({ ...valuesFromWorkspace(own), name: "Carter homes", contact_phone: "0113 496 0000" }, own)).toEqual({ name: "Carter homes" });
 });
 
+test("a scheme this form does not know is left as it is saved, never emptied by a save of something else", () => {
+  // The API gained a choice that this screen was not built with.
+  const saved = workspaceFixture({ details: workspaceDetails({ redress_scheme: "a_new_scheme", cmp_state: "member", cmp_scheme: "a_new_cmp_scheme" }) });
+  const values = valuesFromWorkspace(saved);
+  expect(values.redress_scheme).toBe("");
+  expect(values.cmp_scheme).toBe("");
+  expect(workspaceChanges({ ...values, contact_phone: "020 7946 0999" }, saved)).toEqual({ contact_phone: "020 7946 0999" });
+  // Choosing one that is known is a change like any other.
+  expect(workspaceChanges({ ...values, redress_scheme: "tpo" }, saved)).toEqual({ redress_scheme: "tpo" });
+});
+
 test("an admin edits the agency's details and reads how they are shown", async () => {
   const sent = settingsApi();
   renderWithProviders(<AppRoutes />, { route: "/settings/agency" });

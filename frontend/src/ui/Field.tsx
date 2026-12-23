@@ -77,9 +77,11 @@ export function TextArea({
   );
 }
 
-export function SelectField({
+/** A choice from a list. The value keeps the type of the list's values: what `onChange` gives
+ * is always one of `options`, found by its value, so callers need no cast. */
+export function SelectField<T extends string = string>({
   label, name, value, onChange, options, error, hint, required,
-}: Common & { value: string; onChange: (v: string) => void; options: { value: string; label: string }[] }) {
+}: Common & { value: T; onChange: (v: T) => void; options: { value: T; label: string }[] }) {
   const id = useId();
   const { hintId, errorId, describedBy } = describe(id, hint, error);
   return (
@@ -92,7 +94,10 @@ export function SelectField({
         required={required}
         aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          const chosen = options.find((o) => o.value === e.target.value);
+          if (chosen) onChange(chosen.value);
+        }}
         className={`${CONTROL} h-11 ${border(error)}`}
       >
         {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

@@ -5,6 +5,8 @@ import { CMP_SCHEME_OPTIONS, CMP_STATE_OPTIONS, REDRESS_OPTIONS, type AgencyValu
 export const STATED_INTRO =
   "You can add these now or later. They are shown on your adverts as stated by you. Agencies that leave them empty usually wait longer for review.";
 
+/** The fields that are typed, not chosen from a list. */
+type TextKey = Exclude<keyof AgencyValues, "redress_scheme" | "cmp_state" | "cmp_scheme">;
 type TextOptions = { hint?: string; required?: boolean; maxLength?: number; type?: string; autoComplete?: string; inputMode?: "text" | "email" };
 
 /** The agency's fields, shared by Start an agency and Agency settings (spec 9.2, 9.6): one
@@ -16,12 +18,12 @@ export function AgencyFields({
 }: {
   values: AgencyValues;
   errors: FieldErrors;
-  onChange: (key: keyof AgencyValues, value: string) => void;
+  onChange: <K extends keyof AgencyValues>(key: K, value: AgencyValues[K]) => void;
   title?: string;
   intro?: string | null;
   note?: string;
 }) {
-  const text = (key: keyof AgencyValues, label: string, options: TextOptions = {}) => (
+  const text = (key: TextKey, label: string, options: TextOptions = {}) => (
     <TextField label={label} name={key} value={values[key]} onChange={(v) => onChange(key, v)} error={errors[key]} {...options} />
   );
   return (
