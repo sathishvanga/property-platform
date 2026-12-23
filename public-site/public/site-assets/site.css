@@ -3309,6 +3309,32 @@ a:hover > .plate {
   min-width: 0;
 }
 
+/* The other places that print a town, an area or an advertiser's name as plain text: the town
+   beside a plate, the breadcrumbs, the line under a listing's headline, "Where it is", the
+   link beside "More homes in ...", the summary on the report pages, the footer's town links,
+   the label of the districts row, the count above the results ("of 12 in ...") and the
+   buttons offered when nothing matches ("Show every home in ..."). */
+.home-card__town,
+.crumbs,
+.listing-head__sub,
+.where p,
+.section-head .link-quiet,
+.summary-card__body,
+.site-footer a,
+.narrow__label,
+.toolbar__count,
+.next__links .btn {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* A button is one line tall by its least height; one that has to break needs room above and
+   below its words. */
+.next__links .btn {
+  max-width: 100%;
+  padding-block: 10px;
+}
+
 /* ---------- Home page with no photograph to show ---------- */
 
 .hero--plain {
@@ -3485,13 +3511,32 @@ a:hover > .plate {
   }
 }
 
-/* keep the page still behind the photo viewer and the phone filter sheet */
+/* ---------- Behind an open panel ---------- */
+
+/* The photo viewer and the phone filter sheet cover the page. While one is open the page
+   behind it keeps still, and it is hidden, so the keyboard and screen readers stay inside
+   the panel: Tab goes round the panel's own controls and nowhere else. Only the open panel
+   is shown again. Styles only, so it works without the script. */
 html:has(.viewer:target) {
   overflow: hidden;
+}
+
+html:has(.viewer:target) body {
+  visibility: hidden;
+}
+
+.viewer:target {
+  visibility: visible;
 }
 
 @media (max-width: 999px) {
   html:has(.filters:target) {
     overflow: hidden;
+  }
+  html:has(.filters:target) body {
+    visibility: hidden;
+  }
+  .filters:target {
+    visibility: visible;
   }
 }

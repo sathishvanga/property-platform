@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { GET as areaPage } from "@/app/to-rent/[town]/route";
 import { GET as districtPage } from "@/app/to-rent/[town]/[district]/route";
@@ -11,7 +12,12 @@ import { GET as agentsRoute } from "@/app/for-letting-agents/route";
 import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
-import { AREAS, CARD, card, FakeApi, GONE, LISTING, PHOTO, paths, searchOut } from "./fake-api";
+import { MORE_HOMES_TIMEOUT_MS, termsPage } from "@/lib/pages";
+import { sitemapXml } from "@/lib/sitemap";
+import { config } from "@/config";
+import { cssRules, declared } from "./css";
+import { byId, findAll, holders, lineage, matches, parseHtml, textOf, type El } from "./dom";
+import { AREAS, CARD, card, FakeApi, GONE, later, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 import { REFUSED_WORDS } from "./words";
 
 const api = new FakeApi();
@@ -134,7 +140,7 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body).toContain("<title>Homes to rent from letting agents and landlords | Property Platform</title>");
     expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent">`);
     expect(body).not.toContain("noindex");
-    expect(body).toContain('<h1 class="display hero__title">Find a home to rent. Know who is letting it.</h1>');
+    expect(body).toContain('<h1 class="display hero__title">Find a home to rent. See who is advertising it.</h1>');
     expect(body).toContain('<form class="searchslab hero__search on-dark" id="search" action="/to-rent" method="get" role="search">');
     expect(body).toContain('<input id="location" name="location" type="text"');
     expect(body).toContain('<select class="select" name="min_beds">');
@@ -142,10 +148,42 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body).toContain('<option value="1500">Up to £1,500 a month</option>');
     expect(body).toContain('<a href="/to-rent?near=#filters">Search near a postcode instead</a>');
     expect(body).not.toContain('class="search-layout"');
-    // Areas, then the newest homes: nothing else, each with the visitor's address.
-    expect(api.seen.map((s) => s.path)).toEqual([paths.areas, paths.search]);
-    expect(api.seen[1]?.query.toString()).toBe("sort=newest");
+    // The areas and the newest homes: nothing else, each with the visitor's address.
+    expect(api.seen.map((s) => s.path).sort()).toEqual([paths.areas, paths.search]);
+    expect(api.seen.find((s) => s.path === paths.search)?.query.toString()).toBe("sort=newest");
     expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
+  });
+
+  test("the two calls are made at the same time, not one after the other", async () => {
+    // Each answer is held back until the other request has arrived. Calls made one after the
+    // other would never meet: the first would give up waiting and answer 500, and the page
+    // would be a 503.
+    const arrived = (path: string) =>
+      new Promise<boolean>((resolve) => {
+        const started = Date.now();
+        const look = () => {
+          if (api.count(path) > 0) resolve(true);
+          else if (Date.now() - started > 1000) resolve(false);
+          else setTimeout(look, 5);
+        };
+        look();
+      });
+    api.on("GET", paths.areas, async () => ((await arrived(paths.search)) ? { status: 200, body: AREAS } : { status: 500, body: {} }));
+    api.on("GET", paths.search, async () => ((await arrived(paths.areas)) ? { status: 200, body: searchOut([CARD]) } : { status: 500, body: {} }));
+    const r = await toRentRoute(req("/to-rent"));
+    expect(r.status).toBe(200);
+    const body = await r.text();
+    expect(body).toContain('class="display hero__title"');
+    expect(body).toContain('<a href="/property/k3J9xQ2mP0aZ">Bright two-bed flat near the park</a>');
+    // When either call fails the page is the error page, whichever answers first.
+    for (const [failing, status] of [[paths.areas, 500], [paths.search, 500], [paths.areas, 429], [paths.search, 429]] as const) {
+      api.reset();
+      api.on("GET", paths.areas, { status: 200, body: AREAS });
+      api.on("GET", paths.search, { status: 200, body: searchOut([CARD]) });
+      api.on("GET", failing, { status, body: {} });
+      const failed = await toRentRoute(req("/to-rent"));
+      expect([failing, status, failed.status, failed.headers.get("cache-control")]).toEqual([failing, status, status === 429 ? 429 : 503, "no-store"]);
+    }
   });
 
   test("a parameter that is not a search, such as a campaign tag, still shows the home page", async () => {
@@ -157,10 +195,39 @@ describe("/to-rent is the home page until it carries a search", () => {
       api.seen.length = 0;
       const body = await toRent(path);
       expect([path, body.includes('class="search-layout"'), body.includes("hero__title")]).toEqual([path, true, false]);
-      // Results on /to-rent are never indexed: the plain address is the home page.
+      // Results on /to-rent are never indexed: the plain address is the home page. And they
+      // do not name the home page (or any page) as the page they are a copy of.
       expect(body).toContain('<meta name="robots" content="noindex">');
-      expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent">`);
+      expect(body).not.toContain('rel="canonical"');
     }
+  });
+
+  test("a results page that is not indexed names no canonical page, and an indexed one names its own", async () => {
+    const head = (body: string) => ({
+      noindex: body.includes('<meta name="robots" content="noindex">'),
+      canonical: /<link rel="canonical" href="([^"]*)">/.exec(body)?.[1] ?? null,
+    });
+    api.on("GET", paths.search, { status: 200, body: searchOut([CARD], 1, 30, 2) });
+    const town = async (query: string) => head(await (await areaPage(req(`/to-rent/leeds${query}`), params({ town: "leeds" }))).text());
+    const district = async (query: string) => head(await (await districtPage(req(`/to-rent/leeds/ls6${query}`), params({ town: "leeds", district: "ls6" }))).text());
+    // The home page and the plain area pages: indexed, canonical to themselves.
+    expect(head(await toRent("/to-rent", searchOut([CARD], 1, 30, 2)))).toEqual({ noindex: false, canonical: `${SITE}/to-rent` });
+    expect(await town("")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds` });
+    expect(await district("")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds/ls6` });
+    // Another page or order of the same area: indexed, canonical to the plain area page.
+    expect(await town("?page=2")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds` });
+    expect(await town("?sort=price_asc")).toEqual({ noindex: false, canonical: `${SITE}/to-rent/leeds` });
+    // Not indexed: no canonical at all.
+    for (const path of ["/to-rent?sort=newest", "/to-rent?location=Leeds", "/to-rent?location=Leeds&page=2", "/to-rent?min_beds=2"]) {
+      expect([path, head(await toRent(path, searchOut([CARD], 1, 30, 2)))]).toEqual([path, { noindex: true, canonical: null }]);
+    }
+    expect(await town("?min_beds=2")).toEqual({ noindex: true, canonical: null });
+    expect(await district("?furnishing=furnished&page=2")).toEqual({ noindex: true, canonical: null });
+    // A search that could not be run (422).
+    expect(head(await (await toRentRoute(req("/to-rent?min_beds=two"))).text())).toEqual({ noindex: true, canonical: null });
+    expect(head(await (await areaPage(req("/to-rent/leeds?max_rent_pcm=lots"), params({ town: "leeds" }))).text())).toEqual({ noindex: true, canonical: null });
+    // Nothing matched.
+    expect(head(await toRent("/to-rent?location=Leeds&min_beds=5", searchOut([])))).toEqual({ noindex: true, canonical: null });
   });
 
   test("the hero shows the photo of the newest home that has one, with a tag that goes to that home", async () => {
@@ -221,6 +288,25 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body.match(/class="area"/g)).toHaveLength(1);
   });
 
+  test("homes with no area to list: the page does not say that no homes are listed", async () => {
+    // The areas hold only places from the postcode data. Homes whose towns were typed by
+    // their advertisers (every home in Northern Ireland) are listed and searchable all the same.
+    api.on("GET", paths.areas, { status: 200, body: { towns: [] } });
+    const body = await toRent("/to-rent", searchOut([card(1, { town: "Newtownabbey", postcode_district: "BT36" }), card(2, { town: "Lisburn", postcode_district: "BT28" })]));
+    const areas = body.slice(body.indexOf('id="areas"'), body.indexOf('id="newest-title"'));
+    expect(areas).toContain('<div class="empty empty--first"><h3 class="h3">No areas to browse yet</h3><p class="empty__text">Search by town, area or postcode district above, or look through the newest homes below.</p></div>');
+    expect(body).not.toContain("No homes are listed yet");
+    expect(body).not.toContain("check back soon");
+    // The homes are there, and their towns are words on their cards only: no link, no footer entry.
+    expect(body).toContain('id="newest-title">Newest homes</h2>');
+    expect(body.match(/<article class="home-card/g)?.length).toBe(2);
+    expect(body).not.toMatch(/href="\/to-rent\/(newtownabbey|lisburn|bt)/i);
+    expect(body).not.toContain("hero__quick");
+    const footer = body.slice(body.indexOf("<footer"));
+    expect(footer).not.toMatch(/Newtownabbey|Lisburn/);
+    expect(footer).toContain('<li><a href="/to-rent#search">Search homes to rent</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+  });
+
   test("with no listings at all the page says so and still explains the service", async () => {
     api.on("GET", paths.areas, { status: 200, body: { towns: [] } });
     const body = await toRent("/to-rent", searchOut([]));
@@ -260,6 +346,14 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body).toContain("Every letting agent here is reviewed before their first advert goes live.");
     expect(body).toContain("We review every letting agent once, before their first advert goes live.");
     expect(body).toContain("We do not visit homes or check each advert, so see a home in person before you pay anyone.");
+    // "Why renting here is safer" says what the platform does about scams, not that it ends them.
+    const safer = body.slice(body.indexOf('id="safer"'), body.indexOf('aria-labelledby="agents-title"'));
+    expect(safer).toContain('<p class="lede">Most rental scams rely on a fake advertiser and a payment made in a hurry. Here is what we do about both.</p>');
+    expect(safer.match(/<li class="safer__item">/g)).toHaveLength(3);
+    expect(safer).toContain('<h3 class="h3">Letting agents are reviewed first</h3>');
+    expect(safer).toContain('<h3 class="h3">Anyone can report a listing</h3>');
+    expect(safer).toContain('<h3 class="h3">Nothing to pay on this site</h3>');
+    expect(body).not.toMatch(/take away both|know who is letting/i);
     expect(body).toContain('<a class="btn btn--secondary btn--lg" href="/for-letting-agents">See how it works for agents</a>');
   });
 
@@ -570,7 +664,7 @@ describe("area pages", () => {
     api.on("GET", paths.search, { status: 200, body: searchOut([CARD], 1, 2, 1) });
     const body = await (await areaPage(req("/to-rent/leeds?max_rent_pcm=1600&location=York&near=x"), params({ town: "leeds" }))).text();
     expect(body).toContain('<meta name="robots" content="noindex">');
-    expect(body).toContain(`<link rel="canonical" href="${SITE}/to-rent/leeds">`);
+    expect(body).not.toContain('rel="canonical"');
     expect(body).toContain('<span class="num">2</span> homes <span class="toolbar__of">of 3 in Leeds</span>');
     // The last filter comes off to the plain area page, and a place in the query is ignored.
     expect(body).toContain('<a class="chip" href="/to-rent/leeds"><span class="visually-hidden">Remove filter: </span>Up to £1,600 a month');
@@ -763,7 +857,10 @@ describe("listing page", () => {
     expect(more).not.toContain(`/property/${LISTING.slug}"`); // not the home being looked at
     const query = api.seen.find((s) => s.path === paths.search)?.query;
     expect(query?.toString()).toBe("town=Leeds&sort=newest");
-    expect(api.seen.map((s) => s.path)).toEqual([paths.listing(LISTING.slug), paths.search]);
+    // The listing first, then the two calls the page can do without (more homes, the areas).
+    expect(api.seen[0]?.path).toBe(paths.listing(LISTING.slug));
+    expect(api.seen.slice(1).map((s) => s.path).sort()).toEqual([paths.areas, paths.search]);
+    expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
     // No others, a failing call or a rate limit: the page is whole without the section.
     for (const reply of [{ status: 200, body: searchOut([{ ...CARD }]) }, { status: 500, body: {} }, { status: 429, body: {} }, { status: 422, body: {} }]) {
       api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
@@ -773,6 +870,156 @@ describe("listing page", () => {
       expect([reply.status, r.status, page.includes("More homes in")]).toEqual([reply.status, 200, false]);
       expect(page).toContain("Before you pay anything");
     }
+  });
+
+  test("the town and the district link to their area pages when the API lists them", async () => {
+    const body = await listingPage({ accepting_applications: false }, searchOut([card(1), card(2)]));
+    expect(body).toContain('<ol class="crumbs"><li><a href="/to-rent">Homes to rent</a></li><li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/leeds/ls6">LS6</a></li></ol>');
+    expect(body).toContain('<a class="btn btn--secondary btn--lg btn--block" href="/to-rent/leeds/ls6">See other homes in LS6</a>');
+    expect(body).toContain('<div class="actbar__buttons"><a class="btn btn--secondary" href="/to-rent/leeds/ls6">See other homes in LS6</a></div>');
+    expect(body).toContain('<a class="link-quiet" href="/to-rent/leeds">See all homes in Leeds</a>');
+    expect(body).not.toContain("/to-rent?location=");
+    // The footer names the towns with the most homes, as on every other page.
+    const footer = body.slice(body.indexOf("<footer"));
+    expect(footer).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/newcastle-upon-tyne">Newcastle upon Tyne</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+    // A town typed in other letter case or with stray spaces is the same town.
+    const loose = await listingPage({ town: "  leeds ", postcode_district: "ls6" });
+    expect(loose).toContain('<li><a href="/to-rent/leeds">  leeds </a></li><li><a href="/to-rent/leeds/ls6">ls6</a></li>');
+  });
+
+  test("a home in a town the API does not list gets links that search, and its town is in no footer", async () => {
+    // The town an advertiser typed for a postcode the postcode data does not hold (every home
+    // in Northern Ireland): the areas leave it out, so /to-rent/newtownabbey would be a 404.
+    const over = { town: "Newtownabbey", postcode_district: "BT36", area_label: "Glengormley", accepting_applications: false };
+    const body = await listingPage(over, searchOut([card(1, { town: "Newtownabbey" })]));
+    expect(body).toContain('<ol class="crumbs"><li><a href="/to-rent">Homes to rent</a></li><li><a href="/to-rent?location=Newtownabbey">Newtownabbey</a></li><li><a href="/to-rent?location=BT36">BT36</a></li></ol>');
+    expect(body).toContain('<a class="btn btn--secondary btn--lg btn--block" href="/to-rent?location=BT36">See other homes in BT36</a>');
+    expect(body).toContain('<div class="actbar__buttons"><a class="btn btn--secondary" href="/to-rent?location=BT36">See other homes in BT36</a></div>');
+    expect(body).toContain('id="more-title">More homes in Newtownabbey</h2><p><a class="link-quiet" href="/to-rent?location=Newtownabbey">See all homes in Newtownabbey</a></p>');
+    expect(body).not.toMatch(/href="\/to-rent\/(newtownabbey|bt36)/i);
+    const footer = body.slice(body.indexOf("<footer"));
+    expect(footer).not.toContain("Newtownabbey");
+    expect(footer).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/newcastle-upon-tyne">Newcastle upon Tyne</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+    // The page still says where the home is.
+    expect(body).toContain("in Glengormley, Newtownabbey</p>");
+
+    // A listed town with a district the API does not list: the town has its page, the district is a search.
+    const district = await listingPage({ postcode_district: "LS99", accepting_applications: false });
+    expect(district).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent?location=LS99">LS99</a></li>');
+    expect(district).toContain('href="/to-rent?location=LS99">See other homes in LS99</a>');
+    expect(district).not.toContain('href="/to-rent/leeds/ls99"');
+    // A district of another listed town is not this town's district.
+    const other = await listingPage({ town: "Leeds", postcode_district: "NE1" });
+    expect(other).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent?location=NE1">NE1</a></li>');
+  });
+
+  test("a typed town is written into a search link as a value, whatever it holds", async () => {
+    const town = `A&B "x" <i>é/?#=`;
+    const body = await listingPage({ town, postcode_district: "ZZ9" }, searchOut([card(1)]));
+    const href = `/to-rent?location=${encodeURIComponent(town)}`;
+    expect(href).toBe("/to-rent?location=A%26B%20%22x%22%20%3Ci%3E%C3%A9%2F%3F%23%3D");
+    expect(body).toContain(`<li><a href="${href}">A&amp;B &quot;x&quot; &lt;i&gt;é/?#=</a></li><li><a href="/to-rent?location=ZZ9">ZZ9</a></li>`);
+    expect(body).toContain(`<a class="link-quiet" href="${href}">See all homes in A&amp;B &quot;x&quot; &lt;i&gt;é/?#=</a>`);
+    expect(body).not.toContain("<i>");
+    // The link finds the home again: the search gets the town exactly as typed.
+    api.seen.length = 0;
+    await toRent(href, searchOut([card(1, { town })]));
+    expect(api.seen.find((s) => s.path === paths.search)?.query.get("location")).toBe(town);
+    // A town of 100 characters, the most the API accepts, still searches.
+    const long = "T".repeat(100);
+    const longBody = await listingPage({ town: long });
+    expect(longBody).toContain(`<a href="/to-rent?location=${long}">${long}</a>`);
+    api.seen.length = 0;
+    const found = await toRentRoute(req(`/to-rent?location=${long}`));
+    expect(found.status).toBe(200);
+    expect(api.seen.find((s) => s.path === paths.search)?.query.get("location")).toBe(long);
+  });
+
+  test("without the areas the page is whole and every place link is a search", { timeout: 15_000 }, async () => {
+    const page = async () => {
+      api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, accepting_applications: false } });
+      api.on("GET", paths.search, { status: 200, body: searchOut([card(1), card(2)]) });
+      const started = Date.now();
+      const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+      return { r, body: await r.text(), took: Date.now() - started };
+    };
+    for (const reply of [{ status: 500, body: {} }, { status: 429, body: {} }, { status: 200, body: { towns: [] } }]) {
+      api.on("GET", paths.areas, reply);
+      const { r, body } = await page();
+      expect([reply.status, r.status, r.headers.get("cache-control")]).toEqual([reply.status, 200, "public, max-age=60"]);
+      expect(body).toContain('<li><a href="/to-rent?location=Leeds">Leeds</a></li><li><a href="/to-rent?location=LS6">LS6</a></li>');
+      expect(body).toContain('href="/to-rent?location=LS6">See other homes in LS6</a>');
+      expect(body).toContain('id="more-title">More homes in Leeds</h2><p><a class="link-quiet" href="/to-rent?location=Leeds">See all homes in Leeds</a></p>');
+      expect(body).not.toContain('href="/to-rent/leeds');
+      expect(body.slice(body.indexOf("<footer"))).toContain('<li><a href="/to-rent#search">Search homes to rent</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+    }
+    // Too slow: the page is sent at the same short limit as for more homes, not after it.
+    api.on("GET", paths.areas, later({ status: 200, body: AREAS }, MORE_HOMES_TIMEOUT_MS + 3000));
+    const slow = await page();
+    expect(slow.r.status).toBe(200);
+    expect(slow.body).toContain('<li><a href="/to-rent?location=Leeds">Leeds</a></li>');
+    expect(slow.body).toContain('id="more-title">More homes in Leeds</h2>'); // the other call was in time
+    expect(slow.took).toBeGreaterThanOrEqual(MORE_HOMES_TIMEOUT_MS - 50);
+    expect(slow.took).toBeLessThan(MORE_HOMES_TIMEOUT_MS + 1000);
+  });
+
+  test("more homes and the areas are asked for at the same time", async () => {
+    // Each answer is held back until the other request has arrived; one after the other, the
+    // first would give up waiting and the page would lose its section and its area links.
+    const arrived = (path: string) =>
+      new Promise<boolean>((resolve) => {
+        const started = Date.now();
+        const look = () => {
+          if (api.count(path) > 0) resolve(true);
+          else if (Date.now() - started > 1000) resolve(false);
+          else setTimeout(look, 5);
+        };
+        look();
+      });
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
+    api.on("GET", paths.search, async () => ((await arrived(paths.areas)) ? { status: 200, body: searchOut([card(1)]) } : { status: 500, body: {} }));
+    api.on("GET", paths.areas, async () => ((await arrived(paths.search)) ? { status: 200, body: AREAS } : { status: 500, body: {} }));
+    const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(body).toContain('id="more-title">More homes in Leeds</h2>');
+    expect(body).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/leeds/ls6">LS6</a></li>');
+    // A listing that is gone asks for neither.
+    api.reset();
+    api.on("GET", paths.listing(LISTING.slug), GONE);
+    expect((await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }))).status).toBe(410);
+    expect(api.seen.map((s) => s.path)).toEqual([paths.listing(LISTING.slug)]);
+  });
+
+  test("the page waits a short time for more homes, then is sent without them", { timeout: 15_000 }, async () => {
+    const others = searchOut([card(1), card(2)]);
+    const get = async () => {
+      const started = Date.now();
+      const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+      return { r, body: await r.text(), took: Date.now() - started };
+    };
+    // In time: the section is there.
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
+    api.on("GET", paths.search, later({ status: 200, body: others }, 150));
+    const quick = await get();
+    expect(quick.r.status).toBe(200);
+    expect(quick.body).toContain('id="more-title">More homes in Leeds</h2>');
+    expect(quick.took).toBeLessThan(MORE_HOMES_TIMEOUT_MS);
+    // Too slow: the page is sent when the limit is reached, whole apart from that section, and
+    // may be cached like any other. The listing itself is not held to the short limit: here it
+    // takes longer than that and is still shown.
+    const listingTakes = MORE_HOMES_TIMEOUT_MS + 200;
+    api.on("GET", paths.listing(LISTING.slug), later({ status: 200, body: LISTING }, listingTakes));
+    api.on("GET", paths.search, later({ status: 200, body: others }, MORE_HOMES_TIMEOUT_MS + 3000));
+    const slow = await get();
+    expect(slow.r.status).toBe(200);
+    expect(slow.r.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(slow.body).toContain('<h1 class="h1 listing-head__title">Bright two-bed flat near the park</h1>');
+    expect(slow.body).toContain("Before you pay anything");
+    expect(slow.body).not.toContain("More homes in");
+    expect(slow.took).toBeGreaterThanOrEqual(listingTakes + MORE_HOMES_TIMEOUT_MS - 50);
+    expect(slow.took).toBeLessThan(listingTakes + MORE_HOMES_TIMEOUT_MS + 1000);
+    expect(MORE_HOMES_TIMEOUT_MS).toBe(1500);
   });
 
   test("structured data lists only safe image URLs", async () => {
@@ -840,6 +1087,166 @@ describe("listing page", () => {
       expect((await toRentRoute(req("/to-rent?sort=newest"))).status).toBe(503);
     } finally {
       process.env.MARKETPLACE_API_URL = saved;
+    }
+  });
+});
+
+describe("an open panel keeps the keyboard inside it", () => {
+  // The photo viewer and the phone filter sheet are opened by a plain link to their id
+  // (`:target`). While one is open the stylesheet hides the body and shows only the panel, so
+  // nothing behind it can take focus or be read out. Checked in a browser by hand as well
+  // (Tab goes round the panel's own controls); this pins the rules and the markup they need.
+  const rules = cssRules(readFileSync("public/site-assets/site.css", "utf8"));
+  const PHONE = "(max-width: 999px)";
+
+  test("the page behind the photo viewer is hidden, and the viewer holds Close, Previous and Next", async () => {
+    expect(declared(rules, "html:has(.viewer:target) body", "visibility")).toBe("hidden");
+    expect(declared(rules, ".viewer:target", "visibility")).toBe("visible");
+    const photos = [1, 2, 3].map((n) => ({ ...PHOTO, large_url: `https://dev.example.com/media/p${n}/large.webp` }));
+    const page = parseHtml(await listingPage({ photos }));
+    for (const n of [1, 2, 3]) {
+      const viewer = byId(page, `photo-${n}`);
+      // The element the link targets is the panel itself: the rule shows it and nothing else.
+      expect(viewer?.classes).toContain("viewer");
+      // White on the dark viewer, so the focus ring can be seen.
+      expect(viewer?.classes).toContain("on-dark");
+      const links = findAll(viewer as NonNullable<typeof viewer>, (el) => el.tag === "a");
+      expect(links.map(textOf)).toEqual(["Close", "Previous", "Next"]);
+      // The ones that lead somewhere can be reached by Tab; the ends of the row cannot.
+      const reachable = links.filter((a) => a.attrs.href && a.attrs.tabindex !== "-1").map(textOf);
+      expect(reachable).toEqual(n === 1 ? ["Close", "Next"] : n === 3 ? ["Close", "Previous"] : ["Close", "Previous", "Next"]);
+    }
+    // A viewer is not inside anything else that the rule would leave hidden around it.
+    expect(byId(page, "photo-1")?.parent?.classes).toEqual(["wrap"]);
+  });
+
+  test("on a phone the page behind the filter sheet is hidden, and the sheet holds Close and Show homes", async () => {
+    expect(declared(rules, "html:has(.filters:target) body", "visibility", PHONE)).toBe("hidden");
+    expect(declared(rules, ".filters:target", "visibility", PHONE)).toBe("visible");
+    // On a wide screen the filters are a column beside the results: nothing is hidden there.
+    expect(declared(rules, "html:has(.filters:target) body", "visibility")).toBeUndefined();
+    const page = parseHtml(await toRent("/to-rent?location=Leeds"));
+    const sheet = byId(page, "filters");
+    expect(sheet?.tag).toBe("form");
+    expect(sheet?.classes).toEqual(["filters"]);
+    const close = findAll(sheet as NonNullable<typeof sheet>, (el) => el.classes.includes("filters__close"));
+    expect(close.map((a) => [textOf(a), a.attrs.href])).toEqual([["Close", "#results"]]);
+    expect(findAll(sheet as NonNullable<typeof sheet>, (el) => el.tag === "button").map(textOf)).toEqual(["Show homes"]);
+  });
+
+  test("nothing else in the stylesheet hides or shows by itself, and focus is always drawn", () => {
+    const visibility = rules.filter((rule) => "visibility" in rule.declarations).map((rule) => `${rule.media ?? ""}|${rule.selectors.join(", ")}`);
+    expect(visibility.sort()).toEqual(
+      [`${PHONE}|.filters:target`, `${PHONE}|html:has(.filters:target) body`, "|.viewer:target", "|html:has(.viewer:target) body"].sort(),
+    );
+    expect(declared(rules, ":focus-visible", "outline")).toBe("3px solid var(--action-dark)");
+    expect(declared(rules, ".on-dark :focus-visible", "outline-color")).toBe("#fff");
+    // No rule takes the outline away.
+    const removed = rules.filter((rule) => /^(none|0)\b/.test(rule.declarations.outline ?? "") || rule.declarations["outline-style"] === "none");
+    expect(removed).toEqual([]);
+  });
+});
+
+describe("one long word never needs more room than the screen has", () => {
+  // A town, an area label, a headline and an advertiser's name are typed by advertisers. Each
+  // is tried as one unbroken word of 100 characters. Wherever a page prints one, the stylesheet
+  // must let the word break (`overflow-wrap: anywhere`) and must not hold it on one line.
+  // Measured in a browser by hand as well (no sideways scroll from 320 to 1280 pixels); this
+  // pins that every such place is covered, so a new one cannot be added without its rule.
+  const rules = cssRules(readFileSync("public/site-assets/site.css", "utf8")).filter((rule) => rule.media === null);
+  const word = (start: string) => start + "W".repeat(100 - start.length);
+  const WORDS = { town: word("Town"), area: word("Area"), headline: word("Head"), name: word("Name") };
+  const long = { town: WORDS.town, area_label: WORDS.area, headline: WORDS.headline, advertiser_label: WORDS.name };
+  const slug = WORDS.town.toLowerCase();
+  const LONG_AREAS = {
+    towns: [
+      { name: WORDS.town, slug, count: 5, districts: [{ district: "ZZ9", slug: "zz9", count: 4 }, { district: "ZZ10", slug: "zz10", count: 1 }] },
+      ...AREAS.towns,
+    ],
+  };
+  const cards = [1, 2, 3, 4, 5].map((n) => card(n, { ...long, advertiser_is_agent: n % 2 === 0 }));
+
+  /** What an inherited property comes to for an element: the nearest rule up the page that sets it. */
+  function inherited(el: El, property: string): string | undefined {
+    for (const at of lineage(el)) {
+      let value: string | undefined;
+      for (const rule of rules) {
+        if (property in rule.declarations && rule.selectors.some((selector) => matches(at, selector))) value = rule.declarations[property];
+      }
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  }
+
+  /** Where a page shows one of the words to a person: not the head, a list of suggestions or text for screen readers only. */
+  function shown(body: string, text: string): El[] {
+    const unseen = new Set(["head", "datalist", "script"]);
+    return holders(parseHtml(body), text).filter((el) => !lineage(el).some((at) => unseen.has(at.tag) || at.classes.includes("visually-hidden")));
+  }
+
+  function everyWordCanBreak(body: string, expected: Partial<Record<keyof typeof WORDS, number>>): void {
+    for (const [field, text] of Object.entries(WORDS) as [keyof typeof WORDS, string][]) {
+      const places = shown(body, text);
+      expect([field, places.length >= (expected[field] ?? 1)]).toEqual([field, true]);
+      for (const el of places) {
+        const where = lineage(el)
+          .slice(0, 3)
+          .map((at) => `${at.tag}.${at.classes.join(".")}`)
+          .join(" < ");
+        expect([field, where, inherited(el, "overflow-wrap")]).toEqual([field, where, "anywhere"]);
+        expect([field, where, inherited(el, "white-space") ?? "normal"]).toEqual([field, where, "normal"]);
+      }
+    }
+  }
+
+  beforeEach(() => {
+    api.on("GET", paths.areas, { status: 200, body: LONG_AREAS });
+  });
+
+  test("on the home page", async () => {
+    const body = await toRent("/to-rent", searchOut(cards));
+    expect(body).toContain('<h1 class="display hero__title">');
+    // The town is in the quick links, the list of areas, the footer and on every card.
+    everyWordCanBreak(body, { town: 7, area: 5, headline: 4, name: 4 });
+  });
+
+  test("on the results, for a search and for an area page", async () => {
+    const results = await toRent(`/to-rent?location=${WORDS.town}`, searchOut(cards));
+    expect(results).toContain('<ul class="results">');
+    // The town is in the heading, the footer and on every row.
+    everyWordCanBreak(results, { town: 7, area: 5, headline: 5, name: 5 });
+    api.on("GET", paths.search, { status: 200, body: searchOut(cards) });
+    const area = await (await districtPage(req(`/to-rent/${slug}/zz9`), params({ town: slug, district: "zz9" }))).text();
+    expect(area).toContain('<li aria-current="page">ZZ9</li>');
+    // And in the breadcrumbs, the label of the districts row and the filter form's place.
+    everyWordCanBreak(area, { town: 10, area: 5, headline: 5, name: 5 });
+    // Filters that match nothing: the town is also in the count above the results ("of 5
+    // in ..."), the heading of the empty state and the button that drops the filters.
+    const none = await toRent(`/to-rent?location=${WORDS.town}&min_beds=5`, searchOut([]));
+    expect(shown(none, WORDS.town).map((el) => el.classes.join("."))).toEqual(["plate__name", "toolbar__of", "h2.empty__title", "btn.btn--secondary", ""]);
+    for (const el of shown(none, WORDS.town)) expect([el.classes.join("."), inherited(el, "overflow-wrap")]).toEqual([el.classes.join("."), "anywhere"]);
+  });
+
+  test("on the property page and the report pages", async () => {
+    for (const advertiser of [{ ...LISTING.advertiser, is_agent: false }, LISTING.advertiser]) {
+      const body = await listingPage({ ...long, advertiser }, searchOut(cards));
+      expect(body).toContain('<section class="section section--tight section--flush" aria-labelledby="more-title">');
+      // The town: breadcrumbs, the line under the headline, "Where it is" twice, "More homes
+      // in ..." twice, three cards and the footer. The name: beside the rent, in "Who is
+      // letting this home" and on three cards.
+      everyWordCanBreak(body, { town: 10, area: 6, headline: 4, name: 5 });
+    }
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, ...long } });
+    for (const path of [`/property/${LISTING.slug}/report`, `/property/${LISTING.slug}/report?sent=1`]) {
+      const body = await (await reportGet(req(path), params({ slug: LISTING.slug }))).text();
+      everyWordCanBreak(body, { town: 0, area: 1, headline: 1, name: 1 });
+    }
+  });
+
+  test("the places the review named, and two it missed, each have the rule, with room to shrink inside a row", () => {
+    const named = [".home-card__town", ".crumbs", ".listing-head__sub", ".where p", ".section-head .link-quiet", ".summary-card__body", ".site-footer a", ".narrow__label"];
+    for (const selector of [...named, ".toolbar__count", ".next__links .btn"]) {
+      expect([selector, declared(rules, selector, "overflow-wrap"), declared(rules, selector, "min-width")]).toEqual([selector, "anywhere", "0"]);
     }
   });
 });
@@ -917,9 +1324,11 @@ describe("who is letting this home", () => {
   test("a private landlord is named and tagged, with no stated details and no claim of a review", async () => {
     const body = block(await page({ ...LISTING.advertiser, is_agent: false }, { advertiser_label: "R. Whitcombe" }));
     expect(body).toContain('<p class="advertiser__name">R. Whitcombe</p><span class="tag">Private landlord</span>');
+    // Who the landlord is rests on the advertiser's word, and the block says so.
     expect(body).toContain(
-      '<p class="advertiser__foot advertiser__foot--plain"><strong>This home is let directly by its landlord.</strong> We do not check each advert.</p>',
+      '<p class="advertiser__foot advertiser__foot--plain"><strong>This advertiser says they are the landlord.</strong> We have not checked this, and we do not check each advert.</p>',
     );
+    expect(body).not.toContain("is let directly by its landlord");
     expect(body).not.toContain('class="stated"');
     expect(body).not.toMatch(/review/i);
     expect(body).not.toContain("Redress scheme");
@@ -1118,10 +1527,9 @@ describe("pages for agents", () => {
     expect(r.headers.get("cache-control")).toBe("public, max-age=60");
     plainPage(r, body);
     expect(body).toContain("<title>Terms of use | Property Platform</title>");
-    expect(body).toContain(`<link rel="canonical" href="${SITE}/terms">`);
     expect(body).toContain('<h1 class="h1">Terms of use</h1>');
     expect(body).toContain(`<p class="small textpage__version">Version ${TERMS_VERSION}</p>`);
-    expect(body.includes('<p class="notice">This is a draft.')).toBe(TERMS_VERSION.endsWith("-draft"));
+    expect(body.includes('<p class="notice">This is a draft.')).toBe(TERMS_VERSION.includes("draft"));
     expect(body).toContain("does not hold or move money");
     for (const section of TERMS) expect(body).toContain(`<h2 class="h3">${section.heading}</h2>`);
     expect(api.seen).toEqual([]); // a static page: no API call
@@ -1134,6 +1542,35 @@ describe("pages for agents", () => {
     const notice = body.indexOf("This is a draft. The final terms will replace it before the service opens to agencies.");
     expect(notice).toBeGreaterThan(body.indexOf('<h1 class="h1">Terms of use</h1>'));
     expect(notice).toBeLessThan(body.indexOf("<h2"));
+  });
+
+  test("a draft of the terms is not indexed, and the final terms are, by the version alone", async () => {
+    const head = (body: string) => ({
+      noindex: body.includes('<meta name="robots" content="noindex">'),
+      canonical: /<link rel="canonical" href="([^"]*)">/.exec(body)?.[1] ?? null,
+      notice: body.includes('<p class="notice">This is a draft.'),
+    });
+    // What this build ships: a draft.
+    expect(head(await termsRoute().text())).toEqual({ noindex: true, canonical: null, notice: true });
+    for (const version of ["2026-12-draft", "2027-01-draft-2", "draft-3", "2027-01-DRAFT"]) {
+      const r = termsPage(undefined, version);
+      const body = await r.text();
+      expect(r.status).toBe(200);
+      expect([version, head(body)]).toEqual([version, { noindex: true, canonical: null, notice: true }]);
+      expect(body).toContain(`<p class="small textpage__version">Version ${version}</p>`);
+    }
+    // The final text: only the version changes, and the page is indexed with its own address.
+    const final = termsPage(undefined, "2027-01");
+    const body = await final.text();
+    expect(final.status).toBe(200);
+    expect(final.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(head(body)).toEqual({ noindex: false, canonical: `${SITE}/terms`, notice: false });
+    expect(body).not.toContain("noindex");
+    expect(body).toContain('<p class="small textpage__version">Version 2027-01</p>');
+    for (const section of TERMS) expect(body).toContain(`<h2 class="h3">${section.heading}</h2>`);
+    // Either way the footer of every page links to the terms: an agency reads them to sign up.
+    expect(body).toContain('<li><a href="/terms">Terms of use</a></li>');
+    expect(await termsRoute().text()).toContain('<li><a href="/terms">Terms of use</a></li>');
   });
 
   test("the two pages answer when the API cannot be reached", async () => {
@@ -1162,15 +1599,37 @@ describe("sitemap, robots and unknown paths", () => {
     const r = await sitemapRoute(req("/sitemap.xml"));
     const xml = await r.text();
     expect(r.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-    for (const path of ["/to-rent", "/for-letting-agents", "/terms", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
+    for (const path of ["/to-rent", "/for-letting-agents", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
       expect(xml).toContain(`<url><loc>${SITE}${path}</loc></url>`);
     }
+    // The terms this build ships are a draft, which the sitemap leaves out.
+    expect(TERMS_VERSION).toContain("draft");
+    expect(xml).not.toContain("/terms");
     expect(xml).toContain(`<url><loc>${SITE}/property/aaaaaaaaaaaa</loc><lastmod>2026-12-10T09:00:00Z</lastmod></url>`);
     expect(xml).toContain(`<url><loc>${SITE}/property/bbbbbbbbbbbb</loc><lastmod>2026-12-11T10:30:00.123456Z</lastmod></url>`);
     expect(xml).not.toContain("site-assets");
     // No page walk: one call for the areas, one for the slugs, both with the crawler's address.
     expect(api.seen.map((s) => s.path).sort()).toEqual([paths.areas, paths.sitemap].sort());
     expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
+  });
+
+  test("the sitemap lists the terms only when they are not a draft", () => {
+    const xml = (version?: string) => sitemapXml(config(), AREAS, [{ slug: "aaaaaaaaaaaa", updated_at: "2026-12-10T09:00:00Z" }], version);
+    const terms = `<url><loc>${SITE}/terms</loc></url>`;
+    for (const version of ["2026-12-draft", "2027-01-draft-2", "draft-3", "2027-01-DRAFT"]) {
+      expect([version, xml(version).includes("/terms")]).toEqual([version, false]);
+      // Nothing else is lost with it.
+      expect(xml(version)).toContain(`<url><loc>${SITE}/for-letting-agents</loc></url>`);
+      expect(xml(version)).toContain(`<url><loc>${SITE}/to-rent/leeds</loc></url>`);
+      expect(xml(version)).toContain(`<loc>${SITE}/property/aaaaaaaaaaaa</loc>`);
+    }
+    expect(xml("2027-01")).toContain(terms);
+    expect(xml("2027-01").replace(`${terms}\n`, "")).toBe(xml("2026-12-draft"));
+    expect(xml().includes(terms)).toBe(!TERMS_VERSION.includes("draft"));
+  });
+
+  test("robots.txt lets a search engine fetch the terms even as a draft, to read that they are not to be indexed", async () => {
+    expect(await robotsRoute().text()).toContain("Allow: /terms\n");
   });
 
   test("an API rate limit is a 429 with Retry-After, not a 503", async () => {

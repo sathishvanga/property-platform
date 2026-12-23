@@ -1,14 +1,16 @@
 import type { Areas, SitemapEntry } from "@/api/client";
 import type { SiteConfig } from "@/config";
-import { STATIC_PAGES } from "@/content/static-pages";
+import { indexedPages, STATIC_PAGES } from "@/content/static-pages";
+import { TERMS_VERSION } from "@/content/terms";
 import { ASSET_ROOT } from "@/lib/assets";
 import { escapeHtml } from "@/views/html";
 
 // One sitemap file holds at most 50,000 URLs (sitemaps.org); the newest listings are kept.
 const MAX_URLS = 50_000;
 
-export function sitemapXml(cfg: SiteConfig, areas: Areas, listings: SitemapEntry[]): string {
-  const entries: { path: string; lastmod?: string }[] = [{ path: "/to-rent" }, ...STATIC_PAGES.map(({ path }) => ({ path }))];
+/** Every page a search engine is asked to index. `termsVersion` decides whether the terms are one. */
+export function sitemapXml(cfg: SiteConfig, areas: Areas, listings: SitemapEntry[], termsVersion: string = TERMS_VERSION): string {
+  const entries: { path: string; lastmod?: string }[] = [{ path: "/to-rent" }, ...indexedPages(termsVersion).map(({ path }) => ({ path }))];
   for (const town of areas.towns) {
     entries.push({ path: `/to-rent/${town.slug}` });
     for (const d of town.districts) entries.push({ path: `/to-rent/${town.slug}/${d.slug}` });
@@ -27,6 +29,8 @@ export function sitemapXml(cfg: SiteConfig, areas: Areas, listings: SitemapEntry
 /**
  * Open to search engines: search and area pages, listings, the pages with fixed text (for
  * letting agents, terms of use) and the site's own files. Everything else on the domain is not.
+ * The terms stay open while they are a draft: a search engine has to fetch the page to read
+ * that it asks not to be indexed.
  */
 export function robotsTxt(cfg: SiteConfig): string {
   return [

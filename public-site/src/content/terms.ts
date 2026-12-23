@@ -4,9 +4,11 @@ import { SITE_NAME } from "./site";
  * The terms of use an agency agrees to when it signs up (spec 12, D5), and the other words of the
  * `/terms` page. Words only: the markup is in `views/terms.ts`.
  *
- * The text is the owner's to supply. What is here is a short plain draft, and the page says so
- * while the version ends in "-draft". When the final text replaces it, change TERMS_VERSION here
- * and PP_TERMS_VERSION for the API to the same value (runbook, release checks).
+ * The text is the owner's to supply. What is here is a short plain draft. While the version
+ * contains the word "draft" the page says so, asks search engines not to index it and is left
+ * out of the sitemap; all three end by themselves with the word. When the final text replaces
+ * the draft, change TERMS_VERSION here and PP_TERMS_VERSION for the API to the same value
+ * (runbook, release checks).
  */
 export const TERMS_VERSION = "2026-12-draft";
 
@@ -14,7 +16,7 @@ export const TERMS_PAGE = {
   path: "/terms",
   title: "Terms of use",
   description: `The terms of use for letting agents on ${SITE_NAME}.`,
-  /** Shown under the title while the version ends in "-draft". */
+  /** Shown under the title while the version says the text is a draft. */
   draftNotice: "This is a draft. The final terms will replace it before the service opens to agencies.",
 } as const;
 
@@ -22,8 +24,9 @@ export function versionLine(version: string = TERMS_VERSION): string {
   return `Version ${version}`;
 }
 
+/** A draft is a version with the word "draft" in it, anywhere and in any letter case. */
 export function isDraft(version: string = TERMS_VERSION): boolean {
-  return version.endsWith("-draft");
+  return version.toLowerCase().includes("draft");
 }
 
 export const TERMS: readonly { heading: string; paragraphs: readonly string[] }[] = [

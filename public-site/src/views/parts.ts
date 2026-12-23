@@ -165,14 +165,6 @@ ${byLine(item, "home-row__by")}
 </article></li>`;
 }
 
-/** URL part of a town or district, the same rule as the API: "Newcastle upon Tyne" is "newcastle-upon-tyne". */
-export function areaSlug(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 export type TownLink = { name: string; slug: string; count?: number };
 
 /** "41 homes", "1 home". */
