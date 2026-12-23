@@ -1262,6 +1262,17 @@ Every decision needs a reason of 10 to 500 characters. After each one a message 
 | **Invite an admin** | An agency, under **People who run it** | For an agency whose admin has gone. The person is invited as an admin; a member of staff becomes an admin at once. The agency's other admins are told by email. |
 | **Create an agency** | **Agencies** | See 22.2. |
 
+**Refuse or Suspend?** **Refuse** is a decision about the name a workspace wants to show on its listings, not about
+the people behind it. The listings stay off the public site until an operator approves; the workspace can ask for
+another review, or change the name, which puts it back in the queue. A landlord's own workspace has one more way out:
+when a business-style name is refused, the landlord can change it back to `Private landlord`, which needs no review,
+and advertise at once. That is as designed, and it is why `Private landlord` itself cannot be refused. To stop a
+workspace from using the platform, use **Suspend**: its listings leave the public site and every change is refused,
+whatever name it uses, until you choose **Reinstate**. Suspend acts on one workspace, not on a person's account. Its
+people can still sign in and read their records, they keep any other workspace they belong to, and the same person
+can still set up an agency (up to three for one account), which then waits in your queue like any other. Nothing in
+the console blocks an account, so read **People who run it** before you approve a new agency.
+
 **The other pages:**
 
 - **Agencies** lists every workspace, with the tabs **All**, **Waiting to advertise** and **Suspended**, a search by
