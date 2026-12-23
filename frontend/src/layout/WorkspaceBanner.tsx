@@ -1,6 +1,6 @@
 import { useAuth } from "@/auth/AuthProvider";
 import { useWorkspace } from "@/pages/agency/queries";
-import { Notice } from "@/ui";
+import { Notice, TAP_TARGET } from "@/ui";
 
 /** Shown on every page of a suspended workspace, to every role (spec 9.8). The reason and how to
  * reach support are for the people who manage the workspace; everyone else reads the first line. */
@@ -22,7 +22,7 @@ export function WorkspaceBanner() {
         {manages && workspace.isError && (
           <p>
             The reason could not be loaded.{" "}
-            <button type="button" className="font-semibold text-primary-dark underline" onClick={() => void workspace.refetch()}>
+            <button type="button" className={`${TAP_TARGET} font-semibold text-primary-dark underline`} onClick={() => void workspace.refetch()}>
               Try again
             </button>
           </p>

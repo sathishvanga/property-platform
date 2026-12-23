@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/layout/Icon";
 import { useSendOnce } from "@/lib/useSendOnce";
-import { Button, Dialog, LoadError, PageHeader, Spinner, useToast } from "@/ui";
+import { focusPageHeading } from "@/pages/properties/focus";
+import { Button, Dialog, FormError, LoadError, PageHeader, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { useDismissGettingStarted, useGettingStarted } from "./queries";
 
@@ -65,26 +65,37 @@ function StepList({ steps }: { steps: Step[] }) {
   );
 }
 
-/** The card on Home: there until it is hidden or every step is done (spec 9.3). */
+/** The card on Home: there until it is hidden or every step is done (spec 9.3). It is not shown
+ * in a suspended workspace: no step can be done there, and the banner already says why (D68). */
 export function GetStartedCard() {
-  const { can } = useAuth();
-  const toast = useToast();
+  const { can, activeMembership } = useAuth();
   const sendOnce = useSendOnce();
-  const list = useGettingStarted(can("workspace.manage"));
+  const shown = can("workspace.manage") && activeMembership?.agency_status !== "suspended";
+  const list = useGettingStarted(shown);
   const [confirming, setConfirming] = useState(false);
   const close = () => setConfirming(false);
   const dismiss = useDismissGettingStarted({
-    onSuccess: close,
-    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not hide the list. Please try again.", "error"),
+    onSuccess: () => {
+      close();
+      // The card and its button are gone: focus goes to the page's heading, not nowhere.
+      focusPageHeading();
+    },
   });
   const steps = list.data?.steps ?? [];
   // A card that is not needed, or could not be read, leaves Home as it was: the page in the menu says why.
-  if (!list.data || list.data.dismissed || steps.length === 0 || doneCount(steps) === steps.length) return null;
+  if (!shown || !list.data || list.data.dismissed || steps.length === 0 || doneCount(steps) === steps.length) return null;
   return (
     <section aria-labelledby="get-started-card" className="min-w-0 rounded-card border border-line bg-white p-4 [overflow-wrap:anywhere]">
       <div className="flex items-start justify-between gap-3">
         <h2 id="get-started-card" className="pt-2 text-base font-semibold text-navy">Get started</h2>
-        <Button variant="ghost" className="-mr-2 -mt-1 shrink-0" onClick={() => setConfirming(true)}>
+        <Button
+          variant="ghost"
+          className="-mr-2 -mt-1 shrink-0"
+          onClick={() => {
+            dismiss.reset();
+            setConfirming(true);
+          }}
+        >
           Hide this
         </Button>
       </div>
@@ -105,7 +116,11 @@ export function GetStartedCard() {
           </>
         }
       >
-        <p>You can always find this list under Get started in the menu.</p>
+        <div className="space-y-3">
+          {/* A phone has no menu: there the list is on Profile, under Settings. */}
+          <p>You can always find this list under Get started in the menu, or on your Profile on a phone.</p>
+          <FormError error={dismiss.error} fallback="Could not hide the list. Please try again." />
+        </div>
       </Dialog>
     </section>
   );

@@ -1,9 +1,8 @@
 import { Link } from "react-router-dom";
-import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { useSendOnce } from "@/lib/useSendOnce";
-import { Button, Notice, useToast } from "@/ui";
+import { Button, FormError, Notice, TAP_TARGET, useToast } from "@/ui";
 import { useAskForReview, useGettingStarted, useWorkspace } from "./queries";
 
 const SETTINGS = "inline-flex h-11 items-center justify-center rounded-xl border border-line bg-white px-4 text-sm font-semibold text-navy hover:bg-surface";
@@ -22,10 +21,8 @@ export function AdvertisingNotice() {
   const refused = show && state === "refused";
   const workspace = useWorkspace(refused);
   const steps = useGettingStarted(show && state === "waiting" && !selfManaged);
-  const ask = useAskForReview({
-    onSuccess: () => toast.show("Review requested"),
-    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not ask for a review. Please try again.", "error"),
-  });
+  // A refusal is shown in the notice, where it stays to be read, in the API's own words.
+  const ask = useAskForReview({ onSuccess: () => toast.show("Review requested") });
   if (!show) return null;
 
   if (!refused) {
@@ -71,11 +68,12 @@ export function AdvertisingNotice() {
       {workspace.error && (
         <p>
           The reason could not be loaded.{" "}
-          <button type="button" className="font-semibold text-primary-dark underline" onClick={() => void workspace.refetch()}>
+          <button type="button" className={`${TAP_TARGET} font-semibold text-primary-dark underline`} onClick={() => void workspace.refetch()}>
             Try again
           </button>
         </p>
       )}
+      <FormError error={ask.error} fallback="Could not ask for a review. Please try again." />
     </Notice>
   );
 }

@@ -73,7 +73,8 @@ test("the list can be hidden, once, and is still under Get started in the menu",
   expect(screen.queryByRole("region", { name: "Advertising" })).toBeNull();
   await userEvent.click(within(card).getByRole("button", { name: "Hide this" }));
   const dialog = await screen.findByRole("dialog", { name: "Hide this list?" });
-  expect(within(dialog).getByText("You can always find this list under Get started in the menu.")).toBeInTheDocument();
+  // A phone has no menu: the sentence says where the list is there too.
+  expect(within(dialog).getByText("You can always find this list under Get started in the menu, or on your Profile on a phone.")).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(dismissals).toBe(0);
@@ -84,6 +85,8 @@ test("the list can be hidden, once, and is still under Get started in the menu",
   await vi.waitFor(() => expect(screen.queryByRole("region", { name: "Get started" })).toBeNull());
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(dismissals).toBe(1);
+  // The card and its button are gone: focus is on the page's heading, not lost.
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
   await userEvent.click(within(screen.getByRole("navigation", { name: "Main" })).getByRole("link", { name: "Get started" }));
   expect(await screen.findByRole("heading", { name: "Get started", level: 1 })).toBeInTheDocument();
   expect(screen.getByText("Each step is ticked when it is really done.")).toBeInTheDocument();
@@ -101,9 +104,16 @@ test("when the list cannot be hidden the API's reason is shown and the dialog st
   );
   renderWithProviders(<AppRoutes />, { route: "/home" });
   await userEvent.click(await screen.findByRole("button", { name: "Hide this" }));
-  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Hide this" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("This workspace is suspended. Nothing can be changed.");
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Hide this" }));
+  // In the dialog, where it stays to be read: not a toast that goes by itself.
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("This workspace is suspended. Nothing can be changed.");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(screen.getByRole("dialog", { name: "Hide this list?" })).toBeInTheDocument();
+  // Opening the question again starts without the old answer.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep it" }));
+  await userEvent.click(screen.getByRole("button", { name: "Hide this" }));
+  expect(within(await screen.findByRole("dialog")).queryByRole("alert")).toBeNull();
 });
 
 test("the card goes from Home when every step is done, and the page says so", async () => {
@@ -188,7 +198,9 @@ test("a refused review request shows the API's reason; a reason that fails to lo
   await userEvent.click(within(notice).getByRole("button", { name: "Try again" }));
   expect(await within(notice).findByText("Reason: The name is too close to another agency's")).toBeInTheDocument();
   await userEvent.click(within(notice).getByRole("button", { name: "Ask for another review" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("A review has already been asked for.");
+  // In the notice, beside the button that was pressed.
+  expect(await within(notice).findByRole("alert")).toHaveTextContent("A review has already been asked for.");
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
   expect(within(notice).getByRole("button", { name: "Ask for another review" })).toBeEnabled();
 });
 
@@ -245,9 +257,24 @@ test("staff see no notice, no card and no menu item, and cannot open the page", 
   expect(asked).toBe(0);
 });
 
-test("a suspended workspace shows its banner and not the advertising notice", async () => {
-  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(inWorkspace("waiting", "agency_admin", "suspended"))));
-  renderWithProviders(<AppRoutes />, { route: "/home" });
+test("a suspended workspace shows its banner, and neither the advertising notice nor the Get started card", async () => {
+  let asked = 0;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(inWorkspace("waiting", "agency_admin", "suspended"))),
+    http.get("*/api/v1/workspaces/current/getting-started", () => {
+      asked += 1;
+      return HttpResponse.json(gettingStarted(["property"]));
+    }),
+  );
+  const home = renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByRole("region", { name: "Workspace suspended" })).toBeInTheDocument();
+  await screen.findByRole("region", { name: "What you can do now" });
   expect(screen.queryByRole("region", { name: "Advertising" })).toBeNull();
+  // No step can be done while suspended, and the banner already takes the top of the page.
+  expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
+  expect(asked).toBe(0);
+  // The page in the menu is still there to read.
+  home.unmount();
+  renderWithProviders(<AppRoutes />, { route: "/get-started" });
+  expect(await screen.findByText("1 of 6 done")).toBeInTheDocument();
 });
