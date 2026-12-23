@@ -59,6 +59,18 @@ def public_filter() -> ColumnElement[bool]:
     return and_(M.hidden_at.is_(None), exists().where(A.agency_id == M.agency_id, A.live))
 
 
+def placed_by_postcode_data() -> ColumnElement[bool]:
+    """True for a listing whose town is the postcode data's, not the advertiser's.
+
+    The copy takes its town and its position from the postcode sector together
+    (`sync._source`). When the sector is unknown (a postcode the data does not hold,
+    and every Northern Ireland postcode) the copy has no position and its town is the one the
+    advertiser typed for the property, which nobody has looked at. So a position means the
+    town can be shown as a place in its own right; no position means it is only a word on that
+    one listing."""
+    return M.sector_lat.is_not(None)
+
+
 class SearchQuery(BaseModel):
     """Query string of GET /search. Rents are whole pounds per month."""
 
@@ -356,9 +368,16 @@ def district_order(district: str) -> tuple[str, int, str]:
 
 
 async def areas(db: AsyncSession) -> AreasOut:
+    """The towns and postcode districts with live listings, for the home page's list of areas,
+    the area pages, the footer and the sitemap.
+
+    Only places that come from the postcode data: a listing whose sector is unknown adds no
+    town and no district, and is not counted in one, so text an advertiser typed never becomes
+    a link on every page. The listing itself is still shown, and search still finds it by its
+    town, district or area."""
     rows = await db.execute(
         select(M.town, M.postcode_district, func.count())
-        .where(public_filter())
+        .where(public_filter(), placed_by_postcode_data())
         .group_by(M.town, M.postcode_district)
         .order_by(M.town, M.postcode_district)
     )
