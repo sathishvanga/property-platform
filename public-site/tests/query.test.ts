@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { apiFieldErrors, hasFilters, linkQuery, readState, toQuery } from "@/lib/query";
+import { activeFilters, apiFieldErrors, DEFAULT_RADIUS, hasFilters, isSearch, linkQuery, placeOnly, readState, toQuery } from "@/lib/query";
 
 test("reads the form from the query string and builds the API query", () => {
   const state = readState(
@@ -24,4 +24,51 @@ test("links keep the filters and API errors map to fields", () => {
   expect(apiFieldErrors([{ loc: ["query", "near"], msg: "We couldn't find that postcode or place" }])).toEqual({
     near: "We couldn't find that postcode or place",
   });
+});
+
+test("a request is a search when it carries any of the form's own names, even empty", () => {
+  for (const query of ["location=", "near=", "sort=newest", "page=2", "min_beds=", "property_type=flat", "accepting_applications=on", "utm_source=x&available_by="]) {
+    expect([query, isSearch(new URLSearchParams(query))]).toEqual([query, true]);
+  }
+  for (const query of ["", "utm_source=newsletter", "fbclid=abc&gclid=def", "Location=Leeds", "q=leeds"]) {
+    expect([query, isSearch(new URLSearchParams(query))]).toEqual([query, false]);
+  }
+});
+
+test("the filters in use come in the order of the form, each with the search that is left without it", () => {
+  const state = readState(
+    new URLSearchParams("near=LS6&radius_miles=5&max_rent_pcm=1500&min_beds=2&property_type=flat&property_type=house&furnishing=furnished&available_by=2027-01-12&accepting_applications=on&sort=price_asc&page=4"),
+  );
+  const filters = activeFilters(state);
+  expect(filters.map((f) => [f.key, f.value])).toEqual([
+    ["radius_miles", "5"],
+    ["max_rent_pcm", "1500"],
+    ["min_beds", "2"],
+    ["property_type", "flat"],
+    ["property_type", "house"],
+    ["furnishing", "furnished"],
+    ["available_by", "2027-01-12"],
+    ["accepting_applications", "on"],
+  ]);
+  // Taking one off keeps the rest and the order, and goes back to the first page.
+  expect(linkQuery(filters[3]!.without)).toBe(
+    "?near=LS6&radius_miles=5&max_rent_pcm=1500&min_beds=2&available_by=2027-01-12&sort=price_asc&property_type=house&furnishing=furnished&accepting_applications=on",
+  );
+  expect(filters.every((f) => f.without.page === "")).toBe(true);
+  expect(linkQuery(filters[7]!.without)).not.toContain("accepting_applications");
+});
+
+test("the place, the order and the page are not filters, nor is the usual distance or a value that is not one", () => {
+  expect(activeFilters(readState(new URLSearchParams("location=Leeds&sort=newest&page=3")))).toEqual([]);
+  expect(activeFilters(readState(new URLSearchParams(`near=LS6&radius_miles=${DEFAULT_RADIUS}`)))).toEqual([]);
+  // A distance means nothing without a place to measure from.
+  expect(activeFilters(readState(new URLSearchParams("location=Leeds&radius_miles=10")))).toEqual([]);
+  expect(activeFilters(readState(new URLSearchParams("min_beds=two&max_rent_pcm=lots&available_by=soon&radius_miles=far&near=LS6")))).toEqual([]);
+});
+
+test("the place alone keeps where and how far, and drops the distance when there is nowhere to measure from", () => {
+  const near = placeOnly(readState(new URLSearchParams("near=LS6&radius_miles=5&min_beds=2&furnishing=furnished&sort=price_asc&page=2")));
+  expect(linkQuery(near)).toBe("?near=LS6&radius_miles=5&sort=price_asc");
+  const typed = placeOnly(readState(new URLSearchParams("location=Leeds&radius_miles=5&max_beds=3")));
+  expect(linkQuery(typed)).toBe("?location=Leeds");
 });

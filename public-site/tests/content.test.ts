@@ -1,30 +1,83 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { ABOUT_AGENT, CLIENT_MONEY_SCHEMES, REDRESS_SCHEMES, withMembershipNumber } from "@/content/advertiser";
 import { AGENTS_PAGE } from "@/content/agents";
+import { ERROR_PAGES } from "@/content/errors";
+import { HOME_PAGE } from "@/content/home";
+import { LISTING_PAGE } from "@/content/listing";
+import { REPORT_PAGE } from "@/content/report";
+import { SEARCH_PAGE } from "@/content/search";
+import { FRAME, SITE_NAME, SITE_TAGLINE } from "@/content/site";
 import { STATIC_PAGES } from "@/content/static-pages";
 import { isDraft, TERMS, TERMS_PAGE, TERMS_VERSION, versionLine } from "@/content/terms";
 import { safeFeesUrl } from "@/views/listing";
+import { REFUSED_WORDS } from "./words";
 
-/** Every string inside a content module, however it is nested. */
+/** Every string inside a content module, however it is nested. Functions are called with plain words. */
 function strings(value: unknown): string[] {
   if (typeof value === "string") return [value];
+  if (typeof value === "function") return strings((value as (...args: unknown[]) => unknown)("Reading", "RG4", 3));
   if (Array.isArray(value)) return value.flatMap(strings);
   if (value && typeof value === "object") return Object.values(value).flatMap(strings);
   return [];
 }
 
-const CONTENT = { ABOUT_AGENT, CLIENT_MONEY_SCHEMES, REDRESS_SCHEMES, AGENTS_PAGE, STATIC_PAGES, TERMS, TERMS_PAGE };
+const CONTENT = {
+  ABOUT_AGENT,
+  CLIENT_MONEY_SCHEMES,
+  REDRESS_SCHEMES,
+  AGENTS_PAGE,
+  ERROR_PAGES,
+  FRAME,
+  HOME_PAGE,
+  LISTING_PAGE,
+  REPORT_PAGE,
+  SEARCH_PAGE,
+  SITE_TAGLINE,
+  STATIC_PAGES,
+  TERMS,
+  TERMS_PAGE,
+};
 
-describe("the words of the pages for agents", () => {
-  test("no word says that the platform looked into an agency (spec 12, section 1.3)", () => {
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    return entry.isDirectory() ? sourceFiles(path) : [path];
+  });
+}
+
+describe("the words of the public pages", () => {
+  test("no word says that the platform looked into an advertiser (spec 12, section 1.3)", () => {
     const all = strings(CONTENT);
-    expect(all.length).toBeGreaterThan(30);
+    expect(all.length).toBeGreaterThan(150);
     for (const text of all) {
-      expect(text).not.toMatch(/\b(verified|compliant|compliance|accredited|regulated|vetted|approved)\b/i);
+      expect(text).not.toMatch(REFUSED_WORDS);
       expect(text).not.toContain("\u2014"); // house style: no em dashes
     }
-    expect(ABOUT_AGENT.asStated).toBe("These details are as stated by the agent. Property Platform has not checked them.");
+    expect(ABOUT_AGENT.statedLead).toBe("As stated by the agent.");
+    expect(ABOUT_AGENT.statedText).toContain(`${SITE_NAME} has not checked these details.`);
     expect(ABOUT_AGENT.notRecorded).toBe("Not recorded");
+  });
+
+  test("what is said about reviews is only what happens: letting agents, once, before their first advert", () => {
+    const about = strings(CONTENT).filter((text) => /review/i.test(text));
+    expect(about.length).toBeGreaterThan(3);
+    // A private landlord's first advert is not reviewed, so no sentence may say landlords are.
+    for (const text of about) expect(text).not.toMatch(/review(ed|s)? (this|every|each|a) landlord|landlords? (is|are) reviewed/i);
+  });
+
+  test("the site's name is written in one place", () => {
+    const files = [...sourceFiles("src"), ...sourceFiles("public/site-assets")].filter((f) => /\.(ts|css|js)$/.test(f) && !f.endsWith("schema.d.ts"));
+    const naming = files.filter((f) => readFileSync(f, "utf8").includes(SITE_NAME));
+    expect(naming).toEqual(["src/content/site.ts"]);
+  });
+
+  test("no file of the site holds an em dash", () => {
+    const files = [...sourceFiles("src"), ...sourceFiles("public/site-assets"), "SITE-IMAGES.md", "Dockerfile", "next.config.ts"].filter(
+      (f) => /\.(ts|css|js|md)$|Dockerfile$/.test(f) && !f.endsWith("schema.d.ts"),
+    );
+    for (const f of files) expect([f, readFileSync(f, "utf8").includes("\u2014")]).toEqual([f, false]);
   });
 
   test("a scheme is given with its membership number only when there is one", () => {
@@ -42,8 +95,8 @@ describe("the words of the pages for agents", () => {
 
   test("the footer, the sitemap and robots share one list of the pages with fixed text", () => {
     expect(STATIC_PAGES).toEqual([
-      { path: "/for-letting-agents", label: "For letting agents" },
-      { path: "/terms", label: "Terms of use" },
+      { path: "/for-letting-agents", label: "For letting agents and landlords", footer: "How it works" },
+      { path: "/terms", label: "Terms of use", footer: "Terms of use" },
     ]);
   });
 });

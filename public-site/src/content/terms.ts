@@ -1,3 +1,5 @@
+import { SITE_NAME } from "./site";
+
 /**
  * The terms of use an agency agrees to when it signs up (spec 12, D5), and the other words of the
  * `/terms` page. Words only: the markup is in `views/terms.ts`.
@@ -11,7 +13,7 @@ export const TERMS_VERSION = "2026-12-draft";
 export const TERMS_PAGE = {
   path: "/terms",
   title: "Terms of use",
-  description: "The terms of use for letting agents on Property Platform.",
+  description: `The terms of use for letting agents on ${SITE_NAME}.`,
   /** Shown under the title while the version ends in "-draft". */
   draftNotice: "This is a draft. The final terms will replace it before the service opens to agencies.",
 } as const;
@@ -26,9 +28,9 @@ export function isDraft(version: string = TERMS_VERSION): boolean {
 
 export const TERMS: readonly { heading: string; paragraphs: readonly string[] }[] = [
   {
-    heading: "What Property Platform is",
+    heading: `What ${SITE_NAME} is`,
     paragraphs: [
-      "Property Platform is software for letting agents and landlords to run lettings: properties, listings, applications, tenancies, rent records, repairs and messages.",
+      `${SITE_NAME} is software for letting agents and landlords to run lettings: properties, listings, applications, tenancies, rent records, repairs and messages.`,
     ],
   },
   {

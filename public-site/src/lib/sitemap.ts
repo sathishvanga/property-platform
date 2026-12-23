@@ -1,6 +1,7 @@
 import type { Areas, SitemapEntry } from "@/api/client";
 import type { SiteConfig } from "@/config";
 import { STATIC_PAGES } from "@/content/static-pages";
+import { ASSET_ROOT } from "@/lib/assets";
 import { escapeHtml } from "@/views/html";
 
 // One sitemap file holds at most 50,000 URLs (sitemaps.org); the newest listings are kept.
@@ -24,8 +25,8 @@ export function sitemapXml(cfg: SiteConfig, areas: Areas, listings: SitemapEntry
 }
 
 /**
- * Open to search engines: search and area pages, listings and the pages with fixed text (for
- * letting agents, terms of use). Everything else on the domain is not.
+ * Open to search engines: search and area pages, listings, the pages with fixed text (for
+ * letting agents, terms of use) and the site's own files. Everything else on the domain is not.
  */
 export function robotsTxt(cfg: SiteConfig): string {
   return [
@@ -33,6 +34,8 @@ export function robotsTxt(cfg: SiteConfig): string {
     "Allow: /to-rent",
     "Allow: /property/",
     ...STATIC_PAGES.map(({ path }) => `Allow: ${path}`),
+    // The stylesheet, script and fonts: a search engine needs them to see a page as people do.
+    `Allow: ${ASSET_ROOT}/`,
     "Disallow: /property/*/report",
     "Disallow: /",
     "",
