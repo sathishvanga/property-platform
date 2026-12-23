@@ -16,6 +16,7 @@ from app.applications.models import OPEN_APPLICATION_STATUSES, Application, Appl
 from app.complaints.models import Complaint
 from app.inspections.models import Inspection, InspectionUpdate
 from app.issues.models import Issue
+from app.marketplace.models import PlatformOperator
 from app.messages.models import Conversation, Message
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
@@ -54,6 +55,13 @@ async def is_known_to_agency(db: AsyncSession, agency_id: UUID, user_id: UUID) -
         )
     )
     return bool((await db.execute(stmt)).scalar_one())
+
+
+async def is_platform_operator(db: AsyncSession, user_id: UUID) -> bool:
+    found = await db.execute(
+        select(PlatformOperator.user_id).where(PlatformOperator.user_id == user_id)
+    )
+    return found.first() is not None
 
 
 async def get_user_record(
