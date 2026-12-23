@@ -432,7 +432,7 @@ Shapes (new or changed fields):
 - `MemberOut` gains `state`, `invited_at` and `invite_expires_at`.
 - `MeOut.pending_invites: [{membership_id, agency_name, agency_kind, role, invited_at, expires_at, agency_status}]` (`agency_status` is `active` or `suspended`, D45); `MeOut.support_email` (null when no address is set, D42). Since D51 the list is no longer empty after most sign-ins: it holds every invite a returning person has not accepted yet.
 - `AcceptInvitesIn`: `membership_id` (optional).
-- `PersonOut.blockers` may hold `platform_operator` (D48). For a person who has never accepted in the workspace, `full_name` and `email` are the typed values, `phone` is null, `can_erase` is false and `blockers` is empty (D47).
+- The person page's `erase_blockers` may hold `platform_operator` (D48). For a person who has never accepted in the workspace, `full_name` and `email` are the typed values, `phone` is null, `can_erase` is false and `erase_blockers` is empty (D47).
 
 A step is done when: `details`, the contact email, phone and office postcode are filled, a redress scheme is recorded, client money protection is not "not recorded" and a fees link is recorded; `team`, a second team member exists (not removed); `landlord`, a landlord exists (not removed); `property`, a property exists; `tenancy`, a tenancy has been made active; `listing`, a listing has been published.
 
@@ -506,8 +506,8 @@ lines are what the API does.
 
 After the security review (D47 to D59):
 
-- **Response shapes are unchanged** except for two additions: `PersonOut.blockers` may hold
-  `platform_operator`, and `POST /api/v1/auth/me/invites/accept` takes an optional body
+- **Response shapes are unchanged** except for two additions: the person page's `erase_blockers` may
+  hold `platform_operator`, and `POST /api/v1/auth/me/invites/accept` takes an optional body
   `{membership_id}`. What changed is the content: names, emails and phones of people who
   have not accepted (D47).
 - **`MemberOut` from an invite** carries the typed name and email. The `user_id` in it is
