@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { GET as areaPage } from "@/app/to-rent/[town]/route";
 import { GET as districtPage } from "@/app/to-rent/[town]/[district]/route";
@@ -11,6 +12,8 @@ import { GET as agentsRoute } from "@/app/for-letting-agents/route";
 import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
+import { cssRules, declared } from "./css";
+import { byId, findAll, parseHtml, textOf } from "./dom";
 import { AREAS, CARD, card, FakeApi, GONE, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 import { REFUSED_WORDS } from "./words";
 
@@ -841,6 +844,62 @@ describe("listing page", () => {
     } finally {
       process.env.MARKETPLACE_API_URL = saved;
     }
+  });
+});
+
+describe("an open panel keeps the keyboard inside it", () => {
+  // The photo viewer and the phone filter sheet are opened by a plain link to their id
+  // (`:target`). While one is open the stylesheet hides the body and shows only the panel, so
+  // nothing behind it can take focus or be read out. Checked in a browser by hand as well
+  // (Tab goes round the panel's own controls); this pins the rules and the markup they need.
+  const rules = cssRules(readFileSync("public/site-assets/site.css", "utf8"));
+  const PHONE = "(max-width: 999px)";
+
+  test("the page behind the photo viewer is hidden, and the viewer holds Close, Previous and Next", async () => {
+    expect(declared(rules, "html:has(.viewer:target) body", "visibility")).toBe("hidden");
+    expect(declared(rules, ".viewer:target", "visibility")).toBe("visible");
+    const photos = [1, 2, 3].map((n) => ({ ...PHOTO, large_url: `https://dev.example.com/media/p${n}/large.webp` }));
+    const page = parseHtml(await listingPage({ photos }));
+    for (const n of [1, 2, 3]) {
+      const viewer = byId(page, `photo-${n}`);
+      // The element the link targets is the panel itself: the rule shows it and nothing else.
+      expect(viewer?.classes).toContain("viewer");
+      // White on the dark viewer, so the focus ring can be seen.
+      expect(viewer?.classes).toContain("on-dark");
+      const links = findAll(viewer as NonNullable<typeof viewer>, (el) => el.tag === "a");
+      expect(links.map(textOf)).toEqual(["Close", "Previous", "Next"]);
+      // The ones that lead somewhere can be reached by Tab; the ends of the row cannot.
+      const reachable = links.filter((a) => a.attrs.href && a.attrs.tabindex !== "-1").map(textOf);
+      expect(reachable).toEqual(n === 1 ? ["Close", "Next"] : n === 3 ? ["Close", "Previous"] : ["Close", "Previous", "Next"]);
+    }
+    // A viewer is not inside anything else that the rule would leave hidden around it.
+    expect(byId(page, "photo-1")?.parent?.classes).toEqual(["wrap"]);
+  });
+
+  test("on a phone the page behind the filter sheet is hidden, and the sheet holds Close and Show homes", async () => {
+    expect(declared(rules, "html:has(.filters:target) body", "visibility", PHONE)).toBe("hidden");
+    expect(declared(rules, ".filters:target", "visibility", PHONE)).toBe("visible");
+    // On a wide screen the filters are a column beside the results: nothing is hidden there.
+    expect(declared(rules, "html:has(.filters:target) body", "visibility")).toBeUndefined();
+    const page = parseHtml(await toRent("/to-rent?location=Leeds"));
+    const sheet = byId(page, "filters");
+    expect(sheet?.tag).toBe("form");
+    expect(sheet?.classes).toEqual(["filters"]);
+    const close = findAll(sheet as NonNullable<typeof sheet>, (el) => el.classes.includes("filters__close"));
+    expect(close.map((a) => [textOf(a), a.attrs.href])).toEqual([["Close", "#results"]]);
+    expect(findAll(sheet as NonNullable<typeof sheet>, (el) => el.tag === "button").map(textOf)).toEqual(["Show homes"]);
+  });
+
+  test("nothing else in the stylesheet hides or shows by itself, and focus is always drawn", () => {
+    const visibility = rules.filter((rule) => "visibility" in rule.declarations).map((rule) => `${rule.media ?? ""}|${rule.selectors.join(", ")}`);
+    expect(visibility.sort()).toEqual(
+      [`${PHONE}|.filters:target`, `${PHONE}|html:has(.filters:target) body`, "|.viewer:target", "|html:has(.viewer:target) body"].sort(),
+    );
+    expect(declared(rules, ":focus-visible", "outline")).toBe("3px solid var(--action-dark)");
+    expect(declared(rules, ".on-dark :focus-visible", "outline-color")).toBe("#fff");
+    // No rule takes the outline away.
+    const removed = rules.filter((rule) => /^(none|0)\b/.test(rule.declarations.outline ?? "") || rule.declarations["outline-style"] === "none");
+    expect(removed).toEqual([]);
   });
 });
 

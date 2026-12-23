@@ -3485,13 +3485,32 @@ a:hover > .plate {
   }
 }
 
-/* keep the page still behind the photo viewer and the phone filter sheet */
+/* ---------- Behind an open panel ---------- */
+
+/* The photo viewer and the phone filter sheet cover the page. While one is open the page
+   behind it keeps still, and it is hidden, so the keyboard and screen readers stay inside
+   the panel: Tab goes round the panel's own controls and nowhere else. Only the open panel
+   is shown again. Styles only, so it works without the script. */
 html:has(.viewer:target) {
   overflow: hidden;
+}
+
+html:has(.viewer:target) body {
+  visibility: hidden;
+}
+
+.viewer:target {
+  visibility: visible;
 }
 
 @media (max-width: 999px) {
   html:has(.filters:target) {
     overflow: hidden;
+  }
+  html:has(.filters:target) body {
+    visibility: hidden;
+  }
+  .filters:target {
+    visibility: visible;
   }
 }
