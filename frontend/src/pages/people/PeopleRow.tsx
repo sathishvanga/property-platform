@@ -2,13 +2,13 @@ import { useId, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { initials, ROLE_LABELS } from "@/layout/nav";
 import { useWide } from "@/lib/useWide";
-import { Badge, Button } from "@/ui";
+import { Badge, Button, TAP_TARGET } from "@/ui";
 import { countLine, dateLine, STATE_LABELS, STATE_TONES, type PeopleGroup, type PeopleState } from "./labels";
 import type { MemberAction } from "./queries";
 
 export type RowAction = MemberAction;
 /** What an action needs to know about the access it acts on: a row of People, or one role on the person page. */
-export type ActionTarget = { membership_id: string; full_name: string; email: string; role: string; state: string; is_you?: boolean };
+export type ActionTarget = { membership_id: string; full_name: string; email: string; role: string; state: PeopleState; is_you?: boolean };
 
 export const ACTION_LABELS: Record<RowAction, string> = {
   send: "Send invite",
@@ -106,43 +106,60 @@ export function PeopleRowActions({
 type Row = ActionTarget & { user_id: string; invited_at?: string | null; invite_expires_at?: string | null; since: string; properties: number; tenancies: number };
 
 export function PeopleRow({
-  row, group, actions, onAction, sending, busy,
-}: { row: Row; group: PeopleGroup; actions: RowAction[]; onAction: (action: RowAction) => void; sending?: RowAction | null; busy?: boolean }) {
+  row, group, actions, onAction, sending, busy, refused,
+}: {
+  row: Row;
+  group: PeopleGroup;
+  actions: RowAction[];
+  onAction: (action: RowAction) => void;
+  sending?: RowAction | null;
+  busy?: boolean;
+  /** Why the last action on this row was refused, in the API's words, when it had no dialog to say so. */
+  refused?: string | null;
+}) {
   const nameId = useId();
-  const state = row.state as PeopleState;
+  // Until a person accepts, the workspace has only what it typed, and the name may be empty
+  // (spec D47): the email is then what the row goes by, and it is not written twice.
   const name = row.full_name || row.email || "No name";
   const counts = countLine(group, row);
   return (
-    <li className="px-1 py-3 md:flex md:items-center md:gap-4">
-      <div className="flex min-w-0 flex-1 items-start gap-3">
-        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary-dark">
-          {initials(name)}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Link id={nameId} to={`/people/${row.user_id}`} className="text-sm font-semibold text-navy underline decoration-line underline-offset-4 hover:decoration-primary [overflow-wrap:anywhere]">
-              {name}
-            </Link>
-            {row.is_you && <Badge tone="blue">You</Badge>}
-            <Badge tone={STATE_TONES[state] ?? "gray"}>{STATE_LABELS[state] ?? row.state}</Badge>
-          </p>
-          <p className="mt-0.5 text-sm text-body [overflow-wrap:anywhere]">{row.email}</p>
-          {/* One line with dots between on a wide screen; a line each on a small one, where a dot would be left hanging. */}
-          <p className="mt-0.5 flex flex-col gap-x-1.5 text-xs text-body md:flex-row md:flex-wrap">
-            <span className="font-semibold text-navy">{ROLE_LABELS[row.role] ?? row.role}</span>
-            <span aria-hidden className="hidden md:inline">·</span>
-            <span>{dateLine(row)}</span>
-            {counts && (
-              <>
-                <span aria-hidden className="hidden md:inline">·</span>
-                <span>{counts}</span>
-              </>
-            )}
-          </p>
+    <li className="px-1 py-3">
+      <div className="md:flex md:items-center md:gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-sm font-bold text-primary-dark">
+            {initials(name)}
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <Link id={nameId} to={`/people/${row.user_id}`} className={`${TAP_TARGET} text-sm font-semibold text-navy underline decoration-line underline-offset-4 hover:decoration-primary [overflow-wrap:anywhere]`}>
+                {name}
+              </Link>
+              {row.is_you && <Badge tone="blue">You</Badge>}
+              <Badge tone={STATE_TONES[row.state] ?? "gray"}>{STATE_LABELS[row.state] ?? row.state}</Badge>
+            </p>
+            {row.full_name && <p className="mt-0.5 text-sm text-body [overflow-wrap:anywhere]">{row.email}</p>}
+            {/* One line with dots between on a wide screen; a line each on a small one, where a dot would be left hanging. */}
+            <p className="mt-0.5 flex flex-col gap-x-1.5 text-xs text-body md:flex-row md:flex-wrap">
+              <span className="font-semibold text-navy">{ROLE_LABELS[row.role] ?? row.role}</span>
+              <span aria-hidden className="hidden md:inline">·</span>
+              <span>{dateLine(row)}</span>
+              {counts && (
+                <>
+                  <span aria-hidden className="hidden md:inline">·</span>
+                  <span>{counts}</span>
+                </>
+              )}
+            </p>
+          </div>
         </div>
+        {/* On a small screen the Actions button lines up with the text, past the initials. */}
+        <PeopleRowActions actions={actions} onAction={onAction} sending={sending} busy={busy} describedBy={nameId} className="mt-3 pl-[52px]" />
       </div>
-      {/* On a small screen the Actions button lines up with the text, past the initials. */}
-      <PeopleRowActions actions={actions} onAction={onAction} sending={sending} busy={busy} describedBy={nameId} className="mt-3 pl-[52px]" />
+      {refused && (
+        <p role="alert" className="ml-[52px] mt-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+          {refused}
+        </p>
+      )}
     </li>
   );
 }

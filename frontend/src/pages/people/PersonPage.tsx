@@ -14,7 +14,10 @@ import { PERSON_KEY } from "./queries";
 
 type PersonOut = components["schemas"]["PersonOut"];
 
-const BLOCKERS: Record<string, string> = {
+type Blocker = PersonOut["erase_blockers"][number];
+
+// Keyed by the API's own list, so a blocker it gains cannot be left without words here.
+const BLOCKERS: Record<Blocker, string> = {
   active_tenancy: "They have an active tenancy with your agency.",
   open_application: "They have an open application.",
   open_viewing: "They have an open viewing. Cancel it first.",
@@ -24,15 +27,20 @@ const BLOCKERS: Record<string, string> = {
   already_erased: "Their personal data has already been erased.",
   owns_workspace_properties: "They manage their own properties. Archive or hand over the properties first.",
   open_complaint: "They have an open complaint. Close it first.",
+  platform_operator: "They are a platform operator.",
 };
 
 // Owners never see "agency" (overview global constraints).
-const OWNER_BLOCKERS: Record<string, string> = {
+const OWNER_BLOCKERS: Record<Blocker, string> = {
   ...BLOCKERS,
   active_tenancy: "They have an active tenancy at your properties.",
   staff_member: "They help manage your properties.",
   other_agency: "They also have access to properties managed by someone else.",
 };
+
+/** The API's own sentence when it is asked to erase such a person (spec D48): until a person
+ * accepts, the workspace holds only the name and email it typed, and has nothing of theirs to erase. */
+const NOT_ACCEPTED = "This person has not accepted an invite to this workspace, so their data cannot be erased here. You can remove their access instead.";
 
 export function PersonPage() {
   const { userId = "" } = useParams();
@@ -68,6 +76,9 @@ function PersonalDataCard({ person }: { person: PersonOut }) {
           <Button variant="destructive" className="mt-3 w-full md:w-auto" onClick={() => setOpen(true)}>Erase personal data</Button>
           {open && <EraseDialog person={person} onClose={() => setOpen(false)} />}
         </>
+      ) : person.erase_blockers.length === 0 ? (
+        // The API names no blocker for a person who has not accepted: any would say something about them.
+        <p className="text-sm text-body">{NOT_ACCEPTED}</p>
       ) : (
         <>
           <p className="text-sm text-body">Personal data can't be erased yet:</p>
@@ -95,7 +106,8 @@ function PersonBody({ userId, canErase }: { userId: string; canErase: boolean })
   const p = query.data;
   return (
     <div className="space-y-4">
-      <PageHeader title={p.erased ? "Erased person" : p.full_name} />
+      {/* A person who has not accepted may have no name here yet: the page then goes by their email. */}
+      <PageHeader title={p.erased ? "Erased person" : p.full_name || p.email || "No name"} />
       {p.erased && (
         <div className="flex items-center gap-2">
           <Badge tone="gray">Erased</Badge>
@@ -106,7 +118,8 @@ function PersonBody({ userId, canErase }: { userId: string; canErase: boolean })
         <AccessCard person={p} />
         <AccessHistoryCard person={p} />
         <Card title="Contact details">
-          <KeyValue rows={[{ label: "Email", value: p.email ?? "-" }, { label: "Phone", value: p.phone ?? "-" }]} />
+          {/* The API gives a phone only for a person who has accepted and has one: no row is better than an empty one. */}
+          <KeyValue rows={[{ label: "Email", value: p.email ?? "-" }, ...(p.phone ? [{ label: "Phone", value: p.phone }] : [])]} />
         </Card>
         <Card title="Tenancies">
           <LinkList items={p.tenancies} to={(id) => `/tenancies/${id}`} />

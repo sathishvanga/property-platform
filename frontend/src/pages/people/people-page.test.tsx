@@ -209,7 +209,7 @@ test("inviting a team member sends the invite, once", async () => {
       bodies.push(await request.json());
       await delay(100);
       return HttpResponse.json(
-        { membership_id: "m-new", user_id: "u-new", email: "nina@example.com", full_name: "Nina New", role: "agency_admin", status: "pending", state: "invited", created_at: "2026-12-23T09:00:00Z" },
+        { membership_id: "m-new", user_id: "u-new", email: "nina@example.com", full_name: "Nina New", role: "agency_admin", status: "pending", state: "invited", created_at: "2026-12-23T09:00:00Z", email_sent: true },
         { status: 201 },
       );
     }),
@@ -233,7 +233,11 @@ test("inviting a team member sends the invite, once", async () => {
   );
   expect(within(dialog).getByText("Tenants are invited when their tenancy is made active.")).toBeInTheDocument();
   expect(within(dialog).queryByRole("radio", { name: /Tenant/ })).toBeNull();
-  expect(within(dialog).getByText("The invite can be used for 7 days.")).toBeInTheDocument();
+  // How long an invite lasts is the API's setting, so no number of days is written here.
+  expect(within(dialog).getByText("The invite can be used until the date shown on their row.")).toBeInTheDocument();
+  expect(dialog).not.toHaveTextContent(/\d+ days/);
+  // Focus starts on the role that is chosen, so a press of Space cannot change it by surprise.
+  expect(within(dialog).getByRole("radio", { name: "Staff" })).toHaveFocus();
   // The box to hold back the invite is for landlords only.
   expect(within(dialog).queryByRole("checkbox")).toBeNull();
   await userEvent.click(within(dialog).getByRole("radio", { name: "Admin" }));
@@ -263,7 +267,7 @@ test("inviting a landlord without sending adds them to the records", async () =>
     http.post("*/api/v1/members/invite", async ({ request }) => {
       body = await request.json();
       return HttpResponse.json(
-        { membership_id: "m-lara", user_id: "u-lara", email: "lara@example.com", full_name: "Lara Landlord", role: "landlord", status: "pending", state: "not_invited", created_at: "2026-12-23T09:00:00Z" },
+        { membership_id: "m-lara", user_id: "u-lara", email: "lara@example.com", full_name: "Lara Landlord", role: "landlord", status: "pending", state: "not_invited", created_at: "2026-12-23T09:00:00Z", email_sent: false },
         { status: 201 },
       );
     }),
@@ -279,7 +283,7 @@ test("inviting a landlord without sending adds them to the records", async () =>
   expect(box).toHaveAccessibleDescription("Untick to add the landlord to your records without giving them access yet.");
   await userEvent.click(box);
   // No invite is sent, so nothing is said about how long one lasts.
-  expect(within(dialog).queryByText("The invite can be used for 7 days.")).toBeNull();
+  expect(within(dialog).queryByText(/The invite can be used/)).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Add landlord" }));
   expect(await screen.findByText("Lara Landlord added. They have not been invited.")).toBeInTheDocument();
   expect(body).toEqual({ full_name: "Lara Landlord", email: "lara@example.com", role: "landlord", send_invite: false });
@@ -333,6 +337,8 @@ test("staff see the team without actions and can add landlords only", async () =
 function memberWrites(answers: { role?: () => Response; remove?: () => Response | Promise<Response>; resend?: () => Response; restore?: () => Response; pending?: () => Response } = {}) {
   const calls: string[] = [];
   const ok = () => new HttpResponse(null, { status: 204 });
+  // What the API answers when the invite email really went (spec D63).
+  const sent = () => HttpResponse.json({ email_sent: true });
   server.use(
     http.post("*/api/v1/members/resend-pending", async ({ request }) => {
       calls.push(`resend-pending ${JSON.stringify(await request.json())}`);
@@ -342,17 +348,18 @@ function memberWrites(answers: { role?: () => Response; remove?: () => Response 
       calls.push(`role ${params.id} ${JSON.stringify(await request.json())}`);
       return (answers.role ?? (() => HttpResponse.json({})))();
     }),
-    http.delete("*/api/v1/members/:id", ({ params }) => {
-      calls.push(`delete ${params.id}`);
+    http.delete("*/api/v1/members/:id", ({ params, request }) => {
+      // With what the screen said it saw, when it said so: "delete m-ivy?expect=pending".
+      calls.push(`delete ${params.id}${new URL(request.url).search}`);
       return (answers.remove ?? ok)();
     }),
     http.post("*/api/v1/members/:id/resend-invite", ({ params }) => {
       calls.push(`resend ${params.id}`);
-      return (answers.resend ?? ok)();
+      return (answers.resend ?? sent)();
     }),
     http.post("*/api/v1/members/:id/restore", ({ params }) => {
       calls.push(`restore ${params.id}`);
-      return (answers.restore ?? (() => HttpResponse.json({})))();
+      return (answers.restore ?? sent)();
     }),
   );
   return calls;
@@ -422,7 +429,7 @@ test("invites are sent, resent, cancelled and restored from the row", async () =
   peopleApi([EMMA, INVITED, GONE, QUIET]);
   let resendRefused = false;
   const calls = memberWrites({
-    resend: () => (resendRefused ? problem(409, "An invite was sent to this person in the last 10 minutes.") : new HttpResponse(null, { status: 204 })),
+    resend: () => (resendRefused ? problem(409, "An invite was sent to this person in the last 10 minutes.") : HttpResponse.json({ email_sent: true })),
   });
   renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
   const ivy = (await screen.findByRole("link", { name: "Ivy Invited" })).closest("li")!;
@@ -433,7 +440,9 @@ test("invites are sent, resent, cancelled and restored from the row", async () =
   expect(calls).toEqual(["resend m-ivy"]);
   resendRefused = true;
   await userEvent.click(within(rowOf("Ivy Invited")).getByRole("button", { name: "Resend invite" }));
-  expect(await screen.findByText("An invite was sent to this person in the last 10 minutes.")).toHaveAttribute("role", "alert");
+  // No question was asked, so the refusal is said on the row, where it stays to be read.
+  expect(await within(rowOf("Ivy Invited")).findByRole("alert")).toHaveTextContent("An invite was sent to this person in the last 10 minutes.");
+  expect(within(rowOf("Emma Carter")).queryByRole("alert")).toBeNull();
 
   await userEvent.click(within(rowOf("Ivy Invited")).getByRole("button", { name: "Cancel invite" }));
   let dialog = await screen.findByRole("dialog", { name: "Cancel this invite?" });
@@ -441,7 +450,8 @@ test("invites are sent, resent, cancelled and restored from the row", async () =
   expect(within(dialog).getByRole("button", { name: "Keep" })).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel invite" }));
   expect(await screen.findByText("Invite cancelled")).toBeInTheDocument();
-  expect(calls.at(-1)).toBe("delete m-ivy");
+  // The request says the screen showed an invite, so a person who has accepted since is never removed by it (D62).
+  expect(calls.at(-1)).toBe("delete m-ivy?expect=pending");
 
   await userEvent.selectOptions(screen.getByLabelText("State"), "Access removed");
   const gone = (await screen.findByRole("link", { name: "Gone Person" })).closest("li")!;
@@ -466,7 +476,7 @@ test("invites are sent, resent, cancelled and restored from the row", async () =
   ).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
   expect(await screen.findByText("Lara Landlord removed")).toBeInTheDocument();
-  expect(calls.at(-1)).toBe("delete m-lara");
+  expect(calls.at(-1)).toBe("delete m-lara?expect=pending");
 });
 
 test("resend all pending asks first, names the group and reports the result", async () => {
@@ -548,4 +558,131 @@ test.each(["tenant", "landlord", "applicant"] as const)("a %s cannot open People
   expect(await screen.findByRole("heading", { name: "You don't have access to this page" })).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "People" })).toBeNull();
   expect(seen).toEqual([]);
+});
+
+test("an invite that sent no email is never called sent", async () => {
+  peopleApi([EMMA, INVITED]);
+  memberWrites({ resend: () => HttpResponse.json({ email_sent: false }) });
+  server.use(
+    http.post("*/api/v1/members/invite", () =>
+      // Asked again inside ten minutes: the person is on the list and no email goes (spec 8.3a).
+      HttpResponse.json(
+        { membership_id: "m-ivy", user_id: "u-ivy", email: "ivy@example.com", full_name: "Ivy Invited", role: "agency_staff", status: "pending", state: "invited", created_at: "2026-12-20T10:00:00Z", email_sent: false },
+        { status: 201 },
+      ),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  await screen.findByRole("link", { name: "Ivy Invited" });
+  await userEvent.click(screen.getAllByRole("button", { name: "Invite" })[0]);
+  const dialog = await screen.findByRole("dialog", { name: "Invite someone" });
+  await userEvent.type(within(dialog).getByLabelText("Full name"), "Ivy Invited");
+  await userEvent.type(within(dialog).getByLabelText("Email"), "ivy@example.com");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Send invite" }));
+  const words = "No new email was sent to ivy@example.com yet. Try Resend invite in a few minutes.";
+  expect(await screen.findByText(words)).toHaveAttribute("role", "alert");
+  expect(screen.queryByText(/Invite sent/)).toBeNull();
+  // The same from the row, when the email could not be sent.
+  await userEvent.click(within(rowOf("Ivy Invited")).getByRole("button", { name: "Resend invite" }));
+  await vi.waitFor(() => expect(screen.getAllByText(words).length).toBeGreaterThan(0));
+  expect(screen.queryByText(/Invite sent/)).toBeNull();
+});
+
+test("Cancel invite never removes a person who has accepted since, and the list is read again", async () => {
+  // The list was read while Ivy was Invited; she accepted a moment ago.
+  let accepted = false;
+  const rows = () => [EMMA, accepted ? { ...INVITED, state: "active" as const, since: "2026-12-24T09:00:00Z" } : INVITED];
+  const calls: string[] = [];
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people", () => HttpResponse.json(peoplePage(rows()))),
+    http.delete("*/api/v1/members/:id", ({ params, request }) => {
+      calls.push(`delete ${params.id}${new URL(request.url).search}`);
+      return problem(409, "This person has already accepted. Use Remove access.");
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  const row = (await screen.findByRole("link", { name: "Ivy Invited" })).closest("li")!;
+  await userEvent.click(within(row).getByRole("button", { name: "Cancel invite" }));
+  const dialog = await screen.findByRole("dialog", { name: "Cancel this invite?" });
+  accepted = true;
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel invite" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("This person has already accepted. Use Remove access.");
+  expect(calls).toEqual(["delete m-ivy?expect=pending"]);
+  expect(screen.queryByText("Invite cancelled")).toBeNull();
+  // The row was out of date: it now reads Active and offers Remove access.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Keep" }));
+  const now = rowOf("Ivy Invited");
+  expect(await within(now).findByText("Active")).toBeInTheDocument();
+  expect(within(now).getByRole("button", { name: "Remove access" })).toBeInTheDocument();
+  expect(within(now).queryByRole("button", { name: "Cancel invite" })).toBeNull();
+});
+
+test("removing the only person on the last page goes to the page before, not to an empty list", async () => {
+  let removed = false;
+  const asked: string[] = [];
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people", ({ request }) => {
+      const page = Number(new URL(request.url).searchParams.get("page"));
+      asked.push(`page ${page}`);
+      // The API does not clamp the page: past the end it answers no rows and the real total.
+      if (page === 2) return HttpResponse.json(removed ? peoplePage([], { page: 2, total: 50, total_pages: 1 }) : peoplePage([TESS], { page: 2, total: 51, total_pages: 2 }));
+      return HttpResponse.json(peoplePage([{ ...TESS, membership_id: "m-tom", user_id: "u-tom", full_name: "Tom Tenant" }], { page: 1, total: 50, total_pages: 1 }));
+    }),
+    http.delete("*/api/v1/members/m-tess", () => {
+      removed = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=tenants&page=2" });
+  await userEvent.click(within((await screen.findByRole("link", { name: "Tess Tenant" })).closest("li")!).getByRole("button", { name: "Remove access" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove access" }));
+  expect(await screen.findByRole("link", { name: "Tom Tenant" })).toBeInTheDocument();
+  expect(screen.getByText("50 people")).toBeInTheDocument();
+  expect(screen.queryByText("No tenants yet")).toBeNull();
+  expect(asked.at(-1)).toBe("page 1");
+});
+
+test("after a row has left the list, focus is on the list and not lost", async () => {
+  let removed = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people", () => HttpResponse.json(peoplePage(removed ? [EMMA] : [EMMA, SAM]))),
+    http.delete("*/api/v1/members/:id", () => {
+      removed = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  await userEvent.click(within((await screen.findByRole("link", { name: "Sam Staff" })).closest("li")!).getByRole("button", { name: "Remove access" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove access" }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByRole("link", { name: "Sam Staff" })).toBeNull();
+  expect(screen.getByRole("group", { name: "Team list" })).toHaveFocus();
+});
+
+test("a person who has not accepted goes by their email when no name was typed", async () => {
+  peopleApi([EMMA, { ...INVITED, full_name: "" }]);
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  const row = (await screen.findByRole("link", { name: "ivy@example.com" })).closest("li")!;
+  // The email is the row's title, and is written once.
+  expect(within(row).getAllByText("ivy@example.com")).toHaveLength(1);
+  expect(within(row).getByText("Invited")).toBeInTheDocument();
+  expect(within(row).getByRole("button", { name: "Resend invite" })).toHaveAccessibleDescription("ivy@example.com");
+});
+
+test("a click outside the invite dialog does not throw away what was typed", async () => {
+  peopleApi([EMMA]);
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  await screen.findByRole("link", { name: "Emma Carter" });
+  await userEvent.click(screen.getAllByRole("button", { name: "Invite" })[0]);
+  const dialog = await screen.findByRole("dialog", { name: "Invite someone" });
+  await userEvent.type(within(dialog).getByLabelText("Full name"), "Nina New");
+  // The dimmed page around the dialog.
+  await userEvent.click(dialog.parentElement!);
+  expect(screen.getByRole("dialog", { name: "Invite someone" })).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Full name")).toHaveValue("Nina New");
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });

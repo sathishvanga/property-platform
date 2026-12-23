@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -6,12 +6,13 @@ import { unwrap } from "@/api/errors";
 import { useWorkspaceWords } from "@/auth/workspace";
 import { focusPageHeading } from "@/pages/properties/focus";
 import { Button, Dialog, FormError, TextField, useToast } from "@/ui";
+import { useReloadPeople } from "./queries";
 
 type PersonOut = components["schemas"]["PersonOut"];
 
 export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: () => void }) {
   const words = useWorkspaceWords();
-  const queryClient = useQueryClient();
+  const reload = useReloadPeople();
   const toast = useToast();
   const [typed, setTyped] = useState("");
   const inFlight = useRef(false);
@@ -27,7 +28,8 @@ export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: (
         }),
       ),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["person", person.user_id] });
+      // The person's page, and the People lists, which would go on showing the erased name.
+      await reload();
       toast.show("Personal data erased");
       onClose();
       focusPageHeading();
@@ -43,7 +45,7 @@ export function EraseDialog({ person, onClose }: { person: PersonOut; onClose: (
     erase.mutate();
   };
   return (
-    <Dialog open title={`Erase ${expected}'s personal data?`} onClose={onClose}>
+    <Dialog open form title={`Erase ${expected}'s personal data?`} onClose={onClose}>
       <form noValidate onSubmit={submit} className="space-y-3">
         <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-red-700">
           <p className="font-bold">This can't be undone.</p>

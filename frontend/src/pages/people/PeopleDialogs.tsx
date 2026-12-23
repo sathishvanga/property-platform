@@ -65,16 +65,22 @@ export const DONE: Record<RowAction, (name: string, email: string) => string> = 
   make_staff: (name) => `${name} is now staff`,
 };
 
+/** The action went through but no invite email left (spec D63): never "Invite sent". */
+export const noEmailSent = (name: string, email: string) => `No new email was sent to ${email || name} yet. Try Resend invite in a few minutes.`;
+
 type Job = { action: RowAction; target: ActionTarget };
 const nameOf = (target: ActionTarget) => target.full_name || target.email || "This person";
 
 /** Runs the actions of People and the person page: at once for an invite, after a question for
  * the rest. One action runs at a time; `busy` says so, `sending` says which, and `dialog` is the
- * question to render. A refusal is shown in the API's own words. */
+ * question to render. A refusal is shown in the API's own words and stays until the next action:
+ * in the question when one is open, and otherwise as `refused`, for the screen to show on the
+ * row it is about. After a refusal the lists are read again, because the row was out of date. */
 export function useRowActions(workspace: string): {
   start: (action: RowAction, target: ActionTarget) => void;
   busy: boolean;
   sending: Job | null;
+  refused: { membership_id: string; text: string } | null;
   dialog: ReactNode;
 } {
   const reload = useReloadPeople();
@@ -84,15 +90,13 @@ export function useRowActions(workspace: string): {
   const act = useMutation({
     networkMode: "always",
     mutationFn: ({ action, target }: Job) => memberAction(action, target.membership_id),
-    onSuccess: async (_done, { action, target }) => {
+    onSuccess: async (result, { action, target }) => {
       await reload();
       setAsking(null);
-      toast.show(DONE[action](nameOf(target), target.email));
+      if (result.email_sent === false) toast.show(noEmailSent(nameOf(target), target.email), "error");
+      else toast.show(DONE[action](nameOf(target), target.email));
     },
-    onError: (error, { action }) => {
-      // With a question open the reason is shown in it; an invite has no dialog, so it is a toast.
-      if (!CONFIRMS[action]) toast.show(errorText(error, "Could not send the invite. Please try again."), "error");
-    },
+    onError: () => void reload(),
   });
   const busy = act.isPending;
   const start = (action: RowAction, target: ActionTarget) => {
@@ -103,6 +107,11 @@ export function useRowActions(workspace: string): {
   };
   const confirm = asking ? CONFIRMS[asking.action] : undefined;
   const close = () => setAsking(null);
+  // An invite is sent with no question, so its refusal has no dialog to be shown in.
+  const refused =
+    act.isError && act.variables && !CONFIRMS[act.variables.action]
+      ? { membership_id: act.variables.target.membership_id, text: errorText(act.error, "Could not send the invite. Please try again.") }
+      : null;
   const dialog =
     asking && confirm ? (
       <Dialog
@@ -126,7 +135,7 @@ export function useRowActions(workspace: string): {
         </div>
       </Dialog>
     ) : null;
-  return { start, busy, sending: busy ? (act.variables ?? null) : null, dialog };
+  return { start, busy, sending: busy ? (act.variables ?? null) : null, refused, dialog };
 }
 
 /** "3 sent, 1 skipped because they were sent one in the last 10 minutes, 2 could not be sent" */

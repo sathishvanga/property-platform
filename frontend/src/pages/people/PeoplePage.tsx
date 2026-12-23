@@ -1,9 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { Icon } from "@/layout/Icon";
-import { Button, Card, EmptyState, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
+import { useFocusFallback } from "@/lib/useFocusFallback";
+import { useLastPage } from "@/lib/useLastPage";
+import { Button, Card, EmptyState, LoadError, PageHeader, SelectField, Spinner, TAP_TARGET } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { InviteDialog } from "./InviteDialog";
 import { GROUPS, STATE_FILTER, STATE_LABELS, TENANT_INVITE_NOTE, type InviteRole, type PeopleGroup, type PeopleState } from "./labels";
@@ -44,6 +46,10 @@ export function PeoplePage() {
   const [resendingAll, setResendingAll] = useState(false);
   const workspace = activeMembership?.agency_name ?? "this workspace";
   const rows = useRowActions(workspace);
+  // After "Remove access", "Cancel invite" or "Remove" the row has left the list and so has the
+  // button that opened the question: focus goes to the list, not nowhere.
+  const results = useRef<HTMLDivElement>(null);
+  useFocusFallback(rows.dialog !== null, results);
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -53,6 +59,7 @@ export function PeoplePage() {
     }
     setParams(next, { replace: true });
   };
+  const pastTheEnd = useLastPage(people.data, !people.isPlaceholderData, (last) => set({ page: last > 1 ? String(last) : "" }));
   const wanted = typed.trim().length >= SEARCH_MIN ? typed.trim() : "";
   useEffect(() => {
     if (wanted === q) return;
@@ -127,7 +134,7 @@ export function PeoplePage() {
       {group === "tenants" && (
         <p className="text-sm text-body">
           {TENANT_INVITE_NOTE}{" "}
-          <Link to="/tenancies" className="font-semibold text-primary underline">
+          <Link to="/tenancies" className={`${TAP_TARGET} font-semibold text-primary underline`}>
             Go to tenancies
           </Link>
         </p>
@@ -151,7 +158,8 @@ export function PeoplePage() {
         </div>
         <SelectField label="State" name="state" value={state} onChange={(v) => set({ state: v, page: "" })} options={STATE_FILTER} />
       </div>
-      {people.isPending ? (
+      <div ref={results} tabIndex={-1} role="group" aria-label={`${groups.find((g) => g.key === group)?.label ?? "People"} list`} className="space-y-4 outline-none">
+      {people.isPending || pastTheEnd ? (
         <Spinner />
       ) : people.error ? (
         <LoadError error={people.error} thing="list" onRetry={() => void people.refetch()} />
@@ -177,6 +185,7 @@ export function PeoplePage() {
                   onAction={(action) => rows.start(action, row)}
                   sending={rows.sending?.target.membership_id === row.membership_id ? rows.sending.action : null}
                   busy={rows.busy}
+                  refused={rows.refused?.membership_id === row.membership_id ? rows.refused.text : null}
                 />
               ))}
             </ul>
@@ -195,6 +204,7 @@ export function PeoplePage() {
           )}
         </>
       )}
+      </div>
       {inviting && <InviteDialog roles={inviteRoles} initial={group === "landlords" ? "landlord" : "agency_staff"} onClose={() => setInviting(false)} />}
       {resendingAll && <ResendAllDialog group={group} count={pending} onClose={() => setResendingAll(false)} />}
       {rows.dialog}

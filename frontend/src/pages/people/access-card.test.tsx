@@ -33,7 +33,7 @@ test("the person page shows each role's access with its actions, and the history
   server.use(
     http.post("*/api/v1/members/:id/resend-invite", ({ params }) => {
       resent = String(params.id);
-      return new HttpResponse(null, { status: 204 });
+      return HttpResponse.json({ email_sent: true });
     }),
   );
   const page = show(LANDLORD, "agency_staff");
@@ -142,4 +142,36 @@ test("your own page has no actions and points to Profile for leaving", async () 
 test("someone with no access here reads so", async () => {
   show(personFixture({ access: [] }));
   expect(await within(await screen.findByRole("region", { name: "Access" })).findByText("No current access.")).toBeInTheDocument();
+});
+
+test("after access is removed from the person page, focus is on the list of roles and not lost", async () => {
+  const sam = personFixture({
+    user_id: "u-sam",
+    full_name: "Sam Staff",
+    email: "sam@example.com",
+    applications: [],
+    access: [{ membership_id: "m-sam", role: "agency_staff", state: "active", invited_at: "2026-12-01T09:00:00Z", invite_expires_at: null, since: "2026-12-02T09:00:00Z" }],
+  });
+  server.use(http.delete("*/api/v1/members/m-sam", () => new HttpResponse(null, { status: 204 })));
+  const page = show(sam);
+  const access = await screen.findByRole("region", { name: "Access" });
+  // "Remove access" is replaced by "Restore access", so the button that opened the question goes.
+  page.becomes({ ...sam, access: [{ ...sam.access[0], state: "removed", since: "2026-12-24T09:00:00Z" }] });
+  await userEvent.click(within(access).getByRole("button", { name: "Remove access" }));
+  await userEvent.click(within(await screen.findByRole("dialog", { name: "Remove access?" })).getByRole("button", { name: "Remove access" }));
+  expect(await within(access).findByRole("button", { name: "Restore access" })).toBeInTheDocument();
+  await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(within(access).getByRole("list", { name: "Access" })).toHaveFocus();
+});
+
+test("an invite the API will not send again says why on the role it is about", async () => {
+  server.use(
+    http.post("*/api/v1/members/:id/resend-invite", () =>
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "An invite was sent to this person in the last 10 minutes." }, { status: 409 }),
+    ),
+  );
+  show(LANDLORD);
+  const access = await screen.findByRole("region", { name: "Access" });
+  await userEvent.click(within(access).getByRole("button", { name: "Resend invite" }));
+  expect(await within(access).findByRole("alert")).toHaveTextContent("An invite was sent to this person in the last 10 minutes.");
 });

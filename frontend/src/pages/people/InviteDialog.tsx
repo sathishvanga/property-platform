@@ -1,9 +1,11 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { fieldErrors, type FieldErrors } from "@/api/errors";
+import { useId, useRef, useState, type FormEvent } from "react";
+import type { FieldErrors } from "@/api/errors";
+import { useFormErrors } from "@/lib/useFormErrors";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { isEmail } from "@/lib/validation";
-import { Button, CheckboxField, Dialog, FormError, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Button, CheckboxField, Dialog, FormError, TextField, useToast } from "@/ui";
 import { INVITE_ROLES, TENANT_INVITE_NOTE, type InviteRole } from "./labels";
+import { noEmailSent } from "./PeopleDialogs";
 import { useInvite } from "./queries";
 
 /** Invite someone (spec 9.4). `roles` are the roles this person may invite; `initial` follows the
@@ -17,25 +19,21 @@ export function InviteDialog({ roles, initial, onClose }: { roles: InviteRole[];
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [sendNow, setSendNow] = useState(true);
-  const [problems, setProblems] = useState<FieldErrors>({});
-  const [attempt, setAttempt] = useState(0);
-  useFocusFirstError(formRef, attempt);
   const invite = useInvite((member, body) => {
-    toast.show(body.send_invite ? `Invite sent to ${member.email}` : `${member.full_name} added. They have not been invited.`);
+    // "Invite sent" only when an email really went (spec D63): asking again within ten minutes,
+    // or an email that could not be sent, adds the person and sends nothing.
+    if (!body.send_invite) toast.show(`${member.full_name} added. They have not been invited.`);
+    else if (member.email_sent) toast.show(`Invite sent to ${member.email}`);
+    else toast.show(noEmailSent(member.full_name, member.email), "error");
     onClose();
   });
-  useEffect(() => {
-    if (invite.error) setAttempt((a) => a + 1);
-  }, [invite.error]);
+  const form = useFormErrors(invite.error, formRef);
 
   // Only a landlord can be added without an invite.
   const send = role !== "landlord" || sendNow;
-  const server = fieldErrors(invite.error);
-  const shown = (field: string) => problems[field] ?? server[field];
-  // A message of this form's own goes as soon as the person starts to put the field right.
   const edit = (field: string, set: (value: string) => void) => (value: string) => {
     set(value);
-    setProblems((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== field)));
+    form.touch(field);
   };
   const busy = invite.isPending;
 
@@ -45,16 +43,11 @@ export function InviteDialog({ roles, initial, onClose }: { roles: InviteRole[];
     if (!fullName.trim()) found.full_name = "Enter their full name";
     if (!email.trim()) found.email = "Enter their email address";
     else if (!isEmail(email)) found.email = "Enter an email address";
-    setProblems(found);
-    if (Object.keys(found).length > 0) {
-      setAttempt((a) => a + 1);
-      return;
-    }
-    sendOnce(invite, { full_name: fullName.trim(), email: email.trim(), role, send_invite: send });
+    if (form.check(found)) sendOnce(invite, { full_name: fullName.trim(), email: email.trim(), role, send_invite: send });
   };
 
   return (
-    <Dialog open title="Invite someone" onClose={busy ? () => {} : onClose}>
+    <Dialog open form title="Invite someone" onClose={busy ? () => {} : onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <fieldset>
           <legend className="text-sm font-semibold text-navy">Role</legend>
@@ -86,8 +79,8 @@ export function InviteDialog({ roles, initial, onClose }: { roles: InviteRole[];
           </div>
           <p className="mt-2 text-xs text-body">{TENANT_INVITE_NOTE}</p>
         </fieldset>
-        <TextField label="Full name" name="full_name" value={fullName} onChange={edit("full_name", setFullName)} error={shown("full_name")} maxLength={200} required autoComplete="off" />
-        <TextField label="Email" name="email" type="email" inputMode="email" value={email} onChange={edit("email", setEmail)} error={shown("email")} maxLength={320} required autoComplete="off" />
+        <TextField label="Full name" name="full_name" value={fullName} onChange={edit("full_name", setFullName)} error={form.errors.full_name} maxLength={200} required autoComplete="off" />
+        <TextField label="Email" name="email" type="email" inputMode="email" value={email} onChange={edit("email", setEmail)} error={form.errors.email} maxLength={320} required autoComplete="off" />
         {role === "landlord" && (
           <CheckboxField
             label="Send the invite now"
@@ -106,7 +99,8 @@ export function InviteDialog({ roles, initial, onClose }: { roles: InviteRole[];
             {send ? "Send invite" : "Add landlord"}
           </Button>
         </div>
-        {send && <p className="text-right text-xs text-body">The invite can be used for 7 days.</p>}
+        {/* No number of days: how long an invite lasts is the API's setting, and the row shows the date. */}
+        {send && <p className="text-right text-xs text-body">The invite can be used until the date shown on their row.</p>}
       </form>
     </Dialog>
   );

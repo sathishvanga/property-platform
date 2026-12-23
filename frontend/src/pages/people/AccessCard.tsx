@@ -1,12 +1,13 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "@/api/schema";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
+import { useFocusFallback } from "@/lib/useFocusFallback";
 import { Badge, Card } from "@/ui";
-import { dateLine, historyLabel, STATE_LABELS, STATE_TONES, type PeopleState } from "./labels";
+import { dateLine, historyLabel, STATE_LABELS, STATE_TONES } from "./labels";
 import { useRowActions } from "./PeopleDialogs";
 import { PeopleRowActions, rowActions, type ActionTarget } from "./PeopleRow";
 
@@ -20,6 +21,10 @@ export function AccessCard({ person }: { person: Person }) {
   const nameId = useId();
   const rows = useRowActions(activeMembership?.agency_name ?? "this workspace");
   const you = person.user_id === me?.user.id;
+  // "Remove access" becomes "Restore access" once it is done, so the button that opened the
+  // question is gone: focus goes to the list of roles, not nowhere.
+  const list = useRef<HTMLUListElement>(null);
+  useFocusFallback(rows.dialog !== null, list);
   return (
     <Card title="Access">
       {/* What each action button is about, for a screen reader: the person, not only "Remove access". */}
@@ -29,17 +34,17 @@ export function AccessCard({ person }: { person: Person }) {
       {person.access.length === 0 ? (
         <p className="text-sm text-body">No current access.</p>
       ) : (
-        <ul className="divide-y divide-surface">
+        <ul ref={list} tabIndex={-1} aria-label="Access" className="divide-y divide-surface outline-none">
           {person.access.map((a) => {
-            const state = a.state as PeopleState;
             const target: ActionTarget = { membership_id: a.membership_id, full_name: person.full_name, email: person.email ?? "", role: a.role, state: a.state, is_you: you };
             const actions = person.erased ? [] : rowActions(target, can, selfManaged);
             return (
-              <li key={a.membership_id} className="py-3 first:pt-0 last:pb-0 md:flex md:items-center md:gap-4">
+              <li key={a.membership_id} className="py-3 first:pt-0 last:pb-0">
+                <div className="md:flex md:items-center md:gap-4">
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-semibold text-navy">{ROLE_LABELS[a.role] ?? a.role}</span>
-                    <Badge tone={STATE_TONES[state] ?? "gray"}>{STATE_LABELS[state] ?? a.state}</Badge>
+                    <Badge tone={STATE_TONES[a.state] ?? "gray"}>{STATE_LABELS[a.state] ?? a.state}</Badge>
                   </p>
                   <p className="mt-0.5 text-xs text-body">{dateLine(a)}</p>
                 </div>
@@ -50,6 +55,13 @@ export function AccessCard({ person }: { person: Person }) {
                   busy={rows.busy}
                   describedBy={nameId}
                 />
+                </div>
+                {/* An invite is sent with no question, so its refusal is said here, in the API's words. */}
+                {rows.refused?.membership_id === a.membership_id && (
+                  <p role="alert" className="mt-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700">
+                    {rows.refused.text}
+                  </p>
+                )}
               </li>
             );
           })}

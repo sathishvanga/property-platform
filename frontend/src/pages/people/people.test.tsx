@@ -165,6 +165,66 @@ test.each<Role>(["agency_admin", "owner_landlord"])("%s sees why a workspace own
   expect(within(section).queryByRole("button")).toBeNull();
 });
 
+test("a platform operator cannot be erased, and the reason is in plain words", async () => {
+  setup("agency_admin", personFixture({ can_erase: false, erase_blockers: ["platform_operator"] }));
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  const section = await screen.findByRole("region", { name: "Personal data" });
+  expect(within(section).getByText("They are a platform operator.")).toBeInTheDocument();
+  expect(within(section).queryByText("platform_operator")).toBeNull();
+  expect(within(section).queryByRole("button")).toBeNull();
+});
+
+test("a person who has not accepted shows the typed name and email only: no phone and no Erase", async () => {
+  // What the API answers until the person accepts (spec D47, D48): what the workspace typed,
+  // no phone, and no blocker, because any blocker would say something about the person.
+  setup(
+    "agency_admin",
+    personFixture({
+      full_name: "",
+      phone: null,
+      applications: [],
+      memberships: [{ role_key: "landlord", status: "pending" }],
+      access: [{ membership_id: "m-amelia", role: "landlord", state: "invited", invited_at: "2026-12-20T10:00:00Z", invite_expires_at: "2026-12-27T10:00:00Z", since: "2026-12-20T10:00:00Z" }],
+      can_erase: false,
+      erase_blockers: [],
+      erase_confirm_with: "email",
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  // With no name typed, the page goes by the email.
+  expect(await screen.findByRole("heading", { level: 1, name: "amelia@example.test" })).toBeInTheDocument();
+  const contact = screen.getByRole("region", { name: "Contact details" });
+  expect(within(contact).getByText("amelia@example.test")).toBeInTheDocument();
+  expect(within(contact).queryByText("Phone")).toBeNull();
+  const section = screen.getByRole("region", { name: "Personal data" });
+  expect(section).toHaveTextContent(
+    "This person has not accepted an invite to this workspace, so their data cannot be erased here. You can remove their access instead.",
+  );
+  expect(within(section).queryByText(/can't be erased yet/)).toBeNull();
+  expect(within(section).queryByRole("button")).toBeNull();
+  // Their access is still managed from here.
+  expect(within(screen.getByRole("region", { name: "Access" })).getByRole("button", { name: "Cancel invite" })).toHaveAccessibleDescription("amelia@example.test");
+});
+
+test("erasing a person reads the People lists again, so the old name is not shown there", async () => {
+  const state = setup("agency_admin");
+  server.use(
+    http.post("*/api/v1/people/u-amelia/erase", () => {
+      state.person = personFixture({ full_name: "Erased person", email: null, phone: null, erased: true, memberships: [], can_erase: false, erase_blockers: ["already_erased"] });
+      return HttpResponse.json(state.person);
+    }),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
+  // A list read earlier in the visit, still in the cache with the name on it.
+  queryClient.setQueryData(["people", "tenants", "", "", 1], { items: [{ full_name: "Amelia Grant" }], page: 1, total: 1, total_pages: 1, pending: 0 });
+  await userEvent.click(await screen.findByRole("button", { name: "Erase personal data" }));
+  const dialog = screen.getByRole("dialog");
+  await userEvent.type(within(dialog).getByLabelText('Type "Amelia Grant" to confirm'), "Amelia Grant");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Erase personal data" }));
+  expect(await screen.findByText("Personal data erased")).toBeInTheDocument();
+  expect(queryClient.getQueryState(["people", "tenants", "", "", 1])?.isInvalidated).toBe(true);
+});
+
 test("unknown people show not found", async () => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
