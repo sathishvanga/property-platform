@@ -267,13 +267,66 @@ async def invite_member(
 
     Nothing is sent to someone who already has this access, or who was sent this invite
     inside the resend gap (D22): the form cannot be used to send one person email after
-    email."""
+    email.
+
+    The answer carries only what the caller typed until the person accepts (D47): it is the
+    same for an email the platform knows and for one it has never seen."""
     email = email.strip().lower()
     if role_key in invites.TEAM_ROLES:
         # Two invites of one person to the two team roles at the same moment must not both
         # pass the check below: the lock every membership change of the agency takes.
         await lock_agency_members(ctx)
     known = await repo.invitee_by_email(ctx.db, email)
+    return await _invite(
+        ctx,
+        idp,
+        known=known,
+        email=email,
+        typed_name=full_name,
+        typed_email=email,
+        role_key=role_key,
+        send_invite=send_invite,
+    )
+
+
+async def invite_listed_person(
+    ctx: "Ctx", idp: IdentityProvider, *, user_id: UUID, role_key: str
+) -> repo.MemberRow:
+    """Invite, in another role, someone the workspace already lists but who has not accepted
+    here (a landlord added without an invite who is now a tenant of a tenancy being
+    activated). Access is never given to such a person directly: they get an invite like
+    anyone else, and the workspace goes on reading only what it typed (spec 12, D47)."""
+    if role_key in invites.TEAM_ROLES:
+        await lock_agency_members(ctx)
+    known = await repo.invitee_by_id(ctx.db, user_id)
+    if known is None or known.erased:
+        raise NotFound("member not found")
+    typed_name, typed_email = await repo.shown_person(ctx.db, ctx.agency_id, user_id)
+    return await _invite(
+        ctx,
+        idp,
+        known=known,
+        email=known.email.strip().lower(),
+        typed_name=typed_name,
+        typed_email=typed_email,
+        role_key=role_key,
+        send_invite=True,
+    )
+
+
+async def _invite(
+    ctx: "Ctx",
+    idp: IdentityProvider,
+    *,
+    known: repo.Invitee | None,
+    email: str,
+    typed_name: str,
+    typed_email: str,
+    role_key: str,
+    send_invite: bool,
+) -> repo.MemberRow:
+    """`email` is where the invite goes (the account's address for a person found by id);
+    `typed_name` and `typed_email` are what the workspace typed and may read back."""
     held = (
         await repo.membership_invite(ctx.db, ctx.agency_id, known.id, role_key) if known else None
     )
@@ -293,7 +346,7 @@ async def invite_member(
     if send:
         await invites.check_daily_cap(ctx.db, ctx.agency_id, rules.daily_cap)
     try:
-        person = await resolve_invitee(ctx.db, idp, email=email, full_name=full_name, send=send)
+        person = await resolve_invitee(ctx.db, idp, email=email, full_name=typed_name, send=send)
     except IdentityMismatch:
         # Never attach an agency invite to an identity whose provider email is unverified or
         # differs from the invited address.
@@ -316,6 +369,8 @@ async def invite_member(
         role_key=role_key,
         invited_by=ctx.user_id,
         sent=send,
+        typed_name=typed_name,
+        typed_email=typed_email,
     )
     await audit(
         ctx.db,
@@ -382,11 +437,16 @@ async def grant_membership(
     """Give the user an active membership with this role in the agency (idempotent: an existing
     pending or removed one becomes active; reactivating a removed membership is deliberate, so
     callers must decide that). Elevated roles are refused: they are granted deliberately
-    (an invite or the workspace function), not as a side effect of this call. Sets the agency
-    scope; the caller audits."""
+    (an invite or the workspace function), not as a side effect of this call. So is any role
+    but applicant for a person who has never accepted an invite here: use
+    `invite_listed_person`. Sets the agency scope; the caller audits."""
     if role_key in ELEVATED_ROLES:
         raise ValueError(f"role {role_key} cannot be granted directly")
     await set_db_scope(db, agency_id=agency_id)
+    if role_key != "applicant" and not await repo.person_accepted(db, agency_id, user_id):
+        # Applying (or asking for a viewing) is the person's own act. Any other access given
+        # here would hand the workspace a person who never accepted it (spec 12, D47).
+        raise ValueError("access can only be given directly to a person who has accepted here")
     membership_id = await repo.grant_active_membership(
         db, agency_id=agency_id, user_id=user_id, role_key=role_key, invited_by=invited_by
     )

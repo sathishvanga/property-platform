@@ -249,19 +249,26 @@ async def upsert_membership(
     role_key: str,
     invited_by: UUID | None,
     sent: bool = True,
+    typed_name: str = "",
+    typed_email: str = "",
 ) -> MembershipRow:
     """Insert the membership as pending, or bring a removed one back as pending. `sent` says
     an invite goes out now, which starts its days; without it a new or returning row is "not
     invited" (spec 12, D24) and a waiting one keeps the time of its last invite. An active
-    membership is left as it is."""
+    membership is left as it is.
+
+    `typed_name` and `typed_email` are what the inviter typed: all the workspace reads about
+    the person until they accept (spec 12, D47). The latest typed values win; the trigger
+    memberships_accepted blanks them on a row that was ever accepted."""
     membership_id = (
         await session.execute(
             text(
                 """
                 INSERT INTO memberships (agency_id, user_id, role_id, status, invited_by,
-                                         invite_sent_at)
+                                         invite_sent_at, invite_full_name, invite_email)
                 VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), 'pending', :by,
-                        CASE WHEN CAST(:sent AS boolean) THEN now() END)
+                        CASE WHEN CAST(:sent AS boolean) THEN now() END,
+                        CAST(:name AS text), CAST(:email AS text))
                 ON CONFLICT (agency_id, user_id, role_id) DO UPDATE SET
                   status = CASE WHEN memberships.status = 'removed' THEN 'pending'
                                 ELSE memberships.status END,
@@ -272,11 +279,23 @@ async def upsert_membership(
                     WHEN CAST(:sent AS boolean) THEN now()
                     WHEN memberships.status = 'removed' THEN NULL
                     ELSE memberships.invite_sent_at END,
+                  invite_full_name = CASE WHEN EXCLUDED.invite_full_name <> ''
+                    THEN EXCLUDED.invite_full_name ELSE memberships.invite_full_name END,
+                  invite_email = CASE WHEN EXCLUDED.invite_email <> ''
+                    THEN EXCLUDED.invite_email ELSE memberships.invite_email END,
                   updated_at = now()
                 RETURNING id
                 """
             ),
-            {"a": agency_id, "u": user_id, "r": role_key, "by": invited_by, "sent": sent},
+            {
+                "a": agency_id,
+                "u": user_id,
+                "r": role_key,
+                "by": invited_by,
+                "sent": sent,
+                "name": typed_name.strip()[:200],
+                "email": typed_email.strip().lower()[:320],
+            },
         )
     ).scalar_one()
     row = await get_membership(session, membership_id)
@@ -373,7 +392,8 @@ async def list_members(
     rows = await session.execute(
         text(
             f"""
-            SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at,
+            SELECT m.id, u.id, workspace_person_email(m.agency_id, u.id),
+                   workspace_person_name(m.agency_id, u.id), r.key, m.status, m.created_at,
                    m.invite_sent_at, m.status_changed_at
             FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id
             WHERE m.agency_id = :a AND m.status <> 'removed' {keyset}
@@ -389,7 +409,8 @@ async def get_member(session: AsyncSession, membership_id: UUID) -> MemberRow | 
     row = (
         await session.execute(
             text(
-                "SELECT m.id, u.id, u.email, u.full_name, r.key, m.status, m.created_at, "
+                "SELECT m.id, u.id, workspace_person_email(m.agency_id, u.id), "
+                "workspace_person_name(m.agency_id, u.id), r.key, m.status, m.created_at, "
                 "m.invite_sent_at, m.status_changed_at "
                 "FROM memberships m JOIN users u ON u.id = m.user_id "
                 "JOIN roles r ON r.id = m.role_id WHERE m.id = :id"
@@ -398,6 +419,30 @@ async def get_member(session: AsyncSession, membership_id: UUID) -> MemberRow | 
         )
     ).one_or_none()
     return MemberRow(*row) if row else None
+
+
+async def person_accepted(session: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:
+    """Whether the person has ever held access to this workspace: they accepted an invite, or
+    the access came from their own act (spec 12, D47). Until then the workspace reads only
+    what it typed. Needs the agency scope."""
+    accepted: bool = (
+        await session.execute(
+            text("SELECT workspace_person_accepted(:a, :u)"), {"a": agency_id, "u": user_id}
+        )
+    ).scalar_one()
+    return accepted
+
+
+async def shown_person(session: AsyncSession, agency_id: UUID, user_id: UUID) -> tuple[str, str]:
+    """(name, email) of the person as this workspace may read them (spec 12, D47): the
+    account's once they have accepted here, otherwise what the workspace typed."""
+    row = (
+        await session.execute(
+            text("SELECT workspace_person_name(:a, :u), workspace_person_email(:a, :u)"),
+            {"a": agency_id, "u": user_id},
+        )
+    ).one()
+    return row[0], row[1]
 
 
 async def insert_audit(

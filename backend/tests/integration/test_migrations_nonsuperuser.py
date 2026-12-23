@@ -264,7 +264,7 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
         added = await call_as(
             engine,
             operator,
-            "SELECT operator_add_admin(:a, :u, :r)",
+            "SELECT operator_add_admin(:a, :u, :r, 'Nia New', 'nia@example.test')",
             a=signed_up,
             u=new_admin,
             r=reason,

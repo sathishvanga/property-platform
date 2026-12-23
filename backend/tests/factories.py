@@ -94,20 +94,50 @@ async def create_user(
 
 
 async def create_membership(
-    engine: AsyncEngine, agency_id: UUID, user_id: UUID, role_key: str, status: str = "active"
+    engine: AsyncEngine,
+    agency_id: UUID,
+    user_id: UUID,
+    role_key: str,
+    status: str = "active",
+    *,
+    accepted: bool | None = None,
 ) -> UUID:
+    """A membership row. `accepted` says whether the person ever held this access (spec 12,
+    D47); by default every row but a pending one was. A row that was never accepted carries
+    the user's name and email as "what the workspace typed", as an invite would."""
+    was_accepted = status != "pending" if accepted is None else accepted
     async with engine.begin() as conn:
         # Set the agency so this also works if the migrator is subject to RLS (e.g. on RDS).
         await conn.execute(
             text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency_id)}
         )
+        current = await conn.execute(
+            text(
+                "SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' "
+                "AND table_name = 'memberships' AND column_name = 'accepted_at'"
+            )
+        )
+        if current.first() is None:  # a schema from before migration 0024 (the chain test)
+            return (
+                await conn.execute(
+                    text(
+                        "INSERT INTO memberships (agency_id, user_id, role_id, status) "
+                        "VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), :s) RETURNING id"
+                    ),
+                    {"a": agency_id, "u": user_id, "r": role_key, "s": status},
+                )
+            ).scalar_one()
         return (
             await conn.execute(
                 text(
-                    "INSERT INTO memberships (agency_id, user_id, role_id, status) "
-                    "VALUES (:a, :u, (SELECT id FROM roles WHERE key = :r), :s) RETURNING id"
+                    "INSERT INTO memberships (agency_id, user_id, role_id, status, accepted_at, "
+                    "invite_full_name, invite_email) "
+                    "SELECT :a, u.id, (SELECT id FROM roles WHERE key = :r), :s, "
+                    "CASE WHEN CAST(:acc AS boolean) THEN now() END, "
+                    "left(u.full_name, 200), left(u.email::text, 320) "
+                    "FROM users u WHERE u.id = :u RETURNING id"
                 ),
-                {"a": agency_id, "u": user_id, "r": role_key, "s": status},
+                {"a": agency_id, "u": user_id, "r": role_key, "s": status, "acc": was_accepted},
             )
         ).scalar_one()
 

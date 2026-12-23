@@ -6,8 +6,9 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access import repository as access_repo
 from app.access.resources import require_resource, visible_ids
-from app.access.service import audit, grant_membership, invite_member
+from app.access.service import audit, grant_membership, invite_listed_person, invite_member
 from app.agreements import repository as agreements_repo
 from app.agreements.models import CLOSED_STATUSES, RELEASED_STATUSES
 from app.agreements.service import create_for_tenancy
@@ -334,7 +335,9 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
             seen_users.add(member.user_id)
     granted = 0
     for t in tenants:
-        if t.user_id is not None:
+        if t.user_id is None:
+            continue
+        if await access_repo.person_accepted(ctx.db, ctx.agency_id, t.user_id):
             await grant_membership(
                 ctx.db,
                 agency_id=ctx.agency_id,
@@ -343,6 +346,11 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
                 invited_by=ctx.user_id,
             )
             granted += 1
+        else:
+            # Listed here in another role but never accepted (spec 12, D47): they are invited
+            # like a new tenant and get access when they accept.
+            await invite_listed_person(ctx, idp, user_id=t.user_id, role_key="tenant")
+            invited += 1
 
     if previous is not None:
         await renewals.end_previous(ctx, row, previous)

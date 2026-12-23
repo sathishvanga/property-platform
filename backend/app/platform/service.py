@@ -263,7 +263,13 @@ async def _add_admin(
     except IdentityMismatch:
         raise Conflict(CANNOT_INVITE) from None
     result = await run(
-        ctx, "SELECT operator_add_admin(:a, :u, :r)", a=workspace_id, u=person.user_id, r=reason
+        ctx,
+        "SELECT operator_add_admin(:a, :u, :r, :n, :e)",
+        a=workspace_id,
+        u=person.user_id,
+        r=reason,
+        n=full_name,
+        e=email,
     )
     await audit_action(ctx, "operator.admin_invite", "agency", workspace_id, result["action_id"])
     if result["active"]:

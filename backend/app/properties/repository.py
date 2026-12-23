@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Agency, Membership, Permission, Role, User, role_permissions
+from app.access.shown import shown_email, shown_name
 from app.core.display import ERASED_PERSON
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant, last_day
@@ -152,7 +153,10 @@ def lead_tenant_name_expr(tenancy_id: Any) -> ColumnElement[str]:
         select(
             case(
                 (User.erased_at.is_not(None), literal(ERASED_PERSON)),
-                else_=func.coalesce(User.full_name, TenancyTenant.invite_full_name),
+                else_=func.coalesce(
+                    shown_name(TenancyTenant.agency_id, TenancyTenant.user_id),
+                    TenancyTenant.invite_full_name,
+                ),
             )
         )
         .select_from(TenancyTenant)
@@ -309,8 +313,9 @@ async def list_landlords(db: AsyncSession, property_id: UUID) -> list[LandlordRo
     stmt = (
         select(
             PropertyLandlord.user_id,
-            User.full_name,
-            User.email,
+            # What this workspace may read (spec 12, D47): typed values until they accept.
+            shown_name(PropertyLandlord.agency_id, PropertyLandlord.user_id),
+            shown_email(PropertyLandlord.agency_id, PropertyLandlord.user_id),
             User.erased_at.is_not(None),
             PropertyLandlord.is_primary,
             _landlord_membership_status(),

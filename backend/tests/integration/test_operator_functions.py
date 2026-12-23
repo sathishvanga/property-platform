@@ -30,7 +30,8 @@ OPERATOR_CALLS = [
     "SELECT operator_workspace(gen_random_uuid())",
     "SELECT operator_workspace_action(gen_random_uuid(), 'suspend', 'a reason long enough', NULL)",
     "SELECT operator_create_agency('A B', 'A B', 'a reason long enough')",
-    "SELECT operator_add_admin(gen_random_uuid(), gen_random_uuid(), 'a reason long enough')",
+    "SELECT operator_add_admin(gen_random_uuid(), gen_random_uuid(), 'a reason long enough', "
+    "'A Name', 'a@example.test')",
     "SELECT operator_account(gen_random_uuid())",
     "SELECT operator_resend_invite(gen_random_uuid())",
     "SELECT operator_grant(gen_random_uuid(), 'a reason long enough')",
@@ -219,7 +220,7 @@ async def test_add_admin_invites_a_stranger_and_promotes_active_staff(
     stranger = await create_user(migrator_engine)
     staff = await create_user(migrator_engine)
     staff_membership = await create_membership(migrator_engine, agency, staff, "agency_staff")
-    add = "SELECT operator_add_admin(:a, :u, :r)"
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'Typed@Example.test ')"
     invited = await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
     promoted = await call_as(app_engine, operator, add, a=agency, u=staff, r=REASON)
     assert invited["active"] is False and promoted["active"] is True
@@ -238,6 +239,23 @@ async def test_add_admin_invites_a_stranger_and_promotes_active_staff(
     assert rows[(stranger, "agency_admin")] == "pending"
     assert rows[(staff, "agency_admin")] == "active"
     assert rows[(staff, "agency_staff")] == "removed"
+    # What the operator typed is kept for a row not accepted yet (D47); an accepted one
+    # (the promoted member of staff) keeps nothing typed.
+    async with migrator_engine.connect() as conn:
+        await conn.execute(text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)})
+        typed = {
+            r[0]: (r[1], r[2], r[3] is not None)
+            for r in await conn.execute(
+                text(
+                    "SELECT m.user_id, m.invite_full_name, m.invite_email, m.accepted_at "
+                    "FROM memberships m JOIN roles r ON r.id = m.role_id "
+                    "WHERE m.agency_id = :a AND r.key = 'agency_admin'"
+                ),
+                {"a": agency},
+            )
+        }
+    assert typed[stranger] == ("Typed Name", "typed@example.test", False)
+    assert typed[staff] == ("", "", True)
     assert staff_membership != UUID(promoted["membership_id"])
     with pytest.raises(DBAPIError, match="already_admin"):
         await call_as(app_engine, operator, add, a=agency, u=staff, r=REASON)

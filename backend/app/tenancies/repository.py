@@ -19,6 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Membership, User
+from app.access.shown import shown_email, shown_name
 from app.listings.models import Listing, ListingPhoto
 from app.properties.address import property_address_expr
 from app.properties.models import Property
@@ -135,8 +136,9 @@ async def list_tenants(db: AsyncSession, tenancy_id: UUID) -> list[TenantRow]:
             TenancyTenant.invite_full_name,
             TenancyTenant.invite_email,
             TenancyTenant.is_lead,
-            User.full_name,
-            User.email,
+            # What this workspace may read (spec 12, D47): typed values until they accept.
+            shown_name(TenancyTenant.agency_id, TenancyTenant.user_id),
+            shown_email(TenancyTenant.agency_id, TenancyTenant.user_id),
             # Erased: the linked user was erased, or erasure blanked this invite row.
             or_(
                 func.coalesce(User.erased_at.is_not(None), False),

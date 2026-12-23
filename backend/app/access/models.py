@@ -115,6 +115,13 @@ class Membership(Base):
     status_changed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # When the person first held this access (spec 12, D47). Set by the trigger
+    # memberships_accepted when the row becomes active; never cleared.
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the workspace typed. All it may read about the person until they accept; the
+    # trigger blanks both once the row is accepted.
+    invite_full_name: Mapped[str] = mapped_column(Text, server_default="")
+    invite_email: Mapped[str] = mapped_column(Text, server_default="")
 
 
 class AuditLog(Base):
