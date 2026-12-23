@@ -20,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.postgres import PostgresContainer
 
+from app.marketplace.operators import OperatorRefused, revoke_operator
 from tests.factories import (
     add_tenancy_tenant,
     call_as,
@@ -371,5 +372,19 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
             )
             == "waiting"
         )
+        # Security review L11: the command line has the console's guard. `second` is the
+        # only operator of this database, so the command refuses; with another one it works.
+        second_email = str(
+            await _scalar(engine, "SELECT email::text FROM users WHERE id = :u", u=second)
+        )
+        with pytest.raises(OperatorRefused, match="the last platform operator"):
+            await revoke_operator(engine, email=second_email)
+        assert await _scalar(engine, "SELECT count(*) FROM platform_operators") == 1
+        third = await create_user(engine)
+        await make_operator(engine, third)
+        assert await revoke_operator(engine, email=second_email) == second
+        assert (await _scalar(engine, "SELECT array_agg(user_id) FROM platform_operators")) == [
+            third
+        ]
     finally:
         await engine.dispose()
