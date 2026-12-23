@@ -92,10 +92,14 @@ export function topDistricts(town: Town, limit: number): Town["districts"] {
   return town.districts.filter((d) => keep.has(d.slug));
 }
 
-function areaIndex(towns: readonly Town[]): Html {
+/** `anyHomes`: whether any home is listed at all, which no town in the list does not settle. */
+function areaIndex(towns: readonly Town[], anyHomes: boolean): Html {
   const text = HOME_PAGE.areas;
   if (!towns.length) {
-    return html`<div class="empty empty--first"><h3 class="h3">${text.none}</h3><p class="empty__text">${text.noneText}</p></div>`;
+    // The list holds only places from the postcode data. Homes can be listed with none of
+    // them in such a place; then "no homes are listed" would be untrue.
+    const [title, words] = anyHomes ? [text.noAreas, text.noAreasText] : [text.none, text.noneText];
+    return html`<div class="empty empty--first"><h3 class="h3">${title}</h3><p class="empty__text">${words}</p></div>`;
   }
   const shown = towns.slice(0, INDEX_TOWNS);
   const rest = towns.slice(INDEX_TOWNS);
@@ -216,7 +220,7 @@ ${
     : ""
 }
 </div>
-${areaIndex(towns)}
+${areaIndex(towns, view.newest.length > 0)}
 </div>
 </section>
 

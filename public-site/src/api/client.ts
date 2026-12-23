@@ -65,7 +65,8 @@ export function marketplaceApi(cfg: SiteConfig, forwardedFor: string | null) {
       call(() => client.GET(`${PREFIX}/listings/{slug}`, { params: { path: { slug } }, headers, signal: signal() })),
     locations: (q: string) =>
       call(() => client.GET(`${PREFIX}/locations`, { params: { query: { q } }, headers, signal: signal() })),
-    areas: () => call(() => client.GET(`${PREFIX}/areas`, { headers, signal: signal() })),
+    /** `timeoutMs`: a shorter limit for a page that can do without the areas. */
+    areas: (timeoutMs?: number) => call(() => client.GET(`${PREFIX}/areas`, { headers, signal: signal(timeoutMs) })),
     sitemap: () => call(() => client.GET(`${PREFIX}/sitemap`, { headers, signal: signal() })),
     report: (body: ReportIn) =>
       call(() => client.POST(`${PREFIX}/reports`, { body, headers, signal: signal() })),

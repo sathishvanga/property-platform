@@ -34,6 +34,9 @@ export const HOME_PAGE = {
     intro: "Pick a town, or go straight to a postcode district.",
     none: "No homes are listed yet",
     noneText: "Homes appear here as soon as the first advert goes live. Please check back soon.",
+    /** Homes are listed, but none in a place the postcode data knows, so there is no area to list. */
+    noAreas: "No areas to browse yet",
+    noAreasText: "Search by town, area or postcode district above, or look through the newest homes below.",
     moreTowns: "More towns",
   },
   newest: { heading: "Newest homes", all: "See all the newest homes" },

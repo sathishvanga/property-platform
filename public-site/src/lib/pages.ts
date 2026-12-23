@@ -24,7 +24,7 @@ import { today } from "@/views/format";
 import { byCount, homeBody } from "@/views/home";
 import { page, type PageOptions } from "@/views/layout";
 import { listingBody } from "@/views/listing";
-import { areaSlug, type TownLink } from "@/views/parts";
+import type { TownLink } from "@/views/parts";
 import { reportForm, reportSent, type ReportValues } from "@/views/report";
 import { headingText, searchBody, type SearchView } from "@/views/search";
 import { termsBody } from "@/views/terms";
@@ -247,13 +247,28 @@ async function moreHomes(api: MarketplaceApi, listing: Listing): Promise<Card[]>
   }
 }
 
+/**
+ * The places with an area page, for a property page's links and footer. A decoration like
+ * "more homes", with the same short limit: when the call fails, is limited or is too slow the
+ * page is shown with links that search instead (`placeHrefs`).
+ */
+async function areasOrNone(api: MarketplaceApi): Promise<Areas | null> {
+  try {
+    const result = await api.areas(MORE_HOMES_TIMEOUT_MS);
+    return result.ok ? result.data : null;
+  } catch {
+    return null;
+  }
+}
+
 /** /property/{slug}: the listing, or 410 when it is closed, taken down or unknown. */
 export function listingPage(request: Request, slug: string): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     if (!SLUG.test(slug)) return gone(cfg);
     const listing = await listingOr410(api, slug);
     if (!listing) return gone(cfg);
-    const more = await moreHomes(api, listing);
+    // The two calls the page can do without, made at the same time once the listing is known.
+    const [more, all] = await Promise.all([moreHomes(api, listing), areasOrNone(api)]);
     const doc = page(
       cfg,
       {
@@ -263,9 +278,10 @@ export function listingPage(request: Request, slug: string): Promise<Response> {
         jsonLd: listingJsonLd(listing, cfg),
         current: "rent",
         bodyClass: "has-actbar",
-        towns: [{ name: listing.town, slug: areaSlug(listing.town) }],
+        // Towns from the areas only: the listing's own town may be one its advertiser typed.
+        towns: all ? townLinks(all) : [],
       },
-      listingBody({ listing, cfg, day: today(), more }),
+      listingBody({ listing, cfg, day: today(), more, areas: all }),
     );
     return htmlResponse(doc);
   });

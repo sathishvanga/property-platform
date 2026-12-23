@@ -1,10 +1,10 @@
-import type { Card, Listing } from "@/api/client";
+import type { Areas, Card, Listing } from "@/api/client";
 import type { SiteConfig } from "@/config";
 import { ABOUT_AGENT, CLIENT_MONEY_SCHEMES, REDRESS_SCHEMES, withMembershipNumber } from "@/content/advertiser";
 import { LISTING_PAGE } from "@/content/listing";
 import { availableNow, date, FURNISHINGS, money, rent } from "./format";
 import { html, type Html } from "./html";
-import { areaSlug, card, door, homeKind, landlordTag, photoImg, plate, price, propertyType, safeImageUrl } from "./parts";
+import { card, door, homeKind, landlordTag, photoImg, plate, price, propertyType, safeImageUrl } from "./parts";
 
 export { safeImageUrl };
 
@@ -97,11 +97,30 @@ ${viewer(photos)}`;
 
 /* ---------- rent and next steps ---------- */
 
-function areaHref(listing: Listing): string {
-  return `/to-rent/${areaSlug(listing.town)}/${areaSlug(listing.postcode_district)}`;
+export type PlaceHrefs = { town: string; district: string };
+
+/**
+ * Where a property page's links to its town and its postcode district lead: to the area page
+ * when there is one, and to a search for the same words when there is not.
+ *
+ * Area pages exist only for the places the API lists (`areas`). A home whose postcode is not
+ * in the postcode data (and every home in Northern Ireland) carries the town its advertiser
+ * typed, which is listed nowhere, so its area pages would be 404s. `areas` is null when that
+ * call failed or was too slow: then every link is a search, which always answers.
+ */
+export function placeHrefs(listing: Pick<Listing, "town" | "postcode_district">, areas: Areas | null): PlaceHrefs {
+  const search = (place: string) => `/to-rent?location=${encodeURIComponent(place)}`;
+  const same = (a: string, b: string) => a.trim().replace(/\s+/g, " ").toLowerCase() === b.trim().replace(/\s+/g, " ").toLowerCase();
+  // By name, the way the area page searches: the page it leads to then shows this home.
+  const town = areas?.towns.find((t) => same(t.name, listing.town)) ?? null;
+  const district = town?.districts.find((d) => same(d.district, listing.postcode_district)) ?? null;
+  return {
+    town: town ? `/to-rent/${town.slug}` : search(listing.town),
+    district: town && district ? `/to-rent/${town.slug}/${district.slug}` : search(listing.postcode_district),
+  };
 }
 
-function actPanel(listing: Listing, cfg: SiteConfig, day: string): Html {
+function actPanel(listing: Listing, cfg: SiteConfig, day: string, hrefs: PlaceHrefs): Html {
   const text = LISTING_PAGE;
   const deposit =
     listing.deposit_pence !== null && listing.deposit_pence !== undefined
@@ -118,7 +137,7 @@ function actPanel(listing: Listing, cfg: SiteConfig, day: string): Html {
 <p class="status status--closed">${text.closed}</p>
 <p>${text.closedText}</p>
 </div>
-<div class="act__buttons"><a class="btn btn--secondary btn--lg btn--block" href="${areaHref(listing)}">${text.otherHomes(listing.postcode_district)}</a></div>`;
+<div class="act__buttons"><a class="btn btn--secondary btn--lg btn--block" href="${hrefs.district}">${text.otherHomes(listing.postcode_district)}</a></div>`;
   return html`<aside class="act" aria-label="${text.panel}">
 <div class="act__top">
 ${price(listing, true)}
@@ -131,13 +150,13 @@ ${actions}
 }
 
 /** The bar fixed to the foot of the screen on phones and tablets: the rent and the two actions. */
-function actBar(listing: Listing, cfg: SiteConfig, day: string): Html {
+function actBar(listing: Listing, cfg: SiteConfig, day: string, hrefs: PlaceHrefs): Html {
   const text = LISTING_PAGE;
   const amount = `${money(listing.rent_pence)} ${listing.rent_frequency === "weekly" ? "a week" : "pcm"}`;
   if (!listing.accepting_applications) {
     return html`<div class="actbar actbar--closed" role="region" aria-label="${text.panel}">
 <p class="actbar__line"><span class="actbar__price">${amount}</span><span class="status status--closed">${text.closed}</span></p>
-<div class="actbar__buttons"><a class="btn btn--secondary" href="${areaHref(listing)}">${text.otherHomes(listing.postcode_district)}</a></div>
+<div class="actbar__buttons"><a class="btn btn--secondary" href="${hrefs.district}">${text.otherHomes(listing.postcode_district)}</a></div>
 </div>`;
   }
   const available = availableNow(listing.available_from, day) ? "Available now" : `Available ${date(listing.available_from)}`;
@@ -215,15 +234,22 @@ function keyFacts(listing: Listing, day: string): Html {
 </section>`;
 }
 
-export type ListingView = { listing: Listing; cfg: SiteConfig; day: string; more: readonly Card[] };
+export type ListingView = {
+  listing: Listing;
+  cfg: SiteConfig;
+  day: string;
+  more: readonly Card[];
+  /** The places with an area page, or null when they could not be had in time (see `placeHrefs`). */
+  areas: Areas | null;
+};
 
 /** The property page: photos, the particulars, who is letting it, and the two actions always in reach. */
 export function listingBody(view: ListingView): Html {
   const { listing, cfg, day, more } = view;
   const text = LISTING_PAGE;
-  const town = areaSlug(listing.town);
+  const hrefs = placeHrefs(listing, view.areas);
   return html`<div class="wrap">
-<nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="/to-rent">${text.crumbHome}</a></li><li><a href="/to-rent/${town}">${listing.town}</a></li><li><a href="${areaHref(listing)}">${listing.postcode_district}</a></li></ol></nav>
+<nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="/to-rent">${text.crumbHome}</a></li><li><a href="${hrefs.town}">${listing.town}</a></li><li><a href="${hrefs.district}">${listing.postcode_district}</a></li></ol></nav>
 <header class="listing-head">
 <p>${plate(listing.area_label, listing.postcode_district, "lg")}</p>
 <h1 class="h1 listing-head__title">${listing.headline}</h1>
@@ -231,8 +257,8 @@ export function listingBody(view: ListingView): Html {
 </header>
 ${gallery(shownPhotos(listing))}
 <div class="listing">
-<div class="listing__side">${actPanel(listing, cfg, day)}</div>
-${actBar(listing, cfg, day)}
+<div class="listing__side">${actPanel(listing, cfg, day, hrefs)}</div>
+${actBar(listing, cfg, day, hrefs)}
 <div class="listing__main">
 ${keyFacts(listing, day)}
 <section aria-labelledby="about-title">
@@ -259,7 +285,7 @@ ${text.safety.items.map((item) => html`<li class="safety__item"><p><strong>${ite
 ${
   more.length
     ? html`<section class="section section--tight section--flush" aria-labelledby="more-title">
-<div class="section-head"><h2 class="h2" id="more-title">${text.more.heading(listing.town)}</h2><p><a class="link-quiet" href="/to-rent/${town}">${text.more.all(listing.town)}</a></p></div>
+<div class="section-head"><h2 class="h2" id="more-title">${text.more.heading(listing.town)}</h2><p><a class="link-quiet" href="${hrefs.town}">${text.more.all(listing.town)}</a></p></div>
 <div class="cards-3">${more.map((c) => card(c, { day }))}</div>
 </section>`
     : ""

@@ -288,6 +288,25 @@ describe("/to-rent is the home page until it carries a search", () => {
     expect(body.match(/class="area"/g)).toHaveLength(1);
   });
 
+  test("homes with no area to list: the page does not say that no homes are listed", async () => {
+    // The areas hold only places from the postcode data. Homes whose towns were typed by
+    // their advertisers (every home in Northern Ireland) are listed and searchable all the same.
+    api.on("GET", paths.areas, { status: 200, body: { towns: [] } });
+    const body = await toRent("/to-rent", searchOut([card(1, { town: "Newtownabbey", postcode_district: "BT36" }), card(2, { town: "Lisburn", postcode_district: "BT28" })]));
+    const areas = body.slice(body.indexOf('id="areas"'), body.indexOf('id="newest-title"'));
+    expect(areas).toContain('<div class="empty empty--first"><h3 class="h3">No areas to browse yet</h3><p class="empty__text">Search by town, area or postcode district above, or look through the newest homes below.</p></div>');
+    expect(body).not.toContain("No homes are listed yet");
+    expect(body).not.toContain("check back soon");
+    // The homes are there, and their towns are words on their cards only: no link, no footer entry.
+    expect(body).toContain('id="newest-title">Newest homes</h2>');
+    expect(body.match(/<article class="home-card/g)?.length).toBe(2);
+    expect(body).not.toMatch(/href="\/to-rent\/(newtownabbey|lisburn|bt)/i);
+    expect(body).not.toContain("hero__quick");
+    const footer = body.slice(body.indexOf("<footer"));
+    expect(footer).not.toMatch(/Newtownabbey|Lisburn/);
+    expect(footer).toContain('<li><a href="/to-rent#search">Search homes to rent</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+  });
+
   test("with no listings at all the page says so and still explains the service", async () => {
     api.on("GET", paths.areas, { status: 200, body: { towns: [] } });
     const body = await toRent("/to-rent", searchOut([]));
@@ -838,7 +857,10 @@ describe("listing page", () => {
     expect(more).not.toContain(`/property/${LISTING.slug}"`); // not the home being looked at
     const query = api.seen.find((s) => s.path === paths.search)?.query;
     expect(query?.toString()).toBe("town=Leeds&sort=newest");
-    expect(api.seen.map((s) => s.path)).toEqual([paths.listing(LISTING.slug), paths.search]);
+    // The listing first, then the two calls the page can do without (more homes, the areas).
+    expect(api.seen[0]?.path).toBe(paths.listing(LISTING.slug));
+    expect(api.seen.slice(1).map((s) => s.path).sort()).toEqual([paths.areas, paths.search]);
+    expect(api.seen.every((s) => s.headers["x-forwarded-for"] === XFF)).toBe(true);
     // No others, a failing call or a rate limit: the page is whole without the section.
     for (const reply of [{ status: 200, body: searchOut([{ ...CARD }]) }, { status: 500, body: {} }, { status: 429, body: {} }, { status: 422, body: {} }]) {
       api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
@@ -848,6 +870,125 @@ describe("listing page", () => {
       expect([reply.status, r.status, page.includes("More homes in")]).toEqual([reply.status, 200, false]);
       expect(page).toContain("Before you pay anything");
     }
+  });
+
+  test("the town and the district link to their area pages when the API lists them", async () => {
+    const body = await listingPage({ accepting_applications: false }, searchOut([card(1), card(2)]));
+    expect(body).toContain('<ol class="crumbs"><li><a href="/to-rent">Homes to rent</a></li><li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/leeds/ls6">LS6</a></li></ol>');
+    expect(body).toContain('<a class="btn btn--secondary btn--lg btn--block" href="/to-rent/leeds/ls6">See other homes in LS6</a>');
+    expect(body).toContain('<div class="actbar__buttons"><a class="btn btn--secondary" href="/to-rent/leeds/ls6">See other homes in LS6</a></div>');
+    expect(body).toContain('<a class="link-quiet" href="/to-rent/leeds">See all homes in Leeds</a>');
+    expect(body).not.toContain("/to-rent?location=");
+    // The footer names the towns with the most homes, as on every other page.
+    const footer = body.slice(body.indexOf("<footer"));
+    expect(footer).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/newcastle-upon-tyne">Newcastle upon Tyne</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+    // A town typed in other letter case or with stray spaces is the same town.
+    const loose = await listingPage({ town: "  leeds ", postcode_district: "ls6" });
+    expect(loose).toContain('<li><a href="/to-rent/leeds">  leeds </a></li><li><a href="/to-rent/leeds/ls6">ls6</a></li>');
+  });
+
+  test("a home in a town the API does not list gets links that search, and its town is in no footer", async () => {
+    // The town an advertiser typed for a postcode the postcode data does not hold (every home
+    // in Northern Ireland): the areas leave it out, so /to-rent/newtownabbey would be a 404.
+    const over = { town: "Newtownabbey", postcode_district: "BT36", area_label: "Glengormley", accepting_applications: false };
+    const body = await listingPage(over, searchOut([card(1, { town: "Newtownabbey" })]));
+    expect(body).toContain('<ol class="crumbs"><li><a href="/to-rent">Homes to rent</a></li><li><a href="/to-rent?location=Newtownabbey">Newtownabbey</a></li><li><a href="/to-rent?location=BT36">BT36</a></li></ol>');
+    expect(body).toContain('<a class="btn btn--secondary btn--lg btn--block" href="/to-rent?location=BT36">See other homes in BT36</a>');
+    expect(body).toContain('<div class="actbar__buttons"><a class="btn btn--secondary" href="/to-rent?location=BT36">See other homes in BT36</a></div>');
+    expect(body).toContain('id="more-title">More homes in Newtownabbey</h2><p><a class="link-quiet" href="/to-rent?location=Newtownabbey">See all homes in Newtownabbey</a></p>');
+    expect(body).not.toMatch(/href="\/to-rent\/(newtownabbey|bt36)/i);
+    const footer = body.slice(body.indexOf("<footer"));
+    expect(footer).not.toContain("Newtownabbey");
+    expect(footer).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/newcastle-upon-tyne">Newcastle upon Tyne</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+    // The page still says where the home is.
+    expect(body).toContain("in Glengormley, Newtownabbey</p>");
+
+    // A listed town with a district the API does not list: the town has its page, the district is a search.
+    const district = await listingPage({ postcode_district: "LS99", accepting_applications: false });
+    expect(district).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent?location=LS99">LS99</a></li>');
+    expect(district).toContain('href="/to-rent?location=LS99">See other homes in LS99</a>');
+    expect(district).not.toContain('href="/to-rent/leeds/ls99"');
+    // A district of another listed town is not this town's district.
+    const other = await listingPage({ town: "Leeds", postcode_district: "NE1" });
+    expect(other).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent?location=NE1">NE1</a></li>');
+  });
+
+  test("a typed town is written into a search link as a value, whatever it holds", async () => {
+    const town = `A&B "x" <i>é/?#=`;
+    const body = await listingPage({ town, postcode_district: "ZZ9" }, searchOut([card(1)]));
+    const href = `/to-rent?location=${encodeURIComponent(town)}`;
+    expect(href).toBe("/to-rent?location=A%26B%20%22x%22%20%3Ci%3E%C3%A9%2F%3F%23%3D");
+    expect(body).toContain(`<li><a href="${href}">A&amp;B &quot;x&quot; &lt;i&gt;é/?#=</a></li><li><a href="/to-rent?location=ZZ9">ZZ9</a></li>`);
+    expect(body).toContain(`<a class="link-quiet" href="${href}">See all homes in A&amp;B &quot;x&quot; &lt;i&gt;é/?#=</a>`);
+    expect(body).not.toContain("<i>");
+    // The link finds the home again: the search gets the town exactly as typed.
+    api.seen.length = 0;
+    await toRent(href, searchOut([card(1, { town })]));
+    expect(api.seen.find((s) => s.path === paths.search)?.query.get("location")).toBe(town);
+    // A town of 100 characters, the most the API accepts, still searches.
+    const long = "T".repeat(100);
+    const longBody = await listingPage({ town: long });
+    expect(longBody).toContain(`<a href="/to-rent?location=${long}">${long}</a>`);
+    api.seen.length = 0;
+    const found = await toRentRoute(req(`/to-rent?location=${long}`));
+    expect(found.status).toBe(200);
+    expect(api.seen.find((s) => s.path === paths.search)?.query.get("location")).toBe(long);
+  });
+
+  test("without the areas the page is whole and every place link is a search", { timeout: 15_000 }, async () => {
+    const page = async () => {
+      api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, accepting_applications: false } });
+      api.on("GET", paths.search, { status: 200, body: searchOut([card(1), card(2)]) });
+      const started = Date.now();
+      const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+      return { r, body: await r.text(), took: Date.now() - started };
+    };
+    for (const reply of [{ status: 500, body: {} }, { status: 429, body: {} }, { status: 200, body: { towns: [] } }]) {
+      api.on("GET", paths.areas, reply);
+      const { r, body } = await page();
+      expect([reply.status, r.status, r.headers.get("cache-control")]).toEqual([reply.status, 200, "public, max-age=60"]);
+      expect(body).toContain('<li><a href="/to-rent?location=Leeds">Leeds</a></li><li><a href="/to-rent?location=LS6">LS6</a></li>');
+      expect(body).toContain('href="/to-rent?location=LS6">See other homes in LS6</a>');
+      expect(body).toContain('id="more-title">More homes in Leeds</h2><p><a class="link-quiet" href="/to-rent?location=Leeds">See all homes in Leeds</a></p>');
+      expect(body).not.toContain('href="/to-rent/leeds');
+      expect(body.slice(body.indexOf("<footer"))).toContain('<li><a href="/to-rent#search">Search homes to rent</a></li><li><a href="/to-rent#areas">All areas</a></li>');
+    }
+    // Too slow: the page is sent at the same short limit as for more homes, not after it.
+    api.on("GET", paths.areas, later({ status: 200, body: AREAS }, MORE_HOMES_TIMEOUT_MS + 3000));
+    const slow = await page();
+    expect(slow.r.status).toBe(200);
+    expect(slow.body).toContain('<li><a href="/to-rent?location=Leeds">Leeds</a></li>');
+    expect(slow.body).toContain('id="more-title">More homes in Leeds</h2>'); // the other call was in time
+    expect(slow.took).toBeGreaterThanOrEqual(MORE_HOMES_TIMEOUT_MS - 50);
+    expect(slow.took).toBeLessThan(MORE_HOMES_TIMEOUT_MS + 1000);
+  });
+
+  test("more homes and the areas are asked for at the same time", async () => {
+    // Each answer is held back until the other request has arrived; one after the other, the
+    // first would give up waiting and the page would lose its section and its area links.
+    const arrived = (path: string) =>
+      new Promise<boolean>((resolve) => {
+        const started = Date.now();
+        const look = () => {
+          if (api.count(path) > 0) resolve(true);
+          else if (Date.now() - started > 1000) resolve(false);
+          else setTimeout(look, 5);
+        };
+        look();
+      });
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: LISTING });
+    api.on("GET", paths.search, async () => ((await arrived(paths.areas)) ? { status: 200, body: searchOut([card(1)]) } : { status: 500, body: {} }));
+    api.on("GET", paths.areas, async () => ((await arrived(paths.search)) ? { status: 200, body: AREAS } : { status: 500, body: {} }));
+    const r = await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }));
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(body).toContain('id="more-title">More homes in Leeds</h2>');
+    expect(body).toContain('<li><a href="/to-rent/leeds">Leeds</a></li><li><a href="/to-rent/leeds/ls6">LS6</a></li>');
+    // A listing that is gone asks for neither.
+    api.reset();
+    api.on("GET", paths.listing(LISTING.slug), GONE);
+    expect((await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }))).status).toBe(410);
+    expect(api.seen.map((s) => s.path)).toEqual([paths.listing(LISTING.slug)]);
   });
 
   test("the page waits a short time for more homes, then is sent without them", { timeout: 15_000 }, async () => {
