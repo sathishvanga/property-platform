@@ -13,7 +13,7 @@ import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
 import { cssRules, declared } from "./css";
-import { byId, findAll, parseHtml, textOf } from "./dom";
+import { byId, findAll, holders, lineage, matches, parseHtml, textOf, type El } from "./dom";
 import { AREAS, CARD, card, FakeApi, GONE, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 import { REFUSED_WORDS } from "./words";
 
@@ -900,6 +900,110 @@ describe("an open panel keeps the keyboard inside it", () => {
     // No rule takes the outline away.
     const removed = rules.filter((rule) => /^(none|0)\b/.test(rule.declarations.outline ?? "") || rule.declarations["outline-style"] === "none");
     expect(removed).toEqual([]);
+  });
+});
+
+describe("one long word never needs more room than the screen has", () => {
+  // A town, an area label, a headline and an advertiser's name are typed by advertisers. Each
+  // is tried as one unbroken word of 100 characters. Wherever a page prints one, the stylesheet
+  // must let the word break (`overflow-wrap: anywhere`) and must not hold it on one line.
+  // Measured in a browser by hand as well (no sideways scroll from 320 to 1280 pixels); this
+  // pins that every such place is covered, so a new one cannot be added without its rule.
+  const rules = cssRules(readFileSync("public/site-assets/site.css", "utf8")).filter((rule) => rule.media === null);
+  const word = (start: string) => start + "W".repeat(100 - start.length);
+  const WORDS = { town: word("Town"), area: word("Area"), headline: word("Head"), name: word("Name") };
+  const long = { town: WORDS.town, area_label: WORDS.area, headline: WORDS.headline, advertiser_label: WORDS.name };
+  const slug = WORDS.town.toLowerCase();
+  const LONG_AREAS = {
+    towns: [
+      { name: WORDS.town, slug, count: 5, districts: [{ district: "ZZ9", slug: "zz9", count: 4 }, { district: "ZZ10", slug: "zz10", count: 1 }] },
+      ...AREAS.towns,
+    ],
+  };
+  const cards = [1, 2, 3, 4, 5].map((n) => card(n, { ...long, advertiser_is_agent: n % 2 === 0 }));
+
+  /** What an inherited property comes to for an element: the nearest rule up the page that sets it. */
+  function inherited(el: El, property: string): string | undefined {
+    for (const at of lineage(el)) {
+      let value: string | undefined;
+      for (const rule of rules) {
+        if (property in rule.declarations && rule.selectors.some((selector) => matches(at, selector))) value = rule.declarations[property];
+      }
+      if (value !== undefined) return value;
+    }
+    return undefined;
+  }
+
+  /** Where a page shows one of the words to a person: not the head, a list of suggestions or text for screen readers only. */
+  function shown(body: string, text: string): El[] {
+    const unseen = new Set(["head", "datalist", "script"]);
+    return holders(parseHtml(body), text).filter((el) => !lineage(el).some((at) => unseen.has(at.tag) || at.classes.includes("visually-hidden")));
+  }
+
+  function everyWordCanBreak(body: string, expected: Partial<Record<keyof typeof WORDS, number>>): void {
+    for (const [field, text] of Object.entries(WORDS) as [keyof typeof WORDS, string][]) {
+      const places = shown(body, text);
+      expect([field, places.length >= (expected[field] ?? 1)]).toEqual([field, true]);
+      for (const el of places) {
+        const where = lineage(el)
+          .slice(0, 3)
+          .map((at) => `${at.tag}.${at.classes.join(".")}`)
+          .join(" < ");
+        expect([field, where, inherited(el, "overflow-wrap")]).toEqual([field, where, "anywhere"]);
+        expect([field, where, inherited(el, "white-space") ?? "normal"]).toEqual([field, where, "normal"]);
+      }
+    }
+  }
+
+  beforeEach(() => {
+    api.on("GET", paths.areas, { status: 200, body: LONG_AREAS });
+  });
+
+  test("on the home page", async () => {
+    const body = await toRent("/to-rent", searchOut(cards));
+    expect(body).toContain('<h1 class="display hero__title">');
+    // The town is in the quick links, the list of areas, the footer and on every card.
+    everyWordCanBreak(body, { town: 7, area: 5, headline: 4, name: 4 });
+  });
+
+  test("on the results, for a search and for an area page", async () => {
+    const results = await toRent(`/to-rent?location=${WORDS.town}`, searchOut(cards));
+    expect(results).toContain('<ul class="results">');
+    // The town is in the heading, the footer and on every row.
+    everyWordCanBreak(results, { town: 7, area: 5, headline: 5, name: 5 });
+    api.on("GET", paths.search, { status: 200, body: searchOut(cards) });
+    const area = await (await districtPage(req(`/to-rent/${slug}/zz9`), params({ town: slug, district: "zz9" }))).text();
+    expect(area).toContain('<li aria-current="page">ZZ9</li>');
+    // And in the breadcrumbs, the label of the districts row and the filter form's place.
+    everyWordCanBreak(area, { town: 10, area: 5, headline: 5, name: 5 });
+    // Filters that match nothing: the town is also in the count above the results ("of 5
+    // in ..."), the heading of the empty state and the button that drops the filters.
+    const none = await toRent(`/to-rent?location=${WORDS.town}&min_beds=5`, searchOut([]));
+    expect(shown(none, WORDS.town).map((el) => el.classes.join("."))).toEqual(["plate__name", "toolbar__of", "h2.empty__title", "btn.btn--secondary", ""]);
+    for (const el of shown(none, WORDS.town)) expect([el.classes.join("."), inherited(el, "overflow-wrap")]).toEqual([el.classes.join("."), "anywhere"]);
+  });
+
+  test("on the property page and the report pages", async () => {
+    for (const advertiser of [{ ...LISTING.advertiser, is_agent: false }, LISTING.advertiser]) {
+      const body = await listingPage({ ...long, advertiser }, searchOut(cards));
+      expect(body).toContain('<section class="section section--tight section--flush" aria-labelledby="more-title">');
+      // The town: breadcrumbs, the line under the headline, "Where it is" twice, "More homes
+      // in ..." twice, three cards and the footer. The name: beside the rent, in "Who is
+      // letting this home" and on three cards.
+      everyWordCanBreak(body, { town: 10, area: 6, headline: 4, name: 5 });
+    }
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, ...long } });
+    for (const path of [`/property/${LISTING.slug}/report`, `/property/${LISTING.slug}/report?sent=1`]) {
+      const body = await (await reportGet(req(path), params({ slug: LISTING.slug }))).text();
+      everyWordCanBreak(body, { town: 0, area: 1, headline: 1, name: 1 });
+    }
+  });
+
+  test("the places the review named, and two it missed, each have the rule, with room to shrink inside a row", () => {
+    const named = [".home-card__town", ".crumbs", ".listing-head__sub", ".where p", ".section-head .link-quiet", ".summary-card__body", ".site-footer a", ".narrow__label"];
+    for (const selector of [...named, ".toolbar__count", ".next__links .btn"]) {
+      expect([selector, declared(rules, selector, "overflow-wrap"), declared(rules, selector, "min-width")]).toEqual([selector, "anywhere", "0"]);
+    }
   });
 });
 
