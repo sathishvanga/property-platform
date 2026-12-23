@@ -2,13 +2,14 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDateTime } from "@/lib/format";
-import { Button, Card, EmptyState, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
+import { useLastPage } from "@/lib/useLastPage";
+import { Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TAP_TARGET } from "@/ui";
 import { NotFound } from "../NotFound";
 import { ACTION_LABELS } from "./labels";
 import { useActivity, useOperators, type ActivityFilters, type ActivityItem } from "./queries";
 
 const ACTION_FILTER = [{ value: "", label: "All actions" }, ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label }))];
-const TARGET_LINK = "font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary";
+const TARGET_LINK = `${TAP_TARGET} font-semibold text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary`;
 /** Read by a screen reader and found in the row's text, not drawn: the columns say it to the eye. */
 const Dash = () => <span className="sr-only"> - </span>;
 
@@ -48,14 +49,15 @@ export function Activity() {
   const allowed = canOperate("platform.activity.view");
   const listsOperators = canOperate("platform.operators.manage");
   const [params, setParams] = useSearchParams();
-  const action = params.get("action") ?? "";
+  // Only an action this page knows is sent: an unknown one from an old or mistyped address would
+  // be refused by the API with an error that Retry could never clear.
+  const asked = params.get("action") ?? "";
+  const action = ACTION_FILTER.some((o) => o.value === asked) ? asked : "";
   const operator = listsOperators ? (params.get("operator") ?? "") : "";
   const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
   const filters: ActivityFilters = { ...(action ? { action } : {}), ...(operator ? { operator } : {}), page };
   const activity = useActivity(filters, allowed);
   const operators = useOperators(allowed && listsOperators);
-  if (!allowed) return <NotFound />;
-
   // Changing a filter starts again at the first page.
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -65,10 +67,14 @@ export function Activity() {
     }
     setParams(next, { replace: true });
   };
+  // A page past the end (an old address) goes to the last page, not to "No actions match".
+  const goTo = (to: number) => set({ page: to > 1 ? String(to) : "" });
+  const pastTheEnd = useLastPage(activity.data, !activity.isPlaceholderData, goTo);
+  if (!allowed) return <NotFound />;
+
   const operatorOptions = [{ value: "", label: "All operators" }, ...(operators.data ?? []).map((o) => ({ value: o.user_id, label: o.full_name }))];
   // An operator who has since been removed can still be filtered by from a kept address.
   if (operator && operators.data && !operators.data.some((o) => o.user_id === operator)) operatorOptions.push({ value: operator, label: "No longer an operator" });
-  const actionOptions = action && !(action in ACTION_LABELS) ? [...ACTION_FILTER, { value: action, label: action }] : ACTION_FILTER;
 
   const target = (item: ActivityItem): ReactNode => {
     if (!item.target_label) return null;
@@ -86,10 +92,10 @@ export function Activity() {
     <div className="space-y-4">
       <PageHeader title="Operator activity" subtitle="What operators did, newest first" />
       <div className="grid gap-3 md:grid-cols-2 lg:max-w-2xl">
-        <SelectField label="Action" name="action" value={action} onChange={(v) => set({ action: v, page: "" })} options={actionOptions} />
+        <SelectField label="Action" name="action" value={action} onChange={(v) => set({ action: v, page: "" })} options={ACTION_FILTER} />
         {listsOperators && <SelectField label="Operator" name="operator" value={operator} onChange={(v) => set({ operator: v, page: "" })} options={operatorOptions} />}
       </div>
-      {activity.isPending ? (
+      {activity.isPending || pastTheEnd ? (
         <Spinner />
       ) : activity.error ? (
         <LoadError error={activity.error} thing="list" onRetry={() => void activity.refetch()} />
@@ -105,17 +111,7 @@ export function Activity() {
               ))}
             </ul>
           </Card>
-          {data.total_pages > 1 && (
-            <nav aria-label="Pages" className="flex items-center justify-between gap-3">
-              <Button variant="secondary" disabled={data.page <= 1} onClick={() => set({ page: data.page > 2 ? String(data.page - 1) : "" })}>
-                Previous
-              </Button>
-              <span className="text-sm text-body">{`Page ${data.page} of ${data.total_pages}`}</span>
-              <Button variant="secondary" disabled={data.page >= data.total_pages} onClick={() => set({ page: String(data.page + 1) })}>
-                Next
-              </Button>
-            </nav>
-          )}
+          <Pager page={data.page} totalPages={data.total_pages} onPage={goTo} />
         </>
       )}
     </div>

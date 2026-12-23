@@ -53,14 +53,18 @@ export function actionResult(r: { emails_sent: number; emails_failed: number }):
 
 export type Counts = { admins: number; staff: number; properties: number; active_tenancies: number; live_listings: number };
 
-/** The five counts: `word` is for a sentence ("1 admin", "2 admins"), `label` for a heading. */
-export const countParts = (w: Counts): { n: number; word: string; label: string }[] => [
-  { n: w.admins, word: w.admins === 1 ? "admin" : "admins", label: "Admins" },
-  { n: w.staff, word: "staff", label: "Staff" },
-  { n: w.properties, word: w.properties === 1 ? "property" : "properties", label: "Properties" },
-  { n: w.active_tenancies, word: w.active_tenancies === 1 ? "active tenancy" : "active tenancies", label: "Active tenancies" },
-  { n: w.live_listings, word: w.live_listings === 1 ? "live listing" : "live listings", label: "Live listings" },
-];
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The five counts, worded for one and for many: `word` is for a sentence ("1 admin",
+ * "2 admins"), `label` is the same word under a number on a tile ("1" over "Admin"). */
+export const countParts = (w: Counts): { key: string; n: number; word: string; label: string }[] =>
+  [
+    { key: "admins", n: w.admins, word: w.admins === 1 ? "admin" : "admins" },
+    { key: "staff", n: w.staff, word: "staff" },
+    { key: "properties", n: w.properties, word: w.properties === 1 ? "property" : "properties" },
+    { key: "active_tenancies", n: w.active_tenancies, word: w.active_tenancies === 1 ? "active tenancy" : "active tenancies" },
+    { key: "live_listings", n: w.live_listings, word: w.live_listings === 1 ? "live listing" : "live listings" },
+  ].map((c) => ({ ...c, label: capital(c.word) }));
 
 /** "1 admin - 2 staff - 14 properties - 9 active tenancies - 0 live listings" (spec 9.10) */
 export const countsLine = (w: Counts) => countParts(w).map((c) => `${c.n} ${c.word}`).join(" - ");

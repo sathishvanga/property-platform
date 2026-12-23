@@ -3,7 +3,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/layout/Icon";
 import { formatDate } from "@/lib/format";
-import { Badge, Button, Card, EmptyState, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
+import { useLastPage } from "@/lib/useLastPage";
+import { Badge, Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TabLinks, TAP_TARGET } from "@/ui";
+import { isDefaultLabel } from "../agency/agencyForm";
 import { NotFound } from "../NotFound";
 import { ADVERTISING_LABELS, countsLine, KIND_LABELS, signInLine, STATUS_LABELS } from "./labels";
 import { useOperatorWorkspaces, useOverview, type OperatorWorkspaceRow, type WorkspaceFilters } from "./queries";
@@ -17,12 +19,13 @@ const TABS = [
   { key: "suspended", label: "Suspended" },
 ] as const;
 type Tab = (typeof TABS)[number]["key"];
-const KIND_FILTER = [
+type Kind = NonNullable<WorkspaceFilters["kind"]>;
+const KIND_FILTER: { value: Kind | ""; label: string }[] = [
   { value: "", label: "All" },
   { value: "agency", label: "Agencies" },
   { value: "self_managed", label: "Private landlords" },
 ];
-const NAME_LINK = "text-sm font-semibold text-navy underline decoration-line underline-offset-4 hover:decoration-primary [overflow-wrap:anywhere]";
+const NAME_LINK = `${TAP_TARGET} text-sm font-semibold text-navy underline decoration-line underline-offset-4 hover:decoration-primary [overflow-wrap:anywhere]`;
 const CREATE = "inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto";
 
 const address = (query: Record<string, string>) => {
@@ -49,7 +52,7 @@ function WorkspaceRow({ workspace: w }: { workspace: OperatorWorkspaceRow }) {
   const shownName = (landlord && w.owner_name) || w.name;
   // The name on listings is what is looked at before a workspace may advertise, so it is shown
   // whenever it is not the name already on the row.
-  const ownLabel = w.public_label.trim().toLowerCase() !== (landlord ? "private landlord" : shownName.trim().toLowerCase());
+  const ownLabel = landlord ? !isDefaultLabel(w.public_label) : w.public_label.trim().toLowerCase() !== shownName.trim().toLowerCase();
   return (
     <li className="flex items-start gap-3 px-1 py-3">
       <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary-dark">
@@ -82,14 +85,17 @@ export function Workspaces() {
   const allowed = canOperate("platform.workspaces.view");
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.find((t) => t.key === params.get("tab"))?.key ?? "";
-  const kind = KIND_FILTER.find((k) => k.value && k.value === params.get("kind"))?.value as WorkspaceFilters["kind"];
+  const kind = KIND_FILTER.find((k) => k.value === params.get("kind"))?.value || undefined;
   const days = [7, 30].find((n) => String(n) === params.get("created_days"));
+  // The Overview's tiles count active workspaces, so the list they open shows active ones only.
+  const activeOnly = tab === "" && params.get("status") === "active";
   const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
   const filters: WorkspaceFilters = {
     ...(tab === "waiting" ? { advertising: "waiting" as const } : {}),
     ...(tab === "suspended" ? { status: "suspended" as const } : {}),
+    ...(activeOnly ? { status: "active" as const } : {}),
     ...(kind ? { kind } : {}),
     ...(days ? { created_days: days } : {}),
     ...(q ? { q } : {}),
@@ -124,32 +130,31 @@ export function Workspaces() {
     return () => window.clearTimeout(timer);
   }, [wanted, q, setParams]);
 
+  // A page past the end (an old address, or the queue got shorter) goes to the last page.
+  const goTo = (to: number) => set({ page: to > 1 ? String(to) : "" });
+  const pastTheEnd = useLastPage(list.data, !list.isPlaceholderData, goTo);
+
   if (!allowed) return <NotFound />;
 
   const waiting = overview.data?.waiting_to_advertise;
   const data = list.data;
-  const narrowed = Boolean(q || kind || days);
+  const narrowed = Boolean(q || kind || days || activeOnly);
+  const kept = { kind: kind ?? "", status: activeOnly ? "active" : "" };
   return (
     <div className="space-y-4">
       <PageHeader
         title="Agencies and landlords"
         actions={canOperate("platform.workspaces.manage") && <Link to={`${LIST}/new`} className={CREATE}>Create an agency</Link>}
       />
-      <nav aria-label="Workspaces" className="flex flex-wrap gap-x-2 border-b border-line">
-        {TABS.map((t) => {
-          const open = t.key === tab;
-          return (
-            <Link
-              key={t.key}
-              to={address({ tab: t.key, kind: kind ?? "" })}
-              aria-current={open ? "page" : undefined}
-              className={`-mb-px inline-flex h-11 items-center border-b-2 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${open ? "border-primary text-primary-dark" : "border-transparent text-body hover:border-line hover:text-navy"}`}
-            >
-              {t.key === "waiting" && waiting !== undefined ? `${t.label} (${waiting})` : t.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <TabLinks
+        label="Workspaces"
+        current={tab}
+        tabs={TABS.map((t) => ({
+          key: t.key,
+          label: t.key === "waiting" && waiting !== undefined ? `${t.label} (${waiting})` : t.label,
+          to: address({ tab: t.key, kind: kind ?? "" }),
+        }))}
+      />
       <div className="grid gap-3 md:grid-cols-[1fr_200px] md:items-end">
         <div>
           <label htmlFor="workspace-search" className="block text-sm font-semibold text-navy">Search by name, or an admin's exact email</label>
@@ -171,12 +176,20 @@ export function Workspaces() {
       {days && (
         <p className="text-sm text-body">
           {`Created in the last ${days} days.`}{" "}
-          <Link to={address({ tab, kind: kind ?? "" })} className="font-semibold text-primary underline">
+          <Link to={address({ tab, ...kept })} className={`${TAP_TARGET} font-semibold text-primary underline`}>
             Show all
           </Link>
         </p>
       )}
-      {list.isPending ? (
+      {activeOnly && (
+        <p className="text-sm text-body">
+          Active workspaces only.{" "}
+          <Link to={address({ tab, kind: kind ?? "", created_days: days ? String(days) : "" })} className={`${TAP_TARGET} font-semibold text-primary underline`}>
+            Show suspended too
+          </Link>
+        </p>
+      )}
+      {list.isPending || pastTheEnd ? (
         <Spinner />
       ) : list.error ? (
         <LoadError error={list.error} thing="list" onRetry={() => void list.refetch()} />
@@ -197,17 +210,7 @@ export function Workspaces() {
               ))}
             </ul>
           </Card>
-          {data.total_pages > 1 && (
-            <nav aria-label="Pages" className="flex items-center justify-between gap-3">
-              <Button variant="secondary" disabled={data.page <= 1} onClick={() => set({ page: data.page > 2 ? String(data.page - 1) : "" })}>
-                Previous
-              </Button>
-              <span className="text-sm text-body">{`Page ${data.page} of ${data.total_pages}`}</span>
-              <Button variant="secondary" disabled={data.page >= data.total_pages} onClick={() => set({ page: String(data.page + 1) })}>
-                Next
-              </Button>
-            </nav>
-          )}
+          <Pager page={data.page} totalPages={data.total_pages} onPage={goTo} />
         </>
       )}
     </div>

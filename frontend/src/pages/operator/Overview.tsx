@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon, type IconName } from "@/layout/Icon";
 import { LoadError, PageHeader, Spinner } from "@/ui";
+import { PendingInvites } from "../agency/PendingInvites";
 import { NotFound } from "../NotFound";
 import { useOverview } from "./queries";
 
@@ -58,8 +59,9 @@ export function Overview() {
     : [];
   const workspaces: Tile[] = o
     ? [
-        { label: "Agencies", value: `${o.agencies.active} active`, to: `${LIST}?kind=agency` },
-        { label: "Private landlords", value: `${o.landlords.active} active`, to: `${LIST}?kind=self_managed` },
+        // The number is of active ones, so the list it opens is of active ones.
+        { label: "Agencies", value: `${o.agencies.active} active`, to: `${LIST}?kind=agency&status=active` },
+        { label: "Private landlords", value: `${o.landlords.active} active`, to: `${LIST}?kind=self_managed&status=active` },
         { label: "New in the last 7 days", value: String(o.new_7_days), to: `${LIST}?created_days=7` },
         { label: "New in the last 30 days", value: String(o.new_30_days), to: `${LIST}?created_days=30` },
         { label: "Suspended", value: String(o.agencies.suspended + o.landlords.suspended), to: `${LIST}?tab=suspended` },
@@ -68,6 +70,9 @@ export function Overview() {
   return (
     <div className="space-y-5">
       <PageHeader title="Overview" />
+      {/* An operator with no workspace lands here and never sees Home, so an invite waiting for
+          them is shown here as well (spec D64). It draws nothing when none waits. */}
+      <PendingInvites />
       {overview.isPending ? (
         <Spinner />
       ) : overview.error ? (

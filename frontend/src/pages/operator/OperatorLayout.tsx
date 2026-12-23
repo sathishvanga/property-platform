@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
@@ -17,8 +17,15 @@ export function OperatorLayout() {
   const menuId = useId();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
-  // Choosing a page closes the menu.
-  useEffect(() => setOpen(false), [pathname]);
+  const main = useRef<HTMLElement>(null);
+  const wasOpen = useRef(false);
+  wasOpen.current = open;
+  // Choosing a page closes the menu. On a phone that hides the link that was pressed, so focus
+  // would be lost: it goes to the page that was opened.
+  useEffect(() => {
+    if (wasOpen.current) main.current?.focus();
+    setOpen(false);
+  }, [pathname]);
   const signOut = useMutation({
     mutationFn: logout,
     onSuccess: (url) => externalRedirect.go(url),
@@ -60,11 +67,11 @@ export function OperatorLayout() {
         <header className="flex items-center justify-between gap-3 px-5 pb-2 pt-6 md:px-8 print:hidden">
           <p className="min-w-0 truncate text-sm font-semibold text-body">{me?.user.email}</p>
           <div className="flex shrink-0 items-center gap-3">
-            {me?.active_membership_id && <NavLink to="/home" className="text-sm font-semibold text-primary">Back to the app</NavLink>}
+            {me?.active_membership_id && <NavLink to="/home" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Back to the app</NavLink>}
             <Button variant="secondary" loading={signOut.isPending} onClick={() => signOut.mutate()}>Log out</Button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-5xl flex-1 px-5 pb-10 md:px-8">
+        <main ref={main} tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-5 pb-10 outline-none md:px-8">
           <Outlet />
         </main>
       </div>

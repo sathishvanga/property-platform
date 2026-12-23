@@ -1,13 +1,14 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/layout/Icon";
 import { initials, ROLE_LABELS } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
+import { useFocusFallback } from "@/lib/useFocusFallback";
 import { Badge, Button, KeyValue, LoadError, PageHeader, Spinner } from "@/ui";
-import { CMP_SCHEME_OPTIONS, optionLabel, REDRESS_OPTIONS } from "../agency/agencyForm";
+import { CMP_SCHEME_OPTIONS, isDefaultLabel, optionLabel, REDRESS_OPTIONS } from "../agency/agencyForm";
 import { NotFound } from "../NotFound";
-import { STATE_LABELS, STATE_TONES, type PeopleState } from "../people/labels";
+import { STATE_LABELS, STATE_TONES } from "../people/labels";
 import { ADVERTISING_LABELS, countParts, HISTORY_ACTION_LABELS, signInLine, STATUS_LABELS } from "./labels";
 import { useOperatorWorkspace, type OperatorWorkspace } from "./queries";
 import { SameNameWarning } from "./SameNameWarning";
@@ -34,7 +35,7 @@ function Panel({ title, action, className = "", children }: { title: string; act
 }
 
 /** One of the two states an operator decides, with the buttons that change it. */
-function Decision({ name, badge, note, children }: { name: string; badge: ReactNode; note?: string; children?: ReactNode }) {
+function Decision({ name, badge, note, hint, children }: { name: string; badge: ReactNode; note?: string; hint?: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0">
@@ -43,6 +44,7 @@ function Decision({ name, badge, note, children }: { name: string; badge: ReactN
           {badge}
         </p>
         {note && <p className="mt-1 text-sm text-body">{`Reason its admins read: ${note}`}</p>}
+        {hint && <p className="mt-1 text-sm text-body">{hint}</p>}
       </div>
       {children && <div className="flex flex-wrap gap-2">{children}</div>}
     </div>
@@ -71,13 +73,9 @@ export function WorkspacePage() {
   const query = useOperatorWorkspace(workspaceId, allowed);
   const [dialog, setDialog] = useState<DialogKind | null>(null);
   const decisions = useRef<HTMLElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    // The button that opened a dialog is often gone once the action is done ("Suspend" is now
-    // "Reinstate"), so focus would be lost: it goes to the decisions instead.
-    if (!dialog && wasOpen.current && document.activeElement === document.body) decisions.current?.focus();
-    wasOpen.current = dialog !== null;
-  }, [dialog]);
+  // The button that opened a dialog is often gone once the action is done ("Suspend" is now
+  // "Reinstate"), so focus would be lost: it goes to the decisions instead.
+  useFocusFallback(dialog !== null, decisions);
 
   if (!allowed) return <NotFound />;
   if (query.isPending) return <Spinner />;
@@ -88,6 +86,9 @@ export function WorkspacePage() {
   const [status, statusTone] = STATUS_LABELS[w.status] ?? [w.status, "gray"];
   const [advertising, advertisingTone] = ADVERTISING_LABELS[w.advertising_status] ?? [w.advertising_status, "gray"];
   const seeListings = canOperate("marketplace.listings.view");
+  // A private landlord on the default name was never reviewed, so there is no approval to
+  // withdraw: the API refuses it (spec D46). The button is not offered and a line says what to do.
+  const noReview = !agency && isDefaultLabel(w.public_label);
   const fees = /^https:\/\//i.test(w.fees_url ?? "") ? w.fees_url : null;
 
   return (
@@ -100,15 +101,20 @@ export function WorkspacePage() {
       </div>
 
       <section ref={decisions} tabIndex={-1} aria-label="Decisions" className="divide-y divide-surface rounded-card border border-line bg-white p-4 outline-none">
-        <Decision name="Advertising" badge={<Badge tone={advertisingTone}>{advertising}</Badge>} note={w.advertising_status === "refused" ? w.advertising_note : undefined}>
+        <Decision
+          name="Advertising"
+          badge={<Badge tone={advertisingTone}>{advertising}</Badge>}
+          note={w.advertising_status === "refused" ? w.advertising_note : undefined}
+          hint={manage && noReview && w.advertising_status === "approved" ? "This name needs no review. Suspend the workspace if it must stop advertising." : undefined}
+        >
           {manage && w.advertising_status !== "approved" && <Button onClick={() => setDialog("approve")}>Approve advertising</Button>}
           {manage && w.advertising_status === "waiting" && (
             <Button variant="destructive" onClick={() => setDialog("refuse")}>
               Refuse
             </Button>
           )}
-          {manage && w.advertising_status === "approved" && (
-            <Button variant="destructive" onClick={() => setDialog("refuse")}>
+          {manage && w.advertising_status === "approved" && !noReview && (
+            <Button variant="destructive" onClick={() => setDialog("withdraw")}>
               Withdraw approval
             </Button>
           )}
@@ -191,7 +197,7 @@ export function WorkspacePage() {
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-sm font-semibold text-navy">{p.full_name}</span>
-                      <Badge tone={STATE_TONES[p.state as PeopleState] ?? "gray"}>{STATE_LABELS[p.state as PeopleState] ?? p.state}</Badge>
+                      <Badge tone={STATE_TONES[p.state] ?? "gray"}>{STATE_LABELS[p.state] ?? p.state}</Badge>
                     </p>
                     <p className="text-sm text-body">{p.email}</p>
                     <p className="text-xs text-body">{ROLE_LABELS[p.role] ?? p.role}</p>
@@ -205,7 +211,7 @@ export function WorkspacePage() {
         <Panel title="Counts">
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
             {countParts(w).map((c) => (
-              <div key={c.label} className="flex flex-col-reverse rounded-xl bg-surface px-3 py-2">
+              <div key={c.key} className="flex flex-col-reverse rounded-xl bg-surface px-3 py-2">
                 <dt className="text-xs text-body">{c.label}</dt>
                 <dd className="text-xl font-bold text-navy">{c.n}</dd>
               </div>

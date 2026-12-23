@@ -1,11 +1,13 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { fieldErrors, type FieldErrors } from "@/api/errors";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { initials } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
+import { useFocusFallback } from "@/lib/useFocusFallback";
+import { useFormErrors } from "@/lib/useFormErrors";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { isEmail } from "@/lib/validation";
-import { Badge, Button, Card, Dialog, EmptyState, FormError, LoadError, PageHeader, Spinner, TextArea, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Badge, Button, Card, Dialog, EmptyState, FormError, LoadError, PageHeader, Spinner, TextArea, TextField, useToast } from "@/ui";
 import { NotFound } from "../NotFound";
 import { REASON_HINT, validateReason } from "./labels";
 import { useAddOperator, useOperators, useRemoveOperator, type Operator } from "./queries";
@@ -27,18 +29,11 @@ function ReasonDialog({
   const formRef = useRef<HTMLFormElement>(null);
   const [email, setEmail] = useState("");
   const [reason, setReason] = useState("");
-  const [problems, setProblems] = useState<FieldErrors>({});
-  const [attempt, setAttempt] = useState(0);
-  useFocusFirstError(formRef, attempt);
-  useEffect(() => {
-    if (mutation.error) setAttempt((a) => a + 1);
-  }, [mutation.error]);
+  const { errors, touch, check } = useFormErrors(mutation.error, formRef);
   const busy = mutation.isPending;
-  const server = fieldErrors(mutation.error);
-  const shown = (field: string) => problems[field] ?? server[field];
   const edit = (field: string, set: (value: string) => void) => (value: string) => {
     set(value);
-    setProblems((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== field)));
+    touch(field);
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -49,15 +44,11 @@ function ReasonDialog({
     }
     const reasonProblem = validateReason(reason);
     if (reasonProblem) found.reason = reasonProblem;
-    setProblems(found);
-    if (Object.keys(found).length > 0) {
-      setAttempt((a) => a + 1);
-      return;
-    }
+    if (!check(found)) return;
     send({ email: email.trim(), reason: reason.trim() });
   };
   return (
-    <Dialog open title={title} onClose={busy ? () => {} : onClose}>
+    <Dialog open form title={title} onClose={busy ? () => {} : onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         {text && <p>{text}</p>}
         {asksEmail && (
@@ -68,14 +59,14 @@ function ReasonDialog({
             inputMode="email"
             value={email}
             onChange={edit("email", setEmail)}
-            error={shown("email")}
+            error={errors.email}
             hint="The exact email of someone who has signed in before."
             maxLength={320}
             autoComplete="off"
             required
           />
         )}
-        <TextArea label="Reason" name="reason" value={reason} onChange={edit("reason", setReason)} error={shown("reason")} hint={REASON_HINT} maxLength={500} rows={3} required />
+        <TextArea label="Reason" name="reason" value={reason} onChange={edit("reason", setReason)} error={errors.reason} hint={REASON_HINT} maxLength={500} rows={3} required />
         <FormError error={mutation.error} fallback="That did not work. Please try again." />
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
@@ -161,13 +152,8 @@ export function Operators() {
   const [adding, setAdding] = useState(false);
   const [removing, setRemoving] = useState<Operator | null>(null);
   const list = useRef<HTMLUListElement>(null);
-  const open = adding || removing !== null;
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    // A removed operator's row, and its button, are gone: focus goes to the list, not nowhere.
-    if (!open && wasOpen.current && document.activeElement === document.body) list.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
+  // A removed operator's row, and its button, are gone: focus goes to the list, not nowhere.
+  useFocusFallback(adding || removing !== null, list);
   if (!allowed) return <NotFound />;
   return (
     <div className="max-w-3xl space-y-4">

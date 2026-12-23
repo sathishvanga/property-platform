@@ -57,13 +57,18 @@ export function useOverview(enabled = true) {
   });
 }
 
+/** The same list, narrowed or paged differently: not another tab, kind or age. */
+const sameList = (a: WorkspaceFilters, b: WorkspaceFilters) =>
+  a.status === b.status && a.advertising === b.advertising && a.kind === b.kind && a.created_days === b.created_days;
+
 /** Only the filters that are set are sent, with the page always. The rows stay on the screen
- * while the next page or search loads. */
+ * while the next page or search loads, but never across tabs: "Suspended" must not show the
+ * rows of "All", even dimmed, because each row is a link. */
 export function useOperatorWorkspaces(filters: WorkspaceFilters, enabled = true) {
   return useQuery({
-    queryKey: [OPERATOR_KEY, "workspaces", filters],
+    queryKey: [OPERATOR_KEY, "workspaces", filters] as const,
     enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => (query && sameList(query.queryKey[2], filters) ? previous : undefined),
     queryFn: async () => unwrap(await api.GET("/api/v1/operator/workspaces", { params: { query: filters } })),
   });
 }
@@ -194,16 +199,16 @@ export function useAccountLookup() {
   });
 }
 
-export function useOperatorResend(then: { onSuccess?: () => void; onError?: (error: unknown) => void } = {}) {
+/** The one write of the account lookup. The answer says whether an email really went (spec D63). */
+export function useOperatorResend(then: { onSuccess?: (result: { email_sent: boolean }, membership_id: string) => void } = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     networkMode: "always",
     mutationFn: async (membership_id: string) =>
       unwrap(await api.POST("/api/v1/operator/memberships/{membership_id}/resend-invite", { params: { path: { membership_id } } })),
-    onSuccess: () => {
+    onSuccess: (result, membership_id) => {
       void queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, "activity"] });
-      then.onSuccess?.();
+      then.onSuccess?.(result, membership_id);
     },
-    onError: (error) => then.onError?.(error),
   });
 }

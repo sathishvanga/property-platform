@@ -203,6 +203,28 @@ test("activity pages, keeps its filters in the address and says when nothing mat
   expect(await screen.findByText("No actions match")).toBeInTheDocument();
 });
 
+test("a page number past the end of the activity goes to the last page, and an action that does not exist is not sent", async () => {
+  const seen: Record<string, string>[] = [];
+  server.use(
+    http.get("*/api/v1/operator/operators", () => HttpResponse.json([YOU, OLIVE])),
+    http.get("*/api/v1/operator/activity", ({ request }) => {
+      const query = Object.fromEntries(new URL(request.url).searchParams);
+      seen.push(query);
+      // The API does not clamp the page: past the end it answers no rows and the real total.
+      const page = Number(query.page);
+      return HttpResponse.json({ items: page <= 2 ? ACTIVITY : [], page, total: 54, total_pages: 2 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator/activity?action=made.up&page=9" });
+  expect(await within(await screen.findByRole("navigation", { name: "Pages" })).findByText("Page 2 of 2")).toBeInTheDocument();
+  expect(screen.queryByText("No actions match")).toBeNull();
+  expect(screen.queryByText("Couldn't load this list")).toBeNull();
+  // The made-up action was never sent, and the filter reads "All actions".
+  expect(seen.every((q) => !("action" in q))).toBe(true);
+  expect(seen.at(-1)).toEqual({ page: "2" });
+  expect(screen.getByRole("combobox", { name: "Action" })).toHaveValue("");
+});
+
 test("an operator who cannot list operators has no operator filter, and targets they cannot open are words", async () => {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe(false, ["platform.activity.view"]))));
   let asked = 0;
@@ -249,7 +271,7 @@ const membership = (overrides: Partial<Membership> = {}): Membership => ({
   workspace_id: "ws-prime",
   workspace_name: "Prime Property Management",
   workspace_kind: "agency",
-  workspace_status: "suspended",
+  workspace_status: "active",
   role: "landlord",
   state: "invite_expired",
   invited_at: "2026-12-01T09:00:00Z",
@@ -260,7 +282,8 @@ const membership = (overrides: Partial<Membership> = {}): Membership => ({
 });
 const LARA: Account = { found: true, user_id: "u-lara", full_name: "Lara Landlord", last_sign_in_at: null, erased: false, memberships: [membership()] };
 
-function accountsApi(account: Account = LARA) {
+/** `email_sent` is what a resend answers: whether the invite email really went (spec D63). */
+function accountsApi(account: Account = LARA, email_sent = true) {
   const calls = { bodies: [] as unknown[], resent: [] as string[] };
   server.use(
     http.post("*/api/v1/operator/accounts/lookup", async ({ request }) => {
@@ -271,7 +294,7 @@ function accountsApi(account: Account = LARA) {
     }),
     http.post("*/api/v1/operator/memberships/:id/resend-invite", ({ params }) => {
       calls.resent.push(String(params.id));
-      return new HttpResponse(null, { status: 204 });
+      return HttpResponse.json({ email_sent });
     }),
   );
   return calls;
@@ -293,7 +316,8 @@ test("account lookup sends the email in the body and shows only access facts", a
   expect(calls.bodies).toEqual([]);
   await userEvent.type(email, "@example.com ");
   await userEvent.click(screen.getByRole("button", { name: "Look up" }));
-  const result = await screen.findByRole("region", { name: "Account found" });
+  // The result names the email it is about.
+  const result = await screen.findByRole("region", { name: "Account found for lara@example.com" });
   expect(calls.bodies).toEqual([{ email: "lara@example.com" }]);
   expect(result.parentElement).toHaveAttribute("aria-live", "polite");
   expect(within(result).getByText("Name: Lara Landlord")).toBeInTheDocument();
@@ -307,16 +331,73 @@ test("account lookup sends the email in the body and shows only access facts", a
   expect(within(row).getByText("Landlord")).toBeInTheDocument();
   expect(within(row).getByText("Invite expired")).toBeInTheDocument();
   expect(within(row).getByText("Invite expired 08 Dec 2026")).toBeInTheDocument();
-  expect(within(row).getByText("Workspace suspended")).toBeInTheDocument();
+  expect(within(row).queryByText("Workspace suspended")).toBeNull();
   const resend = within(row).getByRole("button", { name: "Resend invite" });
   expect(resend).toHaveAccessibleDescription("Prime Property Management");
   fireEvent.click(resend);
   fireEvent.click(resend);
-  expect(await screen.findByText("Invite sent")).toBeInTheDocument();
+  expect(await screen.findByText("Invite sent to lara@example.com")).toHaveAttribute("role", "status");
   expect(calls.resent).toEqual(["m-lara"]);
+  // The row is changed where it is: the lookup is a recorded action and is not run again.
+  expect(within(row).getByText("Invited")).toBeInTheDocument();
+  expect(within(row).queryByText("Invite expired")).toBeNull();
+  expect(within(row).getByText("A new invite was sent to lara@example.com just now.")).toBeInTheDocument();
+  expect(within(row).queryByRole("button", { name: "Resend invite" })).toBeNull();
+  expect(calls.bodies).toHaveLength(1);
   // A result is about the email that was sent: it goes when the field is changed.
   await userEvent.type(email, "x");
-  expect(screen.queryByRole("region", { name: "Account found" })).toBeNull();
+  expect(screen.queryByRole("region", { name: /Account found/ })).toBeNull();
+});
+
+test("an answer that arrives after the email was changed is never shown beside the other email", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  server.use(
+    http.post("*/api/v1/operator/accounts/lookup", async () => {
+      await held;
+      return HttpResponse.json(LARA);
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator/accounts" });
+  const email = await screen.findByLabelText("Email");
+  await userEvent.type(email, "lara@example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Look up" }));
+  // While the answer is on its way the operator types another email.
+  await userEvent.clear(email);
+  await userEvent.type(email, "someone.else@example.com");
+  release();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Look up" })).toBeEnabled());
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(screen.queryByText("Name: Lara Landlord")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Resend invite" })).toBeNull();
+});
+
+test("an invite that cannot be sent again says why and has no button; one that sent no email is not called sent", async () => {
+  const calls = accountsApi(
+    {
+      ...LARA,
+      memberships: [
+        // Nobody is invited into a suspended workspace (spec D54): the API says so with can_resend.
+        membership({ membership_id: "m-susp", workspace_id: "ws-susp", workspace_name: "Suspended Lets", workspace_status: "suspended", can_resend: false }),
+        membership({ membership_id: "m-ok", workspace_id: "ws-ok", workspace_name: "Open Lets", state: "invited", invite_expires_at: "2026-12-30T09:00:00Z" }),
+      ],
+    },
+    false,
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator/accounts" });
+  await userEvent.type(await screen.findByLabelText("Email"), "lara@example.com{Enter}");
+  const result = await screen.findByRole("region", { name: "Account found for lara@example.com" });
+  const [suspended, open] = within(result).getAllByRole("listitem");
+  expect(within(suspended).getByText("Workspace suspended")).toBeInTheDocument();
+  expect(within(suspended).getByText("No invite can be sent while the workspace is suspended. Reinstate it first.")).toBeInTheDocument();
+  expect(within(suspended).queryByRole("button")).toBeNull();
+  // The email could not be sent: the row says so and keeps its button.
+  await userEvent.click(within(open).getByRole("button", { name: "Resend invite" }));
+  expect(await within(open).findByRole("alert")).toHaveTextContent("No new email was sent to lara@example.com yet. Try Resend invite in a few minutes.");
+  expect(screen.queryByText(/Invite sent/)).toBeNull();
+  expect(within(open).getByRole("button", { name: "Resend invite" })).toBeEnabled();
+  expect(within(open).getByText("Invited 01 Dec 2026 - expires 30 Dec 2026")).toBeInTheDocument();
+  expect(calls.resent).toEqual(["m-ok"]);
 });
 
 test("an account's facts are worded for each case, and a resend the API refuses says why", async () => {
@@ -329,21 +410,28 @@ test("an account's facts are worded for each case, and a resend the API refuses 
     memberships: [
       membership({ membership_id: "m-1", workspace_id: "ws-carter", workspace_name: "My properties", workspace_kind: "self_managed", workspace_status: "active", role: "owner_landlord", state: "active", can_resend: false, since: "2026-11-02T09:00:00Z" }),
       membership({ membership_id: "m-2", workspace_status: "active", role: "agency_staff", state: "invited", invite_expires_at: "2026-12-30T09:00:00Z" }),
+      // An erased person is never invited again: the API says so with can_resend.
+      membership({ membership_id: "m-3", workspace_id: "ws-old", workspace_name: "Old Lets", state: "invite_expired", can_resend: false }),
     ],
   });
+  // The second answer is the one the API gives for a workspace suspended since the lookup (D54).
+  let refusals = 0;
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(without("platform.workspaces.view", "platform.workspaces.manage"))),
-    http.post("*/api/v1/operator/memberships/m-2/resend-invite", () => refusal("An invite was sent to this person in the last 10 minutes.")),
+    http.post("*/api/v1/operator/memberships/m-2/resend-invite", () => {
+      refusals += 1;
+      return refusal(refusals === 1 ? "An invite was sent to this person in the last 10 minutes." : "This workspace is suspended, so nobody can be invited into it. Reinstate it first.");
+    }),
   );
   renderWithProviders(<AppRoutes />, { route: "/operator/accounts" });
   await userEvent.type(await screen.findByLabelText("Email"), "sam@example.com{Enter}");
-  const result = await screen.findByRole("region", { name: "Account found" });
+  const result = await screen.findByRole("region", { name: "Account found for sam@example.com" });
   expect(within(result).getByText("Name: Not recorded")).toBeInTheDocument();
   expect(within(result).getByText("Last signed in: 20 Dec 2026")).toBeInTheDocument();
   expect(within(result).getByText("This person's data has been erased.")).toBeInTheDocument();
   // Without the right to see workspaces, a workspace's name is words, not a link.
   expect(within(result).queryByRole("link")).toBeNull();
-  const [own, staff] = within(result).getAllByRole("listitem");
+  const [own, staff, old] = within(result).getAllByRole("listitem");
   expect(within(own).getByText("My properties")).toBeInTheDocument();
   expect(within(own).getByText("Private landlord")).toBeInTheDocument();
   expect(within(own).getByText("Owner")).toBeInTheDocument();
@@ -353,9 +441,15 @@ test("an account's facts are worded for each case, and a resend the API refuses 
   expect(within(own).queryByRole("button")).toBeNull();
   expect(within(staff).getByText("Agency staff")).toBeInTheDocument();
   expect(within(staff).getByText("Invited 01 Dec 2026 - expires 30 Dec 2026")).toBeInTheDocument();
+  expect(within(old).getByText("No invite can be sent: this person's data has been erased.")).toBeInTheDocument();
+  expect(within(old).queryByRole("button")).toBeNull();
+  // No dialog is open, so the API's sentence is said on the row, where it stays to be read.
   await userEvent.click(within(staff).getByRole("button", { name: "Resend invite" }));
-  const toast = await screen.findByText("An invite was sent to this person in the last 10 minutes.");
-  expect(toast).toHaveAttribute("role", "alert");
+  expect(await within(staff).findByRole("alert")).toHaveTextContent("An invite was sent to this person in the last 10 minutes.");
+  expect(within(own).queryByRole("alert")).toBeNull();
+  await userEvent.click(within(staff).getByRole("button", { name: "Resend invite" }));
+  await waitFor(() => expect(within(staff).getByRole("alert")).toHaveTextContent("This workspace is suspended, so nobody can be invited into it. Reinstate it first."));
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
 });
 
 test("an unknown email, and an account in no workspace, say so in plain words", async () => {
@@ -363,7 +457,7 @@ test("an unknown email, and an account in no workspace, say so in plain words", 
   renderWithProviders(<AppRoutes />, { route: "/operator/accounts" });
   await userEvent.type(await screen.findByLabelText("Email"), "nobody@example.com");
   await userEvent.click(screen.getByRole("button", { name: "Look up" }));
-  const result = await screen.findByRole("region", { name: "No account uses this email." });
+  const result = await screen.findByRole("region", { name: "No account uses nobody@example.com" });
   expect(within(result).getByText("The person has never signed in and has not been invited.")).toBeInTheDocument();
   expect(within(result).queryByText("Workspaces")).toBeNull();
 
@@ -371,7 +465,7 @@ test("an unknown email, and an account in no workspace, say so in plain words", 
   await userEvent.clear(screen.getByLabelText("Email"));
   await userEvent.type(screen.getByLabelText("Email"), "lara@example.com");
   await userEvent.click(screen.getByRole("button", { name: "Look up" }));
-  const found = await screen.findByRole("region", { name: "Account found" });
+  const found = await screen.findByRole("region", { name: "Account found for lara@example.com" });
   expect(within(found).getByText("This account does not belong to any workspace.")).toBeInTheDocument();
 });
 

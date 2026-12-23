@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { fieldErrors, type FieldErrors } from "@/api/errors";
+import type { FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
+import { useFormErrors } from "@/lib/useFormErrors";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { isEmail } from "@/lib/validation";
-import { Button, Card, FormError, PageHeader, TextArea, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Button, Card, FormError, PageHeader, TextArea, TextField, useToast } from "@/ui";
 import { NotFound } from "../NotFound";
 import { actionResult, REASON_HINT, validateReason } from "./labels";
 import { useCreateAgency, type NewAgency } from "./queries";
@@ -37,45 +38,35 @@ export function CreateAgency() {
   const sendOnce = useSendOnce();
   const formRef = useRef<HTMLFormElement>(null);
   const [values, setValues] = useState<NewAgency>(EMPTY);
-  const [problems, setProblems] = useState<FieldErrors>({});
-  const [changed, setChanged] = useState<Set<string>>(new Set());
-  const [attempt, setAttempt] = useState(0);
-  useFocusFirstError(formRef, attempt);
   const create = useCreateAgency({
     onSuccess: (result) => {
-      toast.show(actionResult(result), result.emails_failed > 0 ? "error" : "info");
+      // The agency is made either way; an invite that did not go is said in so many words (spec D63).
+      if (result.invite_email_sent === false) {
+        toast.show(`The agency was created, but the invite email to ${values.admin_email.trim()} could not be sent. Send it again from Account lookup in a few minutes.`, "error");
+      } else {
+        toast.show(actionResult(result), result.emails_failed > 0 ? "error" : "info");
+      }
       navigate(`${LIST}/${result.workspace.id}`, { replace: true });
     },
   });
-  useEffect(() => {
-    if (create.error) setAttempt((a) => a + 1);
-  }, [create.error]);
+  // A message under a field, the form's own or the API's, stays until that field is edited.
+  const { errors, touch, check } = useFormErrors(create.error, formRef);
   if (!canOperate("platform.workspaces.manage")) return <NotFound />;
 
-  const server = fieldErrors(create.error);
-  // The API's message for a field stays until that field is edited.
-  const shown = (field: keyof NewAgency) => problems[field] ?? (changed.has(field) ? undefined : server[field]);
   const field = (key: keyof NewAgency) => ({
     name: key,
     value: values[key],
-    error: shown(key),
+    error: errors[key],
     required: true,
     onChange: (value: string) => {
       setValues((prev) => ({ ...prev, [key]: value }));
-      setProblems((prev) => Object.fromEntries(Object.entries(prev).filter(([k]) => k !== key)));
-      setChanged((prev) => new Set(prev).add(key));
+      touch(key);
     },
   });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const found = validate(values);
-    setProblems(found);
-    if (Object.keys(found).length > 0) {
-      setAttempt((a) => a + 1);
-      return;
-    }
-    setChanged(new Set());
+    if (!check(validate(values))) return;
     sendOnce(create, {
       name: values.name.trim(),
       public_label: values.public_label.trim(),

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { delay, http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
-import { OPERATOR_OVERVIEW, OPERATOR_PERMS, operatorLandlordWorkspace, operatorMe, operatorWorkspace, type Schemas } from "@/test/fixtures";
+import { OPERATOR_OVERVIEW, OPERATOR_PERMS, operatorLandlordWorkspace, operatorMe, operatorWorkspace, pendingInvite, type Schemas } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 import { actionResult, countsLine, validateReason } from "./labels";
@@ -73,8 +73,9 @@ test("an operator with no membership lands on Overview and sees the whole menu",
   expect(within(menu).getByRole("link", { name: "Agencies" })).not.toHaveAttribute("aria-current");
   // Each tile is a link whose words carry the count (spec 13).
   const tile = (name: string) => screen.getByRole("link", { name });
-  expect(await screen.findByRole("link", { name: "Agencies - 12 active" })).toHaveAttribute("href", "/operator/workspaces?kind=agency");
-  expect(tile("Private landlords - 30 active")).toHaveAttribute("href", "/operator/workspaces?kind=self_managed");
+  // A tile that counts active workspaces opens a list of active ones, so the two numbers agree.
+  expect(await screen.findByRole("link", { name: "Agencies - 12 active" })).toHaveAttribute("href", "/operator/workspaces?kind=agency&status=active");
+  expect(tile("Private landlords - 30 active")).toHaveAttribute("href", "/operator/workspaces?kind=self_managed&status=active");
   expect(tile("Waiting to advertise - 3")).toHaveAttribute("href", "/operator/workspaces?tab=waiting");
   expect(tile("Listings with open reports - 2")).toHaveAttribute("href", "/operator/reports");
   expect(tile("New in the last 7 days - 4")).toHaveAttribute("href", "/operator/workspaces?created_days=7");
@@ -109,6 +110,26 @@ test("on a small screen the menu sits behind one button and closes when a page i
   await userEvent.click(within(screen.getByRole("navigation", { name: "Operator" })).getByRole("link", { name: "Agencies" }));
   expect(await screen.findByRole("heading", { name: "Agencies and landlords", level: 1 })).toBeInTheDocument();
   expect(button).toHaveAttribute("aria-expanded", "false");
+  // The link that was pressed is hidden with the menu: focus is on the page that opened, not lost.
+  expect(screen.getByRole("main")).toHaveFocus();
+});
+
+test("an operator with an invite waiting sees it on Overview, with its own Accept", async () => {
+  const invite = pendingInvite({ role: "agency_admin" });
+  consoleApi(operatorWorkspace(), { ...operatorMe(), pending_invites: [invite] });
+  let body: unknown = null;
+  server.use(
+    http.post("*/api/v1/auth/me/invites/accept", async ({ request }) => {
+      body = await request.json();
+      return refusal("This workspace is suspended, so the invite cannot be accepted yet. You can accept it once the workspace is reinstated.", "workspace-suspended");
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator" });
+  const card = await screen.findByRole("region", { name: "Invites" });
+  expect(within(card).getByText("Only accept an invite from an agent or landlord you know.")).toBeInTheDocument();
+  await userEvent.click(within(card).getByRole("button", { name: "Accept" }));
+  expect(await within(card).findByRole("alert")).toHaveTextContent("This workspace is suspended, so the invite cannot be accepted yet.");
+  expect(body).toEqual({ membership_id: invite.membership_id });
 });
 
 test("the agencies list filters by tab, kind and search, and shows counts only", async () => {
@@ -202,6 +223,56 @@ test("the list says what it is narrowed to, pages, and says when nothing matches
   expect(screen.queryByText(/Created in the last/)).toBeNull();
 });
 
+test("a list opened from a tile shows active workspaces only, and says so", async () => {
+  const { seen } = consoleApi();
+  renderWithProviders(<AppRoutes />, { route: "/operator/workspaces?kind=agency&status=active" });
+  expect(await screen.findByText("Active workspaces only.")).toBeInTheDocument();
+  expect(seen[0]).toEqual({ status: "active", kind: "agency", page: "1" });
+  expect(screen.getByRole("link", { name: "Show suspended too" })).toHaveAttribute("href", "/operator/workspaces?kind=agency");
+  // Another kind keeps the list to active ones; another tab is its own list.
+  await userEvent.selectOptions(screen.getByLabelText("Kind"), "Private landlords");
+  await waitFor(() => expect(seen.at(-1)).toEqual({ status: "active", kind: "self_managed", page: "1" }));
+  expect(within(screen.getByRole("navigation", { name: "Workspaces" })).getByRole("link", { name: "Suspended" })).toHaveAttribute("href", "/operator/workspaces?tab=suspended&kind=self_managed");
+  await userEvent.click(screen.getByRole("link", { name: "Show suspended too" }));
+  await waitFor(() => expect(seen.at(-1)).toEqual({ kind: "self_managed", page: "1" }));
+  expect(screen.queryByText("Active workspaces only.")).toBeNull();
+});
+
+test("a page number past the end of the list goes to the last page, not to an empty list", async () => {
+  const seen: string[] = [];
+  consoleApi();
+  server.use(
+    http.get(`*${API}`, ({ request }) => {
+      const page = Number(new URL(request.url).searchParams.get("page"));
+      seen.push(`page ${page}`);
+      // The API does not clamp the page: past the end it answers no rows and the real total.
+      return HttpResponse.json({ items: page === 1 ? [operatorWorkspace()] : [], page, total: 25, total_pages: 1 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator/workspaces?tab=waiting&page=2" });
+  expect(await screen.findByRole("link", { name: "Prime Property Management" })).toBeInTheDocument();
+  expect(screen.queryByText("No workspaces match")).toBeNull();
+  expect(seen).toEqual(["page 2", "page 1"]);
+  expect(screen.getByRole("status")).toHaveTextContent("25 workspaces, oldest first");
+});
+
+test("another tab never shows the rows of the tab before while it loads", async () => {
+  consoleApi();
+  server.use(
+    http.get(`*${API}`, async ({ request }) => {
+      const suspended = new URL(request.url).searchParams.get("status") === "suspended";
+      if (suspended) await delay(150);
+      return HttpResponse.json({ items: suspended ? [] : [operatorWorkspace()], page: 1, total: suspended ? 0 : 1, total_pages: suspended ? 0 : 1 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator/workspaces" });
+  expect(await screen.findByRole("link", { name: "Prime Property Management" })).toBeInTheDocument();
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Workspaces" })).getByRole("link", { name: "Suspended" }));
+  // The rows of "All" are links to workspaces that are not suspended: they go at once.
+  expect(screen.queryByRole("link", { name: "Prime Property Management" })).toBeNull();
+  expect(await screen.findByText("No workspace is suspended.")).toBeInTheDocument();
+});
+
 test("a list that cannot be loaded offers a retry, and the API's reason is shown", async () => {
   consoleApi();
   let fail = true;
@@ -260,7 +331,9 @@ test("the workspace page shows what the agent stated and warns about a shared na
   expect(within(emma).getByText("Active")).toBeInTheDocument();
 
   const counts = screen.getByRole("region", { name: "Counts" });
-  expect(value(counts, "Admins")).toHaveTextContent("1");
+  // Worded for one and for many: never "1 Admins".
+  expect(value(counts, "Admin")).toHaveTextContent("1");
+  expect(within(counts).queryByText("Admins")).toBeNull();
   expect(value(counts, "Properties")).toHaveTextContent("14");
   expect(value(counts, "Active tenancies")).toHaveTextContent("9");
   expect(within(counts).getByText("Last team sign-in 22 Dec 2026")).toBeInTheDocument();
@@ -337,11 +410,24 @@ test("a private landlord's page has the two names, the owner and no agency detai
   expect(within(people).getByText("Jane Carter")).toBeInTheDocument();
   expect(within(people).getByText("Owner")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Invite an admin" })).toBeNull();
-  expect(within(screen.getByRole("region", { name: "Decisions" })).getAllByRole("button").map((b) => b.textContent)).toEqual(["Withdraw approval", "Suspend"]);
+  // "Private landlord" was never reviewed, so there is no approval to withdraw (spec D46): the
+  // button is not offered, and a line says what to do instead.
+  const decisions = screen.getByRole("region", { name: "Decisions" });
+  expect(within(decisions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Suspend"]);
+  expect(within(decisions).getByText("This name needs no review. Suspend the workspace if it must stop advertising.")).toBeInTheDocument();
   // Without the right to open a listing, its row is words only.
   const listings = screen.getByRole("region", { name: "Public listings" });
   expect(within(listings).getByText("Bright flat")).toBeInTheDocument();
   expect(within(listings).queryByRole("link")).toBeNull();
+});
+
+test("a private landlord with a name of their own can have its approval withdrawn", async () => {
+  server.use(http.get(`*${API}/ws-carter`, () => HttpResponse.json(operatorLandlordWorkspace({ public_label: "Carter Homes" }))));
+  consoleApi();
+  renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/ws-carter" });
+  const decisions = await screen.findByRole("region", { name: "Decisions" });
+  expect(within(decisions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Withdraw approval", "Suspend"]);
+  expect(within(decisions).queryByText(/needs no review/)).toBeNull();
 });
 
 test("approving needs a reason and sends the name the operator was shown", async () => {
@@ -394,17 +480,19 @@ test("a name changed while the operator was reading is not approved unseen", asy
   // The page behind is read again, so the new name is there to look at.
   const details = screen.getByRole("region", { name: "Details", hidden: true });
   await waitFor(() => expect(within(details).getByText("Name shown on listings").nextElementSibling).toHaveTextContent("Prime Homes"));
-  // The open dialog still stands for the name that was read: pressing again cannot approve the new one.
+  // The open dialog still stands for the name that was read. It can never approve the new one,
+  // so it says what the name is now and how to go on, and Approve is not a dead end to press.
   expect(dialog).toHaveTextContent("Name shown on listings: Prime Lettings");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
-  await waitFor(() => expect(sent).toHaveLength(2));
-  expect(sent[1].body).toEqual({ decision: "approve", reason: REASON, public_label: "Prime Lettings" });
+  expect(await within(dialog).findByRole("status")).toHaveTextContent("The name is now: Prime Homes. Close this and open it again to approve it.");
+  expect(within(dialog).getByRole("button", { name: "Approve" })).toBeDisabled();
+  fireEvent.submit(within(dialog).getByLabelText("Reason").closest("form")!);
+  expect(sent).toHaveLength(1);
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   await userEvent.click(screen.getByRole("button", { name: "Approve advertising" }));
   expect(await screen.findByRole("dialog")).toHaveTextContent("Name shown on listings: Prime Homes");
 });
 
-test("refusing and withdrawing approval are the same decision, and the admins read the reason", async () => {
+test("refusing and withdrawing approval are the same decision in their own words, and the admins read the reason", async () => {
   const { sent } = consoleApi();
   renderWithProviders(<AppRoutes />, { route: PAGE });
   await userEvent.click(await screen.findByRole("button", { name: "Refuse" }));
@@ -424,9 +512,13 @@ test("refusing and withdrawing approval are the same decision, and the admins re
   await userEvent.type(within(dialog).getByLabelText("Reason"), REASON);
   await userEvent.click(within(dialog).getByRole("button", { name: "Approve" }));
   await userEvent.click(await within(decisions).findByRole("button", { name: "Withdraw approval" }));
-  dialog = await screen.findByRole("dialog", { name: "Refuse advertising for Prime Property Management?" });
+  // The listings are live now, so the words say that they leave the site, not that they stay off it.
+  dialog = await screen.findByRole("dialog", { name: "Withdraw approval for Prime Property Management?" });
+  expect(dialog).toHaveTextContent("Its listings leave the public site at once. Its admins will read this reason, so say what they need to change.");
+  expect(dialog).not.toHaveTextContent("stay off the public site");
+  expect(within(dialog).getByText("Its admins will read this reason").tagName).toBe("STRONG");
   await userEvent.type(within(dialog).getByLabelText("Reason"), "The name is another firm's");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Refuse" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw approval" }));
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2].body).toEqual({ decision: "refuse", reason: "The name is another firm's" });
   expect(await within(decisions).findByText("Refused")).toBeInTheDocument();
@@ -447,7 +539,7 @@ test("a refusal by the API is shown in the open dialog, whatever the action", as
   await userEvent.click(await screen.findByRole("button", { name: "Withdraw approval" }));
   let dialog = await screen.findByRole("dialog");
   await userEvent.type(within(dialog).getByLabelText("Reason"), "Reports about this advert");
-  await userEvent.click(within(dialog).getByRole("button", { name: "Refuse" }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw approval" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(D46);
   expect(asked).toBe(1);
   expect(screen.queryByText(/^Done\./)).toBeNull();
@@ -584,6 +676,78 @@ test("inviting an admin checks the form, sends it and says what happened", async
   expect(within(form).getByLabelText("Email")).toHaveValue("emma.carter@example.com");
 });
 
+test("an admin invite whose email did not go is never called sent", async () => {
+  const { state } = consoleApi();
+  const invited = () => ({ ...state.current, people: [...state.current.people, { user_id: "u-new", full_name: "Nia New", email: "nia@example.com", role: "agency_admin", state: "invited" }] });
+  let answer = { emails_sent: 0, emails_failed: 2, invite_email_sent: false as boolean | null };
+  server.use(http.post(`*${API}/ws-prime/admins`, () => HttpResponse.json({ workspace: invited(), ...answer })));
+  renderWithProviders(<AppRoutes />, { route: PAGE });
+  const invite = async () => {
+    await userEvent.click(await screen.findByRole("button", { name: "Invite an admin" }));
+    const form = await screen.findByRole("dialog");
+    await userEvent.type(within(form).getByLabelText("Full name"), "Nia New");
+    await userEvent.type(within(form).getByLabelText("Email"), "nia@example.com");
+    await userEvent.type(within(form).getByLabelText("Reason"), "The only admin has left the firm");
+    await userEvent.click(within(form).getByRole("button", { name: "Invite admin" }));
+  };
+  // This is the way back in for an agency with no working admin: a failure must be read.
+  await invite();
+  expect(await screen.findByText("The invite email to nia@example.com could not be sent. Send it again from Account lookup in a few minutes.")).toHaveAttribute("role", "alert");
+  expect(screen.queryByText("Invite sent")).toBeNull();
+  // The invite went, but an email telling the agency's admins did not.
+  answer = { emails_sent: 1, emails_failed: 1, invite_email_sent: true };
+  await invite();
+  expect(await screen.findByText("Done. 1 email sent, 1 could not be sent.")).toHaveAttribute("role", "alert");
+  expect(screen.queryByText("Invite sent")).toBeNull();
+});
+
+test.each([
+  ["an operator", "A platform operator cannot be made an admin of an agency from the console. The agency's own admin can invite them."],
+  ["someone invited a moment ago", "An invite was sent to this person in the last 10 minutes."],
+  ["a suspended agency", "This workspace is suspended, so nobody can be invited into it. Reinstate it first."],
+])("inviting an admin is refused for %s, and the open dialog says why", async (_case, sentence) => {
+  consoleApi();
+  server.use(http.post(`*${API}/ws-prime/admins`, () => refusal(sentence)));
+  renderWithProviders(<AppRoutes />, { route: PAGE });
+  await userEvent.click(await screen.findByRole("button", { name: "Invite an admin" }));
+  const form = await screen.findByRole("dialog");
+  await userEvent.type(within(form).getByLabelText("Full name"), "Olive Operator");
+  await userEvent.type(within(form).getByLabelText("Email"), "olive@example.com");
+  await userEvent.type(within(form).getByLabelText("Reason"), "Asked for by the director");
+  await userEvent.click(within(form).getByRole("button", { name: "Invite admin" }));
+  expect(await within(form).findByRole("alert")).toHaveTextContent(sentence);
+  // What was typed is kept, and nothing says it worked.
+  expect(within(form).getByLabelText("Email")).toHaveValue("olive@example.com");
+  expect(screen.queryByText("Invite sent")).toBeNull();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+});
+
+test("an API message under a field of a dialog goes when the field is edited, and a click outside keeps what was typed", async () => {
+  consoleApi();
+  server.use(
+    http.post(`*${API}/ws-prime/admins`, () =>
+      HttpResponse.json({ type: "validation-error", title: "Validation error", status: 422, errors: [{ loc: ["body", "email"], msg: "Value error, Enter an email address" }] }, { status: 422 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: PAGE });
+  await userEvent.click(await screen.findByRole("button", { name: "Invite an admin" }));
+  const form = await screen.findByRole("dialog");
+  const email = within(form).getByLabelText("Email");
+  await userEvent.type(within(form).getByLabelText("Full name"), "Nia New");
+  await userEvent.type(email, "nia@example.com");
+  await userEvent.type(within(form).getByLabelText("Reason"), "The only admin has left the firm");
+  await userEvent.click(within(form).getByRole("button", { name: "Invite admin" }));
+  await waitFor(() => expect(email).toHaveAccessibleDescription("Enter an email address"));
+  expect(email).toHaveFocus();
+  // The same as on the pages: the message no longer describes what is typed, so it goes.
+  await userEvent.type(email, "x");
+  expect(email).not.toHaveAttribute("aria-invalid");
+  // A reason of up to 500 characters is not thrown away by a slip of the thumb.
+  await userEvent.click(form.parentElement!);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(within(form).getByLabelText("Reason")).toHaveValue("The only admin has left the firm");
+});
+
 test("creating an agency checks the form, sends it and opens the new workspace", async () => {
   const { sent } = consoleApi();
   renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/new" });
@@ -649,9 +813,11 @@ test("an agency the API will not make says why, under the field or in the form",
   // The message goes when the field is edited.
   await userEvent.type(label, "!");
   expect(label).not.toHaveAttribute("aria-invalid");
-  answer = () => refusal("This email can't be invited right now");
+  // An operator is never made an admin from the console (spec D52).
+  const D52 = "A platform operator cannot be made an admin of an agency from the console. The agency's own admin can invite them.";
+  answer = () => refusal(D52);
   await userEvent.click(create);
-  expect(await screen.findByRole("alert")).toHaveTextContent("This email can't be invited right now");
+  expect(await screen.findByRole("alert")).toHaveTextContent(D52);
   expect(screen.getByLabelText("Admin's email")).toHaveValue("hal@example.com");
   expect(screen.getByRole("heading", { name: "Create an agency for someone" })).toBeInTheDocument();
 });

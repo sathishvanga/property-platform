@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { fieldErrors, type FieldErrors } from "@/api/errors";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import type { FieldErrors } from "@/api/errors";
+import { useFormErrors } from "@/lib/useFormErrors";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { isEmail } from "@/lib/validation";
-import { Button, Dialog, FormError, TextArea, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Button, Dialog, FormError, TextArea, TextField, useToast } from "@/ui";
 import { actionResult, REASON_HINT, validateReason } from "./labels";
-import { useWorkspaceAction, type OperatorWorkspace, type WorkspaceAction } from "./queries";
+import { useWorkspaceAction, type OperatorActionResult, type OperatorWorkspace, type WorkspaceAction } from "./queries";
 import { SameNameWarning } from "./SameNameWarning";
 
-export type DialogKind = "approve" | "refuse" | "suspend" | "reinstate" | "admin";
+export type DialogKind = "approve" | "refuse" | "withdraw" | "suspend" | "reinstate" | "admin";
 
 /** Spec 9.10, word for word. `takesAway` marks an action that takes something from the workspace. */
 const COPY: Record<DialogKind, { title: (name: string) => string; text: ReactNode; button: string; takesAway?: boolean }> = {
@@ -24,6 +25,18 @@ const COPY: Record<DialogKind, { title: (name: string) => string; text: ReactNod
       </>
     ),
     button: "Refuse",
+    takesAway: true,
+  },
+  // The same request as a refusal, for a workspace that is advertising now: its listings are
+  // live, so the words say that they leave the site, not that they stay off it (spec D67).
+  withdraw: {
+    title: (n) => `Withdraw approval for ${n}?`,
+    text: (
+      <>
+        Its listings leave the public site at once. <strong className="font-semibold text-navy">Its admins will read this reason</strong>, so say what they need to change.
+      </>
+    ),
+    button: "Withdraw approval",
     takesAway: true,
   },
   suspend: {
@@ -49,6 +62,22 @@ const COPY: Record<DialogKind, { title: (name: string) => string; text: ReactNod
   },
 };
 
+/** What the toast says once an action is done, and in which tone. "Invite sent" is said only
+ * when the invite email really went (spec D63); an email that could not be sent is never good news. */
+function resultToast(kind: DialogKind, result: OperatorActionResult, email: string): [string, "info" | "error"] {
+  if (kind !== "admin") return [actionResult(result), result.emails_failed > 0 ? "error" : "info"];
+  const failed = result.emails_failed;
+  if (result.invite_email_sent === false) return [`The invite email to ${email} could not be sent. Send it again from Account lookup in a few minutes.`, "error"];
+  // A member of staff was made an admin at once: nobody was invited.
+  const person = result.workspace.people.find((p) => p.email.toLowerCase() === email.toLowerCase());
+  if (result.invite_email_sent == null && person?.state === "active") {
+    const said = `${person.full_name} was already on the team and is now an admin`;
+    return failed > 0 ? [`${said}. ${failed} ${failed === 1 ? "email" : "emails"} to the agency's admins could not be sent.`, "error"] : [said, "info"];
+  }
+  // The invite went, but an email telling the agency's admins did not.
+  return failed > 0 ? [actionResult(result), "error"] : ["Invite sent", "info"];
+}
+
 /** One dialog for every operator action on a workspace: each needs a reason (spec D32). It is
  * rendered only while open, so it always starts empty. A refusal by the API is shown here, in
  * the API's own words, and what was typed is kept. */
@@ -59,35 +88,26 @@ export function WorkspaceDialog({ kind, workspace, onClose }: { kind: DialogKind
   const [reason, setReason] = useState("");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
-  const [problems, setProblems] = useState<FieldErrors>({});
-  const [attempt, setAttempt] = useState(0);
   // The name on listings as it was when the dialog opened: an approval is of the name the
   // operator read, so a name changed since is refused by the API and never approved unseen.
   const [shownLabel] = useState(workspace.public_label);
-  useFocusFirstError(formRef, attempt);
   const act = useWorkspaceAction(workspace.id, {
     onSuccess: (result) => {
-      if (kind === "admin") {
-        const person = result.workspace.people.find((p) => p.email.toLowerCase() === email.trim().toLowerCase());
-        toast.show(person?.state === "active" ? `${person.full_name} was already on the team and is now an admin` : "Invite sent");
-      } else {
-        toast.show(actionResult(result), result.emails_failed > 0 ? "error" : "info");
-      }
+      toast.show(...resultToast(kind, result, email.trim()));
       onClose();
     },
   });
-  useEffect(() => {
-    if (act.error) setAttempt((a) => a + 1);
-  }, [act.error]);
+  const { errors, touch, check } = useFormErrors(act.error, formRef);
 
   const copy = COPY[kind];
   const busy = act.isPending;
-  const server = fieldErrors(act.error);
-  const shown = (field: string) => problems[field] ?? server[field];
-  // A message of this form's own goes as soon as the operator starts to put the field right.
+  // The workspace is read again after a refusal: when its name on listings is no longer the one
+  // this dialog shows, Approve would be refused every time, so it says so and stops.
+  const renamed = kind === "approve" && workspace.public_label !== shownLabel;
+  // A message under a field goes as soon as the operator starts to put the field right.
   const edit = (field: string, set: (value: string) => void) => (value: string) => {
     set(value);
-    setProblems((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => key !== field)));
+    touch(field);
   };
 
   const submit = (e: FormEvent) => {
@@ -100,16 +120,12 @@ export function WorkspaceDialog({ kind, workspace, onClose }: { kind: DialogKind
     }
     const reasonProblem = validateReason(reason);
     if (reasonProblem) found.reason = reasonProblem;
-    setProblems(found);
-    if (Object.keys(found).length > 0) {
-      setAttempt((a) => a + 1);
-      return;
-    }
+    if (renamed || !check(found)) return;
     const text = reason.trim();
     const action: WorkspaceAction =
       kind === "approve"
         ? { kind: "advertising", decision: "approve", reason: text, public_label: shownLabel }
-        : kind === "refuse"
+        : kind === "refuse" || kind === "withdraw"
           ? { kind: "advertising", decision: "refuse", reason: text }
           : kind === "admin"
             ? { kind: "admins", reason: text, email: email.trim(), full_name: fullName.trim() }
@@ -118,7 +134,7 @@ export function WorkspaceDialog({ kind, workspace, onClose }: { kind: DialogKind
   };
 
   return (
-    <Dialog open title={copy.title(workspace.name)} onClose={busy ? () => {} : onClose}>
+    <Dialog open form title={copy.title(workspace.name)} onClose={busy ? () => {} : onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <p>{copy.text}</p>
         {kind === "approve" && (
@@ -127,21 +143,26 @@ export function WorkspaceDialog({ kind, workspace, onClose }: { kind: DialogKind
               Name shown on listings: <strong className="font-semibold">{shownLabel}</strong>
             </p>
             <SameNameWarning count={workspace.same_name_workspaces} />
+            {renamed && (
+              <p role="status" className="rounded-xl bg-amber-50 px-3 py-2 font-medium text-navy [overflow-wrap:anywhere]">
+                The name is now: <strong className="font-semibold">{workspace.public_label}</strong>. Close this and open it again to approve it.
+              </p>
+            )}
           </>
         )}
         {kind === "admin" && (
           <>
-            <TextField label="Full name" name="full_name" value={fullName} onChange={edit("full_name", setFullName)} error={shown("full_name")} maxLength={200} autoComplete="off" required />
-            <TextField label="Email" name="email" type="email" inputMode="email" value={email} onChange={edit("email", setEmail)} error={shown("email")} maxLength={320} autoComplete="off" required />
+            <TextField label="Full name" name="full_name" value={fullName} onChange={edit("full_name", setFullName)} error={errors.full_name} maxLength={200} autoComplete="off" required />
+            <TextField label="Email" name="email" type="email" inputMode="email" value={email} onChange={edit("email", setEmail)} error={errors.email} maxLength={320} autoComplete="off" required />
           </>
         )}
-        <TextArea label="Reason" name="reason" value={reason} onChange={edit("reason", setReason)} error={shown("reason")} hint={REASON_HINT} maxLength={500} rows={3} required />
+        <TextArea label="Reason" name="reason" value={reason} onChange={edit("reason", setReason)} error={errors.reason} hint={REASON_HINT} maxLength={500} rows={3} required />
         <FormError error={act.error} fallback="That did not work. Please try again." />
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="secondary" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" variant={copy.takesAway ? "destructive" : "primary"} loading={busy}>
+          <Button type="submit" variant={copy.takesAway ? "destructive" : "primary"} loading={busy} disabled={renamed}>
             {copy.button}
           </Button>
         </div>
