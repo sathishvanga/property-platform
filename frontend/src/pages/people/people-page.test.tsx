@@ -623,11 +623,12 @@ test("removing the only person on the last page goes to the page before, not to 
   const asked: string[] = [];
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
-    http.get("*/api/v1/people", ({ request }) => {
+    http.get("*/api/v1/people", async ({ request }) => {
       const page = Number(new URL(request.url).searchParams.get("page"));
       asked.push(`page ${page}`);
       // The API does not clamp the page: past the end it answers no rows and the real total.
       if (page === 2) return HttpResponse.json(removed ? peoplePage([], { page: 2, total: 50, total_pages: 1 }) : peoplePage([TESS], { page: 2, total: 51, total_pages: 2 }));
+      await delay(80);
       return HttpResponse.json(peoplePage([{ ...TESS, membership_id: "m-tom", user_id: "u-tom", full_name: "Tom Tenant" }], { page: 1, total: 50, total_pages: 1 }));
     }),
     http.delete("*/api/v1/members/m-tess", () => {
@@ -638,6 +639,9 @@ test("removing the only person on the last page goes to the page before, not to 
   renderWithProviders(<AppRoutes />, { route: "/people?tab=tenants&page=2" });
   await userEvent.click(within((await screen.findByRole("link", { name: "Tess Tenant" })).closest("li")!).getByRole("button", { name: "Remove access" }));
   await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Remove access" }));
+  // Not even while the last page is on its way.
+  await vi.waitFor(() => expect(asked.at(-1)).toBe("page 1"));
+  expect(screen.queryByText("No tenants yet")).toBeNull();
   expect(await screen.findByRole("link", { name: "Tom Tenant" })).toBeInTheDocument();
   expect(screen.getByText("50 people")).toBeInTheDocument();
   expect(screen.queryByText("No tenants yet")).toBeNull();
