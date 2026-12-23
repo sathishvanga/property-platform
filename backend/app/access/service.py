@@ -64,15 +64,32 @@ async def complete_login(
     email_verified: bool = False,
     invite_valid_days: int = 7,
 ) -> LoginResult:
-    """The only path that refreshes profile fields from identity-provider claims."""
+    """The only path that refreshes profile fields from identity-provider claims.
+
+    An invite becomes access here only at the person's first ever sign-in, and only when it
+    is the one invite waiting for them (spec 12, D51): the usual arrival of someone who was
+    just invited. In every other case nothing is activated: the person is shown their
+    invites and presses Accept. So nobody can put a workspace into another person's account
+    by inviting them."""
     user = await repo.find_or_create_user(
         session, sub=sub, email=email, full_name=full_name, email_verified=email_verified
     )
+    before = await repo.invitee_by_id(session, user.id)
+    first_sign_in = before is not None and not before.signed_in_before
     user = await repo.refresh_profile(
         session, user.id, email=email, full_name=full_name, email_verified=email_verified
     )
     await repo.touch_last_login(session, user.id)
-    activated = await activate_invites(session, user.id, valid_days=invite_valid_days)
+    await set_db_scope(session, user_id=user.id)
+    activated: list[tuple[UUID, UUID]] = []
+    if first_sign_in:
+        waiting = invites.open_invites(
+            await repo.list_user_memberships(session, user.id), invite_valid_days
+        )
+        if len(waiting) == 1:
+            activated = await activate_invites(
+                session, user.id, valid_days=invite_valid_days, only=waiting[0].id
+            )
     memberships = [
         m
         for m in await repo.list_user_memberships(session, user.id)
@@ -84,13 +101,14 @@ async def complete_login(
 
 
 async def activate_invites(
-    session: AsyncSession, user_id: UUID, *, valid_days: int
+    session: AsyncSession, user_id: UUID, *, valid_days: int, only: UUID | None = None
 ) -> list[tuple[UUID, UUID]]:
-    """Turn the person's unexpired invites into access: at sign-in and for the Accept button
-    (spec 12, D21). Returns (membership_id, agency_id) pairs. Leaves the session scoped to the
-    last agency written to."""
+    """Turn the person's unexpired invites into access, all of them or just `only`: for the
+    Accept button, and at a first sign-in with one invite waiting (spec 12, D21 and D51).
+    Returns (membership_id, agency_id) pairs. Leaves the session scoped to the last agency
+    written to."""
     await set_db_scope(session, user_id=user_id)
-    activated = await repo.activate_pending(session, user_id, valid_days)
+    activated = await repo.activate_pending(session, user_id, valid_days, only=only)
     for membership_id, agency_id in activated:
         await set_db_scope(session, agency_id=agency_id)
         await audit(

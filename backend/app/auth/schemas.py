@@ -65,5 +65,11 @@ class SwitchMembershipIn(BaseModel):
     membership_id: UUID
 
 
+class AcceptInvitesIn(BaseModel):
+    """Which invite to accept. With no body, or no id, every waiting invite is accepted."""
+
+    membership_id: UUID | None = None
+
+
 class LogoutOut(BaseModel):
     logout_url: str

@@ -210,12 +210,13 @@ async def get_membership(
 
 
 async def activate_pending(
-    session: AsyncSession, user_id: UUID, valid_days: int
+    session: AsyncSession, user_id: UUID, valid_days: int, *, only: UUID | None = None
 ) -> list[tuple[UUID, UUID]]:
-    """Activate the user's invites that have not expired; returns (membership_id, agency_id)
-    pairs. A row with no `invite_sent_at` was added without an invite and is left alone
-    (spec 12, D24). An invite into a suspended workspace is left pending: it waits for the
-    workspace to be reinstated and can still expire meanwhile (spec 12, D45)."""
+    """Activate the user's invites that have not expired (all of them, or just `only`);
+    returns (membership_id, agency_id) pairs. A row with no `invite_sent_at` was added
+    without an invite and is left alone (spec 12, D24). An invite into a suspended workspace
+    is left pending: it waits for the workspace to be reinstated and can still expire
+    meanwhile (spec 12, D45)."""
     rows = await session.execute(
         text(
             "UPDATE memberships m SET status = 'active', updated_at = now() "
@@ -223,9 +224,10 @@ async def activate_pending(
             "WHERE a.id = m.agency_id AND a.status = 'active' "
             "AND m.user_id = :u AND m.status = 'pending' "
             "AND m.invite_sent_at > now() - make_interval(days => :days) "
+            "AND (CAST(:only AS uuid) IS NULL OR m.id = CAST(:only AS uuid)) "
             "RETURNING m.id, m.agency_id"
         ),
-        {"u": user_id, "days": valid_days},
+        {"u": user_id, "days": valid_days, "only": only},
     )
     return [(r[0], r[1]) for r in rows]
 

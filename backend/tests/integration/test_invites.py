@@ -313,10 +313,12 @@ async def test_an_invite_into_a_suspended_workspace_waits_for_reinstatement(
     assert after["pending_invites"] == []
 
 
-async def test_sign_in_activates_the_invite_once_the_workspace_is_reinstated(
+async def test_with_two_invites_waiting_sign_in_activates_neither(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
-    """Spec 12, D45, the sign-in path, with a second invite that is not held up."""
+    """Spec 12, D51 and D45: two invites wait, one of them into a suspended workspace. Sign-in
+    activates nothing; Accept takes the one that is not held up, and the other one waits for
+    its workspace."""
     suspended, working = [await create_agency(migrator_engine) for _ in range(2)]
     sub, email = f"sub-{uuid.uuid4()}", _email()
     user = await create_user(migrator_engine, sub=sub, email=email)
@@ -325,21 +327,33 @@ async def test_sign_in_activates_the_invite_once_the_workspace_is_reinstated(
     await set_workspace_state(migrator_engine, suspended, status="suspended")
     assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
     body = await me(client)
-    assert [m["id"] for m in body["memberships"]] == [str(free)]
+    assert body["memberships"] == []
+    assert {i["membership_id"] for i in body["pending_invites"]} == {str(held), str(free)}
+    h = {"X-CSRF-Token": body["csrf_token"]}
+    assert (await client.post(ACCEPT, headers=h)).status_code == 204
+    assert [m["id"] for m in (await me(client))["memberships"]] == [str(free)]
     # Nothing new can be accepted, and the one that is held up is the reason.
-    again = await client.post(ACCEPT, headers={"X-CSRF-Token": body["csrf_token"]})
+    again = await client.post(ACCEPT, headers=h)
     assert (again.status_code, again.json()["detail"]) == (409, SUSPENDED_INVITE_MESSAGE)
 
     # While suspended the invite can still run out, like any other.
     await set_invite_sent(migrator_engine, suspended, held, datetime.now(UTC) - timedelta(days=8))
     assert (await me(client))["pending_invites"] == []
-    expired = await client.post(ACCEPT, headers={"X-CSRF-Token": body["csrf_token"]})
+    expired = await client.post(ACCEPT, headers=h)
     assert expired.status_code == 204
     await set_invite_sent(migrator_engine, suspended, held, datetime.now(UTC) - timedelta(days=2))
 
+    # Reinstated: a later sign-in still activates nothing; the person accepts it.
     await set_workspace_state(migrator_engine, suspended, status="active")
     client.cookies.clear()
     assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
+    body = await me(client)
+    assert [m["id"] for m in body["memberships"]] == [str(free)]
+    assert [i["membership_id"] for i in body["pending_invites"]] == [str(held)]
+    accepted = await client.post(
+        ACCEPT, json={"membership_id": str(held)}, headers={"X-CSRF-Token": body["csrf_token"]}
+    )
+    assert accepted.status_code == 204
     assert {m["id"] for m in (await me(client))["memberships"]} == {str(held), str(free)}
 
 

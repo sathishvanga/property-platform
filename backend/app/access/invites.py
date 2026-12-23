@@ -15,6 +15,9 @@ from app.core.email import EmailSender
 from app.core.errors import Conflict, Forbidden
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from app.access.repository import MembershipRow
     from app.auth.deps import Ctx
 
 TEAM_ROLES = frozenset({"agency_admin", "agency_staff"})
@@ -71,6 +74,17 @@ def invite_expires_at(
     if status != "pending" or invite_sent_at is None:
         return None
     return invite_sent_at + timedelta(days=valid_days)
+
+
+def open_invites(memberships: "Sequence[MembershipRow]", valid_days: int) -> "list[MembershipRow]":
+    """The person's invites that have been sent and have not run out: what they can accept
+    (spec 12, D21). One into a suspended workspace is among them and waits (D45)."""
+    now = datetime.now(UTC)
+    return [
+        m
+        for m in memberships
+        if invite_state(m.status, m.invite_sent_at, now=now, valid_days=valid_days) == "invited"
+    ]
 
 
 def sent_recently(invite_sent_at: datetime | None, gap_minutes: int) -> bool:

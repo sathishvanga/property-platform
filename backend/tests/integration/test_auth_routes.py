@@ -492,22 +492,23 @@ async def test_removed_active_membership_is_not_returned_or_auto_replaced(
     assert (await me(client))["active_membership_id"] == str(second)
 
 
-async def test_login_chosen_membership_is_not_announced(
+async def test_login_never_opens_a_workspace_it_has_just_activated(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
+    """Spec 12, D51: the invite's workspace sorts first by name, and is still not the one the
+    person lands in when they already had another. It is announced instead."""
     sub, email = _ids()
     a1, a2 = (
         await create_agency(migrator_engine, "Alpha"),
         await create_agency(migrator_engine, "Zulu"),
     )
     user = await create_user(migrator_engine, sub=sub, email=email)
-    await create_membership(migrator_engine, a2, user, "landlord")
-    chosen = await create_membership(migrator_engine, a1, user, "tenant", status="pending")
-    other = await create_membership(migrator_engine, a2, user, "tenant", status="pending")
+    existing = await create_membership(migrator_engine, a2, user, "landlord")
+    invited = await create_membership(migrator_engine, a1, user, "tenant", status="pending")
     await login_as(client, cognito, sub=sub, email=email)
     body = await me(client)
-    assert body["active_membership_id"] == str(chosen)  # sorted by agency name
-    assert [n["id"] for n in body["new_memberships"]] == [str(other)]
+    assert body["active_membership_id"] == str(existing)
+    assert [n["id"] for n in body["new_memberships"]] == [str(invited)]
 
 
 async def test_notice_dropped_once_its_membership_is_no_longer_active(

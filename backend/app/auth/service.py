@@ -59,10 +59,12 @@ async def finish_login(
             metadata={"user_only": True},
         )
         return LoginOutcome(result.user.id, None)
+    # The workspace opened is never one that only became theirs in this sign-in when they
+    # already had another (spec 12, D51): an invite must not choose where a person lands.
+    fresh = set(result.activated)
+    pool = [m for m in result.memberships if m.id not in fresh] or result.memberships
     # "Applicant" is something a person is on the side: any other role they hold comes first.
-    chosen = next(
-        (m for m in result.memberships if m.role_key != "applicant"), result.memberships[0]
-    )
+    chosen = next((m for m in pool if m.role_key != "applicant"), pool[0])
     await set_db_scope(db, agency_id=chosen.agency_id)
     await audit(
         db,
