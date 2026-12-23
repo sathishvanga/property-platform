@@ -501,7 +501,7 @@ export function personFixture(overrides: Partial<Schemas["PersonOut"]> = {}): Sc
     memberships: [{ role_key: "applicant", status: "active" }],
     tenancies: [],
     applications: [{ id: "a-amelia", property_address: "15 Alder Court, London E14 9XY", status: "rejected" }],
-    access: [],
+    access: [{ membership_id: "m-amelia", role: "applicant", state: "active", invited_at: null, invite_expires_at: null, since: "2026-11-01T09:00:00Z" }],
     history: [],
     can_erase: true,
     erase_blockers: [],

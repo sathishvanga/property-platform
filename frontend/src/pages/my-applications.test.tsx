@@ -104,7 +104,7 @@ test("someone who applies to more than one advertiser is told whose applications
   renderWithProviders(<AppRoutes />, { route: "/my-applications" });
   const note = await screen.findByRole("note");
   expect(note).toHaveTextContent("These are your applications with Prime Property Management only.");
-  expect(note).toHaveTextContent("To see your applications with Harbour Homes, open Profile and use Switch role.");
+  expect(note).toHaveTextContent("To see your applications with Harbour Homes, open Profile and switch under Your workspaces.");
   expect(within(note).getByRole("link", { name: "Profile" })).toHaveAttribute("href", "/profile");
 });
 

@@ -190,7 +190,7 @@ test("person records and erasure use owner wording", async () => {
     http.get("*/api/v1/people/u-amelia", () => HttpResponse.json(personFixture({ can_erase: false, erase_blockers: ["active_tenancy", "other_agency"] }))),
   );
   renderWithProviders(<AppRoutes />, { route: "/people/u-amelia" });
-  expect(await screen.findByRole("region", { name: "Access to your properties" })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Access" })).toBeInTheDocument();
   const section = screen.getByRole("region", { name: "Personal data" });
   expect(within(section).getByText("They have an active tenancy at your properties.")).toBeInTheDocument();
   expect(within(section).getByText("They also have access to properties managed by someone else.")).toBeInTheDocument();

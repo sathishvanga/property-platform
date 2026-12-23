@@ -28,7 +28,11 @@ test("staff see the record but cannot erase", async () => {
   const contact = screen.getByRole("region", { name: "Contact details" });
   expect(within(contact).getByText("amelia@example.test")).toBeInTheDocument();
   expect(within(contact).getByText("07700 900123")).toBeInTheDocument();
-  expect(within(screen.getByRole("region", { name: "Access in this agency" })).getByText("Applicant")).toBeInTheDocument();
+  const access = screen.getByRole("region", { name: "Access" });
+  expect(within(access).getByText("Applicant")).toBeInTheDocument();
+  expect(within(access).getByText("Active since 01 Nov 2026")).toBeInTheDocument();
+  // Nobody manages an applicant's access from here.
+  expect(within(access).queryByRole("button")).toBeNull();
   expect(screen.getByRole("link", { name: /24 Riverside Apartments/ })).toHaveAttribute("href", "/tenancies/t-riverside");
   expect(screen.getByRole("link", { name: /15 Alder Court/ })).toHaveAttribute("href", "/applications/a-amelia");
   expect(screen.queryByRole("region", { name: "Personal data" })).toBeNull();

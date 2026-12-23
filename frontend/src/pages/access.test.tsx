@@ -31,7 +31,7 @@ test("home shows a dismissible notice for newly added roles", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByText("You've been added as Tenant at Riverside Lettings")).toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Switch role" })).toHaveAttribute("href", "/profile");
+  expect(screen.getByRole("link", { name: "Your workspaces" })).toHaveAttribute("href", "/profile");
   await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
   await vi.waitFor(() => expect(screen.queryByText(/You've been added as/)).toBeNull());
   expect(dismissed).toBe(true);

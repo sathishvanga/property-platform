@@ -52,8 +52,8 @@ export function rowActions(row: Pick<ActionTarget, "role" | "state" | "is_you">,
 /** The actions of one row: on the row on a wide screen, behind one Actions button on a small one
  * (spec 13). `describedBy` names the person, so "Remove access" is never read out on its own. */
 export function PeopleRowActions({
-  actions, onAction, sending, busy = false, describedBy,
-}: { actions: RowAction[]; onAction: (action: RowAction) => void; sending?: RowAction | null; busy?: boolean; describedBy?: string }) {
+  actions, onAction, sending, busy = false, describedBy, className = "mt-3",
+}: { actions: RowAction[]; onAction: (action: RowAction) => void; sending?: RowAction | null; busy?: boolean; describedBy?: string; className?: string }) {
   const wide = useWide();
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -77,7 +77,7 @@ export function PeopleRowActions({
     onAction(a);
   };
   return (
-    <div className="mt-3 pl-[52px]">
+    <div className={className}>
       <Button
         ref={toggle}
         variant="secondary"
@@ -140,7 +140,8 @@ export function PeopleRow({
           </p>
         </div>
       </div>
-      <PeopleRowActions actions={actions} onAction={onAction} sending={sending} busy={busy} describedBy={nameId} />
+      {/* On a small screen the Actions button lines up with the text, past the initials. */}
+      <PeopleRowActions actions={actions} onAction={onAction} sending={sending} busy={busy} describedBy={nameId} className="mt-3 pl-[52px]" />
     </li>
   );
 }

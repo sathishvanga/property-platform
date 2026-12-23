@@ -1,9 +1,9 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { AppRoutes } from "@/routes";
-import { meFixture, membershipFixture } from "@/test/fixtures";
+import { meFixture, membershipFixture, pendingInvite } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -14,6 +14,9 @@ const TWO = meFixture("landlord", {
   ],
   active_membership_id: "m-landlord",
 });
+
+/** The row of one workspace in the Your workspaces card. */
+const workspaceRow = (name: string) => within(screen.getByRole("region", { name: "Your workspaces" })).getByText(name).closest("li")!;
 
 test("profile shows details and switches membership", async () => {
   let switched: unknown = null;
@@ -27,7 +30,7 @@ test("profile shows details and switches membership", async () => {
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   expect(await screen.findByText("emma.carter@example.test")).toBeInTheDocument();
   expect(screen.queryByText(/two-factor/i)).toBeNull();
-  await userEvent.click(screen.getByRole("button", { name: /Tenant.*Riverside Lettings/ }));
+  await userEvent.click(within(workspaceRow("Riverside Lettings")).getByRole("button", { name: "Switch" }));
   expect(switched).toEqual({ membership_id: "m-tenant" });
   expect(await screen.findByRole("status")).toHaveTextContent("Now viewing as Tenant");
 });
@@ -52,7 +55,7 @@ test("switching role drops cached data from the previous role", async () => {
   await screen.findByText("emma.carter@example.test");
   queryClient.setQueryData(["properties", { q: "" }], { items: [{ id: "agency-a-property" }] });
   queryClient.setQueryData(["property", "p1"], { id: "p1" });
-  await userEvent.click(screen.getByRole("button", { name: /Tenant.*Riverside Lettings/ }));
+  await userEvent.click(within(workspaceRow("Riverside Lettings")).getByRole("button", { name: "Switch" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Now viewing as Tenant");
   expect(queryClient.getQueryData(["properties", { q: "" }])).toBeUndefined();
   expect(queryClient.getQueryData(["property", "p1"])).toBeUndefined();
@@ -90,9 +93,131 @@ test("a tenant membership in someone else's workspace is not called Your propert
     }),
   );
   renderWithProviders(<AppRoutes />, { route: "/profile" });
-  const row = await screen.findByRole("button", { name: /Tenant.*Private landlord/ });
-  expect(screen.queryByRole("button", { name: /Your properties/ })).toBeNull();
-  await userEvent.click(row);
+  await screen.findByRole("region", { name: "Your workspaces" });
+  const row = workspaceRow("Private landlord");
+  expect(within(row).getByText("Tenant")).toBeInTheDocument();
+  // Only the workspace the person owns is called "Your properties", and it is the one that is open.
+  expect(within(workspaceRow("Your properties")).getByText("Current")).toBeInTheDocument();
+  expect(screen.getAllByText("Your properties")).toHaveLength(1);
+  await userEvent.click(within(row).getByRole("button", { name: "Switch" }));
   expect(switched).toEqual({ membership_id: "m-tenant" });
   expect(await screen.findByRole("status")).toHaveTextContent("Now viewing as Tenant");
+});
+
+test("Your workspaces lists every workspace with Current, Switch, Suspended and Leave", async () => {
+  let left = 0;
+  const me = meFixture("agency_staff", {
+    memberships: [
+      membershipFixture({ id: "m-staff", agency_id: "a1", role: "agency_staff" }),
+      membershipFixture({ id: "m-tenant", agency_id: "a2", agency_name: "Riverside Lettings", role: "tenant", agency_status: "suspended" }),
+    ],
+    active_membership_id: "m-staff",
+  });
+  const after = { ...me, memberships: [me.memberships[1]], active_membership_id: null, permissions: [], role_lost: true };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(left ? after : me)),
+    http.post("*/api/v1/members/leave", async () => {
+      left += 1;
+      await delay(100);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/profile" });
+  await screen.findByRole("region", { name: "Your workspaces" });
+  const mine = workspaceRow("Prime Property Management");
+  expect(within(mine).getByText("Agency staff")).toBeInTheDocument();
+  expect(within(mine).getByText("Current")).toBeInTheDocument();
+  expect(within(mine).queryByRole("button", { name: "Switch" })).toBeNull();
+  const other = workspaceRow("Riverside Lettings");
+  expect(within(other).getByText("Tenant")).toBeInTheDocument();
+  expect(within(other).getByText("Suspended")).toBeInTheDocument();
+  expect(within(other).getByRole("button", { name: "Switch" })).toHaveAccessibleDescription("Riverside Lettings");
+  expect(within(other).queryByRole("button", { name: "Leave" })).toBeNull();
+  // The old card is gone.
+  expect(screen.queryByRole("region", { name: "Switch role" })).toBeNull();
+
+  queryClient.setQueryData(["properties", { q: "" }], { items: [{ id: "left-behind" }] });
+  await userEvent.click(within(mine).getByRole("button", { name: "Leave" }));
+  const dialog = await screen.findByRole("dialog", { name: "Leave Prime Property Management?" });
+  expect(within(dialog).getByText("You will lose access at once. An admin can invite you again.")).toBeInTheDocument();
+  // Staying sends nothing.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(left).toBe(0);
+  await userEvent.click(within(mine).getByRole("button", { name: "Leave" }));
+  const leave = within(await screen.findByRole("dialog")).getByRole("button", { name: "Leave" });
+  fireEvent.click(leave);
+  fireEvent.click(leave);
+  expect(await screen.findByText("You have left Prime Property Management")).toHaveAttribute("role", "status");
+  expect(left).toBe(1);
+  // The person lands where they choose what to open next, with nothing kept from the workspace they left.
+  expect(await screen.findByRole("heading", { level: 1, name: "Your access has changed" })).toBeInTheDocument();
+  expect(queryClient.getQueryData(["properties", { q: "" }])).toBeUndefined();
+});
+
+test("the last admin is told why they cannot leave, in the dialog", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.post("*/api/v1/members/leave", () =>
+      HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "An agency must keep at least one active admin." }, { status: 409 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  await userEvent.click(await screen.findByRole("button", { name: "Leave" }));
+  const dialog = await screen.findByRole("dialog", { name: "Leave Prime Property Management?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("An agency must keep at least one active admin.");
+  expect(within(dialog).getByRole("button", { name: "Stay" })).toBeEnabled();
+});
+
+test.each([
+  ["a landlord", meFixture("landlord")],
+  ["a tenant", meFixture("tenant")],
+  ["an owner", meFixture("owner_landlord")],
+  ["staff of a suspended agency", meFixture("agency_staff", { memberships: [membershipFixture({ role: "agency_staff", agency_status: "suspended" })] })],
+])("%s is not offered Leave", async (_who, me) => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(me)));
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const card = await screen.findByRole("region", { name: "Your workspaces" });
+  expect(within(card).getByText("Current")).toBeInTheDocument();
+  expect(within(card).queryByRole("button", { name: "Leave" })).toBeNull();
+});
+
+test("pending invites are offered on Profile, above the workspaces", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant", { pending_invites: [pendingInvite()] }))));
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const invites = await screen.findByRole("region", { name: "Invites" });
+  expect(within(invites).getByText("Prime Property Management - Agency staff, invited 20 Dec 2026")).toBeInTheDocument();
+  expect(within(invites).getByRole("button", { name: "Accept" })).toBeInTheDocument();
+  const workspaces = screen.getByRole("region", { name: "Your workspaces" });
+  expect(invites.compareDocumentPosition(workspaces) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test("the Settings card links to People, the workspace's settings and Get started by permission", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))));
+  const admin = renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const settings = await screen.findByRole("region", { name: "Settings" });
+  expect(within(settings).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "PeopleInvite and manage people",
+    "Agency settingsYour agency's details and what your listings show",
+    "Get startedThe steps to set up your workspace",
+    "Manage my own propertiesLet and manage your own properties",
+  ]);
+  admin.unmount();
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff"))));
+  const staff = renderWithProviders(<AppRoutes />, { route: "/profile" });
+  expect(within(await screen.findByRole("region", { name: "Settings" })).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "PeopleInvite and manage people",
+    "Manage my own propertiesLet and manage your own properties",
+  ]);
+  staff.unmount();
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("owner_landlord"))));
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  const owner = await screen.findByRole("region", { name: "Settings" });
+  expect(within(owner).getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "PeopleInvite and manage people",
+    "Workspace settingsThe names your workspace and listings go by",
+    "Get startedThe steps to set up your workspace",
+  ]);
+  expect(document.body.textContent).not.toMatch(/agency/i);
 });

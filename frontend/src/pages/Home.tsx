@@ -39,7 +39,7 @@ function NewAccessNotice() {
       </ul>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Link to="/profile" className="inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark">
-          Switch role
+          Your workspaces
         </Link>
         <Button variant="ghost" loading={dismiss.isPending} onClick={() => dismiss.mutate()}>
           Dismiss

@@ -11,7 +11,7 @@ export function OtherAdvertisers({ what }: { what: "viewings" | "applications" }
   return (
     <p role="note" className="rounded-xl bg-primary-soft px-3 py-2 text-sm text-navy">
       These are your {what} with {activeMembership.agency_name} only. To see your {what} with {names}, open{" "}
-      <Link to="/profile" className="font-semibold text-primary underline">Profile</Link> and use Switch role.
+      <Link to="/profile" className="font-semibold text-primary underline">Profile</Link> and switch under Your workspaces.
     </p>
   );
 }

@@ -164,8 +164,10 @@ test("the profile links to starting a workspace and the switcher names it", asyn
     http.post("*/api/v1/auth/switch-membership", () => new HttpResponse(null, { status: 204 })),
   );
   renderWithProviders(<AppRoutes />, { route: "/profile" });
-  const switcher = await screen.findByRole("region", { name: "Switch role" });
+  const switcher = await screen.findByRole("region", { name: "Your workspaces" });
   expect(screen.queryByRole("button", { name: /Manage my own properties/ })).toBeNull();
-  await userEvent.click(within(switcher).getByRole("button", { name: /Your properties/ }));
+  const own = within(switcher).getByText("Your properties").closest("li")!;
+  expect(within(own).getByText("Owner · My properties")).toBeInTheDocument();
+  await userEvent.click(within(own).getByRole("button", { name: "Switch" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Now viewing your properties");
 });

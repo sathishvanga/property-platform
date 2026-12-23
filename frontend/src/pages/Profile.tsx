@@ -1,28 +1,143 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ApiError } from "@/api/errors";
-import { useAuth } from "@/auth/AuthProvider";
+import { api, type Membership } from "@/api/client";
+import { ApiError, unwrap } from "@/api/errors";
+import { ME_KEY, useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
-import { isOwnWorkspace, membershipTitle, ownWorkspaceMembership } from "@/auth/workspace";
+import { isOwnWorkspace, ownWorkspaceMembership, useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
+import { useSendOnce } from "@/lib/useSendOnce";
+import { PendingInvites } from "@/pages/agency/PendingInvites";
 import { NotificationSettings } from "@/pages/notifications/NotificationSettings";
-import { Button, Card, KeyValue, ListRow, useToast } from "@/ui";
+import { Badge, Button, Card, Dialog, FormError, KeyValue, ListRow, useToast } from "@/ui";
 
-export function Profile() {
-  const { me, activeMembership, switchMembership, logout: signOut, can, isOperator } = useAuth();
+const TEAM_ROLES = new Set(["agency_admin", "agency_staff"]);
+/** A person's own workspace is "Your properties" everywhere in the app; any other goes by its name. */
+const workspaceName = (m: Membership) => (isOwnWorkspace(m) ? "Your properties" : m.agency_name);
+
+/** Spec 9.7: every workspace the person can open, which one is open, and the way out of it. */
+function YourWorkspaces() {
+  const { me, switchMembership, refresh } = useAuth();
+  const queryClient = useQueryClient();
   const toast = useToast();
   const navigate = useNavigate();
+  const sendOnce = useSendOnce();
+  const id = useId();
+  const [leaving, setLeaving] = useState<Membership | null>(null);
 
   const switchTo = useMutation({
+    networkMode: "always",
     mutationFn: switchMembership,
-    onSuccess: async (_d, membershipId) => {
+    onSuccess: (_done, membershipId) => {
       const target = me?.memberships.find((m) => m.id === membershipId);
       const role = target?.role ?? "";
       toast.show(target && isOwnWorkspace(target) ? "Now viewing your properties" : `Now viewing as ${ROLE_LABELS[role] ?? role}`);
       navigate("/home");
     },
-    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch role", "error"),
+    onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch. Please try again.", "error"),
   });
+
+  const leave = useMutation({
+    networkMode: "always",
+    // The request names no workspace: the API ends the membership that is open, which is `left`.
+    mutationFn: async (left: Membership) => {
+      unwrap(await api.POST("/api/v1/members/leave"));
+      return left;
+    },
+    onSuccess: async (left) => {
+      // Nothing read in the workspace that was left may show again.
+      queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
+      await refresh();
+      setLeaving(null);
+      toast.show(`You have left ${left.agency_name}`);
+      navigate("/");
+    },
+  });
+
+  if (!me) return null;
+  const closeLeave = () => setLeaving(null);
+  return (
+    <Card title="Your workspaces">
+      <ul className="divide-y divide-surface">
+        {me.memberships.map((m) => {
+          const current = m.id === me.active_membership_id;
+          const suspended = m.agency_status === "suspended";
+          const nameId = `${id}-${m.id}`;
+          return (
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3 first:pt-0 last:pb-0">
+              <div className="min-w-0 flex-1 basis-48">
+                <p id={nameId} className="text-sm font-semibold text-navy [overflow-wrap:anywhere]">{workspaceName(m)}</p>
+                <p className="text-xs text-body [overflow-wrap:anywhere]">
+                  {ROLE_LABELS[m.role] ?? m.role}
+                  {isOwnWorkspace(m) && ` · ${m.agency_name}`}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {suspended && <Badge tone="red">Suspended</Badge>}
+                {current ? (
+                  <Badge tone="blue">Current</Badge>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    aria-describedby={nameId}
+                    loading={switchTo.isPending && switchTo.variables === m.id}
+                    disabled={switchTo.isPending}
+                    onClick={() => sendOnce(switchTo, m.id)}
+                  >
+                    Switch
+                  </Button>
+                )}
+                {/* Leaving acts on the workspace that is open, so it is offered on that row: to a
+                    team member, and not while the workspace is suspended (nothing can be changed then). */}
+                {current && TEAM_ROLES.has(m.role) && !suspended && (
+                  <Button
+                    variant="destructive"
+                    aria-describedby={nameId}
+                    onClick={() => {
+                      leave.reset();
+                      setLeaving(m);
+                    }}
+                  >
+                    Leave
+                  </Button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {leaving && (
+        <Dialog
+          open
+          title={`Leave ${leaving.agency_name}?`}
+          onClose={leave.isPending ? () => {} : closeLeave}
+          actions={
+            <>
+              <Button variant="secondary" disabled={leave.isPending} onClick={closeLeave}>
+                Stay
+              </Button>
+              <Button variant="destructive" loading={leave.isPending} onClick={() => sendOnce(leave, leaving)}>
+                Leave
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <p>You will lose access at once. An admin can invite you again.</p>
+            <FormError error={leave.error} fallback="Could not leave. Please try again." />
+          </div>
+        </Dialog>
+      )}
+    </Card>
+  );
+}
+
+export function Profile() {
+  const { me, activeMembership, logout: signOut, can, isOperator } = useAuth();
+  const selfManaged = useSelfManaged();
+  const toast = useToast();
+  const navigate = useNavigate();
 
   const logout = useMutation({
     mutationFn: signOut,
@@ -31,7 +146,8 @@ export function Profile() {
   });
 
   if (!me) return null;
-  const others = me.memberships.filter((m) => m.id !== me.active_membership_id);
+  const manages = can("workspace.manage");
+  const settings = selfManaged ? "Workspace settings" : "Agency settings";
 
   return (
     <div className="space-y-4">
@@ -47,26 +163,25 @@ export function Profile() {
         />
       </Card>
       <NotificationSettings />
-      {others.length > 0 && (
-        <Card title="Switch role">
-          {others.map((m) => (
-            <ListRow
-              key={m.id}
-              title={membershipTitle(m)}
-              subtitle={isOwnWorkspace(m) ? m.agency_name : undefined}
-              onClick={() => switchTo.mutate(m.id)}
-            />
-          ))}
-        </Card>
-      )}
+      <PendingInvites />
+      <YourWorkspaces />
       {isOperator && (
         <Card title="Platform">
           <ListRow title="Operator area" subtitle="Reports and listings on the marketplace" onClick={() => navigate("/operator/reports")} />
         </Card>
       )}
-      {(can("people.view") || !ownWorkspaceMembership(me)) && (
+      {(can("people.view") || manages || !ownWorkspaceMembership(me)) && (
         <Card title="Settings">
           {can("people.view") && <ListRow title="People" subtitle="Invite and manage people" onClick={() => navigate("/people")} />}
+          {manages && (
+            <ListRow
+              title={settings}
+              subtitle={selfManaged ? "The names your workspace and listings go by" : "Your agency's details and what your listings show"}
+              onClick={() => navigate("/settings/agency")}
+            />
+          )}
+          {/* The menu is not on a phone's tab bar, so the list is reached from here too. */}
+          {manages && <ListRow title="Get started" subtitle="The steps to set up your workspace" onClick={() => navigate("/get-started")} />}
           {!ownWorkspaceMembership(me) && (
             <ListRow title="Manage my own properties" subtitle="Let and manage your own properties" onClick={() => navigate("/start-workspace")} />
           )}

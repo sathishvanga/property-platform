@@ -6,10 +6,11 @@ import type { components } from "@/api/schema";
 import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
-import { ROLE_LABELS } from "@/layout/nav";
 import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
+import { AccessCard, AccessHistoryCard } from "./AccessCard";
 import { EraseDialog } from "./EraseDialog";
+import { PERSON_KEY } from "./queries";
 
 type PersonOut = components["schemas"]["PersonOut"];
 
@@ -85,13 +86,12 @@ function PersonalDataCard({ person }: { person: PersonOut }) {
 }
 
 function PersonBody({ userId, canErase }: { userId: string; canErase: boolean }) {
-  const selfManaged = useSelfManaged();
   const query = useQuery({
-    queryKey: ["person", userId],
+    queryKey: [PERSON_KEY, userId],
     queryFn: async () => unwrap(await api.GET("/api/v1/people/{user_id}", { params: { path: { user_id: userId } } })),
   });
   if (query.isPending) return <Spinner />;
-  if (query.isError) return <LoadError error={query.error} thing="person" />;
+  if (query.isError) return <LoadError error={query.error} thing="person" onRetry={() => void query.refetch()} />;
   const p = query.data;
   return (
     <div className="space-y-4">
@@ -103,22 +103,10 @@ function PersonBody({ userId, canErase }: { userId: string; canErase: boolean })
         </div>
       )}
       <div className="grid gap-4 md:grid-cols-2">
+        <AccessCard person={p} />
+        <AccessHistoryCard person={p} />
         <Card title="Contact details">
           <KeyValue rows={[{ label: "Email", value: p.email ?? "-" }, { label: "Phone", value: p.phone ?? "-" }]} />
-        </Card>
-        <Card title={selfManaged ? "Access to your properties" : "Access in this agency"}>
-          {p.memberships.length === 0 ? (
-            <p className="text-sm text-body">No current access.</p>
-          ) : (
-            <ul className="divide-y divide-surface">
-              {p.memberships.map((m) => (
-                <li key={`${m.role_key}-${m.status}`} className="flex items-center justify-between py-2 text-sm">
-                  <span className="font-semibold text-navy">{ROLE_LABELS[m.role_key] ?? m.role_key}</span>
-                  <StatusBadge status={m.status} />
-                </li>
-              ))}
-            </ul>
-          )}
         </Card>
         <Card title="Tenancies">
           <LinkList items={p.tenancies} to={(id) => `/tenancies/${id}`} />

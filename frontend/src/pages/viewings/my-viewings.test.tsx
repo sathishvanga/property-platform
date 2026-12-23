@@ -123,7 +123,7 @@ test("someone who applies to more than one advertiser is told whose viewings the
   renderWithProviders(<AppRoutes />, { route: "/my-viewings" });
   const note = await screen.findByRole("note");
   expect(note).toHaveTextContent("These are your viewings with Prime Property Management only.");
-  expect(note).toHaveTextContent("To see your viewings with Harbour Homes, open Profile and use Switch role.");
+  expect(note).toHaveTextContent("To see your viewings with Harbour Homes, open Profile and switch under Your workspaces.");
   expect(within(note).getByRole("link", { name: "Profile" })).toHaveAttribute("href", "/profile");
 });
 
