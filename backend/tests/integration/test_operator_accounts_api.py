@@ -8,7 +8,8 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.auth_helpers import login_as, login_as_operator, me
+from app.platform.service import SUSPENDED_WORKSPACE_MESSAGE
+from tests.auth_helpers import login_as_operator
 from tests.factories import (
     create_agency,
     create_membership,
@@ -136,16 +137,16 @@ async def test_lookup_is_exact_restricted_and_audited_by_id(
     assert [(a["target_type"], a["target_id"]) for a in resends] == [("membership", str(expired))]
 
 
-async def test_an_invite_into_a_suspended_workspace_can_be_sent_again_but_still_waits(
+async def test_an_invite_into_a_suspended_workspace_cannot_be_sent_again(
     client: AsyncClient,
     cognito: FakeCognito,
     idp: FakeIdentityProvider,
     outbox: FakeEmailSender,
     migrator_engine: AsyncEngine,
 ) -> None:
-    """The lookup shows the workspace as suspended, which is why the person is stuck. Sending
-    the invite again starts its days again; it still cannot be accepted until the workspace
-    is reinstated (D45)."""
+    """The lookup shows the workspace as suspended, which is why the person is stuck. Nobody
+    is invited into a suspended workspace (spec 12, D54): the operator reinstates it first,
+    and then the invite can be sent again."""
     operator = await login_as_operator(client, cognito, migrator_engine)
     h = {"X-CSRF-Token": operator["csrf"]}
     email, sub = f"held-{uuid.uuid4().hex[:8]}@example.com", f"sub-{uuid.uuid4()}"
@@ -158,16 +159,22 @@ async def test_an_invite_into_a_suspended_workspace_can_be_sent_again_but_still_
     assert (row["state"], row["workspace_status"], row["can_resend"]) == (
         "invite_expired",
         "suspended",
-        True,
+        False,
     )
+    refused = await client.post(f"{BASE}/memberships/{invite}/resend-invite", headers=h)
+    assert (refused.status_code, refused.json()["detail"]) == (409, SUSPENDED_WORKSPACE_MESSAGE)
+    assert idp.invites_resent == [] and outbox.sent == []
+    assert (
+        await operator_audit_rows(migrator_engine, operator["user"], "operator.invite_resend") == []
+    )
+
+    await set_workspace_state(migrator_engine, agency, status="active")
+    [row] = (await client.post(LOOKUP, json={"email": email}, headers=h)).json()["memberships"]
+    assert (row["workspace_status"], row["can_resend"]) == ("active", True)
     resent = await client.post(f"{BASE}/memberships/{invite}/resend-invite", headers=h)
     assert resent.status_code == 204
     # Never signed in: the provider sends a new temporary password, not the platform.
     assert idp.invites_resent == [email] and outbox.sent == []
-    assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
-    waiting = await me(client)
-    assert waiting["memberships"] == []
-    assert [i["agency_status"] for i in waiting["pending_invites"]] == ["suspended"]
 
 
 async def test_lookups_are_rate_limited(

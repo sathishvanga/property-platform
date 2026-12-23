@@ -16,6 +16,7 @@ from alembic import command
 from alembic.config import Config
 from psycopg import sql
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from testcontainers.postgres import PostgresContainer
 
@@ -261,15 +262,24 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
             is False
         )
         new_admin = await create_user(engine)
-        added = await call_as(
+        add_admin = "SELECT operator_add_admin(:a, :u, :r, 'Nia New', 'nia@example.test')"
+        # Nobody is invited into a suspended workspace (D54), and an operator is never the
+        # target (D52): the workspace is reinstated for the invite and suspended again below.
+        with pytest.raises(DBAPIError, match="workspace_suspended"):
+            await call_as(engine, operator, add_admin, a=signed_up, u=new_admin, r=reason)
+        await call_as(
             engine,
             operator,
-            "SELECT operator_add_admin(:a, :u, :r, 'Nia New', 'nia@example.test')",
+            "SELECT operator_workspace_action(:a, 'reinstate', :r, NULL)",
             a=signed_up,
-            u=new_admin,
             r=reason,
         )
+        with pytest.raises(DBAPIError, match="operator_target"):
+            await call_as(engine, operator, add_admin, a=signed_up, u=operator, r=reason)
+        added = await call_as(engine, operator, add_admin, a=signed_up, u=new_admin, r=reason)
         assert added["active"] is False
+        with pytest.raises(DBAPIError, match="too_soon"):
+            await call_as(engine, operator, add_admin, a=signed_up, u=new_admin, r=reason)
         account = await call_as(engine, operator, "SELECT operator_account(:u)", u=new_admin)
         assert [(m["role"], m["status"]) for m in account] == [("agency_admin", "pending")]
         await set_invite_sent(engine, signed_up, UUID(added["membership_id"]), None)
@@ -293,6 +303,31 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
             )
             == new_admin
         )
+        await call_as(
+            engine,
+            operator,
+            "SELECT operator_workspace_action(:a, 'suspend', :r, NULL)",
+            a=signed_up,
+            r=reason,
+        )
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(signed_up)}
+            )
+            await conn.execute(
+                text(
+                    "UPDATE memberships SET invite_sent_at = now() - interval '1 day' "
+                    "WHERE id = :m"
+                ),
+                {"m": UUID(added["membership_id"])},
+            )
+        with pytest.raises(DBAPIError, match="workspace_suspended"):
+            await call_as(
+                engine,
+                operator,
+                "SELECT operator_resend_invite(:m)",
+                m=UUID(added["membership_id"]),
+            )
         second = await create_user(engine)
         await set_last_login(engine, second)
         await call_as(engine, operator, "SELECT operator_grant(:u, :r)", u=second, r=reason)

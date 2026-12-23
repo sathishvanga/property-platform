@@ -773,6 +773,7 @@ UPGRADE = [
     DECLARE
       v_operator uuid;
       v_kind text;
+      v_status text;
       v_admin smallint := (SELECT r.id FROM roles r WHERE r.key = 'agency_admin');
       v_staff smallint := (SELECT r.id FROM roles r WHERE r.key = 'agency_staff');
       v_was_staff boolean;
@@ -780,7 +781,15 @@ UPGRADE = [
       v_id uuid;
     BEGIN
       v_operator := operator_check();
-      SELECT a.kind INTO v_kind FROM agencies a WHERE a.id = p_agency FOR UPDATE;
+      -- First, the lock every membership change of the agency takes in the app
+      -- (access.service.lock_agency_members), so the admin count cannot move underneath
+      -- and the two sides never wait for each other in opposite orders.
+      PERFORM pg_advisory_xact_lock(hashtextextended(p_agency::text, 0));
+      -- FOR SHARE: the agency cannot be suspended underneath, and an app transaction that
+      -- holds a key-share lock on the row (any insert that points at the agency) is not
+      -- made to wait.
+      SELECT a.kind, a.status INTO v_kind, v_status
+        FROM agencies a WHERE a.id = p_agency FOR SHARE;
       IF NOT FOUND
          OR NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p_user AND u.erased_at IS NULL) THEN
         RAISE EXCEPTION 'not_found' USING ERRCODE = 'P0001';
@@ -788,8 +797,10 @@ UPGRADE = [
       IF v_kind <> 'agency' THEN
         RAISE EXCEPTION 'not_agency' USING ERRCODE = 'P0001';
       END IF;
-      -- The same lock remove_member takes, so the admin count cannot move underneath.
-      PERFORM pg_advisory_xact_lock(hashtextextended(p_agency::text, 0));
+      -- Nobody is invited into a suspended workspace: reinstate it first (D54).
+      IF v_status <> 'active' THEN
+        RAISE EXCEPTION 'workspace_suspended' USING ERRCODE = 'P0001';
+      END IF;
       -- An operator is never made an admin of an agency from the console, themselves or a
       -- colleague (D52): the console must not be a way into an agency's records.
       IF EXISTS (SELECT 1 FROM platform_operators po WHERE po.user_id = p_user) THEN
@@ -801,6 +812,15 @@ UPGRADE = [
           AND m.status = 'active'
       ) THEN
         RAISE EXCEPTION 'already_admin' USING ERRCODE = 'P0001';
+      END IF;
+      -- The same ten minutes as every resend (D22 and D53): an admin invite that is still
+      -- waiting is not sent again at once.
+      IF EXISTS (
+        SELECT 1 FROM memberships m
+        WHERE m.agency_id = p_agency AND m.user_id = p_user AND m.role_id = v_admin
+          AND m.status = 'pending' AND m.invite_sent_at > now() - interval '10 minutes'
+      ) THEN
+        RAISE EXCEPTION 'too_soon' USING ERRCODE = 'P0001';
       END IF;
       v_was_staff := EXISTS (
         SELECT 1 FROM memberships m
@@ -863,6 +883,12 @@ UPGRADE = [
       SELECT m.* INTO v_row FROM memberships m WHERE m.id = p_membership FOR UPDATE;
       IF NOT FOUND OR v_row.status <> 'pending' OR v_row.invite_sent_at IS NULL THEN
         RAISE EXCEPTION 'not_pending' USING ERRCODE = 'P0001';
+      END IF;
+      -- Nobody is invited into a suspended workspace: reinstate it first (D54).
+      IF EXISTS (
+        SELECT 1 FROM agencies a WHERE a.id = v_row.agency_id AND a.status <> 'active'
+      ) THEN
+        RAISE EXCEPTION 'workspace_suspended' USING ERRCODE = 'P0001';
       END IF;
       IF v_row.invite_sent_at > now() - interval '10 minutes' THEN
         RAISE EXCEPTION 'too_soon' USING ERRCODE = 'P0001';

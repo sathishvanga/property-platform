@@ -2,7 +2,7 @@
 (which writes the `operator_actions` history row), one audit row with ids only, the commit,
 then the account emails. A failed email never undoes the action."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from math import ceil
 from typing import Any, cast
 from uuid import UUID
@@ -44,6 +44,7 @@ PRIVATE_LANDLORD_MESSAGE = (
 
 
 CANNOT_INVITE = "This email can't be invited right now"
+ADMIN_INVITE_GAP_MINUTES = 10  # the same wait as operator_resend_invite and every resend
 ACTIVITY_PAGE = 50
 # The audit actions the activity log shows. The same list as in migration 0024.
 ACTIVITY_ACTIONS = (
@@ -77,6 +78,9 @@ OPERATOR_TARGET_MESSAGE = (
     "A platform operator cannot be made an admin of an agency from the console. "
     "The agency's own admin can invite them."
 )
+SUSPENDED_WORKSPACE_MESSAGE = (
+    "This workspace is suspended, so nobody can be invited into it. Reinstate it first."
+)
 
 # The refusal words the operator functions raise (SQLSTATE P0001) and their answers.
 REFUSALS: dict[str, tuple[type[ProblemError], str]] = {
@@ -90,6 +94,7 @@ REFUSALS: dict[str, tuple[type[ProblemError], str]] = {
     "not_agency": (Conflict, "Only an agency can be given an admin."),
     "already_admin": (Conflict, "This person is already an admin of this agency."),
     "operator_target": (Conflict, OPERATOR_TARGET_MESSAGE),
+    "workspace_suspended": (Conflict, SUSPENDED_WORKSPACE_MESSAGE),
     "not_pending": (Conflict, "This membership is not waiting for an invite."),
     "too_soon": (Conflict, "An invite was sent to this person in the last 10 minutes."),
     "no_account": (Conflict, "No account uses this email. The person must sign in once first."),
@@ -283,14 +288,25 @@ async def _add_admin(
     return email, "access.invite" if person.by_platform else None
 
 
-async def _check_admin_target(ctx: OperatorCtx, email: str) -> None:
+async def _check_admin_target(ctx: OperatorCtx, email: str, people: list[dict[str, Any]]) -> None:
     """Refuse, before the identity provider is called, a person who is a platform operator
-    (spec 12, D52)."""
+    (spec 12, D52) or whose admin invite here was sent in the last ten minutes (D53).
+    `people` is the workspace's admins as `operator_workspace` gives them."""
     person = await repo.account(ctx.db, email.strip().lower())
     if person is None or person.erased:
         return
     if await repo.is_operator(ctx.db, person.id):
         raise refusal("operator_target")
+    gap = datetime.now(UTC) - timedelta(minutes=ADMIN_INVITE_GAP_MINUTES)
+    for row in people:
+        sent = _when(row["invite_sent_at"])
+        if (
+            row["user_id"] == str(person.id)
+            and (row["role"], row["status"]) == ("agency_admin", "pending")
+            and sent is not None
+            and sent > gap
+        ):
+            raise refusal("too_soon")
 
 
 async def _finish_admin(
@@ -324,13 +340,18 @@ async def add_admin(
     reason: str,
 ) -> OperatorActionOut:
     """The recovery path for an agency without a working admin (spec 12, D33): an ordinary
-    invite. Checked before any identity is created or any email is sent: the workspace exists
-    and is an agency, and the person is not a platform operator (D52). `operator_add_admin`
-    checks it again."""
-    current = await workspace(ctx, workspace_id, settings.invite_valid_days)
-    if current.kind != "agency":
+    invite. Checked before any identity is created or any email is sent: the workspace exists,
+    is an agency and is not suspended (D54); the person is not a platform operator (D52); and
+    they were not sent this invite in the last ten minutes (D53). `operator_add_admin`
+    checks all of it again under its locks."""
+    data = await repo.call(ctx.db, "SELECT operator_workspace(:id)", id=workspace_id)
+    if data is None:
+        raise NotFound("not found")
+    if data["kind"] != "agency":
         raise refusal("not_agency")
-    await _check_admin_target(ctx, email)
+    if data["status"] != "active":
+        raise refusal("workspace_suspended")
+    await _check_admin_target(ctx, email, data["people"])
     address, owed = await _add_admin(
         ctx, idp, workspace_id, email=email, full_name=full_name, reason=reason
     )
@@ -352,7 +373,7 @@ async def create_agency(
     """An agency made for someone (spec 12, D34): it waits for review like any other, and its
     first admin is invited the ordinary way. A platform operator cannot be that admin (D52):
     refused before anything is made."""
-    await _check_admin_target(ctx, admin_email)
+    await _check_admin_target(ctx, admin_email, [])
     created = await run(
         ctx, "SELECT operator_create_agency(:n, :l, :r)", n=name, l=public_label, r=reason
     )
@@ -476,7 +497,10 @@ async def lookup_account(ctx: OperatorCtx, email: str, valid_days: int) -> Accou
                 invited_at=sent if m["status"] == "pending" else None,
                 invite_expires_at=invite_expires_at(m["status"], sent, valid_days),
                 since=sent if invited and sent is not None else changed,
-                can_resend=state in ("invited", "invite_expired") and not person.erased,
+                # Nobody is invited into a suspended workspace (spec 12, D54).
+                can_resend=state in ("invited", "invite_expired")
+                and not person.erased
+                and m["workspace_status"] == "active",
             )
         )
     return AccountOut(

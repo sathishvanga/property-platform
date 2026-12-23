@@ -297,6 +297,93 @@ async def test_add_admin_refuses_a_platform_operator(
     assert admins == 0
 
 
+async def test_add_admin_refuses_a_suspended_agency_and_a_second_invite_at_once(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review L5 and L6 (spec 12, D53 and D54)."""
+    from datetime import UTC, datetime, timedelta
+
+    from tests.factories import set_invite_sent, set_workspace_state
+
+    agency = await create_agency(migrator_engine)
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'typed@example.test')"
+    stranger = await create_user(migrator_engine)
+    invited = await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    with pytest.raises(DBAPIError, match="too_soon"):
+        await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    membership = UUID(invited["membership_id"])
+    await set_invite_sent(migrator_engine, agency, membership, datetime.now(UTC) - timedelta(1))
+    again = await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    assert again["membership_id"] == invited["membership_id"]
+
+    await set_workspace_state(migrator_engine, agency, status="suspended")
+    await set_invite_sent(migrator_engine, agency, membership, datetime.now(UTC) - timedelta(1))
+    with pytest.raises(DBAPIError, match="workspace_suspended"):
+        await call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+    with pytest.raises(DBAPIError, match="workspace_suspended"):
+        await call_as(app_engine, operator, "SELECT operator_resend_invite(:m)", m=membership)
+    async with migrator_engine.connect() as conn:
+        actions = (
+            await conn.execute(
+                text(
+                    "SELECT count(*) FROM operator_actions "
+                    "WHERE agency_id = :a AND action = 'workspace.admin_invite'"
+                ),
+                {"a": agency},
+            )
+        ).scalar_one()
+    assert actions == 2  # the two invites that went; no refusal left a row
+
+
+async def test_add_admin_waits_for_the_agency_lock_without_holding_the_agency_row(
+    app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
+) -> None:
+    """Security review L3: the app takes the per-agency advisory lock and then writes rows
+    that point at the agency. The function used to lock the agency row first and then wait
+    for the advisory lock, so the two could wait for each other and one was aborted as a
+    deadlock. Now it takes the advisory lock first: the app's write goes through at once and
+    the function carries on after the app commits."""
+    import asyncio
+
+    agency = await create_agency(migrator_engine)
+    stranger, landlord = await create_user(migrator_engine), await create_user(migrator_engine)
+    add = "SELECT operator_add_admin(:a, :u, :r, 'Typed Name', 'typed@example.test')"
+    async with app_engine.connect() as app_conn:
+        tx = await app_conn.begin()
+        await app_conn.execute(
+            text("SELECT set_config('app.agency_id', :a, true)"), {"a": str(agency)}
+        )
+        await app_conn.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:a, 0))"), {"a": str(agency)}
+        )
+        waiting = asyncio.create_task(
+            call_as(app_engine, operator, add, a=agency, u=stranger, r=REASON)
+        )
+        await asyncio.sleep(0.5)
+        assert not waiting.done()  # it waits for the lock the app holds
+        # The app's own change: a new membership, which takes a key-share lock on the agency.
+        await asyncio.wait_for(
+            app_conn.execute(
+                text(
+                    "INSERT INTO memberships (agency_id, user_id, role_id, status) VALUES "
+                    "(:a, :u, (SELECT id FROM roles WHERE key = 'landlord'), 'pending')"
+                ),
+                {"a": agency, "u": landlord},
+            ),
+            timeout=0.8,  # under Postgres's one second deadlock check: it must not wait at all
+        )
+        await tx.commit()
+    invited = await asyncio.wait_for(waiting, timeout=5)
+    assert invited["active"] is False
+    async with migrator_engine.connect() as conn:
+        source: str = (
+            await conn.execute(
+                text("SELECT prosrc FROM pg_proc WHERE proname = 'operator_add_admin'")
+            )
+        ).scalar_one()
+    assert "FOR SHARE" in source and "FOR UPDATE" not in source
+
+
 async def test_grant_and_revoke_guard_self_and_the_last_operator(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
 ) -> None:
