@@ -323,7 +323,13 @@ async def _finish_admin(
     sent = failed = 0
     for type_, to in ((owed, [email]), ("workspace.admin_invited", others)):
         if type_ is not None:
-            s, f = await send_account_emails(sender, type_, to, settings.app_base_url)
+            s, f = await send_account_emails(
+                sender,
+                type_,
+                to,
+                settings.app_base_url,
+                invite_valid_days=settings.invite_valid_days,
+            )
             sent, failed = sent + s, failed + f
     return OperatorActionOut(workspace=detail, emails_sent=sent, emails_failed=failed)
 
@@ -530,4 +536,10 @@ async def resend_invite(
     by_platform = person.signed_in_before or not await provider_resend(idp, person.email)
     await ctx.db.commit()
     if by_platform:
-        await send_account_emails(sender, "access.invite", [person.email], settings.app_base_url)
+        await send_account_emails(
+            sender,
+            "access.invite",
+            [person.email],
+            settings.app_base_url,
+            invite_valid_days=settings.invite_valid_days,
+        )

@@ -98,9 +98,7 @@ async def activate_tenancy(
     out = await service.get_tenancy_detail(ctx, tenancy_id)
     await ctx.db.commit()
     # The platform's invite email for tenants who have signed in before (spec 12, D19).
-    await send_queued_invite_emails(
-        ctx.db, request.app.state.email, request.app.state.settings.app_base_url
-    )
+    await send_queued_invite_emails(ctx.db, request.app.state.email, request.app.state.settings)
     await service.remove_public_objects(request.app.state.media, result.public_keys)
     return out
 

@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
     from app.access.repository import MembershipRow
     from app.auth.deps import Ctx
+    from app.core.config import Settings
 
 TEAM_ROLES = frozenset({"agency_admin", "agency_staff"})
 PEOPLE_ROLES = frozenset({"landlord", "tenant"})
@@ -138,7 +139,13 @@ def queue_invite_email(db: AsyncSession, email: str) -> None:
 
 
 async def send_queued_invite_emails(
-    db: AsyncSession, sender: EmailSender, app_base_url: str
+    db: AsyncSession, sender: EmailSender, settings: "Settings"
 ) -> tuple[int, int]:
     """Send and empty the queue; (sent, failed). Call it after the commit, never before."""
-    return await send_account_emails(sender, "access.invite", db.info.pop(_QUEUE, []), app_base_url)
+    return await send_account_emails(
+        sender,
+        "access.invite",
+        db.info.pop(_QUEUE, []),
+        settings.app_base_url,
+        invite_valid_days=settings.invite_valid_days,
+    )

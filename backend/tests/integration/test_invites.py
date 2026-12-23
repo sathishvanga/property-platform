@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.access.invites import DAILY_CAP_MESSAGE, ON_TEAM_MESSAGE, SUSPENDED_INVITE_MESSAGE
-from tests.auth_helpers import login_as, login_with_role, me
+from tests.auth_helpers import login_as, login_as_operator, login_with_role, me
 from tests.factories import (
     audit_rows,
     create_agency,
@@ -84,9 +84,65 @@ async def test_a_person_who_has_signed_in_gets_the_platform_email_and_no_provide
     assert sent.to == email
     # The email names nobody and no workspace (spec D20).
     assert "Pat" not in sent.text and "Agency" not in sent.text and "/join" in sent.text
+    assert sent.text.endswith("The invite can be used for 7 days.")
     invited = await audit_rows(migrator_engine, who["agency"], "member.invite")
     assert invited[0]["metadata"]["sent"] is True
     assert email not in str(invited)
+
+
+async def test_the_invite_email_states_how_long_the_invite_really_lasts(
+    app: FastAPI,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    outbox: FakeEmailSender,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review L9: the email said "7 days" whatever the setting was. Every way the
+    platform's invite email is sent: a workspace's invite and the operator's two."""
+    app.state.settings.invite_valid_days = 3
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    emails = [_email() for _ in range(3)]
+    people = []
+    for address in emails:
+        people.append(await create_user(migrator_engine, email=address))
+        await set_last_login(migrator_engine, people[-1])
+    r = await client.post("/api/v1/members/invite", json=_invite(emails[0]), headers=h)
+    assert r.status_code == 201, r.text
+    assert (
+        r.json()["invite_expires_at"][:10]
+        == (datetime.now(UTC) + timedelta(days=3)).date().isoformat()
+    )
+    waiting = await create_membership(
+        migrator_engine, who["agency"], people[1], "tenant", "pending"
+    )
+    await set_invite_sent(
+        migrator_engine, who["agency"], waiting, datetime.now(UTC) - timedelta(days=1)
+    )
+    client.cookies.clear()
+    operator = await login_as_operator(client, cognito, migrator_engine)
+    oh = {"X-CSRF-Token": operator["csrf"]}
+    resent = await client.post(f"/api/v1/operator/memberships/{waiting}/resend-invite", headers=oh)
+    assert resent.status_code == 204, resent.text
+    agency = await create_agency(migrator_engine)
+    added = await client.post(
+        f"/api/v1/operator/workspaces/{agency}/admins",
+        json={"email": emails[2], "full_name": "Ada Admin", "reason": "The only admin has left"},
+        headers=oh,
+    )
+    assert added.status_code == 200, added.text
+    sent = outbox.of_type("access.invite")
+    assert sorted(e.to for e in sent) == sorted(emails)
+    assert {e.text.rsplit("join ", 1)[1] for e in sent} == {"The invite can be used for 3 days."}
+
+    app.state.settings.invite_valid_days = 1
+    outbox.sent.clear()
+    client.cookies.clear()
+    who, h = await _admin(client, cognito, idp, migrator_engine)
+    one = await client.post("/api/v1/members/invite", json=_invite(emails[0]), headers=h)
+    assert one.status_code == 201, one.text
+    [single] = outbox.of_type("access.invite")
+    assert single.text.endswith("The invite can be used for 1 day.")
 
 
 async def test_a_new_person_gets_the_provider_email(
