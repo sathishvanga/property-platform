@@ -106,6 +106,7 @@ test("a tenant membership in someone else's workspace is not called Your propert
 
 test("Your workspaces lists every workspace with Current, Switch, Suspended and Leave", async () => {
   let left = 0;
+  let sent: unknown;
   const me = meFixture("agency_staff", {
     memberships: [
       membershipFixture({ id: "m-staff", agency_id: "a1", role: "agency_staff" }),
@@ -116,8 +117,9 @@ test("Your workspaces lists every workspace with Current, Switch, Suspended and 
   const after = { ...me, memberships: [me.memberships[1]], active_membership_id: null, permissions: [], role_lost: true };
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(left ? after : me)),
-    http.post("*/api/v1/members/leave", async () => {
+    http.post("*/api/v1/members/leave", async ({ request }) => {
       left += 1;
+      sent = await request.json();
       await delay(100);
       return new HttpResponse(null, { status: 204 });
     }),
@@ -150,6 +152,8 @@ test("Your workspaces lists every workspace with Current, Switch, Suspended and 
   fireEvent.click(leave);
   expect(await screen.findByText("You have left Prime Property Management")).toHaveAttribute("role", "status");
   expect(left).toBe(1);
+  // The request names the workspace the dialog named, so it can never leave another one (D61).
+  expect(sent).toEqual({ workspace_id: "a1" });
   // The person lands where they choose what to open next, with nothing kept from the workspace they left.
   expect(await screen.findByRole("heading", { level: 1, name: "Your access has changed" })).toBeInTheDocument();
   expect(queryClient.getQueryData(["properties", { q: "" }])).toBeUndefined();
@@ -168,6 +172,41 @@ test("the last admin is told why they cannot leave, in the dialog", async () => 
   await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("An agency must keep at least one active admin.");
   expect(within(dialog).getByRole("button", { name: "Stay" })).toBeEnabled();
+});
+
+test("leaving a workspace that is no longer the open one is refused in the dialog, and nothing is left", async () => {
+  // Another tab has switched to Riverside since this page was read.
+  const here = meFixture("agency_staff", {
+    memberships: [
+      membershipFixture({ id: "m-prime", agency_id: "a1", role: "agency_staff" }),
+      membershipFixture({ id: "m-river", agency_id: "a2", agency_name: "Riverside Lettings", role: "agency_staff" }),
+    ],
+    active_membership_id: "m-prime",
+  });
+  let switched = false;
+  let sent: unknown;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(switched ? { ...here, active_membership_id: "m-river" } : here)),
+    http.post("*/api/v1/members/leave", async ({ request }) => {
+      sent = await request.json();
+      return HttpResponse.json(
+        { type: "conflict", title: "Conflict", status: 409, detail: "You are now in a different workspace. Reload the page and try again." },
+        { status: 409 },
+      );
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/profile" });
+  await screen.findByRole("region", { name: "Your workspaces" });
+  await userEvent.click(within(workspaceRow("Prime Property Management")).getByRole("button", { name: "Leave" }));
+  const dialog = await screen.findByRole("dialog", { name: "Leave Prime Property Management?" });
+  switched = true;
+  await userEvent.click(within(dialog).getByRole("button", { name: "Leave" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("You are now in a different workspace. Reload the page and try again.");
+  expect(sent).toEqual({ workspace_id: "a1" });
+  // No toast claims the person has left, and the page now shows which workspace is really open.
+  expect(screen.queryByText(/You have left/)).toBeNull();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
+  expect(await within(workspaceRow("Riverside Lettings")).findByText("Current")).toBeInTheDocument();
 });
 
 test.each([

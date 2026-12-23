@@ -40,11 +40,14 @@ function YourWorkspaces() {
 
   const leave = useMutation({
     networkMode: "always",
-    // The request names no workspace: the API ends the membership that is open, which is `left`.
+    // The request names the workspace this row is for (spec D61). When another tab has opened a
+    // different workspace since, the API refuses and its sentence is shown in the dialog; this
+    // tab then reads again which workspace is open.
     mutationFn: async (left: Membership) => {
-      unwrap(await api.POST("/api/v1/members/leave"));
+      unwrap(await api.POST("/api/v1/members/leave", { body: { workspace_id: left.agency_id } }));
       return left;
     },
+    onError: () => void refresh(),
     onSuccess: async (left) => {
       // Nothing read in the workspace that was left may show again.
       queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });
