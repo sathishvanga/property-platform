@@ -35,10 +35,13 @@ import { ComplaintsList } from "@/pages/complaints/ComplaintsList";
 import { ConversationPage } from "@/pages/messages/ConversationPage";
 import { MessagesList } from "@/pages/messages/MessagesList";
 import { MyApplications } from "@/pages/MyApplications";
+import { Accounts } from "@/pages/operator/Accounts";
+import { Activity } from "@/pages/operator/Activity";
 import { CreateAgency } from "@/pages/operator/CreateAgency";
 import { ListingLookup } from "@/pages/operator/ListingLookup";
 import { OperatorLayout } from "@/pages/operator/OperatorLayout";
 import { OperatorListing } from "@/pages/operator/OperatorListing";
+import { Operators } from "@/pages/operator/Operators";
 import { Overview } from "@/pages/operator/Overview";
 import { ReportsQueue } from "@/pages/operator/ReportsQueue";
 import { WorkspacePage } from "@/pages/operator/WorkspacePage";
@@ -116,6 +119,9 @@ function operatorRoutes() {
       <Route path="reports" element={<ReportsQueue />} />
       <Route path="listings" element={<ListingLookup />} />
       <Route path="listings/:slug" element={<OperatorListing />} />
+      <Route path="accounts" element={<Accounts />} />
+      <Route path="activity" element={<Activity />} />
+      <Route path="operators" element={<Operators />} />
     </Route>
   );
 }
