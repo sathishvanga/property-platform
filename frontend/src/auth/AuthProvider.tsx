@@ -41,7 +41,10 @@ async function fetchMe(): Promise<Me | null> {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const query = useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000, retry: false });
+  // Who the person is, what is open and what waits for them (a suspension, an approval, an invite)
+  // can change while the tab is open, so this one query is read again when the person comes back
+  // to the window: at most once a minute, because of the stale time (spec D66).
+  const query = useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000, retry: false, refetchOnWindowFocus: true });
   const me = query.data ?? null;
   const refetch = query.refetch;
 

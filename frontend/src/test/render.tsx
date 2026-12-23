@@ -1,4 +1,4 @@
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type DefaultOptions } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { StrictMode, type ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -8,9 +8,10 @@ import { ToastProvider } from "@/ui";
 
 export function renderWithProviders(
   ui: ReactElement,
-  { route = "/", strict = false }: { route?: string; strict?: boolean } = {},
+  { route = "/", strict = false, queries = {} }: { route?: string; strict?: boolean; queries?: DefaultOptions["queries"] } = {},
 ) {
-  const client = createQueryClient({ queries: { retry: false, retryDelay: 0 }, mutations: { retry: false } });
+  // `queries` adds to the test defaults: a test of what the running app does passes APP_QUERIES.
+  const client = createQueryClient({ queries: { ...queries, retry: false, retryDelay: 0 }, mutations: { retry: false } });
   const tree = (
     <QueryClientProvider client={client}>
       <ToastProvider>

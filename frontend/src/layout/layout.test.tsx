@@ -1,8 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { APP_QUERIES } from "@/lib/queryClient";
 import { AppRoutes } from "@/routes";
-import { meFixture, workspaceDetails, workspaceFixture } from "@/test/fixtures";
+import { meFixture, peoplePage, peopleRow, workspaceDetails, workspaceFixture } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
 import { server } from "@/test/server";
 import { homePath, initials, roleGroup } from "./nav";
@@ -164,4 +166,63 @@ test("an active workspace has no banner", async () => {
   renderWithProviders(<AppRoutes />, { route: "/profile" });
   expect(await screen.findByRole("heading", { name: "Profile" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Workspace suspended" })).toBeNull();
+});
+
+const SUSPENDED_SENTENCE = "This workspace is suspended. You can read your records but cannot change anything.";
+
+test("a write refused because the workspace was suspended a moment ago brings the banner, with no reload", async () => {
+  let isSuspended = false;
+  const tess = peopleRow({ membership_id: "m-tess", user_id: "u-tess", full_name: "Tess Tenant", email: "tess@example.com", role: "tenant", tenancies: 1 });
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(isSuspended ? suspended("agency_admin", "help@example.com") : meFixture("agency_admin"))),
+    http.get("*/api/v1/workspaces/current", () =>
+      HttpResponse.json(workspaceFixture({ status: "suspended", details: workspaceDetails({ suspension_note: "Reports about adverts" }) })),
+    ),
+    http.get("*/api/v1/people", () => HttpResponse.json(peoplePage([tess]))),
+    http.delete("*/api/v1/members/m-tess", () => HttpResponse.json({ type: "workspace-suspended", title: "Conflict", status: 409, detail: SUSPENDED_SENTENCE }, { status: 409 })),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=tenants", queries: APP_QUERIES });
+  const row = (await screen.findByRole("link", { name: "Tess Tenant" })).closest("li")!;
+  expect(screen.queryByRole("region", { name: "Workspace suspended" })).toBeNull();
+  isSuspended = true; // an operator suspends the workspace while the page is open
+  await userEvent.click(within(row).getByRole("button", { name: "Remove access" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Remove access" }));
+  // The refusal is the API's sentence, in the dialog; the banner and its reason follow at once.
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(SUSPENDED_SENTENCE);
+  const banner = await screen.findByRole("region", { name: "Workspace suspended" });
+  expect(await within(banner).findByText("Reason: Reports about adverts")).toBeInTheDocument();
+});
+
+test("coming back to the window reads who the person is again, at most once a minute", async () => {
+  let isSuspended = false;
+  let asked = 0;
+  server.use(
+    http.get("*/api/v1/auth/me", () => {
+      asked += 1;
+      return HttpResponse.json(isSuspended ? suspended("agency_staff", null) : meFixture("agency_staff"));
+    }),
+  );
+  // Only the clock is faked, so a minute can pass; requests and the screen run as usual.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const lookAway = () => act(() => focusManager.setFocused(false));
+  const comeBack = () => act(() => focusManager.setFocused(true));
+  try {
+    // The app's own settings: no list is read again on focus, `/auth/me` alone is.
+    renderWithProviders(<AppRoutes />, { route: "/profile", queries: APP_QUERIES });
+    await screen.findByRole("heading", { name: "Profile" });
+    isSuspended = true;
+    lookAway();
+    comeBack();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toBe(1);
+    vi.setSystemTime(Date.now() + 61_000);
+    lookAway();
+    comeBack();
+    expect(await screen.findByRole("region", { name: "Workspace suspended" })).toBeInTheDocument();
+    expect(asked).toBe(2);
+  } finally {
+    vi.useRealTimers();
+    focusManager.setFocused(undefined);
+  }
 });
