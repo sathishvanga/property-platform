@@ -383,9 +383,17 @@ async def test_erase_refusals(
             migrator_engine, agency, app_id, kind="occupier", full_name="Occ", email=email.upper()
         )
     elif blocker.startswith("other_agency"):
+        # Access the person accepted elsewhere, also when it was removed and is being given
+        # back (waiting again, but once theirs). A row they never accepted is not a blocker:
+        # see test_erasure_strangers.py (spec 12, D60).
         status = "pending" if blocker.endswith("pending") else "active"
         await create_membership(
-            migrator_engine, await create_agency(migrator_engine), user, "tenant", status=status
+            migrator_engine,
+            await create_agency(migrator_engine),
+            user,
+            "tenant",
+            status=status,
+            accepted=True,
         )
     elif blocker == "staff_member":
         await create_membership(migrator_engine, agency, user, "agency_staff", status="pending")
@@ -519,7 +527,11 @@ async def test_other_agency_function_needs_scope_and_answers_only_a_boolean(
     a, b = await create_agency(migrator_engine), await create_agency(migrator_engine)
     user = await create_user(migrator_engine)
     await create_membership(migrator_engine, a, user, "applicant")
-    await create_membership(migrator_engine, b, user, "tenant", status="pending")
+    await create_membership(migrator_engine, b, user, "tenant")
+    # Someone a third workspace listed and who never accepted there: not "another agency".
+    listed = await create_user(migrator_engine)
+    await create_membership(migrator_engine, a, listed, "applicant")
+    await create_membership(migrator_engine, b, listed, "tenant", status="pending")
     async with app_engine.begin() as conn:
         unscoped = (
             await conn.execute(text("SELECT person_other_agency_membership(:u)"), {"u": user})
@@ -528,6 +540,10 @@ async def test_other_agency_function_needs_scope_and_answers_only_a_boolean(
         scoped = (
             await conn.execute(text("SELECT person_other_agency_membership(:u)"), {"u": user})
         ).scalar_one()
+        never_accepted = (
+            await conn.execute(text("SELECT person_other_agency_membership(:u)"), {"u": listed})
+        ).scalar_one()
+        assert never_accepted is False
         # app_user itself still cannot read agency B's memberships.
         visible_b = (
             await conn.execute(

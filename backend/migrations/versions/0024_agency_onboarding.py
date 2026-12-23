@@ -83,6 +83,7 @@ RUNTIME_FUNCTIONS = (
     "create_agency(uuid, text, text, jsonb, text)",
     "request_advertising_review(uuid)",
     "agencies_for_reminders()",
+    "person_remove_unaccepted_elsewhere(uuid)",
     "operator_overview()",
     "operator_workspaces(text, text, text, text, integer, integer, integer)",
     "operator_workspace(uuid)",
@@ -157,6 +158,20 @@ PUBLISHED_FN = """
           ){extra}
     $fn$
 """
+
+# person_other_agency_membership as migration 0008 wrote it, with one slot: the upgrade fills
+# it so that only access the person accepted counts (spec D60), the downgrade leaves it empty.
+OTHER_AGENCY_FN = """
+    CREATE OR REPLACE FUNCTION person_other_agency_membership(p_user uuid) RETURNS boolean
+      LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $fn$
+        SELECT {agency} IS NOT NULL AND EXISTS (
+          SELECT 1 FROM memberships
+          WHERE user_id = p_user AND agency_id <> {agency} AND status IN ('active', 'pending')
+            {extra}
+        )
+    $fn$
+"""
+
 
 UPGRADE = [
     # --- agencies -------------------------------------------------------------------------------
@@ -433,6 +448,30 @@ UPGRADE = [
             ORDER BY m.updated_at DESC, m.id LIMIT 1
           ), '')
         END
+    $fn$
+    """,  # noqa: S608 - constants only, no user input
+    # --- erasure and other workspaces (spec D60) -------------------------------------------------
+    # A row another workspace made and the person never accepted is not "access to another
+    # agency": it must not let a stranger's workspace block a rightful erasure.
+    OTHER_AGENCY_FN.format(agency=AGENCY, extra="AND accepted_at IS NOT NULL"),
+    # Such rows are removed when the person is erased. Only for a person whose data is already
+    # erased (in the same transaction), and never in the caller's own workspace, so it cannot
+    # be used to cancel another workspace's invite to anyone else. Returns nothing about them.
+    f"""
+    CREATE FUNCTION person_remove_unaccepted_elsewhere(p_user uuid) RETURNS void
+      LANGUAGE plpgsql VOLATILE {DEFINER} AS $fn$
+    BEGIN
+      IF {AGENCY} IS NULL THEN
+        RAISE EXCEPTION 'an agency scope is needed' USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      IF NOT EXISTS (SELECT 1 FROM users u WHERE u.id = p_user AND u.erased_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'only for a person whose data has been erased'
+          USING ERRCODE = 'insufficient_privilege';
+      END IF;
+      UPDATE memberships SET status = 'removed', updated_at = now()
+        WHERE user_id = p_user AND agency_id <> {AGENCY}
+          AND status = 'pending' AND accepted_at IS NULL;
+    END
     $fn$
     """,  # noqa: S608 - constants only, no user input
     # --- functions for a workspace's own people -------------------------------------------------
@@ -1054,6 +1093,7 @@ DOWNGRADE = [
     *(f"DROP FUNCTION {fn}" for fn in reversed(INTERNAL_FUNCTIONS)),
     PUBLISHED_FN.format(extra=""),
     WORKSPACE_FN.format(user=USER, extra_columns="", extra_values=""),
+    OTHER_AGENCY_FN.format(agency=AGENCY, extra=""),
     "DROP POLICY audit_log_owner_select ON audit_log",
     "DROP POLICY tenancies_owner_select ON tenancies",
     "DROP POLICY properties_owner_select ON properties",

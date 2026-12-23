@@ -321,8 +321,17 @@ async def kept_conversations(db: AsyncSession, user_id: UUID) -> list[KeptConver
 
 
 async def has_other_agency_membership(db: AsyncSession, user_id: UUID) -> bool:
+    """Access in another workspace that the person accepted, or that came from their own act
+    (an application there). A row another workspace made and the person never accepted does
+    not count (spec 12, D60)."""
     stmt = text("SELECT person_other_agency_membership(:u)")
     return bool((await db.execute(stmt, {"u": user_id})).scalar_one())
+
+
+async def remove_unaccepted_elsewhere(db: AsyncSession, user_id: UUID) -> None:
+    """Remove the rows other workspaces made for a person who has just been erased and never
+    accepted there (spec 12, D60). The function refuses anyone whose data is not erased."""
+    await db.execute(text("SELECT person_remove_unaccepted_elsewhere(:u)"), {"u": user_id})
 
 
 async def is_staff_member(db: AsyncSession, agency_id: UUID, user_id: UUID) -> bool:

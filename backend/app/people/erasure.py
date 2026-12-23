@@ -17,6 +17,8 @@ Confirmation: the exact current name, or the email (case-insensitive) when the n
 - move-out records of their tenancies: forwarding address -> '' (spec 9, D21).
 - memberships in this agency: removed, and the name and email the workspace typed for an
   invite (invite_full_name, invite_email) -> ''.
+- memberships in other workspaces that the person never accepted: removed (spec 12, D60).
+  They do not block the erasure; access elsewhere that the person accepted does.
 Who can be erased (spec 12, D48): only a person who has accepted an invite to this workspace
 or came to it by their own act (an application, a viewing request). Never a platform operator.
 Agreements are not touched (agreements spec section 8): signer records and every stored file
@@ -474,6 +476,13 @@ async def erase_person(
             updated_at=func.now(),
         )
     )
+    # Rows other workspaces made for this person without their accepting (spec 12, D60): they
+    # did not block the erasure and they go with it. Then the blocker is read once more: an
+    # invite elsewhere that was accepted while this request ran is real access after all, and
+    # nothing has been committed yet.
+    await repo.remove_unaccepted_elsewhere(ctx.db, user_id)
+    if await repo.has_other_agency_membership(ctx.db, user_id):
+        raise Conflict(f"This person's data can't be erased: {BLOCKER_TEXT['other_agency']}")
     await audit(
         ctx.db,
         agency_id=ctx.agency_id,
