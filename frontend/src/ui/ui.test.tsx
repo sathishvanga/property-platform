@@ -134,3 +134,45 @@ test("dialog stops the page behind it from scrolling while open", () => {
   rerender(<Dialog open={false} title="Lock" onClose={() => {}}>x</Dialog>);
   expect(document.body.style.overflow).toBe("");
 });
+
+test("a refusal stays on the screen longer than good news", () => {
+  vi.useFakeTimers();
+  try {
+    function Refused() {
+      const toast = useToast();
+      return <button onClick={() => toast.show("An invite was sent to this person in the last 10 minutes.", "error")}>go</button>;
+    }
+    render(<ToastProvider><Refused /></ToastProvider>);
+    act(() => screen.getByText("go").click());
+    // Good news is gone after 3.5 seconds; a sentence to read is still there.
+    act(() => { vi.advanceTimersByTime(7000); });
+    expect(screen.getByRole("alert")).toHaveTextContent("An invite was sent to this person in the last 10 minutes.");
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a dialog with choices to pick from opens on the choice that is made", () => {
+  render(
+    <Dialog open title="Invite someone" onClose={() => {}}>
+      <input type="radio" name="role" value="admin" aria-label="Admin" readOnly />
+      <input type="radio" name="role" value="staff" aria-label="Staff" checked readOnly />
+      <input aria-label="Full name" />
+    </Dialog>,
+  );
+  expect(screen.getByRole("radio", { name: "Staff" })).toHaveFocus();
+});
+
+test("a dialog that holds typed text is not closed by a click outside it; any other is", async () => {
+  const onClose = vi.fn();
+  const { rerender } = render(<Dialog open form title="Reason" onClose={onClose}><input aria-label="Reason" /></Dialog>);
+  await userEvent.click(screen.getByRole("dialog").parentElement!);
+  expect(onClose).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(onClose).toHaveBeenCalledTimes(1);
+  rerender(<Dialog open title="Sure?" onClose={onClose}>Text</Dialog>);
+  await userEvent.click(screen.getByRole("dialog").parentElement!);
+  expect(onClose).toHaveBeenCalledTimes(2);
+});

@@ -13,4 +13,5 @@ export { Notice, type NoticeTone } from "./Notice";
 export { PageHeader } from "./PageHeader";
 export { Spinner } from "./Spinner";
 export { StatusBadge, statusLabel } from "./StatusBadge";
+export { TAP_TARGET } from "./tap";
 export { ToastProvider, useToast } from "./Toast";

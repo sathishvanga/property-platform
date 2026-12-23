@@ -3,6 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 type Tone = "info" | "error";
 type ToastApi = { show: (message: string, tone?: Tone) => void };
 const ToastContext = createContext<ToastApi | null>(null);
+const INFO_MS = 3500;
+const ERROR_MS = 8000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{ message: string; tone: Tone } | null>(null);
@@ -11,7 +13,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback((message: string, tone: Tone = "info") => {
     window.clearTimeout(timer.current);
     setToast({ message, tone });
-    timer.current = window.setTimeout(() => setToast(null), 3500);
+    // A refusal is a sentence to read, often the API's own, so it stays longer than good news.
+    timer.current = window.setTimeout(() => setToast(null), tone === "error" ? ERROR_MS : INFO_MS);
   }, []);
   return (
     <ToastContext.Provider value={{ show }}>

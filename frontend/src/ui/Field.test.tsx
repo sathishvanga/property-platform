@@ -47,6 +47,18 @@ test("select, date and checkbox fields are labelled and report changes", async (
   expect(onCheck).toHaveBeenCalledWith(true);
 });
 
+test("the whole row of a checkbox ticks it, and its words are still its name", async () => {
+  const onCheck = vi.fn();
+  render(<CheckboxField label="Send the invite now" name="send_invite" checked onChange={onCheck} hint="Untick to add the landlord without giving them access yet." />);
+  const box = screen.getByRole("checkbox", { name: "Send the invite now" });
+  expect(box).toHaveAccessibleDescription("Untick to add the landlord without giving them access yet.");
+  // The label holds the box and fills a row of at least 44 pixels: a press anywhere on it counts.
+  const row = box.closest("label")!;
+  expect(row).toHaveClass("min-h-11");
+  await userEvent.click(row);
+  expect(onCheck).toHaveBeenCalledWith(false);
+});
+
 function FocusHarness() {
   const ref = useRef<HTMLFormElement>(null);
   const [attempt, setAttempt] = useState(0);

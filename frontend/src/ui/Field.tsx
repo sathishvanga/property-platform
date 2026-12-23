@@ -128,30 +128,32 @@ export function DateField({
   );
 }
 
-/** `label` may hold a link (the terms box); `error` is for a box that must be ticked. */
+/** `label` may hold a link (the terms box); `error` is for a box that must be ticked. The label
+ * wraps the box and fills the row, so the whole row of at least 44 pixels ticks it. */
 export function CheckboxField({
   label, name, checked, onChange, hint, error, required,
 }: { label: ReactNode; name: string; checked: boolean; onChange: (v: boolean) => void; hint?: string; error?: string; required?: boolean }) {
   const id = useId();
   const { hintId, errorId, describedBy } = describe(id, hint, error);
   return (
-    <div className="flex min-h-11 items-start gap-3 py-2">
-      <input
-        id={id}
-        name={name}
-        type="checkbox"
-        checked={checked}
-        required={required}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.checked)}
-        className="mt-0.5 h-5 w-5 shrink-0 rounded border-line text-primary focus:ring-2 focus:ring-primary/40"
-      />
-      <div>
-        <label htmlFor={id} className="text-sm font-semibold text-navy">{label}</label>
-        {hint && <p id={hintId} className="text-xs text-body">{hint}</p>}
-        {error && <p id={errorId} className="mt-1 text-xs font-semibold text-red-700">{error}</p>}
-      </div>
+    <div>
+      <label htmlFor={id} className="flex min-h-11 cursor-pointer items-start gap-3 py-3 text-sm font-semibold text-navy">
+        <input
+          id={id}
+          name={name}
+          type="checkbox"
+          checked={checked}
+          required={required}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(e) => onChange(e.target.checked)}
+          className="h-5 w-5 shrink-0 rounded border-line text-primary focus:ring-2 focus:ring-primary/40"
+        />
+        <span className="min-w-0">{label}</span>
+      </label>
+      {/* Pulled up under the label's words, and in line with them. */}
+      {hint && <p id={hintId} className="-mt-2 pl-8 text-xs text-body">{hint}</p>}
+      {error && <p id={errorId} className={`pl-8 text-xs font-semibold text-red-700 ${hint ? "mt-1" : "-mt-2"}`}>{error}</p>}
     </div>
   );
 }
