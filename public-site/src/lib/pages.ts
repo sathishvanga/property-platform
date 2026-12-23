@@ -1,11 +1,15 @@
 import { apiFailure, ApiRateLimited, ApiUnavailable, marketplaceApi, type Areas, type Location, type MarketplaceApi, type SearchQuery } from "@/api/client";
 import { config, type SiteConfig } from "@/config";
+import { AGENTS_PAGE } from "@/content/agents";
+import { TERMS_PAGE } from "@/content/terms";
+import { agentsBody } from "@/views/agents";
 import { goneBody, GONE_TITLE, notFoundBody, rateLimitedBody, unavailableBody } from "@/views/errors";
 import { html } from "@/views/html";
 import { page } from "@/views/layout";
 import { listingBody } from "@/views/listing";
 import { reportForm, type ReportValues } from "@/views/report";
 import { results, searchForm } from "@/views/search";
+import { termsBody } from "@/views/terms";
 import { apiFieldErrors, hasFilters, linkQuery, readState, toQuery, type FieldErrors } from "./query";
 import { htmlResponse, NO_STORE, textResponse } from "./respond";
 import { robotsTxt, sitemapXml } from "./sitemap";
@@ -250,7 +254,19 @@ export function submitReport(request: Request, slug: string): Promise<Response> 
   });
 }
 
-/** sitemap.xml: the search page, every area page with live listings and every listing. */
+/** /for-letting-agents. Fixed text and no API call, so it answers even when the API is down. */
+export function agentsPage(cfg: SiteConfig = config()): Response {
+  const { title, description, path } = AGENTS_PAGE;
+  return htmlResponse(page(cfg, { title, description, canonicalPath: path }, agentsBody(cfg)));
+}
+
+/** /terms. Fixed text and no API call, so it answers even when the API is down. */
+export function termsPage(cfg: SiteConfig = config()): Response {
+  const { title, description, path } = TERMS_PAGE;
+  return htmlResponse(page(cfg, { title, description, canonicalPath: path }, termsBody()));
+}
+
+/** sitemap.xml: the search page, the pages with fixed text, every area page with live listings and every listing. */
 export function sitemap(request: Request): Promise<Response> {
   return guarded(request, async ({ cfg, api }) => {
     // Two calls, not a walk through the search pages (which spent the visitor's public limit).

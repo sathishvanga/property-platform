@@ -7,6 +7,9 @@ import { GET as reportGet, POST as reportPost } from "@/app/property/[slug]/repo
 import { GET as sitemapRoute } from "@/app/sitemap.xml/route";
 import { GET as robotsRoute } from "@/app/robots.txt/route";
 import { GET as anyOther } from "@/app/[...path]/route";
+import { GET as agentsRoute } from "@/app/for-letting-agents/route";
+import { GET as termsRoute } from "@/app/terms/route";
+import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { AREAS, CARD, FakeApi, GONE, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 
 const api = new FakeApi();
@@ -265,6 +268,172 @@ describe("report a listing", () => {
   });
 });
 
+describe("pages for agents", () => {
+  test("/for-letting-agents explains the offer and links to sign-up in the app", async () => {
+    const r = agentsRoute();
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("public, max-age=60");
+    noScriptsOrCookies(r, body);
+    expect(body).toContain("<title>For letting agents | Property Platform</title>");
+    expect(body).toContain(`<link rel="canonical" href="${SITE}/for-letting-agents">`);
+    expect(body).not.toContain("noindex");
+    expect(body).toContain("<h1>Run your lettings in one place</h1>");
+    expect(body).toContain(
+      "<p>Set up your agency in about two minutes. You can invite your team, add landlords and properties and create tenancies straight away.</p>",
+    );
+    expect(body).toContain(
+      "<p>Advertise your properties on Property Platform. We look at each new agency once before its first listing goes live.</p>",
+    );
+    expect(body).toContain("<p>Your landlords and tenants get their own sign-in to see their tenancy, rent record, repairs and messages.</p>");
+    expect(body).toContain('<a class="button" href="https://app.example.com/start-agency">Set up your agency</a>');
+    expect(api.seen).toEqual([]); // a static page: no API call
+  });
+
+  test("/terms shows the version and says when it is a draft", async () => {
+    const r = termsRoute();
+    const body = await r.text();
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toBe("public, max-age=60");
+    noScriptsOrCookies(r, body);
+    expect(body).toContain("<title>Terms of use | Property Platform</title>");
+    expect(body).toContain(`<link rel="canonical" href="${SITE}/terms">`);
+    expect(body).toContain("<h1>Terms of use</h1>");
+    expect(body).toContain(`<p class="muted">Version ${TERMS_VERSION}</p>`);
+    expect(body.includes('<p class="notice">This is a draft.')).toBe(TERMS_VERSION.endsWith("-draft"));
+    expect(body).toContain("does not hold or move money");
+    for (const section of TERMS) expect(body).toContain(`<h2>${section.heading}</h2>`);
+    expect(api.seen).toEqual([]); // a static page: no API call
+  });
+
+  test("the terms shipped with this build are a draft and say so before the text", async () => {
+    // Spec 12, D5: the final text is the owner's to supply. Until then the page must say "draft".
+    expect(TERMS_VERSION).toBe("2026-12-draft");
+    const body = await termsRoute().text();
+    const notice = body.indexOf("This is a draft. The final terms will replace it before the service opens to agencies.");
+    expect(notice).toBeGreaterThan(body.indexOf("<h1>Terms of use</h1>"));
+    expect(notice).toBeLessThan(body.indexOf("<h2>"));
+  });
+
+  test("the two pages answer when the API cannot be reached", async () => {
+    const saved = process.env.MARKETPLACE_API_URL;
+    process.env.MARKETPLACE_API_URL = "http://127.0.0.1:9"; // nothing listens there
+    try {
+      expect(agentsRoute().status).toBe(200);
+      expect(termsRoute().status).toBe(200);
+    } finally {
+      process.env.MARKETPLACE_API_URL = saved;
+    }
+  });
+
+  test("every public page links to the page for agents and the terms", async () => {
+    api.on("GET", paths.search, { status: 200, body: searchOut([CARD]) });
+    const pages = [await (await searchRoute(req("/to-rent"))).text(), await anyOther().text(), await agentsRoute().text(), await termsRoute().text()];
+    for (const body of pages) {
+      const footer = body.slice(body.indexOf("<footer>"));
+      expect(footer).toContain('<a href="/for-letting-agents">For letting agents</a>');
+      expect(footer).toContain('<a href="/terms">Terms of use</a>');
+    }
+  });
+});
+
+describe("about this agent", () => {
+  const page = async (advertiser: unknown) => {
+    api.on("GET", paths.listing(LISTING.slug), { status: 200, body: { ...LISTING, advertiser } });
+    return (await listingRoute(req(`/property/${LISTING.slug}`), params({ slug: LISTING.slug }))).text();
+  };
+  const NOTHING_STATED = { is_agent: true, redress_scheme: null, redress_number: "", cmp_state: "not_recorded", cmp_scheme: null, cmp_number: "", fees_url: "" };
+
+  test("an agent's stated details are shown as stated, with the platform's disclaimer", async () => {
+    const body = await page(LISTING.advertiser);
+    expect(body).toContain('<h2 id="about-agent">About this agent</h2>');
+    expect(body).toContain("These details are as stated by the agent. Property Platform has not checked them.");
+    expect(body).toContain("<li>Redress scheme: The Property Ombudsman, membership number T01234</li>");
+    expect(body).toContain("<li>Client money protection: Propertymark</li>");
+    expect(body).toContain('<li>Fees: <a href="https://prime.example.test/fees" rel="nofollow noopener noreferrer">See the agent&#39;s fees</a></li>');
+    // Under "Listed by", above the buttons (spec 12, section 9.11).
+    const at = body.indexOf("About this agent");
+    expect(at).toBeGreaterThan(body.indexOf("Listed by Prime Property Management"));
+    expect(at).toBeLessThan(body.indexOf("Apply for this home"));
+  });
+
+  test("a client money scheme is shown with its membership number", async () => {
+    const body = await page({ ...LISTING.advertiser, redress_scheme: "property_redress", redress_number: "", cmp_scheme: "client_money_protect", cmp_number: "CMP009" });
+    expect(body).toContain("<li>Redress scheme: Property Redress</li>");
+    expect(body).toContain("<li>Client money protection: Client Money Protect, membership number CMP009</li>");
+  });
+
+  test("what is not recorded says so, and a non-web link is never rendered", async () => {
+    const body = await page({ ...NOTHING_STATED, fees_url: "javascript:alert(1)" });
+    expect(body).toContain("<li>Redress scheme: Not recorded</li>");
+    expect(body).toContain("<li>Client money protection: Not recorded</li>");
+    expect(body).toContain("<li>Fees: Not recorded</li>");
+    expect(body).not.toContain("javascript:");
+    const none = await page({ ...LISTING.advertiser, cmp_state: "no_client_money", cmp_scheme: null });
+    expect(none).toContain("<li>The agent states that it does not hold client money</li>");
+    expect(none).not.toContain("Client money protection:");
+  });
+
+  test("only a plain https address is made a link", async () => {
+    const refused = [
+      "http://prime.example.test/fees", // not https
+      "//prime.example.test/fees",
+      "/fees",
+      "data:text/html,hello",
+      "https://prime.example.test@other.example.test/fees", // a name before the host hides where it goes
+      "https://localhost/fees", // no dot in the host
+      "https://prime.example.test/fe es",
+      "https://prime.example.test/fees\njavascript:alert(1)",
+      'https://prime.example.test/"onmouseover="alert(1)',
+      `https://prime.example.test/${"a".repeat(300)}`,
+    ];
+    for (const fees_url of refused) {
+      const body = await page({ ...LISTING.advertiser, fees_url });
+      expect([fees_url, body.includes("<li>Fees: Not recorded</li>")]).toEqual([fees_url, true]);
+      expect(body).not.toContain("See the agent");
+    }
+    const kept = await page({ ...LISTING.advertiser, fees_url: "https://prime.example.test/fees?page=1&year=2026" });
+    expect(kept).toContain('<a href="https://prime.example.test/fees?page=1&amp;year=2026" rel="nofollow noopener noreferrer">');
+  });
+
+  test("everything the agent states is escaped, and a scheme the site does not know is not named", async () => {
+    const body = await page({
+      ...LISTING.advertiser,
+      redress_scheme: "<b>made up</b>",
+      redress_number: `<script>alert("x")</script>`,
+      cmp_scheme: "new_scheme",
+      cmp_number: "<i>7</i>",
+    });
+    expect(body).toContain("<li>Redress scheme: Another scheme, membership number &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;</li>");
+    expect(body).toContain("<li>Client money protection: Another scheme, membership number &lt;i&gt;7&lt;/i&gt;</li>");
+    expect(body).not.toContain("made up");
+    expect(body).not.toContain("<i>7</i>");
+    expect(body).not.toContain("<script>alert");
+  });
+
+  test("a private landlord, or an API that sends no advertiser, has no such block", async () => {
+    expect(await page({ ...LISTING.advertiser, is_agent: false })).not.toContain("About this agent");
+    expect(await page(null)).not.toContain("About this agent");
+    expect(await page(undefined)).not.toContain("About this agent");
+    // The rest of the page is as before.
+    expect(await page(null)).toContain('<p class="muted">Listed by Prime Property Management</p>');
+  });
+
+  test("the contact details of an agency are never on the page", async () => {
+    // Spec 12, section 11: an agency's contact email and phone are never on the public site.
+    const body = await page({ ...LISTING.advertiser, contact_email: "office@prime.example.test", contact_phone: "0113 496 0000" });
+    expect(body).not.toContain("office@prime.example.test");
+    expect(body).not.toContain("0113 496 0000");
+  });
+
+  test("the new public text says what the agent states and never that anyone checked it", async () => {
+    const banned = /\b(verified|compliant|compliance|accredited|regulated|vetted|approved)\b/i;
+    const texts = [await agentsRoute().text(), await termsRoute().text(), await page(LISTING.advertiser), await page(NOTHING_STATED)];
+    for (const body of texts) expect(body).not.toMatch(banned);
+    expect(texts[2]).toContain("as stated by the agent");
+  });
+});
+
 describe("sitemap, robots and unknown paths", () => {
   test("the sitemap lists the search, area and listing pages from two API calls", async () => {
     api.on("GET", paths.sitemap, {
@@ -279,7 +448,7 @@ describe("sitemap, robots and unknown paths", () => {
     const r = await sitemapRoute(req("/sitemap.xml"));
     const xml = await r.text();
     expect(r.headers.get("content-type")).toBe("application/xml; charset=utf-8");
-    for (const path of ["/to-rent", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
+    for (const path of ["/to-rent", "/for-letting-agents", "/terms", "/to-rent/leeds", "/to-rent/leeds/ls6", "/to-rent/newcastle-upon-tyne/ne1"]) {
       expect(xml).toContain(`<url><loc>${SITE}${path}</loc></url>`);
     }
     expect(xml).toContain(`<url><loc>${SITE}/property/aaaaaaaaaaaa</loc><lastmod>2026-12-10T09:00:00Z</lastmod></url>`);
@@ -305,7 +474,7 @@ describe("sitemap, robots and unknown paths", () => {
   test("robots allows the public pages only", async () => {
     const text = await robotsRoute().text();
     expect(text).toBe(
-      `User-agent: *\nAllow: /to-rent\nAllow: /property/\nDisallow: /property/*/report\nDisallow: /\n\nSitemap: ${SITE}/sitemap.xml\n`,
+      `User-agent: *\nAllow: /to-rent\nAllow: /property/\nAllow: /for-letting-agents\nAllow: /terms\nDisallow: /property/*/report\nDisallow: /\n\nSitemap: ${SITE}/sitemap.xml\n`,
     );
   });
 

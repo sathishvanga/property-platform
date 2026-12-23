@@ -63,6 +63,9 @@ test("every page type answers the right status with no scripts and no cookies", 
     [`/property/${LISTING.slug}`, 200],
     [`/property/${LISTING.slug}/report`, 200],
     ["/property/abcdefABCDEF", 410],
+    ["/for-letting-agents", 200],
+    ["/terms", 200],
+    ["/terms/anything", 404],
     ["/somewhere/else", 404],
   ];
   for (const [path, status] of pages) {
@@ -77,8 +80,21 @@ test("sitemap and robots", async () => {
   const sitemap = await get("/sitemap.xml");
   expect(sitemap.status).toBe(200);
   expect(sitemap.body).toContain("<loc>https://homes.example.com/property/k3J9xQ2mP0aZ</loc><lastmod>2026-12-10T09:00:00Z</lastmod>");
+  expect(sitemap.body).toContain("<loc>https://homes.example.com/for-letting-agents</loc>");
+  expect(sitemap.body).toContain("<loc>https://homes.example.com/terms</loc>");
   const robots = await get("/robots.txt");
   expect(robots.body).toContain("Sitemap: https://homes.example.com/sitemap.xml");
+  expect(robots.body).toContain("Allow: /for-letting-agents\nAllow: /terms\n");
+});
+
+test("the listing of an agent says what the agent states, and the page for agents links to the app", async () => {
+  const listing = await get(`/property/${LISTING.slug}`);
+  expect(listing.body).toContain("These details are as stated by the agent. Property Platform has not checked them.");
+  expect(listing.body).toContain("<li>Redress scheme: The Property Ombudsman, membership number T01234</li>");
+  const agents = await get("/for-letting-agents");
+  expect(agents.headers.get("cache-control")).toBe("public, max-age=60");
+  // No APP_URL in this run: the app is on the site's own origin, as it is in AWS.
+  expect(agents.body).toContain('<a class="button" href="https://homes.example.com/start-agency">Set up your agency</a>');
 });
 
 test("the report form works as a plain form post", async () => {
@@ -91,9 +107,12 @@ test("the report form works as a plain form post", async () => {
   expect(r.headers.get("location")).toContain(`/property/${LISTING.slug}/report?sent=1`);
 });
 
-test("with the API down every page is a 503 that is not cached", async () => {
+test("with the API down every page that needs it is a 503 that is not cached", async () => {
   await api.stop();
   const r = await get(`/property/${LISTING.slug}`);
   expect(r.status).toBe(503);
   expect(r.headers.get("cache-control")).toBe("no-store");
+  // The two static pages call no API, so they still answer.
+  expect((await get("/for-letting-agents")).status).toBe(200);
+  expect((await get("/terms")).status).toBe(200);
 });

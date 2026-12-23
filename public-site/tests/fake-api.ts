@@ -108,6 +108,15 @@ export const LISTING = {
   advertiser_label: "Prime Property Management",
   photos: [{ ...PHOTO }],
   apply_path: "/apply/k3J9xQ2mP0aZ",
+  advertiser: {
+    is_agent: true,
+    redress_scheme: "tpo",
+    redress_number: "T01234",
+    cmp_state: "member",
+    cmp_scheme: "propertymark",
+    cmp_number: "",
+    fees_url: "https://prime.example.test/fees",
+  },
 };
 
 export const AREAS = {

@@ -1,4 +1,5 @@
 import type { SiteConfig } from "@/config";
+import { STATIC_PAGES } from "@/content/static-pages";
 import { html, jsonForScript, raw, type Html } from "./html";
 
 export const SITE_NAME = "Property Platform";
@@ -51,6 +52,7 @@ ${options.jsonLd ? html`<script type="application/ld+json">${jsonForScript(optio
 ${body}
 </main>
 <footer>
+<p>${STATIC_PAGES.map(({ path, label }, i) => html`${i ? raw(" &middot; ") : ""}<a href="${path}">${label}</a>`)}</p>
 <p>Contains OS data &copy; Crown copyright and database right ${cfg.postcodeDataYear}. Contains Royal Mail data &copy; Royal Mail copyright and database right ${cfg.postcodeDataYear}. Source: Office for National Statistics licensed under the Open Government Licence v.3.0.</p>
 </footer>
 </body>
