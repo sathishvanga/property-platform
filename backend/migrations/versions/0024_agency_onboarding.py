@@ -653,10 +653,15 @@ UPGRADE = [
         'redress_scheme', a.redress_scheme, 'redress_number', a.redress_number,
         'cmp_state', a.cmp_state, 'cmp_scheme', a.cmp_scheme, 'cmp_number', a.cmp_number,
         'fees_url', a.fees_url, 'terms_accepted_at', a.terms_accepted_at,
+        -- Compared on the folded name (lower case, letters and digits only), the form
+        -- app.workspaces.names.fold gives: "Hartley-Lettings" is "hartley lettings" (D55).
         'same_name_workspaces', (
           SELECT count(*) FROM agencies o
-          WHERE o.id <> a.id AND lower(btrim(o.public_label)) = lower(btrim(a.public_label))
-            AND lower(btrim(a.public_label)) <> 'private landlord'
+          WHERE o.id <> a.id
+            AND lower(regexp_replace(o.public_label, '[^A-Za-z0-9]', '', 'g'))
+              = lower(regexp_replace(a.public_label, '[^A-Za-z0-9]', '', 'g'))
+            AND lower(regexp_replace(a.public_label, '[^A-Za-z0-9]', '', 'g'))
+              NOT IN ('', 'privatelandlord')
         ),
         'people', coalesce((
           SELECT jsonb_agg(jsonb_build_object(

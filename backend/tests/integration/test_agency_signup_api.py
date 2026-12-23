@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.workspaces.names import CHARACTERS, PLATFORM, WEB_ADDRESS
 from tests.auth_helpers import login_as, me
 from tests.factories import audit_rows, create_user
 from tests.fakes import FakeEmailSender, FakeIdentityProvider
@@ -124,6 +125,54 @@ async def test_validation(
     assert r.status_code == 422, r.text
     assert field in str(r.json())
     assert (await me(client))["memberships"] == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        # A Cyrillic "a": the name reads as "Hartley Lettings" and is not that name.
+        ({"public_label": "H\u0430rtley Lettings"}, CHARACTERS),
+        ({"name": "\uff28artley Lettings Ltd"}, CHARACTERS),
+        ({"public_label": "PropertyPlatform Lettings"}, PLATFORM),
+        ({"name": "Property-Platform Support Ltd"}, PLATFORM),
+        ({"public_label": "www.hartley-lets"}, WEB_ADDRESS),
+        ({"public_label": "Pay at hartley.co.uk"}, WEB_ADDRESS),
+        ({"name": "Hartley Lettings.com"}, WEB_ADDRESS),
+    ],
+)
+async def test_names_that_could_pass_for_something_else_are_refused(
+    change: dict[str, Any],
+    message: str,
+    client: AsyncClient,
+    cognito: FakeCognito,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Security review M4 (spec 12, D55), at sign-up and in the settings."""
+    _, _, h = await _signed_in(client, cognito, migrator_engine)
+    r = await client.post("/api/v1/agencies", json=BODY | change, headers=h)
+    assert r.status_code == 422, r.text
+    [error] = r.json()["errors"]
+    assert (error["loc"][-1], error["msg"]) == (next(iter(change)), f"Value error, {message}")
+    assert (await me(client))["memberships"] == []
+    created = (await client.post("/api/v1/agencies", json=BODY, headers=h)).json()
+    await client.post(
+        "/api/v1/auth/switch-membership",
+        json={"membership_id": created["membership_id"]},
+        headers=h,
+    )
+    changed = await client.patch("/api/v1/workspaces/current", json=change, headers=h)
+    assert changed.status_code == 422, changed.text
+    assert message in changed.text
+
+
+async def test_ordinary_names_with_full_stops_and_slashes_are_accepted(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    _, _, h = await _signed_in(client, cognito, migrator_engine)
+    body = BODY | {"name": "A. Smith & Co.", "public_label": "Lettings 24/7"}
+    r = await client.post("/api/v1/agencies", json=body, headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["workspace"]["name"] == "A. Smith & Co."
 
 
 async def test_the_fourth_agency_is_refused(

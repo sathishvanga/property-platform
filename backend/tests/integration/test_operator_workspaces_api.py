@@ -378,3 +378,31 @@ async def test_suspending_hides_the_listings_and_reinstating_returns_them(
         )
         assert missing.status_code == 404, action
         assert (await client.post(f"{url}/{action}", json={}, headers=h)).status_code == 422
+
+
+async def test_the_same_name_hint_reads_names_as_a_person_does(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    """Security review M4 (spec 12, D55): the hint compared the exact text, so a name with a
+    hyphen or a full stop was not seen as the copy of another agency it is."""
+    await login_as_operator(client, cognito, migrator_engine)
+    stem = f"Hint{uuid.uuid4().hex[:8]}"
+    original, _, _ = await _waiting_agency(migrator_engine, f"{stem} Lettings")
+    copies = [
+        (await _waiting_agency(migrator_engine, label))[0]
+        for label in (f"{stem}-Lettings", f"{stem.upper()} LETTINGS.", f"{stem} & Lettings")
+    ]
+    other, _, _ = await _waiting_agency(migrator_engine, f"{stem} Lettings Leeds")
+
+    async def hint(workspace: UUID) -> int:
+        body: dict[str, Any] = (await client.get(f"{BASE}/workspaces/{workspace}")).json()
+        return int(body["same_name_workspaces"])
+
+    assert [await hint(w) for w in (original, *copies)] == [3, 3, 3, 3]
+    assert await hint(other) == 0
+    # "Private landlord" is everybody's name: never a hint, however it is typed.
+    for label in ("Private landlord", "private-landlord"):
+        owner = await create_user(migrator_engine)
+        workspace, _ = await create_self_managed_workspace(migrator_engine, owner)
+        await set_public_label(migrator_engine, workspace, label)
+        assert await hint(workspace) == 0
