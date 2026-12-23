@@ -529,10 +529,11 @@ export interface paths {
         put?: never;
         /**
          * Accept Invites
-         * @description Accept every invite waiting for the signed-in person: exactly what their next sign-in
-         *     would do (spec 12, D21). There is no decline; an unwanted invite expires. An invite into a
-         *     suspended workspace is not accepted (D45): when it is the only thing waiting, the answer
-         *     says so.
+         * @description Accept the invites waiting for the signed-in person (spec 12, D21 and D51): the one
+         *     named in the body, or every one when there is no body. This is the only way an invite
+         *     becomes access for a person who has signed in before. There is no decline; an unwanted
+         *     invite expires. An invite into a suspended workspace is not accepted (D45): when it is
+         *     the one asked for, or the only thing waiting, the answer says so.
          */
         post: operations["accept_invites_api_v1_auth_me_invites_accept_post"];
         delete?: never;
@@ -3355,6 +3356,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AcceptInvitesIn
+         * @description Which invite to accept. With no body, or no id, every waiting invite is accepted.
+         */
+        AcceptInvitesIn: {
+            /** Membership Id */
+            membership_id?: string | null;
+        };
         /** AccessEventOut */
         AccessEventOut: {
             /** Action */
@@ -7241,7 +7250,7 @@ export interface components {
             /** Email */
             email: string | null;
             /** Erase Blockers */
-            erase_blockers: ("active_tenancy" | "open_application" | "open_viewing" | "open_agreement" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties" | "open_complaint")[];
+            erase_blockers: ("active_tenancy" | "open_application" | "open_viewing" | "open_agreement" | "other_agency" | "staff_member" | "already_erased" | "owns_workspace_properties" | "open_complaint" | "platform_operator")[];
             /**
              * Erase Confirm With
              * @enum {string}
@@ -10069,7 +10078,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AcceptInvitesIn"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             204: {
@@ -10077,6 +10090,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };
