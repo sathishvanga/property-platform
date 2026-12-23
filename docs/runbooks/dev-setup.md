@@ -51,6 +51,9 @@ These are read by `infra/pp_infra/config.py`; CDK refuses to synth if any is mis
   assume the role.
 - The same account id, domain, hosted zone id and alarm email are later stored as GitHub repository variables (section 5)
   and must equal what you use here, or the pipeline will try to change the stacks.
+- Two more variables are optional and read by the same file: `PP_SUPPORT_EMAIL` (the address shown where the app says
+  "Contact support") and `PP_TERMS_VERSION`. Leave both unset for a first install; section 22.6, item 3 explains them.
+  Once a repository variable of section 5 holds one of them, export the same value here before any deploy by hand.
 
 ## 2. Bootstrap CDK (once per account, in two regions)
 
@@ -247,7 +250,7 @@ they were, able to advertise (section 22.7, check 5).
 
 If an invite email is lost, resend it from **People** (the agency's admin) or from **Accounts** in the operator
 console. A person who has never signed in gets the sign-in service's own email with a temporary password, which is
-valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`); resending asks for a new one.
+valid for **7 days** (`INVITE_VALID_DAYS` in `infra/pp_infra/auth.py`); resending asks for a new one.
 
 ## 5. Connect GitHub
 
@@ -260,6 +263,8 @@ valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`); r
    | `PP_HOSTED_ZONE_ID` | same as section 1 |
    | `PP_ALARM_EMAIL` | same as section 1 |
    | `PP_DEPLOY_ROLE_ARN` | `PpCicd-dev.DeployRoleArn` from step 3a |
+   | `PP_SUPPORT_EMAIL` | optional: the support address the app shows (section 22.6, item 3) |
+   | `PP_TERMS_VERSION` | optional: leave it unset (section 22.7, check 1) |
 
    `PP_GITHUB_REPO` is not a variable; the workflow uses `github.repository`.
 2. **Protect `main` before the first merge** (Settings, Branches, or a ruleset):
@@ -1323,22 +1328,38 @@ The release arrives through `Deploy dev` like any other. Four things need care.
    not: make it new (`docker compose down -v`, then `docker compose up --build`). Going down to `0023` and up again
    also works when the down step succeeds, but today's down step drops things the earliest copies never made. On
    such a database it stops with "does not exist" and changes nothing (each migration is one transaction).
-3. **The settings.** All seven have defaults and no infrastructure code sets any of them, so after a plain deploy the
-   defaults apply.
+3. **The settings.** All seven have defaults in the backend (`backend/app/core/config.py`). The infrastructure sets
+   three of them on every task that runs the backend (the API, the migrate task and the jobs task), in `common_env`
+   in `infra/pp_infra/app_service.py`. It does not set the other four, so the backend's defaults apply to them.
 
-   | Setting | Default | What it does |
-   |---|---|---|
-   | `PP_TERMS_VERSION` | `2026-12-draft` | The terms version recorded when an agency signs up. It must equal the version the page `/terms` shows (22.7, check 1). |
-   | `PP_SUPPORT_EMAIL` | empty | The address shown where the app says "Contact support". While empty the app shows the words without an address. |
-   | `PP_INVITE_VALID_DAYS` | 7 (1 to 30) | How long an invite lasts, and the number of days the invite email states. It must equal the sign-in pool's temporary password life (`temp_password_validity` in `infra/pp_infra/auth.py`, 7 days). |
-   | `PP_INVITE_DAILY_CAP` | 200 | The people one workspace may invite or add in 24 hours. |
-   | `PP_INVITE_RESEND_GAP_MINUTES` | 10 (0 to 1440) | The wait before the same person can be sent an invite again. |
-   | `PP_RATE_LIMIT_AGENCY_CREATE_PER_MINUTE` | 5 | Agency sign-ups a minute from one IP address. |
-   | `PP_RATE_LIMIT_ACCOUNT_LOOKUP_PER_MINUTE` | 10 | Operator account lookups a minute from one IP address. |
+   | Setting | Default | Set by the infrastructure | What it does |
+   |---|---|---|---|
+   | `PP_SUPPORT_EMAIL` | empty | Only when the repository variable `PP_SUPPORT_EMAIL` holds an address. Left out while it is empty. | The address shown where the app says "Contact support". While empty the app shows the words without an address. |
+   | `PP_TERMS_VERSION` | `2026-12-draft` | Always: the repository variable `PP_TERMS_VERSION` when it is set, else `DEFAULT_TERMS_VERSION` in `infra/pp_infra/config.py`. | The terms version recorded when an agency signs up. It must equal the version the page `/terms` shows (22.7, check 1). |
+   | `PP_INVITE_VALID_DAYS` | 7 (1 to 30) | Always, from `INVITE_VALID_DAYS` in `infra/pp_infra/auth.py`. There is no variable for it. | How long an invite lasts, and the number of days the invite email states. The same constant sets the sign-in pool's temporary password life, so the two cannot differ (22.7, check 4). |
+   | `PP_INVITE_DAILY_CAP` | 200 | No | The people one workspace may invite or add in 24 hours. |
+   | `PP_INVITE_RESEND_GAP_MINUTES` | 10 (0 to 1440) | No | The wait before the same person can be sent an invite again. |
+   | `PP_RATE_LIMIT_AGENCY_CREATE_PER_MINUTE` | 5 | No | Agency sign-ups a minute from one IP address. |
+   | `PP_RATE_LIMIT_ACCOUNT_LOOKUP_PER_MINUTE` | 10 | No | Operator account lookups a minute from one IP address. |
 
-   To change one, add a line to `common_env` in `infra/pp_infra/app_service.py` (for example
-   `"PP_SUPPORT_EMAIL": "help@<your domain>",`), merge it and let `Deploy dev` deploy `PpApp-dev`. A value typed into
-   the ECS console is lost at the next deploy.
+   **To set the support address**, the owner types it in GitHub, not in AWS: open the repository's Settings, Secrets
+   and variables, Actions, Variables, choose **New repository variable**, give it the name `PP_SUPPORT_EMAIL` and the
+   address as its value. The value is one plain address, for example `help@example.com`: no name in front, no
+   `mailto:` and no second address. Then run `Deploy dev` (Actions, **Deploy dev**, **Run workflow** on `main`, or
+   merge any pull request). The workflow hands the variable to `cdk deploy`, `PpApp-dev` gets new task definitions and
+   the API restarts with the address. To take the address away, delete the variable and deploy again.
+
+   - A value that is not one plain address stops the run at the step **CDK deploy** with "PP_SUPPORT_EMAIL must be one
+     email address", before CDK changes anything. Correct the variable and run `Deploy dev` again.
+   - `PP_TERMS_VERSION` is read the same way, but leave it unset: the default is held to the version the page shows
+     by tests, and a variable is not (22.7, check 1).
+   - Before a deploy by hand from your own machine, export the same values with the section 1 variables (for example
+     `export PP_SUPPORT_EMAIL=help@example.com`). A hand deploy without it removes the address until the next
+     `Deploy dev`.
+
+   To change one of the four settings the infrastructure does not set, add a line to `common_env` in
+   `infra/pp_infra/app_service.py` (for example `"PP_INVITE_DAILY_CAP": "500",`), merge it and let `Deploy dev` deploy
+   `PpApp-dev`. A value typed into the ECS console is lost at the next deploy.
 4. **The new paths.** The load balancer and CloudFront send `/for-letting-agents`, `/terms` and `/site-assets/*` to
    the public site (`SITE_PATHS` in `infra/pp_infra/app_service.py`). Both `PpApp-dev` and `PpWeb-dev` must be
    deployed, which `Deploy dev` does. If one is missing, those addresses show the app instead and the public pages
@@ -1352,17 +1373,21 @@ Do these before people outside the team use it.
    page says it is a draft, asks search engines not to index it and is left out of the sitemap. When the owner
    supplies the final text, in one commit: replace the `TERMS` text in `public-site/src/content/terms.ts`; give
    `TERMS_VERSION` in that file a name without the word `draft` (for example `2027-01`); change the default of
-   `terms_version` in `backend/app/core/config.py` to the same value; and update the site test that expects the draft
-   (`public-site/tests/pages.test.ts`, "the terms shipped with this build are a draft").
-   `backend/tests/unit/test_terms_version.py` fails while the two values differ. The notice, the request not to index
-   and the gap in the sitemap all end by themselves. Do not set `PP_TERMS_VERSION` in AWS to anything else. Agencies
-   that signed up earlier accepted the draft version, which stays on their row; nothing asks them to accept the new
-   one.
-2. **Real support address.** Set `PP_SUPPORT_EMAIL` (22.6, item 3) to the address the owner chooses. Until then a
-   suspended agency is told "Contact support." with no way to do it.
+   `terms_version` in `backend/app/core/config.py` and `DEFAULT_TERMS_VERSION` in `infra/pp_infra/config.py` to the
+   same value; and update the site test that expects the draft (`public-site/tests/pages.test.ts`, "the terms shipped
+   with this build are a draft"). `backend/tests/unit/test_terms_version.py` and
+   `infra/tests/test_backend_settings.py` fail while the three values differ. The notice, the request not to index
+   and the gap in the sitemap all end by themselves. Do not set the repository variable `PP_TERMS_VERSION` (22.6,
+   item 3): it replaces the default in AWS and no test compares it with the page. Agencies that signed up earlier
+   accepted the draft version, which stays on their row; nothing asks them to accept the new one.
+2. **Real support address.** Set the repository variable `PP_SUPPORT_EMAIL` to the address the owner chooses and run
+   `Deploy dev` (22.6, item 3). Until then a suspended agency is told "Contact support." with no way to do it.
 3. **Replace the placeholder photographs.** Three photographs of the public site are placeholders (23.4).
-4. **Invite days.** Leave `PP_INVITE_VALID_DAYS` at 7 unless the sign-in pool's temporary password life changes with
-   it. The invite form in the app says "7 days" whatever the setting is.
+4. **Invite days.** `PP_INVITE_VALID_DAYS` and the sign-in pool's temporary password life are both set from
+   `INVITE_VALID_DAYS` in `infra/pp_infra/auth.py` (7), so they cannot differ in AWS. To change the number, change
+   that constant and the default of `invite_valid_days` in `backend/app/core/config.py` in one commit:
+   `infra/tests/test_backend_settings.py` fails while the two differ, and `infra/tests/test_auth.py` names the 7.
+   The invite form in the app says "7 days" whatever the setting is.
 5. **Existing workspaces.** After the migration, **Agencies** shows every workspace that existed before as "Can
    advertise", although no operator looked at it. The public site tells visitors that every letting agent is reviewed
    before its first advert goes live. Open each one, read it as in 22.4, and choose **Withdraw approval** or

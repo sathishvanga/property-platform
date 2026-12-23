@@ -4,6 +4,11 @@ import aws_cdk as cdk
 from aws_cdk import aws_cognito as cognito
 from constructs import Construct
 
+# How many days an invite can be used (spec 12, D18): the life of the temporary password this pool
+# emails to a person who has never signed in. The app gives its own invites the same life, because
+# pp_infra/app_service.py passes this number to the backend as PP_INVITE_VALID_DAYS, so the two
+# clocks cannot differ. The backend accepts 1 to 30 (tests/test_backend_settings.py).
+INVITE_VALID_DAYS = 7
 # Brand tokens from frontend/tailwind.config.ts. Classes and properties are limited to those the
 # "Customizing hosted UI (classic) branding" page lists per class (no font-family, no
 # border-radius, no border-color on input/submit); undocumented ones fail the deploy.
@@ -68,7 +73,7 @@ class AuthStack(cdk.Stack):
                 require_uppercase=True,
                 require_digits=True,
                 require_symbols=True,
-                temp_password_validity=cdk.Duration.days(7),
+                temp_password_validity=cdk.Duration.days(INVITE_VALID_DAYS),
             ),
             account_recovery=cognito.AccountRecovery.EMAIL_ONLY,
             user_invitation=cognito.UserInvitationConfig(
