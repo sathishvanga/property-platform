@@ -95,8 +95,12 @@ async def activate_tenancy(
     tenancy_id: UUID, request: Request, ctx: Ctx = Depends(require("tenancies.manage"))
 ) -> TenancyOut:
     result = await service.activate(ctx, request.app.state.idp, tenancy_id)
+    # Spec 9, D34: the renewal ended the old tenancy, so its notice no longer stands.
+    old = result.notice_withdrawn_on
+    pending = await notify.notice_changed(ctx, old, notify.NOTICE_WITHDRAWN) if old else []
     out = await service.get_tenancy_detail(ctx, tenancy_id)
     await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
     # The platform's invite email for tenants who have signed in before (spec 12, D19).
     await send_queued_invite_emails(ctx.db, request.app.state.email, request.app.state.settings)
     await service.remove_public_objects(request.app.state.media, result.public_keys)

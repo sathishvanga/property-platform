@@ -17,6 +17,7 @@ from app.access.service import audit
 from app.auth.deps import Ctx
 from app.core.errors import BadRequest, Conflict, NotFound
 from app.move_out.schemas import RenewalIn
+from app.move_out.service import withdraw_for_renewal
 from app.rent import deposits
 from app.rent.deposits import get_row as deposit_row
 from app.rent.models import TenancyDeposit
@@ -110,15 +111,19 @@ async def previous_for_activation(ctx: Ctx, new: repo.TenancyRow) -> repo.Tenanc
     return old
 
 
-async def end_previous(ctx: Ctx, new: repo.TenancyRow, old: repo.TenancyRow) -> None:
+async def end_previous(ctx: Ctx, new: repo.TenancyRow, old: repo.TenancyRow) -> bool:
     """D3: the old tenancy's last day becomes the day before the new start, with the reason
     `renewed`. One that already ends earlier is left alone. One that already ends on that very
     day keeps the day and takes the reason, so it is a renewed tenancy like any other (its
-    end, a notice and the move-out record are closed), not a move-out nobody is making."""
+    end, a notice and the move-out record are closed), not a move-out nobody is making.
+
+    Returns True when a live notice was withdrawn with it (D34). A notice that ends the
+    tenancy earlier than the renewal would still stands, and so does the end it set."""
     last = new.start_date - timedelta(days=1)
     if old.ended_on is not None and old.ended_on < last:
-        return
+        return False
     await tenancies.end_for_renewal(ctx.db, old, last, ctx.user_id)
+    return await withdraw_for_renewal(ctx, old.id)
 
 
 async def _settling_on_old(ctx: Ctx, old_id: UUID) -> bool:

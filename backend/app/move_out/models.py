@@ -25,6 +25,9 @@ GIVEN_BY = ("tenant", "landlord", "agency")
 DEPOSIT_RESPONSES = ("not_recorded", "agreed", "disputed")
 DEDUCTION_CATEGORIES = ("cleaning", "damage", "rent", "missing_items", "other")
 MAX_NOTE = 500
+# Why a notice was withdrawn when a renewal ended the tenancy (spec 9, D34). Stored on the
+# notice, where the activity feed recognises it.
+NOTICE_RENEWED = "The notice no longer applies because the tenancy was renewed"
 MAX_KEYS_NOTE = 200
 MAX_METER_READINGS = 500
 MAX_ADDRESS = 500

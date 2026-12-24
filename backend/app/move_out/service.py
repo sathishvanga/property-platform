@@ -34,6 +34,7 @@ from app.move_out.models import (
     MAX_KEYS_NOTE,
     MAX_METER_READINGS,
     MAX_NOTE,
+    NOTICE_RENEWED,
     MoveOut,
     TenancyNotice,
 )
@@ -282,6 +283,34 @@ async def withdraw_notice(ctx: Ctx, tenancy_id: UUID, body: ReasonIn) -> UUID:
         await tenancies.cancel_end(ctx, tenancy_id)
     await _audit(ctx, "move_out.notice_withdraw", tenancy_id, notice_id=str(notice.id))
     return notice.id
+
+
+async def withdraw_for_renewal(ctx: Ctx, tenancy_id: UUID) -> bool:
+    """Spec 9, D34: a renewal has just ended this tenancy (the caller holds the property and
+    the tenancy), so a live notice, whoever gave it, is withdrawn with a fixed reason. Returns
+    True when there was one."""
+    notice = await live_notice(ctx.db, tenancy_id, for_update=True)
+    if notice is None:
+        return False
+    await ctx.db.execute(
+        update(TenancyNotice)
+        .where(TenancyNotice.id == notice.id)
+        .values(withdrawn_at=func.now(), withdrawn_by=ctx.user_id, withdrawal_reason=NOTICE_RENEWED)
+    )
+    await _audit(
+        ctx, "move_out.notice_withdraw", tenancy_id, notice_id=str(notice.id), by_renewal=True
+    )
+    return True
+
+
+async def _can_withdraw(ctx: Ctx, row: repo.TenancyRow, notice: TenancyNotice) -> bool:
+    """Whether `withdraw_notice` would be accepted: withdrawing cancels the end the notice set,
+    which is refused once another tenancy starts after it (D35)."""
+    if row.status != "active":
+        return False
+    if row.ended_on != notice.last_day or row.end_reason != "notice_given":
+        return True
+    return await tenancies.end_can_be_cancelled(ctx, row)
 
 
 async def follow_end_form(ctx: Ctx, tenancy_id: UUID) -> bool:
@@ -570,6 +599,6 @@ async def get(ctx: Ctx, tenancy_id: UUID) -> MoveOutOut:
         and row.archived_at is None
         and notice is None
         and not await tenancies._renewed(ctx, row),
-        can_withdraw_notice=manage and row.status == "active" and notice is not None,
+        can_withdraw_notice=manage and notice is not None and await _can_withdraw(ctx, row, notice),
         can_archive=manage and row.status == "ended" and row.archived_at is None,
     )

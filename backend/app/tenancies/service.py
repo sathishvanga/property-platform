@@ -75,6 +75,8 @@ class ActivationResult:
     """Public photo keys to delete after the commit (listings closed by the activation)."""
 
     public_keys: list[str] = field(default_factory=list)
+    # The renewed tenancy whose live notice this activation withdrew (the router tells people).
+    notice_withdrawn_on: UUID | None = None
 
 
 def specs_from(tenants: list[TenantIn]) -> list[TenantSpec]:
@@ -362,8 +364,7 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
             await invite_listed_person(ctx, idp, user_id=t.user_id, role_key="tenant")
             invited += 1
 
-    if previous is not None:
-        await renewals.end_previous(ctx, row, previous)
+    withdrawn = previous is not None and await renewals.end_previous(ctx, row, previous)
     try:
         async with ctx.db.begin_nested():
             await repo.mark_active(ctx.db, tenancy_id, ctx.user_id)
@@ -399,7 +400,10 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
         granted=granted,
         closed_listing_ids=[str(c.id) for c in closed],
     )
-    return ActivationResult(public_keys=_public_keys(closed))
+    return ActivationResult(
+        public_keys=_public_keys(closed),
+        notice_withdrawn_on=previous.id if previous is not None and withdrawn else None,
+    )
 
 
 async def remove_public_objects(media: MediaStore, keys: list[str]) -> None:
@@ -557,16 +561,20 @@ async def end(ctx: Ctx, tenancy_id: UUID, body: TenancyEndIn) -> None:
     )
 
 
+async def end_can_be_cancelled(ctx: Ctx, row: repo.TenancyRow) -> bool:
+    """What `cancel_end` checks of a scheduled end: nothing starts after it on the property,
+    and no renewal has taken over."""
+    return not (await _runs_into_another(ctx, row, row.end_date) or await _renewed(ctx, row))
+
+
 async def cancel_end(ctx: Ctx, tenancy_id: UUID) -> None:
     """Drop an active tenancy's scheduled end; the rent charges it reversed come back."""
     row = await _locked(ctx, tenancy_id)
     if row.status != "active" or row.ended_on is None:
         raise Conflict(NOT_SCHEDULED)
-    if await _runs_into_another(ctx, row, row.end_date):
-        raise Conflict(CANCEL_OVERLAPS)
     # Spec 9, D3: once its renewal is active, the tenancy must end before it (otherwise rent
     # would run on both after the fixed term).
-    if await _renewed(ctx, row):
+    if not await end_can_be_cancelled(ctx, row):
         raise Conflict(CANCEL_OVERLAPS)
     await repo.set_scheduled_end(ctx.db, tenancy_id, None, None)
     await _apply_last_day(ctx.db, row, None, ctx.user_id)

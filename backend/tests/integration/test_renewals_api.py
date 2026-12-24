@@ -19,6 +19,7 @@ from tests.factories import (
     create_deposit_deduction,
     create_membership,
     create_move_out,
+    create_notice,
     create_rent_account,
     create_rent_entry,
     create_tenancy,
@@ -811,3 +812,124 @@ async def test_a_tenant_not_on_the_renewal_does_not_see_it(
     assert (off["renewal_tenancy_id"], off["renewal_state"]) == (None, "none")
     staff = await _get(client, w, w["tenancy"])
     assert (staff["renewal_tenancy_id"], staff["renewal_state"]) == (draft, "in_progress")
+
+
+async def _notice(client: AsyncClient, w: dict[str, Any], last: date, given_by: str) -> None:
+    r = await client.post(
+        f"/api/v1/tenancies/{w['tenancy']}/notice",
+        headers=w["staff"],
+        json={
+            "given_by": given_by,
+            "given_on": TODAY.isoformat(),
+            "last_day": last.isoformat(),
+            "note": "",
+        },
+    )
+    assert r.status_code == 201, r.text
+
+
+async def _feed(client: AsyncClient, w: dict[str, Any], headers: Any) -> list[str]:
+    r = await client.get(
+        "/api/v1/activity", headers=headers, params={"tenancy_id": str(w["tenancy"])}
+    )
+    assert r.status_code == 200, r.text
+    return [i["text"] for i in r.json()["items"]]
+
+
+NO_LONGER = "The notice no longer applies because the tenancy was renewed"
+
+
+@pytest.mark.parametrize("given_by", ["tenant", "agency"])
+@pytest.mark.parametrize("starts_in", [0, 30])
+async def test_a_renewal_withdraws_the_notice_on_the_tenancy_it_ends(
+    given_by: str,
+    starts_in: int,
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 9, D34: in the activation's own transaction, whoever gave the notice, whether the
+    old tenancy ends now or on a later day; and the daily job then changes nothing."""
+    w = await _world(issuer, idp, migrator_engine)
+    start = TODAY + timedelta(days=starts_in)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    await _notice(client, w, TODAY + timedelta(days=45), given_by)
+    draft = await _renewal_ready(client, migrator_engine, w, start)
+    assert (await _activate(client, w, draft)).status_code == 200
+
+    old = await _get(client, w, w["tenancy"])
+    assert (old["status"], old["end_reason"]) == ("active" if starts_in else "ended", "renewed")
+    assert old["ended_on"] == (start - timedelta(days=1)).isoformat()
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        seen = (
+            await client.get(f"/api/v1/tenancies/{w['tenancy']}/move-out", headers=headers)
+        ).json()
+        assert seen["notice"] is None and seen["can_withdraw_notice"] is False
+        assert len(seen["withdrawn_notices"]) == 1
+        lines = await _feed(client, w, headers)
+        assert lines.count(NO_LONGER) == 1 and "Notice withdrawn" not in lines
+        assert any(line.startswith("Notice given by") for line in lines)
+    [row] = await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")
+    assert row["metadata"]["by_renewal"] is True
+    for headers in (w["tenant_h"], w["landlord_h"]):
+        titles = [t for t, _ in await _titles(client, headers)]
+        assert sum("has been withdrawn" in t for t in titles) == 1
+
+    async with AsyncSession(migrator_engine) as db, db.begin():
+        await end_agency(
+            db, w["agency"], now=datetime.combine(start, time(12), UTC) + timedelta(days=1)
+        )
+    assert (await _get(client, w, w["tenancy"]))["status"] == "ended"
+    assert (await _feed(client, w, w["staff"])).count(NO_LONGER) == 1
+    assert len(await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")) == 1
+
+
+async def test_a_notice_ending_the_tenancy_before_the_renewal_stands_and_cannot_be_withdrawn(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """Spec 9, D35: the notice, not the renewal, ends the tenancy. Withdrawing it would run
+    into the renewal, which the server refuses, so it is not offered."""
+    w = await _world(issuer, idp, migrator_engine)
+    url = f"/api/v1/tenancies/{w['tenancy']}"
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    await _notice(client, w, TODAY + timedelta(days=10), "tenant")
+    before = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert before["can_withdraw_notice"] is True
+    draft = await _renewal_ready(client, migrator_engine, w, TODAY + timedelta(days=30))
+    assert (await _activate(client, w, draft)).status_code == 200
+    seen = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
+    assert seen["notice"] is not None and seen["end_reason"] == "notice_given"
+    assert seen["can_withdraw_notice"] is False
+    r = await client.post(f"{url}/notice/withdraw", headers=w["staff"], json={"reason": "Stays"})
+    assert r.status_code == 409
+    assert NO_LONGER not in await _feed(client, w, w["staff"])
+
+
+async def test_a_notice_left_on_a_renewed_tenancy_reads_as_no_longer_applying(
+    client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
+) -> None:
+    """A renewal activated before D34 left its notice live: nothing is rewritten, it is shown
+    as no longer applying from the day the renewal was activated."""
+    w = await _world(issuer, idp, migrator_engine)
+    await _fixed_term(migrator_engine, w, TODAY - timedelta(days=300), TODAY + timedelta(days=60))
+    draft = await _renewal_ready(client, migrator_engine, w, TODAY)
+    assert (await _activate(client, w, draft)).status_code == 200
+    await create_notice(
+        migrator_engine,
+        w["agency"],
+        w["tenancy"],
+        w["staff_user"],
+        last_day=TODAY + timedelta(days=45),
+    )
+    await _sql(
+        migrator_engine,
+        w["agency"],
+        "UPDATE tenancies SET activated_at = now() + interval '1 minute' WHERE id = :t",
+        t=UUID(draft),
+    )
+    for headers in (w["staff"], w["landlord_h"], w["tenant_h"]):
+        lines = await _feed(client, w, headers)
+        assert lines.count(NO_LONGER) == 1
+        given = next(i for i, line in enumerate(lines) if line.startswith("Notice given by"))
+        assert lines.index(NO_LONGER) < given  # newest first

@@ -27,6 +27,7 @@ from sqlalchemy import (
     select,
 )
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import aliased
 
 from app.access.resources import visible_ids
 from app.agreements.models import Agreement, AgreementEvent
@@ -34,7 +35,7 @@ from app.auth.deps import Ctx
 from app.inspections.models import Inspection, InspectionUpdate
 from app.inspections.resolver import landlord_of, proposed, tenant_of
 from app.issues.models import Issue, IssueUpdate
-from app.move_out.models import MoveOut, TenancyNotice
+from app.move_out.models import NOTICE_RENEWED, MoveOut, TenancyNotice
 from app.rent.models import RentEntry, TenancyDeposit
 from app.tenancies.models import Tenancy
 
@@ -221,9 +222,16 @@ def rent_sources(ctx: Ctx) -> list[Select[Any]]:
 def move_out_sources(ctx: Ctx) -> list[Select[Any]]:
     seen = _visible(Tenancy.id, ctx, "tenancy")
 
-    def notice(kind: str, at: Any, where: ColumnElement[bool]) -> Select[Any]:
+    renewal = aliased(Tenancy)
+    renewed_at = (
+        select(func.max(renewal.activated_at))
+        .where(renewal.renews_tenancy_id == Tenancy.id)
+        .scalar_subquery()
+    )
+
+    def notice(kind: Any, at: Any, where: ColumnElement[bool], step: str) -> Select[Any]:
         cols = _row(
-            id_=_id("notice", TenancyNotice.id, kind),
+            id_=_id("notice", TenancyNotice.id, step),
             at=at,
             category="move_out",
             kind=kind,
@@ -256,9 +264,19 @@ def move_out_sources(ctx: Ctx) -> list[Select[Any]]:
         .where(seen, MoveOut.purged_at.is_(None))
     )
     return [
-        notice("notice", TenancyNotice.recorded_at, literal(True)),
+        notice("notice", TenancyNotice.recorded_at, literal(True), "notice"),
+        # Withdrawn, or no longer applying because a renewal ended the tenancy (spec 9, D34).
+        # A renewal activated before that rule left its notice live: it reads the same, on the
+        # day the renewal was activated.
         notice(
-            "notice_withdrawn", TenancyNotice.withdrawn_at, TenancyNotice.withdrawn_at.is_not(None)
+            case(
+                (TenancyNotice.withdrawn_at.is_(None), "notice_renewed"),
+                (TenancyNotice.withdrawal_reason == NOTICE_RENEWED, "notice_renewed"),
+                else_="notice_withdrawn",
+            ),
+            func.coalesce(TenancyNotice.withdrawn_at, renewed_at, TenancyNotice.recorded_at),
+            or_(TenancyNotice.withdrawn_at.is_not(None), Tenancy.end_reason == "renewed"),
+            "notice_withdrawn",
         ),
         move,
     ]
