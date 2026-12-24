@@ -57,7 +57,7 @@ export function PeoplePage() {
   // After "Remove access", "Cancel invite" or "Remove" the row has left the list and so has the
   // button that opened the question: focus goes to the list, not nowhere.
   const results = useRef<HTMLDivElement>(null);
-  useFocusFallback(rows.dialog !== null, results);
+  useFocusFallback(rows.dialog !== null || inviting || resendingAll, results);
 
   const set = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);

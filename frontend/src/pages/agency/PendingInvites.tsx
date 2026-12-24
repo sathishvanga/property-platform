@@ -5,7 +5,7 @@ import { errorText, unwrap } from "@/api/errors";
 import { ME_KEY, useAuth } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
-import { useFocusMessage } from "@/lib/useFocusFallback";
+import { rescueFocus, useFocusMessage } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { Button, Notice, useToast } from "@/ui";
 
@@ -42,7 +42,10 @@ export function useAcceptInvite(): AcceptInvite {
       return invite;
     },
     // Runs even when the screen that asked has gone (accepting can open the workspace).
-    onSuccess: () => toast.show("Invite accepted"),
+    onSuccess: () => {
+      toast.show("Invite accepted");
+      rescueFocus();
+    },
   });
 }
 

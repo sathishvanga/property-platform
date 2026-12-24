@@ -42,6 +42,9 @@ SUSPENDED_INVITE_MESSAGE = (
 # Audit actions that count toward the daily cap: one invite email when their metadata says
 # `sent: true`, and for `member.invite` also a person added with no email (`added: true`).
 SENT_ACTIONS = ("member.invite", "member.resend_invite", "member.restore")
+
+# Also the answer for an id of another workspace, so it says nothing about what exists there.
+GONE_MESSAGE = "This invite or access is no longer there. It may have been cancelled or removed."
 _QUEUE = "invite_emails"
 
 

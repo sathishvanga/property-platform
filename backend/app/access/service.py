@@ -205,7 +205,7 @@ async def _membership_in_agency(
     m = await repo.get_membership(ctx.db, membership_id, for_update=for_update)
     # RLS also shows the caller's own memberships in other agencies; never act on those here.
     if m is None or m.agency_id != ctx.agency_id or m.status == MembershipStatus.removed:
-        raise NotFound("member not found")
+        raise NotFound(invites.GONE_MESSAGE)
     return m
 
 
@@ -351,7 +351,7 @@ async def invite_listed_person(
     await lock_agency_members(ctx)
     known = await repo.invitee_by_id(ctx.db, user_id)
     if known is None or known.erased:
-        raise NotFound("member not found")
+        raise NotFound(invites.GONE_MESSAGE)
     typed_name, typed_email = await repo.shown_person(ctx.db, ctx.agency_id, user_id)
     invited = await _invite(
         ctx,
@@ -453,7 +453,7 @@ async def deliver_invite(ctx: "Ctx", idp: IdentityProvider, m: repo.MembershipRo
     cap check: the callers do those."""
     person = await repo.invitee_by_id(ctx.db, m.user_id)
     if person is None or person.erased:
-        raise NotFound("member not found")
+        raise NotFound(invites.GONE_MESSAGE)
     if person.signed_in_before:
         invites.queue_invite_email(ctx.db, person.email)
     elif not person.has_identity:

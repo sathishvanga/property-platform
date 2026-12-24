@@ -49,12 +49,12 @@ async def restore_member(ctx: Ctx, idp: IdentityProvider, membership_id: UUID) -
     probe = await repo.get_membership(ctx.db, membership_id)
     # RLS also shows the caller's own memberships in other agencies; never act on those here.
     if probe is None or probe.agency_id != ctx.agency_id:
-        raise NotFound("member not found")
+        raise NotFound(invites.GONE_MESSAGE)
     invites.require_row_permission(ctx, probe.role_key, "staff.invite")
     await lock_agency_members(ctx)
     m = await repo.get_membership(ctx.db, membership_id, for_update=True)
     if m is None:  # pragma: no cover - memberships are never deleted
-        raise NotFound("member not found")
+        raise NotFound(invites.GONE_MESSAGE)
     if m.status != MembershipStatus.removed:
         raise Conflict(NOT_REMOVED_MESSAGE)
     person = await repo.invitee_by_id(ctx.db, m.user_id)
@@ -87,7 +87,7 @@ async def change_role(ctx: Ctx, membership_id: UUID, role_key: str) -> repo.Memb
     await lock_agency_members(ctx)
     m = await repo.get_membership(ctx.db, membership_id, for_update=True)
     if m is None or m.agency_id != ctx.agency_id or m.status == MembershipStatus.removed:
-        raise NotFound("member not found")
+        raise NotFound(invites.GONE_MESSAGE)
     if m.role_key not in invites.TEAM_ROLES or m.status != MembershipStatus.active:
         raise Conflict(ROLE_NOT_ACTIVE_MESSAGE)
     if m.role_key == role_key:

@@ -399,6 +399,13 @@ REPLACED_ROLE = """(
     )
 )"""
 
+# The same add or invite asked for again: audited, but nothing was added or sent, so it is no
+# step in the person's history. `al` is the audit row.
+NOTHING_DONE = (
+    "(al.action = 'member.invite' AND al.metadata->>'sent' = 'false' "
+    "AND al.metadata->>'added' = 'false')"
+)
+
 # The audit actions that make up a person's access history (spec 12, D28).
 ACCESS_ACTIONS = (
     "member.invite",
@@ -442,11 +449,13 @@ async def access_history(
         return []
     rows = await db.execute(
         text(
-            "WITH steps AS (SELECT id, metadata->>'sent' AS sent, lag(metadata->>'sent') "
+            "WITH steps AS (SELECT id, metadata->>'sent' AS sent, "  # noqa: S608 - constant
+            "lag(metadata->>'sent') "
             "OVER (PARTITION BY target_id ORDER BY created_at, id) AS sent_before "
-            "FROM audit_log WHERE agency_id = :a AND outcome = 'allowed' "
+            "FROM audit_log al WHERE agency_id = :a AND outcome = 'allowed' "
             "AND target_type = 'membership' AND target_id = ANY(:ids) "
-            "AND action IN ('member.invite', 'member.resend_invite', 'member.restore')) "
+            "AND action IN ('member.invite', 'member.resend_invite', 'member.restore') "
+            f"AND {NOTHING_DONE} IS NOT TRUE) "
             "SELECT al.created_at, "
             "CASE WHEN al.action = 'member.invite' AND s.sent = 'false' "
             "AND al.metadata->>'added' = 'true' THEN 'member.add' "
@@ -459,6 +468,7 @@ async def access_history(
             "WHERE al.agency_id = :a AND al.outcome = 'allowed' "
             "AND al.target_type = 'membership' "
             "AND al.target_id = ANY(:ids) AND al.action = ANY(:actions) "
+            f"AND {NOTHING_DONE} IS NOT TRUE "
             "ORDER BY al.created_at DESC, al.id DESC LIMIT :lim"
         ),
         {

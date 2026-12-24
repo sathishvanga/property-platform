@@ -1,5 +1,6 @@
 import { useAuth } from "@/auth/AuthProvider";
 import { publicPage } from "@/auth/workspace";
+import { rescueFocus } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { Button, FormError, Notice, TAP_TARGET, useToast } from "@/ui";
 import { useAcceptTerms, useWorkspace } from "./queries";
@@ -13,7 +14,13 @@ export function TermsNotice() {
   // Nothing can be accepted in a suspended workspace, which has its own banner.
   const asks = can("workspace.manage") && activeMembership?.agency_kind === "agency" && activeMembership.agency_status !== "suspended";
   const workspace = useWorkspace(asks);
-  const accept = useAcceptTerms({ onSuccess: () => toast.show("Terms of use accepted") });
+  const accept = useAcceptTerms({
+    onSuccess: () => {
+      toast.show("Terms of use accepted");
+      rescueFocus();
+    },
+    onError: rescueFocus,
+  });
   const details = workspace.data?.details;
   if (!asks || !details || details.terms_accepted_at) return null;
   return (

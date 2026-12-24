@@ -236,6 +236,7 @@ The migration `0024_agency_onboarding` was still unreleased and was changed in p
 | D92 | **A malformed workspace address is "Workspace not found"**, with no **Retry**. | It showed "Invalid request" and a Retry that could never work. | None. |
 | D93 | **Creating an agency says what happened to the invite:** "Agency created. Invite sent to {email}." or, in the error tone, "Agency created, but the invite email to {email} was not sent. Send it again from Account lookup in a few minutes." | "Done. 0 emails sent." read as a failure: the count leaves out the invite the identity provider sends. | None. |
 | D94 | **Activity rows about listings use words.** The target is the listing's headline while it is on the marketplace and its code after it has left; a take-down's reason is shown in words ("Misleading information"). The operator's note stays on the listing's page. | The row showed the code of the listing and of the reason. | None. |
+| D95 | **Small rulings of the last re-test.** When an action succeeds and its button goes with the notice or card, focus goes to the page's main area (extends D80). Adding the same person again without an invite is audited but is no step of their history (extends D83). An invite or access that is no longer there reads "This invite or access is no longer there. It may have been cancelled or removed."; the same words answer an id of another workspace. |
 
 Recorded as known limits in the fix pass, with no change:
 

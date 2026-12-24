@@ -655,6 +655,56 @@ async def test_history_says_added_then_invited_then_resent(
     assert await history() == ["member.resend_invite", "member.invite", "member.add"]
 
 
+async def test_adding_the_same_person_twice_is_one_step_of_history(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """The second add does nothing, so it is no "Invited", and the first real invite still is."""
+    _, h = await _as("agency_admin", client, cognito, idp, migrator_engine)
+    body = {
+        "email": f"twice-{uuid.uuid4().hex[:8]}@example.com",
+        "full_name": "Tess Twice",
+        "role": "landlord",
+        "send_invite": False,
+    }
+    added = (await client.post("/api/v1/members/invite", json=body, headers=h)).json()
+    again = await client.post("/api/v1/members/invite", json=body, headers=h)
+    assert again.status_code == 201, again.text
+
+    async def history() -> list[str]:
+        page = (await client.get(f"/api/v1/people/{added['user_id']}")).json()
+        return [e["action"] for e in page["history"]]
+
+    assert await history() == ["member.add"]
+    membership = added["membership_id"]
+    r = await client.post(f"/api/v1/members/{membership}/resend-invite", headers=h)
+    assert r.status_code == 200, r.text
+    assert await history() == ["member.invite", "member.add"]
+
+
+async def test_resending_a_cancelled_invite_says_it_is_no_longer_there(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    _, h = await _as("agency_admin", client, cognito, idp, migrator_engine)
+    body = {
+        "email": f"gone-{uuid.uuid4().hex[:8]}@example.com",
+        "full_name": "Gwen Gone",
+        "role": "landlord",
+    }
+    m = (await client.post("/api/v1/members/invite", json=body, headers=h)).json()["membership_id"]
+    assert (await client.delete(f"/api/v1/members/{m}", headers=h)).status_code == 204
+    r = await client.post(f"/api/v1/members/{m}/resend-invite", headers=h)
+    assert r.status_code == 404
+    assert r.json()["detail"] == (
+        "This invite or access is no longer there. It may have been cancelled or removed."
+    )
+
+
 async def test_the_last_admin_refusal_has_one_wording(
     client: AsyncClient,
     cognito: FakeCognito,

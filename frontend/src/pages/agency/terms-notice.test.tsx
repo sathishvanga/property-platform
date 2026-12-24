@@ -1,4 +1,4 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { delay, http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
 import { meFixture, membershipFixture, workspaceFixture } from "@/test/fixtures";
@@ -51,6 +51,8 @@ test("an admin of an agency with no acceptance reads and accepts the terms on Ho
   fireEvent.click(within(notice).getByRole("button", { name: "Accept" }));
   expect(await screen.findByText("Terms of use accepted")).toHaveAttribute("role", "status");
   expect(screen.queryByRole("region", { name: "Terms of use" })).toBeNull();
+  // The button went with the notice: focus is on the page, not nowhere.
+  await waitFor(() => expect(screen.getByRole("main")).toHaveFocus());
   // The version is the server's: nothing is sent with the press.
   expect(body).toBe("");
 });
