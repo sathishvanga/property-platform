@@ -1,6 +1,7 @@
+import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr
 from sqlalchemy.exc import DBAPIError
 
 from app.core.errors import Forbidden, register_error_handlers
@@ -15,6 +16,9 @@ def make_app() -> FastAPI:
     class Body(BaseModel):
         n: int
 
+    class Person(BaseModel):
+        email: EmailStr
+
     @app.get("/forbidden")
     async def forbidden() -> None:
         raise Forbidden("nope")
@@ -26,6 +30,10 @@ def make_app() -> FastAPI:
     @app.post("/validate")
     async def validate(body: Body) -> dict[str, int]:
         return {"n": body.n}
+
+    @app.post("/people")
+    async def people(body: Person) -> dict[str, str]:
+        return {"email": body.email}
 
     return app
 
@@ -112,3 +120,11 @@ async def test_other_database_errors_stay_500() -> None:
         r = await c.get("/db/23505")
     assert r.status_code == 500
     assert r.json()["type"] == "internal-error"
+
+
+@pytest.mark.parametrize("email", ["a@example..com", "a.@example.com", "a@-b.com", "a@b.test", ""])
+async def test_a_refused_email_address_is_one_plain_sentence(email: str) -> None:
+    async with await _client() as c:
+        r = await c.post("/people", json={"email": email})
+    assert r.status_code == 422
+    assert r.json()["errors"] == [{"loc": ["body", "email"], "msg": "Enter an email address"}]

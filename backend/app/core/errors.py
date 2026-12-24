@@ -107,8 +107,15 @@ TRY_AGAIN = "Someone else changed this at the same time. Please try again."
 _HTTP_TYPES = {404: ("not-found", "Not found"), 405: ("method-not-allowed", "Method not allowed")}
 
 
+ENTER_EMAIL = "Enter an email address"
+_EMAIL_REFUSED = "value is not a valid email address"  # how pydantic starts every such message
+
+
 def _plain(error: Any) -> str:
-    """A malformed query-string date names the field and the format, not the validator's wording."""
+    """A malformed query-string date names the field and the format, not the validator's wording,
+    and every refused email address reads the same, in every form of both sites."""
+    if str(error["msg"]).startswith(_EMAIL_REFUSED):
+        return ENTER_EMAIL
     loc = error["loc"]
     if loc and loc[0] == "query" and str(error.get("type", "")).startswith("date_"):
         return f"Enter '{loc[-1]}' as a date like 2027-03-31 (year-month-day)"
