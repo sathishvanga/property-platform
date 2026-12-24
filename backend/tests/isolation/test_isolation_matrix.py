@@ -1223,10 +1223,11 @@ AGENCY_SCOPED_EXEMPT = {
     # test_workspaces_api.py and by test_workspace_routes_reach_only_the_active_workspace.
     ("GET", "/api/v1/workspaces/current"),
     ("PATCH", "/api/v1/workspaces/current"),
-    # The same row again: the review request and the Get started checklist of the active
+    # The same row again: the terms, the review request and the Get started checklist of the active
     # membership's workspace (spec 12). Tested in test_workspace_settings_api.py and
     # test_getting_started_api.py.
     ("POST", "/api/v1/workspaces/current/advertising-review"),
+    ("POST", "/api/v1/workspaces/current/terms"),
     ("GET", "/api/v1/workspaces/current/getting-started"),
     ("POST", "/api/v1/workspaces/current/getting-started/dismiss"),
     # Counts for the active agency only (viewings.manage, which sees the whole agency anyway).
@@ -2318,6 +2319,15 @@ async def test_workspace_routes_reach_only_the_active_workspace(
     h = await _caller(mode, "agency_admin", client, cognito, idp, issuer, migrator_engine, agency)
     r = await client.patch("/api/v1/workspaces/current", headers=h, json={"name": "Agency Changed"})
     assert r.status_code == 200 and r.json()["id"] == str(agency)
+    # The terms are accepted for that same row and no other.
+    r = await client.post("/api/v1/workspaces/current/terms", headers=h)
+    assert r.status_code == 200 and r.json()["id"] == str(agency)
+    async with migrator_engine.connect() as conn:
+        accepted = await conn.execute(
+            text("SELECT id FROM agencies WHERE id = ANY (:ids) AND terms_accepted_at IS NOT NULL"),
+            {"ids": [agency, other, own]},
+        )
+        assert set(accepted.scalars()) == {agency}
     after = await _names(migrator_engine, agency, other, own)
     assert after[agency] == ("Agency Changed", before[agency][1])
     assert (after[other], after[own]) == (before[other], ("Changed", "Changed label"))

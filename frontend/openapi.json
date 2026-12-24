@@ -27675,6 +27675,28 @@
           "workspaces"
         ]
       }
+    },
+    "/api/v1/workspaces/current/terms": {
+      "post": {
+        "description": "Takes no body: the version recorded is the server's own, never one the caller names.",
+        "operationId": "accept_terms_api_v1_workspaces_current_terms_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Accept Terms",
+        "tags": [
+          "workspaces"
+        ]
+      }
     }
   }
 }

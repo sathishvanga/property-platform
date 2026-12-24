@@ -61,6 +61,15 @@ async def get_agency_row(db: AsyncSession, agency_id: UUID) -> RowMapping | None
     )
 
 
+async def accept_terms(db: AsyncSession, version: str) -> bool:
+    """True when this call recorded the acceptance, False when one was already there. The
+    function takes the agency and the person from the scoped session (migration 0025)."""
+    recorded: bool = (
+        await db.execute(text("SELECT accept_agency_terms(:v)"), {"v": version})
+    ).scalar_one()
+    return recorded
+
+
 async def request_review(db: AsyncSession, agency_id: UUID) -> None:
     """Raises DBAPIError (P0001 'not_refused') unless advertising is refused."""
     await db.execute(text("SELECT request_advertising_review(:a)"), {"a": agency_id})

@@ -85,6 +85,7 @@ def test_the_sweep_sees_the_agency_routes(app: FastAPI) -> None:
         ("DELETE", "/api/v1/members/{membership_id}"),
         ("PATCH", "/api/v1/workspaces/current"),
         ("POST", "/api/v1/workspaces/current/advertising-review"),
+        ("POST", "/api/v1/workspaces/current/terms"),
     ):
         assert known in writes, known
     assert ("POST", "/api/v1/notifications/read-all") not in writes  # allowed while suspended

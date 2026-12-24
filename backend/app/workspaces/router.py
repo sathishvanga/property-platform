@@ -54,6 +54,16 @@ async def request_advertising_review(
     return out
 
 
+@router.post("/current/terms", response_model=WorkspaceOut)
+async def accept_terms(
+    request: Request, ctx: Ctx = Depends(require("workspace.manage"))
+) -> WorkspaceOut:
+    """Takes no body: the version recorded is the server's own, never one the caller names."""
+    out = await service.accept_terms(ctx, terms_version=request.app.state.settings.terms_version)
+    await ctx.db.commit()
+    return out
+
+
 @router.get("/current/getting-started", response_model=GettingStartedOut)
 async def get_getting_started(
     ctx: Ctx = Depends(require("workspace.manage")),

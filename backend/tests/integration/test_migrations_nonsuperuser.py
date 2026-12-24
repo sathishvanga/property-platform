@@ -372,6 +372,20 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
             )
             == "waiting"
         )
+        # Migration 0025: the same owner role records an acceptance and reads the two states.
+        terms_admin = await create_user(engine)
+        await create_membership(engine, agency, terms_admin, "agency_admin")
+        async with engine.begin() as conn:
+            for key, value in (("app.agency_id", agency), ("app.user_id", terms_admin)):
+                await conn.execute(
+                    text("SELECT set_config(:k, :v, true)"), {"k": key, "v": str(value)}
+                )
+            accepted = await conn.execute(text("SELECT accept_agency_terms('v-test')"))
+            assert accepted.scalar_one() is True
+        states = await call_as(
+            engine, second, "SELECT operator_workspace_states(ARRAY[CAST(:a AS uuid)])", a=agency
+        )
+        assert states == {str(agency): {"status": "active", "advertising_status": "approved"}}
         # Security review L11: the command line has the console's guard. `second` is the
         # only operator of this database, so the command refuses; with another one it works.
         second_email = str(

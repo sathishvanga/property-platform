@@ -21,6 +21,7 @@ from app.workspaces.schemas import WorkspaceDetailsOut, WorkspaceOut, WorkspaceU
 WORKSPACE_EXISTS_MESSAGE = "workspace_exists"
 DETAIL_FIELDS = tuple(WorkspaceDetailsOut.model_fields)
 NAME_FIELDS = frozenset({"name", "public_label"})
+TERMS_AGENCY_ONLY_MESSAGE = "Only an agency accepts the terms here"
 AGENCY_ONLY_MESSAGE = "Only an agency has contact and scheme details"
 NOT_REFUSED_MESSAGE = "Your agency is not waiting on a decision you can ask about."
 
@@ -145,4 +146,23 @@ async def request_review(ctx: Ctx) -> WorkspaceOut:
         target_type="agency",
         target_id=str(ctx.agency_id),
     )
+    return await _workspace(ctx.db, ctx.agency_id, details=True)
+
+
+async def accept_terms(ctx: Ctx, *, terms_version: str) -> WorkspaceOut:
+    """Record that an admin accepted the terms, for an agency that has no acceptance yet (one
+    an operator made; spec 12, D88). A second acceptance changes nothing and is not audited."""
+    if ctx.agency_kind != "agency":
+        raise BadRequest(TERMS_AGENCY_ONLY_MESSAGE)
+    if await repo.accept_terms(ctx.db, terms_version):
+        await audit(
+            ctx.db,
+            agency_id=ctx.agency_id,
+            actor_user_id=ctx.user_id,
+            action="agency.accept_terms",
+            outcome="allowed",
+            target_type="agency",
+            target_id=str(ctx.agency_id),
+            metadata={"terms_version": terms_version},
+        )
     return await _workspace(ctx.db, ctx.agency_id, details=True)
