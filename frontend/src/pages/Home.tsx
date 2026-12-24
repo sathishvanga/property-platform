@@ -9,6 +9,7 @@ import { RecentActivityCard } from "@/pages/activity/ActivityCards";
 import { AdvertisingNotice } from "@/pages/agency/AdvertisingNotice";
 import { GetStartedCard } from "@/pages/agency/GetStarted";
 import { PendingInvites } from "@/pages/agency/PendingInvites";
+import { TermsNotice } from "@/pages/agency/TermsNotice";
 import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
@@ -63,6 +64,7 @@ export function Home() {
       {/* A returning person's invites wait for their own Accept (spec D51, D64), so they are offered here too. */}
       <PendingInvites />
       <NewAccessNotice />
+      <TermsNotice />
       <AdvertisingNotice />
       <GetStartedCard />
       <ActionNeededCard />

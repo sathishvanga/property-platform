@@ -45,6 +45,20 @@ export function useDismissGettingStarted(then: Then = {}) {
   });
 }
 
+/** Accept the terms for the agency (spec D88). Nothing is sent: the API records its own version. */
+export function useAcceptTerms(then: Then = {}) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: async () => unwrap(await api.POST("/api/v1/workspaces/current/terms")),
+    onSuccess: (workspace) => {
+      queryClient.setQueryData(WORKSPACE_KEY, workspace);
+      then.onSuccess?.();
+    },
+    onError: then.onError,
+  });
+}
+
 /** Ask for another look after a refusal. The state lives on the membership in /me, so that is read again too. */
 export function useAskForReview(then: Then = {}) {
   const queryClient = useQueryClient();
