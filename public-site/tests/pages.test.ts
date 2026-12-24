@@ -1445,7 +1445,8 @@ describe("report a listing", () => {
         status: 422,
         errors: [
           { loc: ["body", "reason"], msg: "Input should be 'scam'" },
-          { loc: ["body", "contact_email"], msg: "Enter a valid email address" },
+          { loc: ["body", "contact_email"], msg: "value is not a valid email address: The part after the @-sign is not valid. It should have a period." },
+          { loc: ["body", "note"], msg: "String should have at most 1000 characters" },
         ],
       },
     });
@@ -1457,7 +1458,9 @@ describe("report a listing", () => {
     expect(invalidBody).toContain('<fieldset class="fieldset" aria-describedby="reason-error">');
     expect(invalidBody).toContain('<p class="error" id="reason-error" role="alert">Choose what is wrong with the listing</p>');
     expect(invalidBody).toContain('value="not-an-email" aria-describedby="email-hint contact_email-error" aria-invalid="true">');
-    expect(invalidBody).toContain('<p class="error" id="contact_email-error" role="alert">Enter a valid email address</p>');
+    expect(invalidBody).toContain('<p class="error" id="contact_email-error" role="alert">Enter a full email address, like name@example.com, or leave this empty</p>');
+    expect(invalidBody).toContain('<p class="error" id="note-error" role="alert">Keep this to 1,000 characters or fewer</p>');
+    expect(invalidBody).not.toMatch(/@-sign|String should/);
   });
 
   test("what was typed comes back escaped", async () => {

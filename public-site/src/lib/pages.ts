@@ -350,6 +350,8 @@ export function submitReport(request: Request, slug: string): Promise<Response> 
     if (sent.problem.status === 422) {
       const errors = apiFieldErrors(sent.problem.errors);
       if (!values.reason) errors.reason = REPORT_PAGE.chooseReason;
+      if (errors.contact_email) errors.contact_email = REPORT_PAGE.badEmail;
+      if (errors.note) errors.note = REPORT_PAGE.badNote;
       return reportResponse(cfg, slug, listing, values, errors, null, 422);
     }
     throw new ApiUnavailable(`report answered ${sent.problem.status}`);
