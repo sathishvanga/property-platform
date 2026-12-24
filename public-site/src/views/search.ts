@@ -4,7 +4,7 @@ import { activeFilters, DEFAULT_RADIUS, linkQuery, placeOnly, type ActiveFilter,
 import { date, FURNISHINGS, MAX_BEDS, miles, MIN_BEDS, money, PROPERTY_TYPES, RADII, SORTS } from "./format";
 import { byCount } from "./home";
 import { html, type Html } from "./html";
-import { homes, plate, row, typedPlate } from "./parts";
+import { plate, row, typedPlate } from "./parts";
 
 type Town = Areas["towns"][number];
 type District = Town["districts"][number];
@@ -196,10 +196,11 @@ function crumbs(view: SearchView): Html {
   return html`<nav aria-label="Breadcrumb"><ol class="crumbs"><li><a href="/to-rent">${text.crumbHome}</a></li>${tail}</ol></nav>`;
 }
 
+// No numbers beside the towns and districts on these pages: the areas count only homes the
+// postcode data can place, so a number could be lower than what its link shows, and one search
+// cannot tell. (The home page can: see `homeBody`.)
 function districtLink(town: Town, d: District, current: District | null): Html {
-  return html`<li><a class="district" href="/to-rent/${town.slug}/${d.slug}" aria-label="${d.district}, ${homes(d.count)}"${
-    current?.slug === d.slug ? html` aria-current="true"` : ""
-  }>${plate(null, d.district)}<span>${d.count}</span></a></li>`;
+  return html`<li><a class="district" href="/to-rent/${town.slug}/${d.slug}"${current?.slug === d.slug ? html` aria-current="true"` : ""}>${plate(null, d.district)}</a></li>`;
 }
 
 /** The districts of the town, to narrow to. A long list shows the busiest and folds the rest away. */
@@ -259,11 +260,7 @@ function toolbar(view: SearchView, filters: readonly ActiveFilter[]): Html {
   const total = out?.total ?? 0;
   let of: Html | "" = "";
   if (state.near) of = html` <span class="toolbar__of">within ${miles(radiusOf(state))}</span>`;
-  else if (town && filters.length) {
-    const whole = view.areaPage && district ? district : town;
-    const name = view.areaPage && district ? district.district : town.name;
-    if (whole.count >= total) of = html` <span class="toolbar__of">of ${whole.count.toLocaleString("en-GB")} in ${name}</span>`;
-  }
+  else if (town && filters.length) of = html` <span class="toolbar__of">in ${view.areaPage && district ? district.district : town.name}</span>`;
   const sorts = Object.entries(SORTS).filter(([value]) => value !== "nearest" || Boolean(state.near));
   const sortForm =
     total > 1
@@ -319,7 +316,7 @@ function townLinks(view: SearchView): Html[] {
   return byCount(view.areas.towns)
     .filter((t) => t.slug !== view.town?.slug)
     .slice(0, EMPTY_TOWNS)
-    .map((t) => html`<a class="area__town" href="/to-rent/${t.slug}">${plate(t.name, null, "md")}<span class="area__count">${homes(t.count)}</span></a>`);
+    .map((t) => html`<a class="area__town" href="/to-rent/${t.slug}">${plate(t.name, null, "md")}</a>`);
 }
 
 /** Nothing matched: say what was searched and offer the nearest ways on. */
