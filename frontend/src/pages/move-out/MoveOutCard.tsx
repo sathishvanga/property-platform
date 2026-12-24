@@ -133,6 +133,12 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
         {m.renewed ? (
           <div className="space-y-3">
             <p className="text-sm text-body">This tenancy was renewed: nobody is moving out.</p>
+            {/* Left by a renewal activated before a renewal withdrew the notice itself (spec 9, D34). */}
+            {m.notice && (
+              <p className="text-sm text-body">
+                The notice given on {formatDate(m.notice.given_on)}, last day {formatDate(m.notice.last_day)}, no longer applies.
+              </p>
+            )}
             <WithdrawnNotices m={m} />
           </div>
         ) : (

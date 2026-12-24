@@ -380,3 +380,16 @@ test("a tenant reads who really made the last change: themself, another tenant o
     unmount();
   }
 });
+
+test("a notice left on a renewed tenancy reads as no longer applying", async () => {
+  signIn("agency_staff", tenancyFixture({ ended_on: "2027-11-30", end_reason: "renewed", renewal_state: "renewed", can_renew: false }));
+  server.use(
+    http.get(`${BASE}/move-out`, () =>
+      HttpResponse.json(moveOutFixture({ renewed: true, end_reason: "renewed", last_day: "2027-11-30", can_record_notice: false, notice: { ...ENDING.notice!, given_on: "2027-10-01", last_day: "2027-12-15" } })),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const region = await screen.findByRole("region", { name: "Move-out" });
+  expect(await within(region).findByText("The notice given on 01 Oct 2027, last day 15 Dec 2027, no longer applies.")).toBeInTheDocument();
+  expect(within(region).queryByRole("button")).toBeNull();
+});
