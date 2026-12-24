@@ -53,7 +53,11 @@
   }
 
   window.addEventListener("hashchange", focusPanel);
-  focusPanel();
+  // On arrival at an address with a #panel: the browser goes to the panel itself while the page
+  // loads, which takes focus away again, so wait until it has.
+  window.addEventListener("load", function () {
+    setTimeout(focusPanel, 0);
+  });
 
   // Close the small-screen menu when a click lands outside it.
   document.addEventListener("click", function (event) {

@@ -120,7 +120,7 @@ function homePage(request: Request): Promise<Response> {
     const doc = page(
       cfg,
       { title, description, canonicalPath: "/to-rent", towns: townLinks(all) },
-      homeBody({ areas: all, newest: found.data.items, day: today() }),
+      homeBody({ areas: all, newest: found.data.items, total: found.data.total, day: today() }),
     );
     return htmlResponse(doc);
   });
@@ -156,7 +156,7 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
     // select), and the usual distance is the same as none.
     const radius = !areaPage && state.near && state.radius_miles !== DEFAULT_RADIUS ? state.radius_miles : "";
     const formState = areaPage ? { ...state, location: "", near: "", radius_miles: "" } : { ...state, radius_miles: radius };
-    // A typed place that names a town we have gets that town's districts and its count.
+    // A typed place that names a town we have gets that town's districts.
     if (!areaPage && formState.location) town = all.towns.find((t) => sameName(t.name, formState.location)) ?? null;
     const { query: filters, errors } = toQuery(formState);
     const query: SearchQuery = { ...filters, ...areaQuery };
@@ -350,6 +350,8 @@ export function submitReport(request: Request, slug: string): Promise<Response> 
     if (sent.problem.status === 422) {
       const errors = apiFieldErrors(sent.problem.errors);
       if (!values.reason) errors.reason = REPORT_PAGE.chooseReason;
+      if (errors.contact_email) errors.contact_email = REPORT_PAGE.badEmail;
+      if (errors.note) errors.note = REPORT_PAGE.badNote;
       return reportResponse(cfg, slug, listing, values, errors, null, 422);
     }
     throw new ApiUnavailable(`report answered ${sent.problem.status}`);

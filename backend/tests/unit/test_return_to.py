@@ -7,6 +7,10 @@ def test_apply_path_is_accepted() -> None:
     assert safe_return_to("/apply/k3J9xQ2mP0aZ") == "/apply/k3J9xQ2mP0aZ"
 
 
+def test_the_viewing_form_of_an_apply_page_is_accepted() -> None:
+    assert safe_return_to("/apply/k3J9xQ2mP0aZ#viewing") == "/apply/k3J9xQ2mP0aZ#viewing"
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -24,6 +28,15 @@ def test_apply_path_is_accepted() -> None:
         "/properties",
         "/apply/k3J9xQ2mP0aZ?next=https://evil.example",
         "\\\\evil.example/apply/k3J9xQ2mP0aZ",
+        "/apply/k3J9xQ2mP0aZ#",
+        "/apply/k3J9xQ2mP0aZ#other",
+        "/apply/k3J9xQ2mP0aZ#viewing\n",
+        "/apply/k3J9xQ2mP0aZ#viewing/../people",
+        "/apply/k3J9xQ2mP0aZ/#viewing",
+        "//evil.example/apply/k3J9xQ2mP0aZ#viewing",
+        "https://evil.example/apply/k3J9xQ2mP0aZ#viewing",
+        "https://evil.example#viewing",
+        "/#viewing",
     ],
 )
 def test_anything_else_is_ignored(value: str | None) -> None:

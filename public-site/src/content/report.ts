@@ -29,6 +29,9 @@ export const REPORT_PAGE = {
     text: "Contact your bank straight away and tell them what happened. Then send this report so we can look at the listing.",
   },
   chooseReason: "Choose what is wrong with the listing",
+  /** Our own words for a refused email or note: the API's are written for developers. */
+  badEmail: "Enter a full email address, like name@example.com, or leave this empty",
+  badNote: "Keep this to 1,000 characters or fewer",
   tooMany: "Too many reports, please try again later",
   sent: {
     title: "Report received",

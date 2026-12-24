@@ -13,12 +13,14 @@ import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
 import { MORE_HOMES_TIMEOUT_MS, termsPage } from "@/lib/pages";
+import { proxy } from "@/proxy";
 import { sitemapXml } from "@/lib/sitemap";
 import { config } from "@/config";
 import { cssRules, declared } from "./css";
 import { byId, findAll, holders, lineage, matches, parseHtml, textOf, type El } from "./dom";
 import { AREAS, CARD, card, FakeApi, GONE, later, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 import { REFUSED_WORDS } from "./words";
+import { NextRequest } from "next/server";
 
 const api = new FakeApi();
 const SITE = "https://homes.example.com";
@@ -269,7 +271,8 @@ describe("/to-rent is the home page until it carries a search", () => {
   });
 
   test("towns are listed with the most homes first, each with its districts and counts", async () => {
-    const body = await toRent("/to-rent");
+    // As many homes in all as in the towns: every home is in a town the areas count.
+    const body = await toRent("/to-rent", searchOut([CARD], 1, 4));
     const index = body.slice(body.indexOf('id="areas"'), body.indexOf('id="newest-title"'));
     expect(index).toContain('<span class="num">4</span> homes in 2 towns today.');
     expect(index.indexOf("/to-rent/leeds")).toBeLessThan(index.indexOf("/to-rent/newcastle-upon-tyne"));
@@ -279,6 +282,17 @@ describe("/to-rent is the home page until it carries a search", () => {
     // The quick links under the search and the datalist offer the same towns.
     expect(body).toContain('<datalist id="places"><option value="Leeds"><option value="Newcastle upon Tyne"></datalist>');
     expect(body).toContain('<div class="quick hero__quick"><span class="quick__label">Or start with a town</span><a href="/to-rent/leeds">');
+  });
+
+  test("when some homes are in no area's count, no number is shown that a town's page would contradict", async () => {
+    // Five homes listed, four of them counted: the page of one of these towns lists one more.
+    const body = await toRent("/to-rent", searchOut([CARD], 1, 5));
+    const index = body.slice(body.indexOf('id="areas"'), body.indexOf('id="newest-title"'));
+    expect(index).toContain('<p class="small">Homes in 2 towns today. Pick a town, or go straight to a postcode district.</p>');
+    expect(index).toContain('<a class="area__town" href="/to-rent/leeds"><span class="plate plate--lg"><span class="plate__name">Leeds</span></span></a>');
+    expect(index).toContain('<li><a class="district" href="/to-rent/leeds/ls6"><span class="plate"><span class="plate__code">LS6</span></span></a></li>');
+    expect(index).not.toContain("area__count");
+    expect(index).not.toMatch(/\d homes?\b/);
   });
 
   test("one town only reads as one town", async () => {
@@ -466,7 +480,7 @@ describe("results", () => {
     expect(body).toContain('<input class="input" name="location" list="places" autocomplete="off" value="Leeds">');
     expect(body).toContain('<input type="checkbox" name="furnishing" value="furnished" checked>');
     expect(body).toContain('<a href="/property/k3J9xQ2mP0aZ">Bright two-bed flat near the park</a>');
-    expect(body).toContain('<p class="toolbar__count" role="status"><span class="num">30</span> homes</p>');
+    expect(body).toContain('<p class="toolbar__count" role="status"><span class="num">30</span> homes <span class="toolbar__of">in Leeds</span></p>');
     expect(body).toContain('<a class="btn btn--secondary" href="/to-rent?location=Leeds&amp;page=2&amp;furnishing=furnished" rel="next">Next page</a>');
     expect(body).toContain('<span class="pager__where">Page 1 of 2</span>');
     expect(body).not.toContain('rel="prev"');
@@ -542,15 +556,15 @@ describe("results", () => {
     expect(await toRent("/to-rent?location=Leeds", searchOut([CARD]))).not.toContain('class="sort"');
   });
 
-  test("a typed place that names a town we have gets that town's districts and its count", async () => {
+  test("a typed place that names a town we have gets that town's districts, with no count that its page could contradict", async () => {
     api.on("GET", paths.areas, {
       status: 200,
       body: { towns: [{ name: "Leeds", slug: "leeds", count: 9, districts: [{ district: "LS6", slug: "ls6", count: 5 }, { district: "LS7", slug: "ls7", count: 4 }] }] },
     });
     const body = await toRent("/to-rent?location=leeds&min_beds=2", searchOut([CARD], 1, 4, 1));
     expect(body).toContain('<span class="narrow__label">Narrow to a district</span>');
-    expect(body).toContain('href="/to-rent/leeds/ls7" aria-label="LS7, 4 homes"');
-    expect(body).toContain('<span class="num">4</span> homes <span class="toolbar__of">of 9 in Leeds</span>');
+    expect(body).toContain('<a class="district" href="/to-rent/leeds/ls7"><span class="plate"><span class="plate__code">LS7</span></span></a>');
+    expect(body).toContain('<span class="num">4</span> homes <span class="toolbar__of">in Leeds</span>');
     expect(body).toContain('<span class="plate plate--xl"><span class="plate__name">Leeds</span></span>');
   });
 
@@ -564,8 +578,16 @@ describe("results", () => {
 
   test("the link from the home page for searching near a place opens the form on that field", async () => {
     const body = await toRent("/to-rent?near=");
-    expect(body).toContain('<input class="input" name="near" autocomplete="off" value="" autofocus>');
-    expect(await toRent("/to-rent?near=LS6")).not.toContain("autofocus");
+    expect(body).toContain('<input class="input" name="near" autocomplete="off" value="" autofocus data-focus>');
+    // site.js puts the cursor on the one element marked: that box here, Close otherwise.
+    expect(body.match(/ data-focus/g)).toHaveLength(1);
+    expect(await toRent("/to-rent")).toContain('<a href="/to-rent?near=#filters">Search near a postcode instead</a>');
+    for (const path of ["/to-rent?near=LS6", "/to-rent?location=Leeds&near="]) {
+      const other = await toRent(path);
+      expect(other).not.toContain("autofocus");
+      expect(other.match(/ data-focus/g)).toHaveLength(1);
+      expect(other).toContain('<a class="filters__close" href="#results" data-focus>Close</a>');
+    }
   });
 
   test("API field errors are shown beside the filter and in a summary", async () => {
@@ -665,7 +687,7 @@ describe("area pages", () => {
     const body = await (await areaPage(req("/to-rent/leeds?max_rent_pcm=1600&location=York&near=x"), params({ town: "leeds" }))).text();
     expect(body).toContain('<meta name="robots" content="noindex">');
     expect(body).not.toContain('rel="canonical"');
-    expect(body).toContain('<span class="num">2</span> homes <span class="toolbar__of">of 3 in Leeds</span>');
+    expect(body).toContain('<span class="num">2</span> homes <span class="toolbar__of">in Leeds</span>');
     // The last filter comes off to the plain area page, and a place in the query is ignored.
     expect(body).toContain('<a class="chip" href="/to-rent/leeds"><span class="visually-hidden">Remove filter: </span>Up to £1,600 a month');
     expect(body).toContain('<a class="chips__clear" href="/to-rent/leeds">Clear all filters</a>');
@@ -680,7 +702,7 @@ describe("area pages", () => {
     const body = await (await districtPage(req("/to-rent/leeds/ls30"), params({ town: "leeds", district: "ls30" }))).text();
     const narrow = body.slice(body.indexOf('<div class="narrow">'), body.indexOf('<details class="more more--narrow">'));
     expect(narrow.match(/class="district"/g)).toHaveLength(13);
-    expect(narrow).toContain('href="/to-rent/leeds/ls30" aria-label="LS30, 1 home" aria-current="true"');
+    expect(narrow).toContain('href="/to-rent/leeds/ls30" aria-current="true"');
     expect(body).toContain('<details class="more more--narrow"><summary class="more__toggle">All 30 districts in Leeds</summary>');
   });
 });
@@ -736,7 +758,8 @@ describe("no homes match", () => {
     const next = body.slice(body.indexOf('<ul class="next">'));
     expect(next).toContain('href="/to-rent/newcastle-upon-tyne"');
     expect(next.slice(0, next.indexOf("</ul>"))).not.toContain('href="/to-rent/leeds"><span'); // not the town already searched
-    expect(body).toContain('<span class="num">0</span> homes <span class="toolbar__of">of 3 in Leeds</span>');
+    expect(body).toContain('<span class="num">0</span> homes <span class="toolbar__of">in Leeds</span>');
+    expect(next).not.toContain("area__count");
   });
 
   test("filters with no place, and no listings at all", async () => {
@@ -1147,6 +1170,33 @@ describe("an open panel keeps the keyboard inside it", () => {
   });
 });
 
+describe("small screens and the keyboard", () => {
+  const rules = cssRules(readFileSync("public/site-assets/site.css", "utf8"));
+
+  test("the results toolbar may break onto another line, so its Sort button never leaves a small screen", () => {
+    for (const selector of [".toolbar", ".toolbar__actions", ".sort"]) expect([selector, declared(rules, selector, "flex-wrap")]).toEqual([selector, "wrap"]);
+    expect(declared(rules, ".sort .select", "max-width")).toBe("100%");
+  });
+
+  test("a home's only photo fills the width", () => {
+    expect(declared(rules, ".gallery__item", "width")).toBe("88%"); // the edge of the next one shows
+    expect(declared(rules, ".gallery--1 .gallery__item", "width")).toBe("100%");
+  });
+
+  test("a phone zoomed to 200% puts the menu under the wordmark", () => {
+    const ZOOMED = "(max-width: 319px)";
+    expect(declared(rules, ".site-header__bar", "flex-wrap", ZOOMED)).toBe("wrap");
+    expect(declared(rules, ".wordmark__name", "white-space", ZOOMED)).toBe("normal");
+    expect(declared(rules, ".menu", "flex-basis", ZOOMED)).toBe("100%");
+  });
+
+  test("what takes focus on a property page stops above the bottom bar, wherever the bar is shown", async () => {
+    expect(declared(rules, "html:has(.has-actbar)", "scroll-padding-bottom", "(max-width: 999px)")).toBe("148px");
+    expect(declared(rules, ".actbar", "display", "(min-width: 1000px)")).toBe("none");
+    expect(await listingPage()).toMatch(/<body class="has-actbar">/);
+  });
+});
+
 describe("one long word never needs more room than the screen has", () => {
   // A town, an area label, a headline and an advertiser's name are typed by advertisers. Each
   // is tried as one unbroken word of 100 characters. Wherever a page prints one, the stylesheet
@@ -1220,7 +1270,7 @@ describe("one long word never needs more room than the screen has", () => {
     expect(area).toContain('<li aria-current="page">ZZ9</li>');
     // And in the breadcrumbs, the label of the districts row and the filter form's place.
     everyWordCanBreak(area, { town: 10, area: 5, headline: 5, name: 5 });
-    // Filters that match nothing: the town is also in the count above the results ("of 5
+    // Filters that match nothing: the town is also in the count above the results ("0 homes
     // in ..."), the heading of the empty state and the button that drops the filters.
     const none = await toRent(`/to-rent?location=${WORDS.town}&min_beds=5`, searchOut([]));
     expect(shown(none, WORDS.town).map((el) => el.classes.join("."))).toEqual(["plate__name", "toolbar__of", "h2.empty__title", "btn.btn--secondary", ""]);
@@ -1443,7 +1493,8 @@ describe("report a listing", () => {
         status: 422,
         errors: [
           { loc: ["body", "reason"], msg: "Input should be 'scam'" },
-          { loc: ["body", "contact_email"], msg: "Enter a valid email address" },
+          { loc: ["body", "contact_email"], msg: "value is not a valid email address: The part after the @-sign is not valid. It should have a period." },
+          { loc: ["body", "note"], msg: "String should have at most 1000 characters" },
         ],
       },
     });
@@ -1455,7 +1506,9 @@ describe("report a listing", () => {
     expect(invalidBody).toContain('<fieldset class="fieldset" aria-describedby="reason-error">');
     expect(invalidBody).toContain('<p class="error" id="reason-error" role="alert">Choose what is wrong with the listing</p>');
     expect(invalidBody).toContain('value="not-an-email" aria-describedby="email-hint contact_email-error" aria-invalid="true">');
-    expect(invalidBody).toContain('<p class="error" id="contact_email-error" role="alert">Enter a valid email address</p>');
+    expect(invalidBody).toContain('<p class="error" id="contact_email-error" role="alert">Enter a full email address, like name@example.com, or leave this empty</p>');
+    expect(invalidBody).toContain('<p class="error" id="note-error" role="alert">Keep this to 1,000 characters or fewer</p>');
+    expect(invalidBody).not.toMatch(/@-sign|String should/);
   });
 
   test("what was typed comes back escaped", async () => {
@@ -1654,6 +1707,15 @@ describe("sitemap, robots and unknown paths", () => {
     expect(text).toBe(
       `User-agent: *\nAllow: /to-rent\nAllow: /property/\nAllow: /for-letting-agents\nAllow: /terms\nAllow: /site-assets/\nDisallow: /property/*/report\nDisallow: /\n\nSitemap: ${SITE}/sitemap.xml\n`,
     );
+  });
+
+  test("a broken percent sign in the path is our own 404, and nothing else is stopped", async () => {
+    for (const path of ["/to-rent/%zz", "/property/%ff", "/%", "/terms/%E0%A4"]) {
+      const r = proxy(new NextRequest(`${SITE}${path}`));
+      expect([path, r?.status]).toEqual([path, 404]);
+      expect(await r?.text()).toContain('<h1 class="h1">Page not found</h1>');
+    }
+    for (const path of ["/to-rent/%25", "/to-rent/caf%C3%A9", "/to-rent?location=%zz"]) expect([path, proxy(new NextRequest(`${SITE}${path}`))]).toEqual([path, undefined]);
   });
 
   test("any other path is our own 404, in the same frame", async () => {

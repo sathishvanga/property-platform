@@ -38,7 +38,7 @@ function SignedOut({ slug }: { slug: string }) {
   return (
     <Card title="Request a viewing">
       <p className="text-sm text-body">Sign in or create an account to request a viewing. You'll come straight back here afterwards.</p>
-      <Button className="mt-3 w-full md:w-auto" onClick={() => loginRedirect.go(`/apply/${slug}`)}>Sign in to request a viewing</Button>
+      <Button className="mt-3 w-full md:w-auto" onClick={() => loginRedirect.go(`/apply/${slug}#viewing`)}>Sign in to request a viewing</Button>
     </Card>
   );
 }

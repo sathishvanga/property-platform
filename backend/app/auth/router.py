@@ -36,10 +36,11 @@ from app.marketplace.operators import is_operator, operator_permissions
 
 log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
-# The only places a login may return to: the apply page of a listing, agency sign-up and the
-# invite link (spec 12, D6). Anything else is ignored, so the login endpoint can never be used
-# as an open redirect. The app's loginRedirect.ts holds the same list.
-RETURN_TO_PATTERN = re.compile(r"/apply/[A-Za-z0-9]{12}|/start-agency|/join")
+# The only places a login may return to: the apply page of a listing (or its viewing form, by
+# that one fixed anchor), agency sign-up and the invite link (spec 12, D6). Anything else is
+# ignored, so the login endpoint can never be used as an open redirect. The app's
+# loginRedirect.ts holds the same list.
+RETURN_TO_PATTERN = re.compile(r"/apply/[A-Za-z0-9]{12}(?:#viewing)?|/start-agency|/join")
 
 
 def safe_return_to(value: str | None) -> str | None:

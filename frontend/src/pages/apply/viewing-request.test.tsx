@@ -30,7 +30,7 @@ test("signed-out visitors are asked to sign in to request a viewing", async () =
   const card = await screen.findByRole("region", { name: "Request a viewing" });
   expect(within(card).getByText("Sign in or create an account to request a viewing. You'll come straight back here afterwards.")).toBeInTheDocument();
   await userEvent.click(within(card).getByRole("button", { name: "Sign in to request a viewing" }));
-  expect(go).toHaveBeenCalledWith(ROUTE);
+  expect(go).toHaveBeenCalledWith(`${ROUTE}#viewing`);
 });
 
 test("the card starts closed unless the link points at it", async () => {
