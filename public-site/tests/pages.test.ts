@@ -1170,6 +1170,33 @@ describe("one long word never needs more room than the screen has", () => {
   const slug = WORDS.town.toLowerCase();
   const LONG_AREAS = {
     towns: [
+describe("small screens and the keyboard", () => {
+  const rules = cssRules(readFileSync("public/site-assets/site.css", "utf8"));
+
+  test("the results toolbar may break onto another line, so its Sort button never leaves a small screen", () => {
+    for (const selector of [".toolbar", ".toolbar__actions", ".sort"]) expect([selector, declared(rules, selector, "flex-wrap")]).toEqual([selector, "wrap"]);
+    expect(declared(rules, ".sort .select", "max-width")).toBe("100%");
+  });
+
+  test("a home's only photo fills the width", () => {
+    expect(declared(rules, ".gallery__item", "width")).toBe("88%"); // the edge of the next one shows
+    expect(declared(rules, ".gallery--1 .gallery__item", "width")).toBe("100%");
+  });
+
+  test("a phone zoomed to 200% puts the menu under the wordmark", () => {
+    const ZOOMED = "(max-width: 319px)";
+    expect(declared(rules, ".site-header__bar", "flex-wrap", ZOOMED)).toBe("wrap");
+    expect(declared(rules, ".wordmark__name", "white-space", ZOOMED)).toBe("normal");
+    expect(declared(rules, ".menu", "flex-basis", ZOOMED)).toBe("100%");
+  });
+
+  test("what takes focus on a property page stops above the bottom bar, wherever the bar is shown", async () => {
+    expect(declared(rules, "html:has(.has-actbar)", "scroll-padding-bottom", "(max-width: 999px)")).toBe("148px");
+    expect(declared(rules, ".actbar", "display", "(min-width: 1000px)")).toBe("none");
+    expect(await listingPage()).toMatch(/<body class="has-actbar">/);
+  });
+});
+
       { name: WORDS.town, slug, count: 5, districts: [{ district: "ZZ9", slug: "zz9", count: 4 }, { district: "ZZ10", slug: "zz10", count: 1 }] },
       ...AREAS.towns,
     ],

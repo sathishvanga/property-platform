@@ -1719,13 +1719,17 @@ a:hover > .plate {
 
 .toolbar__actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: 10px;
 }
 
 .sort {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  min-width: 0;
   gap: 8px;
 }
 
@@ -1737,6 +1741,7 @@ a:hover > .plate {
 
 .sort .select {
   width: auto;
+  max-width: 100%;
   min-height: 44px;
   padding-block: 6px;
   font-weight: 560;
@@ -2203,6 +2208,11 @@ a:hover > .plate {
   border-radius: 12px;
   scroll-snap-align: center;
   display: block;
+}
+
+/* one photo: nothing to swipe to, so no edge of a next one */
+.gallery--1 .gallery__item {
+  width: 100%;
 }
 
 .gallery__count {
@@ -2675,6 +2685,13 @@ a:hover > .plate {
 
 .has-actbar {
   padding-bottom: 132px;
+}
+
+/* what the keyboard moves to stops above the bar, not behind it */
+@media (max-width: 999px) {
+  html:has(.has-actbar) {
+    scroll-padding-bottom: 148px;
+  }
 }
 
 @media (min-width: 1000px) {
@@ -3538,5 +3555,88 @@ html:has(.viewer:target) body {
   }
   .filters:target {
     visibility: visible;
+  }
+}
+
+/* ---------- A phone zoomed to 200% ---------- */
+
+/* 180 or 195 CSS pixels. Nothing sits side by side that does not fit: the wordmark and Menu go
+   one under the other, and boxes give up some padding to their words. */
+@media (max-width: 319px) {
+  .site-header__bar {
+    flex-wrap: wrap;
+    gap: 6px 0;
+    padding-block: 6px 10px;
+  }
+  .wordmark {
+    gap: 8px;
+  }
+  .wordmark__name {
+    white-space: normal;
+  }
+  .menu {
+    flex-basis: 100%;
+  }
+  .menu__panel {
+    left: 0;
+    right: auto;
+  }
+  .home-card--mini {
+    flex-direction: column;
+  }
+  .home-card--mini .home-card__photo {
+    width: 100%;
+    max-width: none;
+  }
+  .pager {
+    flex-wrap: wrap;
+  }
+  .pager__gap {
+    display: none;
+  }
+  .account-list li {
+    border-radius: 16px;
+  }
+  .searchslab__row,
+  .quick,
+  .keyfacts__grid,
+  .listing,
+  .report-grid,
+  .report-grid .summary-card,
+  .cta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .searchslab__row .btn {
+    grid-column: auto;
+  }
+  .keyfacts__cell:nth-child(odd) {
+    border-right: 0;
+  }
+  .report-grid .summary-card__photo {
+    aspect-ratio: 4 / 3;
+    height: auto;
+  }
+  .step {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .act .price__amount {
+    font-size: 2rem;
+  }
+  .act__closed {
+    margin-inline: 12px;
+    padding-inline: 12px;
+  }
+  .reason {
+    padding-inline: 10px;
+  }
+  .listing,
+  .reason__text,
+  .cta__text,
+  .account-list li {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cta__text {
+    padding-inline: 18px;
   }
 }
