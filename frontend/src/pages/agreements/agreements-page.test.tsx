@@ -134,3 +134,26 @@ test("home shows the action-needed card", async () => {
   expect(row).toHaveAttribute("href", "/tenancies/t-alder");
   expect(within(row).getByText("Approve the agreement")).toBeInTheDocument();
 });
+
+test("Your uploads lists the tenant's own copies only", async () => {
+  signIn("tenant");
+  server.use(
+    http.get("*/api/v1/agreements", () => HttpResponse.json({ items: [agreementListItem({ ...RIVERSIDE, status: "completed", title: "Assured shorthold tenancy" })], next_cursor: null })),
+    http.get("*/api/v1/tenancies/t-riverside/agreement", () =>
+      HttpResponse.json(
+        agreementFixture({
+          status: "signed_document_received",
+          files: [
+            agreementFileFixture(),
+            agreementFileFixture({ id: "f-mine", kind: "signed", signer_id: "s-sarah", display_filename: "mine.pdf", is_current: false }),
+            agreementFileFixture({ id: "f-theirs", kind: "signed", signer_id: "s-other", display_filename: "landlord-copy.pdf", is_current: false }),
+          ],
+          signers: [agreementSignerFixture({ is_me: true, status: "received" })],
+        }),
+      ),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/agreements" });
+  expect(await screen.findByText(/Received .*: mine.pdf/)).toBeInTheDocument();
+  expect(screen.queryByText(/landlord-copy.pdf/)).toBeNull();
+});

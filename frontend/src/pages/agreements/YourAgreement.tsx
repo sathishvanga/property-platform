@@ -24,7 +24,8 @@ function Body({ agreement }: { agreement: AgreementOut }) {
   const [text, tone] = agreementStatus(agreement.status, "tenant");
   const current = agreement.files.find((f) => f.is_current);
   const executed = agreement.files.find((f) => f.id === agreement.executed_file_id);
-  const mine = agreement.files.filter((f) => f.kind === "signed").reverse();
+  // Their own only: the tenant may also be sent the executed copy, which can be another party's.
+  const mine = agreement.files.filter((f) => f.kind === "signed" && me !== undefined && f.signer_id === me.id && !f.on_behalf).reverse();
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
