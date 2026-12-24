@@ -163,7 +163,9 @@ async def test_the_workspace_page_shows_who_runs_it_and_no_records(
         ("Ada Admin", "agency_admin", "active"),
         ("Ian Invited", "agency_admin", "invited"),
     ]
-    assert [(listing["slug"], listing["hidden"]) for listing in body["listings"]] == [(slug, False)]
+    assert [(li["slug"], li["hidden"], li["not_public"]) for li in body["listings"]] == [
+        (slug, False, None)
+    ]
     assert body["history"] == [] and body["cmp_state"] == "not_recorded"
     assert (body["admins"], body["staff"], body["live_listings"]) == (1, 1, 1)
     assert body["same_name_workspaces"] == 0

@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.auth_helpers import login_as_operator
@@ -63,7 +64,7 @@ async def test_the_log_shows_action_operator_target_and_reason(
     assert (nobody["items"], nobody["total"], nobody["total_pages"]) == ([], 0, 1)
 
 
-async def test_a_listing_is_named_by_the_slug_the_console_opens_it_with(
+async def test_a_listing_is_named_by_its_headline_and_opened_by_its_slug(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
     operator = await login_as_operator(client, cognito, migrator_engine)
@@ -75,12 +76,19 @@ async def test_a_listing_is_named_by_the_slug_the_console_opens_it_with(
         f"{BASE}/listings/{slug}/take-down", json={"reason": "scam", "note": "x"}, headers=h
     )
     assert taken.status_code == 200, taken.text
+    headline = taken.json()["listing"]["headline"]
+    assert headline and headline != slug
     log = (await client.get(f"{BASE}/activity", params={"operator": str(operator["user"])})).json()
     [row] = log["items"]
     assert (row["action"], row["target_type"], row["target_id"], row["target_label"]) == (
         "marketplace.take_down",
         "listing",
         slug,
-        slug,
+        headline,
     )
     assert (await client.get(f"{BASE}/listings/{row['target_id']}")).status_code == 200
+    # Once it has left the marketplace its words are the agency's own again: the code is shown.
+    async with migrator_engine.begin() as conn:
+        await conn.execute(text("DELETE FROM marketplace_listings WHERE slug = :s"), {"s": slug})
+    log = (await client.get(f"{BASE}/activity", params={"operator": str(operator["user"])})).json()
+    assert (log["items"][0]["target_id"], log["items"][0]["target_label"]) == (slug, slug)

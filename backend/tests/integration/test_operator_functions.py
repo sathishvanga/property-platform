@@ -37,6 +37,7 @@ OPERATOR_CALLS = [
     "SELECT operator_grant(gen_random_uuid(), 'a reason long enough')",
     "SELECT operator_revoke(gen_random_uuid(), 'a reason long enough')",
     "SELECT operator_activity(NULL, NULL, 50, 0)",
+    "SELECT operator_workspace_states(ARRAY[gen_random_uuid()])",
 ]
 
 

@@ -1,5 +1,6 @@
 """Operator actions (spec 7.3, 7.4, 7.5): queue, lookup, take down, restore, dismiss."""
 
+import asyncio
 import uuid
 from datetime import date, timedelta
 from typing import Any
@@ -59,6 +60,7 @@ OPERATOR_FIELDS = {
     "apply_path",
     "hidden_at",
     "hidden_reason",
+    "not_public",
 }
 
 
@@ -499,3 +501,85 @@ async def test_a_photo_added_to_a_taken_down_listing_is_not_published(
     )
     assert done.status_code == 200, done.text
     assert media.keys("public/") == set()
+
+
+async def _workspace_state(
+    engine: AsyncEngine, agency: UUID, status: str, advertising: str
+) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE agencies SET status = :s, advertising_status = :a WHERE id = :i"),
+            {"s": status, "a": advertising, "i": agency},
+        )
+
+
+@pytest.mark.parametrize(
+    ("status", "advertising", "why"),
+    [
+        ("active", "approved", None),
+        ("suspended", "approved", "suspended"),
+        ("suspended", "waiting", "suspended"),
+        ("active", "waiting", "waiting"),
+        ("active", "refused", "refused"),
+    ],
+)
+async def test_the_console_says_a_home_is_public_only_when_the_public_can_see_it(
+    client: AsyncClient,
+    migrator_engine: AsyncEngine,
+    operator: dict[str, Any],
+    status: str,
+    advertising: str,
+    why: str | None,
+) -> None:
+    """Spec 12, D89: one truth, `public_filter`, on every screen of the console."""
+    live = await _live(migrator_engine)
+    slug = live["slug"]
+    await _report(client, slug, "scam", "a")
+    await _workspace_state(migrator_engine, live["agency"], status, advertising)
+    public = await client.get(f"{PUBLIC}/listings/{slug}")
+    assert public.status_code == (200 if why is None else 410)
+
+    async def said() -> list[str | None]:
+        workspace = (await client.get(f"{OP}/workspaces/{live['agency']}")).json()
+        [listed] = workspace["listings"]
+        # The count on the page and the badge beside the home agree.
+        assert workspace["live_listings"] == (1 if listed["not_public"] is None else 0)
+        groups = (await client.get(f"{OP}/reports")).json()["items"]
+        [group] = [g for g in groups if g["slug"] == slug]
+        detail = (await client.get(f"{OP}/listings/{slug}")).json()
+        [found] = (await client.get(f"{OP}/listings", params={"q": slug})).json()
+        return [x["not_public"] for x in (listed, group, detail["listing"], found)]
+
+    assert await said() == [why] * 4
+    # Taken down as well: that is said first, whatever the state of its workspace.
+    body = {"reason": "scam", "note": "seen"}
+    r = await client.post(f"{OP}/listings/{slug}/take-down", json=body, headers=operator["h"])
+    assert r.json()["listing"]["not_public"] == "taken_down"
+    # The reports were resolved by it; the other three screens still agree.
+    workspace = (await client.get(f"{OP}/workspaces/{live['agency']}")).json()
+    assert workspace["listings"][0]["not_public"] == "taken_down"
+
+
+async def test_two_dismissals_at_once_write_one_activity_row(
+    client: AsyncClient, migrator_engine: AsyncEngine, operator: dict[str, Any]
+) -> None:
+    """X-2: the second press reads the reports as still open, waits, and finds none left."""
+    live = await _live(migrator_engine)
+    await _report(client, live["slug"], "scam", "a")
+    async with migrator_engine.connect() as first:
+        await first.execute(
+            text(
+                "UPDATE listing_reports SET resolved_at = now(), resolution = 'dismissed' "
+                "WHERE listing_slug = :s"
+            ),
+            {"s": live["slug"]},
+        )
+        url = f"{OP}/listings/{live['slug']}/dismiss"
+        second = asyncio.create_task(client.post(url, headers=operator["h"]))
+        await asyncio.sleep(0.5)
+        assert not second.done()
+        await first.commit()
+        r = await second
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "There are no open reports for this listing"
+    assert await _audit(migrator_engine, live["listing"]) == []

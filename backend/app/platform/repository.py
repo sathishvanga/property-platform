@@ -2,6 +2,7 @@
 only; each function checks that the scoped user is an operator before it reads anything."""
 
 import json
+from collections.abc import Collection
 from typing import Any
 from uuid import UUID
 
@@ -37,6 +38,16 @@ async def workspace_listings(db: AsyncSession, agency_id: UUID, limit: int = 50)
         .limit(limit)
     )
     return list(rows)
+
+
+async def headlines(db: AsyncSession, slugs: Collection[str]) -> dict[str, str]:
+    """Slug to headline, from the public copy: a listing that has left the marketplace has
+    none here, so a draft's words are never shown to an operator."""
+    if not slugs:
+        return {}
+    listing = MarketplaceListing
+    rows = await db.execute(select(listing.slug, listing.headline).where(listing.slug.in_(slugs)))
+    return {slug: headline for slug, headline in rows}
 
 
 async def operators(db: AsyncSession) -> list[Any]:

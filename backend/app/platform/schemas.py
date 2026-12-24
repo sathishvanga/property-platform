@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, field_validator
 
 from app.access.schemas import InviteState
+from app.marketplace.schemas import NotPublic
 from app.workspaces.names import check_name
 from app.workspaces.schemas import WorkspaceDetailsOut
 
@@ -81,6 +82,7 @@ class OperatorListingRefOut(BaseModel):
     headline: str
     town: str
     hidden: bool  # taken down by an operator
+    not_public: NotPublic | None  # why the public cannot see it; null when they can
 
 
 class OperatorHistoryOut(BaseModel):

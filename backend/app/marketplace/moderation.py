@@ -1,21 +1,25 @@
 """Operator actions (spec 7.3): reports queue, listing lookup, take down, restore, dismiss.
 
-Reads the public copy, `listing_moderation` and `listing_reports` only; never an agency table
-and never an agency scope. A take-down removes the listing's public photo objects (the private
-ones stay) and a restore copies them back; the keys come from the public copy row.
+Reads the public copy, `listing_moderation` and `listing_reports`; never an agency table and
+never an agency scope. The one thing asked about a workspace is its two states, through
+`operator_workspace_states`, to say why a listing is not public (spec 12, D89).
+A take-down removes the listing's public photo objects (the private ones stay) and a restore
+copies them back; the keys come from the public copy row.
 
 Each action is one transaction and writes one audit row (no agency, target the listing,
 metadata the reason code only; notes are never audited).
 """
 
+import json
 import logging
 import math
 from collections import defaultdict
+from collections.abc import Collection
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.service import audit
@@ -27,13 +31,14 @@ from app.marketplace.models import ListingModeration, ListingReport, Marketplace
 from app.marketplace.operators import OperatorCtx
 from app.marketplace.schemas import (
     ModerationOut,
+    NotPublic,
     OperatorListingDetailOut,
     OperatorListingOut,
     ReportGroupOut,
     ReportGroupsOut,
     ReportOut,
 )
-from app.marketplace.search import listing_out
+from app.marketplace.search import listing_out, public_filter
 from app.marketplace.sync import lock_copy_row
 
 log = logging.getLogger(__name__)
@@ -41,10 +46,45 @@ log = logging.getLogger(__name__)
 M = MarketplaceListing
 GROUPS_PER_PAGE = 50
 LOOKUP_LIMIT = 20
+NO_OPEN_REPORTS = "There are no open reports for this listing"
+
+
+async def not_public(db: AsyncSession, slugs: Collection[str]) -> dict[str, NotPublic | None]:
+    """Why the public cannot see each of these listings, or None when they can. Whether they
+    can is `public_filter`, the rule every public read uses, so the console and the public
+    site never disagree. A slug that is not on the marketplace is left out."""
+    if not slugs:
+        return {}
+    rows = await db.execute(
+        select(M.slug, M.agency_id, M.hidden_at, public_filter()).where(M.slug.in_(slugs))
+    )
+    why: dict[str, NotPublic | None] = {}
+    stopped: dict[str, str] = {}  # listings that only their workspace keeps off the site
+    for slug, agency_id, hidden_at, public in rows:
+        why[slug] = None if public else "taken_down"
+        if not public and hidden_at is None:
+            stopped[slug] = str(agency_id)
+    if stopped:
+        found = (
+            await db.execute(
+                text("SELECT operator_workspace_states(CAST(:a AS uuid[]))"),
+                {"a": sorted(set(stopped.values()))},
+            )
+        ).scalar_one()
+        states = json.loads(found) if isinstance(found, str | bytes) else found
+        for slug, agency in stopped.items():
+            state = states[agency]
+            if state["status"] == "suspended":
+                why[slug] = "suspended"
+            elif state["advertising_status"] == "approved":  # approved since the first read
+                why[slug] = None
+            else:
+                why[slug] = cast(NotPublic, state["advertising_status"])
+    return why
 
 
 def _operator_listing(
-    row: MarketplaceListing, media: MediaStore, base_url: str
+    row: MarketplaceListing, media: MediaStore, base_url: str, why: NotPublic | None
 ) -> OperatorListingOut:
     fields = listing_out(row, base_url)
     if row.hidden_at is not None:
@@ -56,7 +96,9 @@ def _operator_listing(
             }
             shown.large_url = media.presign_get(keys["large"])
             shown.thumb_url = media.presign_get(keys["thumb"])
-    return OperatorListingOut(**fields, hidden_at=row.hidden_at, hidden_reason=row.hidden_reason)
+    return OperatorListingOut(
+        **fields, hidden_at=row.hidden_at, hidden_reason=row.hidden_reason, not_public=why
+    )
 
 
 def _public_keys(row: MarketplaceListing) -> list[str]:
@@ -126,6 +168,7 @@ async def report_groups(db: AsyncSession, page: int) -> ReportGroupsOut:
     ordered = sorted(latest, key=lambda s: (latest[s], s), reverse=True)
     chosen = ordered[(page - 1) * GROUPS_PER_PAGE : page * GROUPS_PER_PAGE]
     copies = {c.slug: c for c in (await db.execute(select(M).where(M.slug.in_(chosen)))).scalars()}
+    why = await not_public(db, copies)
     items = [
         ReportGroupOut(
             slug=slug,
@@ -133,6 +176,7 @@ async def report_groups(db: AsyncSession, page: int) -> ReportGroupsOut:
             town=copies[slug].town if slug in copies else None,
             on_marketplace=slug in copies,
             hidden=slug in copies and copies[slug].hidden_at is not None,
+            not_public=why.get(slug),
             open_reports=sum(reasons[slug].values()),
             reasons=dict(sorted(reasons[slug].items())),
             latest_report_at=latest[slug],
@@ -149,15 +193,17 @@ async def lookup(
     db: AsyncSession, q: str, media: MediaStore, base_url: str
 ) -> list[OperatorListingOut]:
     """Published or hidden listings by exact slug or headline text."""
-    text = q.strip()
-    pattern = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    rows = await db.execute(
+    wanted = q.strip()
+    pattern = "%" + wanted.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    result = await db.execute(
         select(M)
-        .where(or_(M.slug == text, M.headline.ilike(pattern)))
+        .where(or_(M.slug == wanted, M.headline.ilike(pattern)))
         .order_by(M.published_at.desc(), M.listing_id)
         .limit(LOOKUP_LIMIT)
     )
-    return [_operator_listing(r, media, base_url) for r in rows.scalars()]
+    rows = list(result.scalars())
+    why = await not_public(db, [r.slug for r in rows])
+    return [_operator_listing(r, media, base_url, why[r.slug]) for r in rows]
 
 
 async def detail(
@@ -168,11 +214,12 @@ async def detail(
     copy = await _copy(db, slug)
     moderation = await _open_moderation(db, slug)
     reports = await _open_reports(db, slug)
+    why = await not_public(db, [slug] if copy else [])
     if strict and copy is None and moderation is None and not reports:
         raise NotFound("listing not found")
     return OperatorListingDetailOut(
         slug=slug,
-        listing=_operator_listing(copy, media, base_url) if copy else None,
+        listing=_operator_listing(copy, media, base_url, why[slug]) if copy else None,
         moderation=ModerationOut(
             reason=moderation.reason, note=moderation.note, hidden_at=moderation.hidden_at
         )
@@ -278,6 +325,8 @@ async def dismiss(ctx: OperatorCtx, slug: str) -> None:
     """Resolve the open reports as dismissed, leaving the listing as it is."""
     reports = await _open_reports(ctx.db, slug)
     if not reports:
-        raise Conflict("There are no open reports for this listing")
-    await _resolve_reports(ctx.db, slug, "dismissed")
+        raise Conflict(NO_OPEN_REPORTS)
+    # A second press waits on the rows of the first and then finds none left open.
+    if await _resolve_reports(ctx.db, slug, "dismissed") == 0:
+        raise Conflict(NO_OPEN_REPORTS)
     await _audit(ctx, "marketplace.dismiss", reports[0].listing_id)

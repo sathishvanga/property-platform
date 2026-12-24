@@ -149,7 +149,12 @@ class ReportReceivedOut(BaseModel):
 # ---- Operator API (spec 7.3): public listing fields and report contents only ----
 
 
+# Why the public cannot see a listing that is on the marketplace. Null: they can.
+NotPublic = Literal["taken_down", "suspended", "waiting", "refused"]
+
+
 class OperatorListingOut(ListingFields):
+    not_public: NotPublic | None
     hidden_at: datetime | None
     hidden_reason: ReportReason | None
 
@@ -181,6 +186,7 @@ class ReportGroupOut(BaseModel):
     town: str | None
     on_marketplace: bool
     hidden: bool
+    not_public: NotPublic | None  # also null when it is not on the marketplace
     open_reports: int
     reasons: dict[str, int]
     latest_report_at: datetime

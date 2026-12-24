@@ -6197,6 +6197,8 @@ export interface components {
             pending_invites: components["schemas"]["PendingInviteOut"][];
             /** Permissions */
             permissions: string[];
+            /** Public Site Url */
+            public_site_url?: string | null;
             /** Role Lost */
             role_lost: boolean;
             /** Support Email */
@@ -6759,6 +6761,8 @@ export interface components {
             hidden_at: string | null;
             /** Hidden Reason */
             hidden_reason: ("scam" | "discriminatory" | "misleading" | "already_let" | "offensive" | "other") | null;
+            /** Not Public */
+            not_public: ("taken_down" | "suspended" | "waiting" | "refused") | null;
             /** Photos */
             photos: components["schemas"]["PublicPhoto"][];
             /** Postcode District */
@@ -6793,6 +6797,8 @@ export interface components {
             headline: string;
             /** Hidden */
             hidden: boolean;
+            /** Not Public */
+            not_public: ("taken_down" | "suspended" | "waiting" | "refused") | null;
             /** Slug */
             slug: string;
             /** Town */
@@ -8100,6 +8106,8 @@ export interface components {
              * Format: date-time
              */
             latest_report_at: string;
+            /** Not Public */
+            not_public: ("taken_down" | "suspended" | "waiting" | "refused") | null;
             /** On Marketplace */
             on_marketplace: boolean;
             /** Open Reports */

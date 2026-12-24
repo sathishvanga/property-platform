@@ -209,11 +209,17 @@ async def workspace(ctx: OperatorCtx, workspace_id: UUID, valid_days: int) -> Op
         )
         for p in data.pop("people")
     ]
+    rows = await repo.workspace_listings(ctx.db, workspace_id)
+    why = await moderation.not_public(ctx.db, [row.slug for row in rows])
     listings = [
         OperatorListingRefOut(
-            slug=row.slug, headline=row.headline, town=row.town, hidden=row.hidden_at is not None
+            slug=row.slug,
+            headline=row.headline,
+            town=row.town,
+            hidden=row.hidden_at is not None,
+            not_public=why[row.slug],
         )
-        for row in await repo.workspace_listings(ctx.db, workspace_id)
+        for row in rows
     ]
     return OperatorWorkspaceOut(**data, people=people, listings=listings)
 
@@ -443,14 +449,16 @@ async def remove_operator(
     return out
 
 
-def _activity_item(row: dict[str, Any]) -> OperatorActivityItemOut:
+def _activity_item(row: dict[str, Any], headlines: dict[str, str]) -> OperatorActivityItemOut:
     """The audit log says `agency`; the console says workspace. A listing is known to the
-    operator API by its slug, which the function gives as the label."""
+    operator API by its slug, which the function gives as the label; it is shown by its
+    headline while it is on the marketplace (spec 12, D94)."""
     target_type, target_id = row["target_type"], row["target_id"]
     if target_type == "agency":
         target_type = "workspace"
     elif target_type == "listing" and row["target_label"]:
         target_id = row["target_label"]
+        row = row | {"target_label": headlines.get(target_id) or target_id}
     return OperatorActivityItemOut(**(row | {"target_type": target_type, "target_id": target_id}))
 
 
@@ -465,8 +473,10 @@ async def activity(
         lim=ACTIVITY_PAGE,
         off=(page - 1) * ACTIVITY_PAGE,
     )
+    slugs = {r["target_label"] for r in data["items"] if r["target_type"] == "listing"} - {None}
+    headlines = await repo.headlines(ctx.db, slugs)
     return OperatorActivityOut(
-        items=[_activity_item(row) for row in data["items"]],
+        items=[_activity_item(row, headlines) for row in data["items"]],
         page=page,
         total=data["total"],
         total_pages=max(1, ceil(data["total"] / ACTIVITY_PAGE)),

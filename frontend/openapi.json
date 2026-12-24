@@ -7746,6 +7746,17 @@
             "title": "Permissions",
             "type": "array"
           },
+          "public_site_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Public Site Url"
+          },
           "role_lost": {
             "title": "Role Lost",
             "type": "boolean"
@@ -9177,6 +9188,23 @@
             ],
             "title": "Hidden Reason"
           },
+          "not_public": {
+            "anyOf": [
+              {
+                "enum": [
+                  "taken_down",
+                  "suspended",
+                  "waiting",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Public"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PublicPhoto"
@@ -9252,6 +9280,7 @@
           "advertiser_label",
           "photos",
           "apply_path",
+          "not_public",
           "hidden_at",
           "hidden_reason"
         ],
@@ -9268,6 +9297,23 @@
             "title": "Hidden",
             "type": "boolean"
           },
+          "not_public": {
+            "anyOf": [
+              {
+                "enum": [
+                  "taken_down",
+                  "suspended",
+                  "waiting",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Public"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -9281,7 +9327,8 @@
           "slug",
           "headline",
           "town",
-          "hidden"
+          "hidden",
+          "not_public"
         ],
         "title": "OperatorListingRefOut",
         "type": "object"
@@ -12959,6 +13006,23 @@
             "title": "Latest Report At",
             "type": "string"
           },
+          "not_public": {
+            "anyOf": [
+              {
+                "enum": [
+                  "taken_down",
+                  "suspended",
+                  "waiting",
+                  "refused"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Public"
+          },
           "on_marketplace": {
             "title": "On Marketplace",
             "type": "boolean"
@@ -12996,6 +13060,7 @@
           "town",
           "on_marketplace",
           "hidden",
+          "not_public",
           "open_reports",
           "reasons",
           "latest_report_at"
