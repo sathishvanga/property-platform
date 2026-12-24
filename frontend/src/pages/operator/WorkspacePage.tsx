@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/layout/Icon";
 import { initials, ROLE_LABELS } from "@/layout/nav";
@@ -10,6 +11,7 @@ import { CMP_SCHEME_OPTIONS, isDefaultLabel, optionLabel, REDRESS_OPTIONS } from
 import { NotFound } from "../NotFound";
 import { STATE_LABELS, STATE_TONES } from "../people/labels";
 import { ADVERTISING_LABELS, countParts, HISTORY_ACTION_LABELS, signInLine, STATUS_LABELS } from "./labels";
+import { PublicBadge } from "./PublicBadge";
 import { useOperatorWorkspace, type OperatorWorkspace } from "./queries";
 import { SameNameWarning } from "./SameNameWarning";
 import { WorkspaceDialog, type DialogKind } from "./WorkspaceDialogs";
@@ -38,7 +40,7 @@ function Panel({ title, action, className = "", children }: { title: string; act
 function Decision({ name, badge, note, hint, children }: { name: string; badge: ReactNode; note?: string; hint?: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 md:flex-row md:items-center md:justify-between">
-      <div className="min-w-0">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-navy">{name}</span>
           {badge}
@@ -46,7 +48,7 @@ function Decision({ name, badge, note, hint, children }: { name: string; badge: 
         {note && <p className="mt-1 text-sm text-body">{`Reason its admins read: ${note}`}</p>}
         {hint && <p className="mt-1 text-sm text-body">{hint}</p>}
       </div>
-      {children && <div className="flex flex-wrap gap-2">{children}</div>}
+      {children && <div className="flex shrink-0 flex-wrap gap-2">{children}</div>}
     </div>
   );
 }
@@ -79,7 +81,10 @@ export function WorkspacePage() {
 
   if (!allowed) return <NotFound />;
   if (query.isPending) return <Spinner />;
-  if (query.error) return <LoadError error={query.error} thing="workspace" onRetry={() => void query.refetch()} />;
+  // The address holds the only thing this request sends, so a 422 is a mistyped or cut address:
+  // there is no such workspace, and trying again could never help.
+  const malformed = query.error instanceof ApiError && query.error.problem.status === 422;
+  if (query.error) return <LoadError error={query.error} thing="workspace" notFound={malformed} onRetry={() => void query.refetch()} />;
   const w = query.data;
   const agency = w.kind === "agency";
   const manage = canOperate("platform.workspaces.manage");
@@ -233,7 +238,7 @@ export function WorkspacePage() {
                       <span className="block text-sm font-semibold text-navy">{l.headline || l.slug}</span>
                       {l.town && <span className="block text-xs text-body">{l.town}</span>}
                     </span>
-                    <Badge tone={l.hidden ? "red" : "green"}>{l.hidden ? "Taken down" : "Live"}</Badge>
+                    <PublicBadge why={l.not_public} />
                   </>
                 );
                 return (

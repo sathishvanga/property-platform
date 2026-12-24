@@ -23,12 +23,12 @@ function consoleApi(workspace: Workspace = operatorWorkspace(), me = operatorMe(
   const sent: { path: string; body: Record<string, unknown> }[] = [];
   const state = { current: workspace, items: [workspace] as Workspace[], total_pages: 1 };
   const act =
-    (change: (body: Record<string, unknown>) => Partial<Workspace>, status = 200) =>
+    (change: (body: Record<string, unknown>) => Partial<Workspace>, status = 200, invite_email_sent: boolean | null = null) =>
     async ({ request }: { request: Request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       sent.push({ path: new URL(request.url).pathname, body });
       state.current = { ...state.current, ...change(body) };
-      return HttpResponse.json({ workspace: state.current, emails_sent: 2, emails_failed: 0 }, { status });
+      return HttpResponse.json({ workspace: state.current, emails_sent: invite_email_sent ? 0 : 2, emails_failed: 0, invite_email_sent }, { status });
     };
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(me)),
@@ -46,7 +46,7 @@ function consoleApi(workspace: Workspace = operatorWorkspace(), me = operatorMe(
       `*${API}/ws-prime/admins`,
       act((body) => ({ people: [...state.current.people, { user_id: "u-new", full_name: String(body.full_name), email: String(body.email), role: "agency_admin", state: "invited" }] })),
     ),
-    http.post(`*${API}`, act(() => ({}), 201)),
+    http.post(`*${API}`, act(() => ({}), 201, true)),
   );
   return { seen, sent, state };
 }
@@ -295,8 +295,8 @@ test("the workspace page shows what the agent stated and warns about a shared na
       office_address: "",
       terms_accepted_at: null,
       listings: [
-        { slug: "k3J9xQ2mP0aZ", headline: "Bright flat", town: "Leeds", hidden: false },
-        { slug: "a1B2c3D4e5F6", headline: "Garden flat", town: "York", hidden: true },
+        { slug: "k3J9xQ2mP0aZ", headline: "Bright flat", town: "Leeds", hidden: false, not_public: null },
+        { slug: "a1B2c3D4e5F6", headline: "Garden flat", town: "York", hidden: true, not_public: "taken_down" },
       ],
     }),
   );
@@ -396,7 +396,7 @@ test("the page words what is and is not recorded, the reasons the admins read, a
 });
 
 test("a private landlord's page has the two names, the owner and no agency details", async () => {
-  server.use(http.get(`*${API}/ws-carter`, () => HttpResponse.json(operatorLandlordWorkspace({ listings: [{ slug: "k3J9xQ2mP0aZ", headline: "Bright flat", town: "Leeds", hidden: false }] }))));
+  server.use(http.get(`*${API}/ws-carter`, () => HttpResponse.json(operatorLandlordWorkspace({ listings: [{ slug: "k3J9xQ2mP0aZ", headline: "Bright flat", town: "Leeds", hidden: false, not_public: null }] }))));
   consoleApi(operatorWorkspace(), operatorMe(false, ["platform.workspaces.view", "platform.workspaces.manage"]));
   renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/ws-carter" });
   expect(await screen.findByRole("heading", { name: "My properties", level: 1 })).toBeInTheDocument();
@@ -774,7 +774,7 @@ test("creating an agency checks the form, sends it and opens the new workspace",
   }
   expect(name).not.toHaveAttribute("aria-invalid");
   await userEvent.click(screen.getByRole("button", { name: "Create agency" }));
-  expect(await screen.findByText("Done. 2 emails sent.")).toBeInTheDocument();
+  expect(await screen.findByText("Agency created. Invite sent to hal@example.com.")).toBeInTheDocument();
   expect(sent).toEqual([
     { path: API, body: { name: "Harbour Homes", public_label: "Harbour Homes", admin_full_name: "Hal Harbour", admin_email: "hal@example.com", reason: "Asked for by phone, could not sign up" } },
   ]);
@@ -867,4 +867,52 @@ test("a workspace that does not exist says so", async () => {
   server.use(http.get(`*${API}/ws-gone`, () => HttpResponse.json({ type: "not-found", title: "Not found", status: 404, detail: "Not found" }, { status: 404 })));
   renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/ws-gone" });
   expect(await screen.findByText("Workspace not found")).toBeInTheDocument();
+});
+
+test("an agency whose invite did not go says so, never a count of emails", async () => {
+  consoleApi();
+  server.use(http.post(`*${API}`, () => HttpResponse.json({ workspace: operatorWorkspace(), emails_sent: 0, emails_failed: 1, invite_email_sent: false }, { status: 201 })));
+  renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/new" });
+  for (const [label, value] of [
+    ["Agency name", "Harbour Homes"],
+    ["Name shown on listings", "Harbour Homes"],
+    ["Admin's full name", "Hal Harbour"],
+    ["Admin's email", "hal@example.com"],
+    ["Reason", "Asked for by phone, could not sign up"],
+  ]) {
+    await userEvent.type(await screen.findByLabelText(label), value);
+  }
+  await userEvent.click(screen.getByRole("button", { name: "Create agency" }));
+  expect(
+    await screen.findByText("Agency created, but the invite email to hal@example.com was not sent. Send it again from Account lookup in a few minutes."),
+  ).toHaveAttribute("role", "alert");
+  expect(screen.queryByText(/emails sent/)).toBeNull();
+});
+
+test("a home of a suspended workspace is not called live on the workspace page", async () => {
+  consoleApi(operatorWorkspace({ status: "suspended", live_listings: 0, listings: [{ slug: "k3J9xQ2mP0aZ", headline: "Bright flat", town: "Leeds", hidden: false, not_public: "suspended" }] }));
+  renderWithProviders(<AppRoutes />, { route: PAGE });
+  const listings = await screen.findByRole("region", { name: "Public listings" });
+  expect(within(listings).getByText("Not public: workspace suspended")).toBeInTheDocument();
+  expect(within(listings).queryByText("Live")).toBeNull();
+});
+
+test("a malformed workspace address is a plain not found, with nothing to retry", async () => {
+  consoleApi();
+  server.use(
+    http.get(`*${API}/abc`, () =>
+      HttpResponse.json({ type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["path", "workspace_id"], msg: "Input should be a valid UUID" }] }, { status: 422 }),
+    ),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/abc" });
+  expect(await screen.findByText("Workspace not found")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(screen.queryByText("Invalid request")).toBeNull();
+});
+
+test("a reason of one very long word wraps beside the decisions", async () => {
+  const LONG = "x".repeat(500);
+  consoleApi(operatorWorkspace({ advertising_status: "refused", advertising_note: LONG }));
+  renderWithProviders(<AppRoutes />, { route: PAGE });
+  expect((await screen.findByText(`Reason its admins read: ${LONG}`)).parentElement).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
 });

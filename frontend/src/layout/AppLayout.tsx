@@ -38,10 +38,10 @@ export function AppLayout() {
         </nav>
       </aside>
 
-      <div className="flex min-h-screen flex-1 flex-col">
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between px-5 pb-2 pt-6 md:px-8 print:hidden">
           <p className="truncate text-sm font-semibold text-body">{activeMembership?.agency_name}</p>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <NotificationBell />
             <NavLink to="/profile" aria-label="Profile" className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-bold text-white">
               {initials(me?.user.full_name ?? "")}

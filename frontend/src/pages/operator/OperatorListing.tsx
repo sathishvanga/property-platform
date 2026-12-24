@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
@@ -7,7 +7,10 @@ import { fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatMoney, formatRent } from "@/lib/format";
 import { FURNISHING_LABELS, PROPERTY_TYPE_LABELS, REPORT_REASON_LABELS, label, toOptions } from "@/lib/labels";
+import { useFocusFallback } from "@/lib/useFocusFallback";
+import { useSendOnce } from "@/lib/useSendOnce";
 import { Badge, Button, Card, Dialog, FormError, KeyValue, LoadError, PageHeader, SelectField, Spinner, TextArea, useToast } from "@/ui";
+import { notPublicText } from "./PublicBadge";
 import { OPERATOR_KEY, useOperatorListing, type OperatorListingDetail } from "./queries";
 
 type TakeDown = components["schemas"]["TakeDownIn"];
@@ -27,12 +30,18 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
   const { canOperate } = useAuth();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const sendOnce = useSendOnce();
   const [open, setOpen] = useState<Action | null>(null);
+  const page = useRef<HTMLDivElement>(null);
+  // The button that opened a dialog goes with what it did ("Take down" is now "Restore", the
+  // reports have left): focus goes to the top of the page, where what can be done now is.
+  useFocusFallback(open !== null, page);
   const [reason, setReason] = useState("scam");
   const [note, setNote] = useState("");
   const { listing, moderation, open_reports: reports, slug } = detail;
 
   const act = useMutation({
+    networkMode: "always",
     mutationFn: async (action: Action) => {
       const path = { params: { path: { slug } } };
       if (action === "take-down") return unwrap(await api.POST("/api/v1/operator/listings/{slug}/take-down", { ...path, body: { reason: reason as TakeDown["reason"], note } }));
@@ -41,21 +50,27 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
     },
     onSuccess: async (updated, action) => {
       queryClient.setQueryData([OPERATOR_KEY, "listing", slug], updated);
-      await queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, "reports"] });
+      await Promise.all(["reports", "lookup", "overview", "activity", "workspace"].map((part) => queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, part] })));
       setOpen(null);
       setNote("");
       toast.show(DONE[action]);
     },
+    // Refused: someone else may have acted on it first, so the page behind the dialog is read again.
+    onError: () => void queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, "listing", slug] }),
   });
   const errors = fieldErrors(act.error);
-  const close = () => {
-    setOpen(null);
+  // Each question starts without the answer to an earlier one.
+  const ask = (action: Action) => {
     act.reset();
+    setOpen(action);
+  };
+  const close = () => {
+    if (!act.isPending) setOpen(null);
   };
   const moderate = canOperate("marketplace.listings.moderate");
 
   return (
-    <div className="space-y-4">
+    <div ref={page} tabIndex={-1} role="group" aria-label="Listing" className="space-y-4 outline-none">
       <PageHeader
         back="/operator/reports"
         title={listing?.headline ?? slug}
@@ -63,9 +78,9 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
         actions={
           moderate && (
             <>
-              {listing && !moderation && <Button variant="destructive" onClick={() => setOpen("take-down")}>Take down</Button>}
-              {moderation && <Button onClick={() => setOpen("restore")}>Restore</Button>}
-              {reports.length > 0 && !moderation && <Button variant="secondary" onClick={() => setOpen("dismiss")}>Dismiss reports</Button>}
+              {listing && !moderation && <Button variant="destructive" onClick={() => ask("take-down")}>Take down</Button>}
+              {moderation && <Button onClick={() => ask("restore")}>Restore</Button>}
+              {reports.length > 0 && !moderation && <Button variant="secondary" onClick={() => ask("dismiss")}>Dismiss reports</Button>}
             </>
           )
         }
@@ -87,7 +102,8 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
         </Card>
       )}
       {listing && (
-        <Card title="The listing as the public sees it">
+        <Card title={listing.not_public ? "The listing" : "The listing as the public sees it"}>
+          {listing.not_public && <p className="mb-3 text-sm font-semibold text-navy">{notPublicText(listing.not_public)}</p>}
           {listing.photos[0] && <img src={listing.photos[0].thumb_url} alt="First photo" className="mb-3 h-40 rounded-card object-cover" />}
           <KeyValue
             rows={[
@@ -123,12 +139,13 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
 
       <Dialog
         open={open === "take-down"}
+        form
         title="Take down this listing?"
         onClose={close}
         actions={
           <>
-            <Button variant="secondary" onClick={close}>Cancel</Button>
-            <Button variant="destructive" loading={act.isPending} disabled={!note.trim()} onClick={() => act.mutate("take-down")}>Take down</Button>
+            <Button variant="secondary" disabled={act.isPending} onClick={close}>Cancel</Button>
+            <Button variant="destructive" loading={act.isPending} disabled={!note.trim()} onClick={() => sendOnce(act, "take-down")}>Take down</Button>
           </>
         }
       >
@@ -141,12 +158,13 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
       </Dialog>
       <Dialog
         open={open === "restore"}
+        form
         title="Restore this listing?"
         onClose={close}
         actions={
           <>
-            <Button variant="secondary" onClick={close}>Cancel</Button>
-            <Button loading={act.isPending} disabled={!note.trim()} onClick={() => act.mutate("restore")}>Restore</Button>
+            <Button variant="secondary" disabled={act.isPending} onClick={close}>Cancel</Button>
+            <Button loading={act.isPending} disabled={!note.trim()} onClick={() => sendOnce(act, "restore")}>Restore</Button>
           </>
         }
       >
@@ -160,8 +178,8 @@ function OperatorListingBody({ detail }: { detail: OperatorListingDetail }) {
         onClose={close}
         actions={
           <>
-            <Button variant="secondary" onClick={close}>Cancel</Button>
-            <Button loading={act.isPending} onClick={() => act.mutate("dismiss")}>Dismiss reports</Button>
+            <Button variant="secondary" disabled={act.isPending} onClick={close}>Cancel</Button>
+            <Button loading={act.isPending} onClick={() => sendOnce(act, "dismiss")}>Dismiss reports</Button>
           </>
         }
       >

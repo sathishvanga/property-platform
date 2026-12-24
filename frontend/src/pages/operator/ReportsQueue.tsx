@@ -2,6 +2,7 @@ import { useState } from "react";
 import { formatDate } from "@/lib/format";
 import { REPORT_REASON_LABELS, label } from "@/lib/labels";
 import { Badge, Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner } from "@/ui";
+import { PublicBadge } from "./PublicBadge";
 import { useReportGroups, type ReportGroup } from "./queries";
 
 function reasons(group: ReportGroup): string {
@@ -12,8 +13,7 @@ function reasons(group: ReportGroup): string {
 
 function state(group: ReportGroup) {
   if (!group.on_marketplace) return <Badge tone="gray">No longer on the marketplace</Badge>;
-  if (group.hidden) return <Badge tone="red">Taken down</Badge>;
-  return <Badge tone="amber">Live</Badge>;
+  return <PublicBadge why={group.not_public} />;
 }
 
 /** Open reports grouped by listing, newest report first (spec 7.3). */

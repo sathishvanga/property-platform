@@ -133,7 +133,7 @@ test("a list of operators that cannot be loaded offers a retry", async () => {
 
 const ACTIVITY = [
   { id: 4, at: "2026-12-22T10:30:00Z", action: "operator.workspace_suspend", operator_name: "Olive Operator", target_type: "workspace", target_id: "ws-prime", target_label: "Prime Property Management", reason: "Reports about adverts" },
-  { id: 3, at: "2026-12-21T15:05:00Z", action: "marketplace.take_down", operator_name: "Olive Operator", target_type: "listing", target_id: "k3J9xQ2mP0aZ", target_label: "Bright flat", reason: "Asked for money first" },
+  { id: 3, at: "2026-12-21T15:05:00Z", action: "marketplace.take_down", operator_name: "Olive Operator", target_type: "listing", target_id: "k3J9xQ2mP0aZ", target_label: "Bright flat", reason: "misleading" },
   { id: 2, at: "2026-12-20T08:00:00Z", action: "operator.account_lookup", operator_name: "Emma Carter", target_type: "user", target_id: "u-lara", target_label: null, reason: null },
   { id: 1, at: "2026-12-01T09:00:00Z", action: "operator.grant", operator_name: null, target_type: "user", target_id: "u1", target_label: "Emma Carter", reason: null },
 ];
@@ -160,7 +160,7 @@ test("activity lists what operators did and filters by action and operator", asy
   const rows = async () => (await within(screen.getByRole("main")).findAllByRole("listitem")).map((li) => li.textContent);
   expect(await rows()).toEqual([
     "22 Dec 2026, 10:30 - Olive Operator - Workspace suspended - Prime Property Management - Reports about adverts",
-    "21 Dec 2026, 15:05 - Olive Operator - Listing taken down - Bright flat - Asked for money first",
+    "21 Dec 2026, 15:05 - Olive Operator - Listing taken down - Bright flat - Misleading information",
     "20 Dec 2026, 08:00 - Emma Carter - Account looked up",
     "01 Dec 2026, 09:00 - Command line - Operator added - Emma Carter",
   ]);

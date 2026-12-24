@@ -67,7 +67,7 @@ export function Dialog({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-navy/40 p-4 md:items-center" onClick={form ? undefined : onClose}>
       <div ref={panelRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-card bg-white p-5 outline-none" onClick={(e) => e.stopPropagation()}>
-        <h2 id={titleId} className="shrink-0 text-lg font-bold text-navy">{title}</h2>
+        <h2 id={titleId} className="shrink-0 text-lg font-bold text-navy [overflow-wrap:anywhere]">{title}</h2>
         <div className="mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain text-sm text-body">{children}</div>
         {actions && <div className="mt-5 flex shrink-0 justify-end gap-2">{actions}</div>}
       </div>

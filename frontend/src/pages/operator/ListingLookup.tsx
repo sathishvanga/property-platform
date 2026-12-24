@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { formatRent } from "@/lib/format";
 import { REPORT_REASON_LABELS, label } from "@/lib/labels";
 import { Badge, Button, Card, EmptyState, LinkRow, LoadError, PageHeader, Spinner, TextField } from "@/ui";
+import { PublicBadge } from "./PublicBadge";
 import { useListingLookup } from "./queries";
 
 /** Find a published or taken-down listing by its slug or headline (spec 7.3). */
@@ -39,7 +40,7 @@ export function ListingLookup() {
                     icon="photo"
                     title={l.headline}
                     lines={[`${l.town} ${l.postcode_district} · ${formatRent(l.rent_pence, l.rent_frequency)}`, `${l.slug} · ${l.advertiser_label}`]}
-                    badge={l.hidden_reason ? <Badge tone="red">{`Taken down: ${label(REPORT_REASON_LABELS, l.hidden_reason)}`}</Badge> : undefined}
+                    badge={l.hidden_reason ? <Badge tone="red">{`Taken down: ${label(REPORT_REASON_LABELS, l.hidden_reason)}`}</Badge> : <PublicBadge why={l.not_public} />}
                   />
                 </li>
               ))}

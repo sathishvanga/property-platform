@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDateTime } from "@/lib/format";
-import { useLastPage } from "@/lib/useLastPage";
+import { label, REPORT_REASON_LABELS } from "@/lib/labels";
+import { pageFrom, useLastPage } from "@/lib/useLastPage";
 import { Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TAP_TARGET } from "@/ui";
 import { NotFound } from "../NotFound";
 import { ACTION_LABELS } from "./labels";
@@ -23,7 +24,7 @@ function ActivityRow({ item, target }: { item: ActivityItem; target: ReactNode }
         <Dash />
         {item.operator_name ?? "Command line"}
       </span>
-      <span className="min-w-0">
+      <span className="min-w-0 [overflow-wrap:anywhere]">
         <Dash />
         <span className="font-semibold text-navy">{ACTION_LABELS[item.action] ?? item.action}</span>
         {target && (
@@ -35,7 +36,8 @@ function ActivityRow({ item, target }: { item: ActivityItem; target: ReactNode }
         {item.reason && (
           <>
             <Dash />
-            <span className="block text-body">{item.reason}</span>
+            {/* A take-down keeps its reason as one of the report reasons: its words, not its code. */}
+            <span className="block text-body">{item.target_type === "listing" ? label(REPORT_REASON_LABELS, item.reason) : item.reason}</span>
           </>
         )}
       </span>
@@ -54,7 +56,7 @@ export function Activity() {
   const asked = params.get("action") ?? "";
   const action = ACTION_FILTER.some((o) => o.value === asked) ? asked : "";
   const operator = listsOperators ? (params.get("operator") ?? "") : "";
-  const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+  const page = pageFrom(params);
   const filters: ActivityFilters = { ...(action ? { action } : {}), ...(operator ? { operator } : {}), page };
   const activity = useActivity(filters, allowed);
   const operators = useOperators(allowed && listsOperators);

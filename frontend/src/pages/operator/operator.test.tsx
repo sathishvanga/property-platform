@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { AppRoutes } from "@/routes";
 import { meFixture, OPERATOR_OVERVIEW, operatorMe, type Schemas } from "@/test/fixtures";
 import { renderWithProviders } from "@/test/render";
@@ -32,6 +32,7 @@ const LISTING: Schemas["OperatorListingOut"] = {
   apply_path: "/apply/k3J9xQ2mP0aZ",
   hidden_at: null,
   hidden_reason: null,
+  not_public: null,
 };
 
 function detail(overrides: Partial<Schemas["OperatorListingDetailOut"]> = {}): Schemas["OperatorListingDetailOut"] {
@@ -52,8 +53,8 @@ test("an operator of the marketplace alone lands on the reports queue, with only
     http.get("*/api/v1/operator/reports", () =>
       HttpResponse.json({
         items: [
-          { slug: LISTING.slug, headline: LISTING.headline, town: "Leeds", on_marketplace: true, hidden: false, open_reports: 3, reasons: { misleading: 1, scam: 2 }, latest_report_at: "2026-12-15T09:00:00Z" },
-          { slug: "gonegonegone", headline: null, town: null, on_marketplace: false, hidden: false, open_reports: 1, reasons: { other: 1 }, latest_report_at: "2026-12-14T09:00:00Z" },
+          { slug: LISTING.slug, headline: LISTING.headline, town: "Leeds", on_marketplace: true, hidden: false, not_public: null, open_reports: 3, reasons: { misleading: 1, scam: 2 }, latest_report_at: "2026-12-15T09:00:00Z" },
+          { slug: "gonegonegone", headline: null, town: null, on_marketplace: false, hidden: false, not_public: null, open_reports: 1, reasons: { other: 1 }, latest_report_at: "2026-12-14T09:00:00Z" },
         ],
         page: 1,
         total: 2,
@@ -110,7 +111,7 @@ test("take down needs a reason and a note, then shows the take-down", async () =
       body = await request.json();
       return HttpResponse.json(
         detail({
-          listing: { ...LISTING, hidden_at: "2026-12-16T10:00:00Z", hidden_reason: "misleading" },
+          listing: { ...LISTING, hidden_at: "2026-12-16T10:00:00Z", hidden_reason: "misleading", not_public: "taken_down" },
           moderation: { reason: "misleading", note: "Rent does not match", hidden_at: "2026-12-16T10:00:00Z" },
           open_reports: [],
         }),
@@ -171,7 +172,7 @@ test("listing lookup finds published and taken-down listings", async () => {
     http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe())),
     http.get("*/api/v1/operator/listings", ({ request }) => {
       asked = new URL(request.url).searchParams.get("q") ?? "";
-      return HttpResponse.json([LISTING, { ...LISTING, slug: "hiddenhidden", hidden_at: "2026-12-16T10:00:00Z", hidden_reason: "offensive" }]);
+      return HttpResponse.json([LISTING, { ...LISTING, slug: "hiddenhidden", hidden_at: "2026-12-16T10:00:00Z", hidden_reason: "offensive", not_public: "taken_down" }]);
     }),
   );
   renderWithProviders(<AppRoutes />, { route: "/operator/listings" });
@@ -211,4 +212,109 @@ test("an action that leaves the listing off the marketplace still renders", asyn
   expect(await screen.findByText("Reports dismissed")).toBeInTheDocument();
   expect(screen.getByText("This listing is no longer on the marketplace.")).toBeInTheDocument();
   expect(screen.getByText("No open reports.")).toBeInTheDocument();
+});
+
+const WHY: [Schemas["OperatorListingOut"]["not_public"], string, string][] = [
+  ["suspended", "Not public: workspace suspended", "The public cannot see this listing: its workspace is suspended."],
+  ["waiting", "Not public: waiting for review", "The public cannot see this listing: its workspace is waiting for review before it can advertise."],
+  ["refused", "Not public: advertising refused", "The public cannot see this listing: advertising was refused for its workspace."],
+];
+test.each(WHY)("a home that is not public (%s) is never called live, in Reports, Listings or on its page", async (not_public, badge, sentence) => {
+  const listing = { ...LISTING, not_public };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe())),
+    http.get("*/api/v1/operator/listings", () => HttpResponse.json([listing])),
+    http.get(`*/api/v1/operator/listings/${LISTING.slug}`, () => HttpResponse.json(detail({ listing }))),
+    http.get("*/api/v1/operator/reports", () =>
+      HttpResponse.json({
+        items: [{ slug: LISTING.slug, headline: LISTING.headline, town: "Leeds", on_marketplace: true, hidden: false, not_public, open_reports: 1, reasons: { scam: 1 }, latest_report_at: "2026-12-15T09:00:00Z" }],
+        page: 1,
+        total: 1,
+        total_pages: 1,
+      }),
+    ),
+  );
+  const reports = renderWithProviders(<AppRoutes />, { route: "/operator/reports" });
+  expect(await screen.findByText(badge)).toBeInTheDocument();
+  expect(screen.queryByText("Live")).toBeNull();
+  reports.unmount();
+  const lookup = renderWithProviders(<AppRoutes />, { route: "/operator/listings" });
+  await userEvent.type(await screen.findByLabelText("Listing code or headline"), "flat");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  expect(await screen.findByText(badge)).toBeInTheDocument();
+  lookup.unmount();
+  renderWithProviders(<AppRoutes />, { route: `/operator/listings/${LISTING.slug}` });
+  expect(await screen.findByText(sentence)).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "The listing as the public sees it" })).toBeNull();
+});
+
+const TAKEN = detail({
+  listing: { ...LISTING, hidden_at: "2026-12-16T10:00:00Z", hidden_reason: "scam", not_public: "taken_down" },
+  moderation: { reason: "scam", note: "Fake", hidden_at: "2026-12-16T10:00:00Z" },
+  open_reports: [],
+});
+
+test("take down, restore and dismiss each send once on a double press, and focus stays on the page", async () => {
+  const calls: string[] = [];
+  let current = detail();
+  const answer = (action: string, next: ReturnType<typeof detail>) =>
+    http.post(`*/api/v1/operator/listings/${LISTING.slug}/${action}`, async () => {
+      calls.push(action);
+      await delay(60);
+      current = next;
+      return HttpResponse.json(next);
+    });
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe())),
+    http.get(`*/api/v1/operator/listings/${LISTING.slug}`, () => HttpResponse.json(current)),
+    answer("take-down", TAKEN),
+    answer("restore", detail()),
+    answer("dismiss", detail({ open_reports: [] })),
+    http.get("*/api/v1/operator/reports", () => HttpResponse.json({ items: [], page: 1, total: 0, total_pages: 1 })),
+  );
+  renderWithProviders(<AppRoutes />, { route: `/operator/listings/${LISTING.slug}` });
+  for (const [button, title, done] of [
+    ["Take down", "Take down this listing?", "Listing taken down"],
+    ["Restore", "Restore this listing?", "Listing restored"],
+    ["Dismiss reports", "Dismiss these reports?", "Reports dismissed"],
+  ]) {
+    await userEvent.click(await screen.findByRole("button", { name: button }));
+    const dialog = screen.getByRole("dialog", { name: title });
+    const note = within(dialog).queryByLabelText("Note for the record");
+    if (note) await userEvent.type(note, "Looked at it");
+    const yes = within(dialog).getByRole("button", { name: button });
+    fireEvent.click(yes);
+    fireEvent.click(yes);
+    expect(await screen.findByText(done)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await vi.waitFor(() => expect(screen.getByRole("group", { name: "Listing" })).toHaveFocus());
+  }
+  expect(calls).toEqual(["take-down", "restore", "dismiss"]);
+});
+
+test("a click outside does not close Take down, and a question opened again has no old refusal", async () => {
+  let current = detail();
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(operatorMe())),
+    http.get(`*/api/v1/operator/listings/${LISTING.slug}`, () => HttpResponse.json(current)),
+    http.post(`*/api/v1/operator/listings/${LISTING.slug}/take-down`, () => {
+      current = TAKEN; // another operator was first
+      return HttpResponse.json({ type: "conflict", title: "Conflict", status: 409, detail: "This listing is already taken down" }, { status: 409 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: `/operator/listings/${LISTING.slug}` });
+  await userEvent.click(await screen.findByRole("button", { name: "Take down" }));
+  let dialog = screen.getByRole("dialog", { name: "Take down this listing?" });
+  await userEvent.type(within(dialog).getByLabelText("Note for the record"), "Copied photos");
+  await userEvent.click(dialog.parentElement!);
+  expect(screen.getByRole("dialog", { name: "Take down this listing?" })).toBeInTheDocument();
+  await userEvent.click(within(dialog).getByRole("button", { name: "Take down" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("This listing is already taken down");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  // The page has been read again: it was taken down, so Restore is what can be done now.
+  await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+  dialog = screen.getByRole("dialog", { name: "Restore this listing?" });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  await userEvent.click(dialog.parentElement!);
+  expect(screen.getByRole("dialog", { name: "Restore this listing?" })).toBeInTheDocument();
 });

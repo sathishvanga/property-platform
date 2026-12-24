@@ -113,7 +113,8 @@ export function useWorkspaceAction(workspace_id: string, then: Then<OperatorActi
     },
     onSuccess: async (result) => {
       queryClient.setQueryData(workspaceKey(workspace_id), result.workspace);
-      await Promise.all(["workspaces", "overview", "activity"].map((part) => queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, part] })));
+      // Its homes come and go from the public site with it, so what is said of them is read again.
+      await Promise.all(["workspaces", "overview", "activity", "reports", "listing", "lookup"].map((part) => queryClient.invalidateQueries({ queryKey: [OPERATOR_KEY, part] })));
       then.onSuccess?.(result);
     },
     onError: () => void queryClient.invalidateQueries({ queryKey: workspaceKey(workspace_id) }),

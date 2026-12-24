@@ -3,8 +3,9 @@ import { errorText, isNotFound } from "@/api/errors";
 import { Button } from "./Button";
 import { EmptyState } from "./EmptyState";
 
-export function LoadError({ error, thing, onRetry }: { error: unknown; thing: string; onRetry?: () => void }) {
-  if (isNotFound(error)) {
+/** `notFound` is for a page that knows its error means the thing does not exist. */
+export function LoadError({ error, thing, notFound = false, onRetry }: { error: unknown; thing: string; notFound?: boolean; onRetry?: () => void }) {
+  if (notFound || isNotFound(error)) {
     const title = `${thing.charAt(0).toUpperCase()}${thing.slice(1)} not found`;
     return (
       <EmptyState

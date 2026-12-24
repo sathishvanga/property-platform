@@ -7,7 +7,7 @@ import { useSendOnce } from "@/lib/useSendOnce";
 import { isEmail } from "@/lib/validation";
 import { Button, Card, FormError, PageHeader, TextArea, TextField, useToast } from "@/ui";
 import { NotFound } from "../NotFound";
-import { actionResult, REASON_HINT, validateReason } from "./labels";
+import { REASON_HINT, validateReason } from "./labels";
 import { useCreateAgency, type NewAgency } from "./queries";
 
 const EMPTY: NewAgency = { name: "", public_label: "", admin_full_name: "", admin_email: "", reason: "" };
@@ -40,12 +40,10 @@ export function CreateAgency() {
   const [values, setValues] = useState<NewAgency>(EMPTY);
   const create = useCreateAgency({
     onSuccess: (result) => {
-      // The agency is made either way; an invite that did not go is said in so many words (spec D63).
-      if (result.invite_email_sent === false) {
-        toast.show(`The agency was created, but the invite email to ${values.admin_email.trim()} could not be sent. Send it again from Account lookup in a few minutes.`, "error");
-      } else {
-        toast.show(actionResult(result), result.emails_failed > 0 ? "error" : "info");
-      }
+      // The agency is made either way; an invite that did not go is said in so many words (spec D63, D93).
+      const email = values.admin_email.trim();
+      if (result.invite_email_sent) toast.show(`Agency created. Invite sent to ${email}.`);
+      else toast.show(`Agency created, but the invite email to ${email} was not sent. Send it again from Account lookup in a few minutes.`, "error");
       navigate(`${LIST}/${result.workspace.id}`, { replace: true });
     },
   });

@@ -31,7 +31,7 @@ function NewAccessNotice() {
   const added = me?.new_memberships ?? [];
   if (added.length === 0) return null;
   return (
-    <section aria-label="New access" className="rounded-card border border-primary/30 bg-primary-soft p-4">
+    <section aria-label="New access" className="rounded-card border border-primary/30 bg-primary-soft p-4 [overflow-wrap:anywhere]">
       <h2 className="text-base font-semibold text-navy">{added.length > 1 ? "You've been added to new roles" : "You have a new role"}</h2>
       <ul className="mt-1 space-y-0.5 text-sm text-body">
         {added.map((m) => (
@@ -56,7 +56,7 @@ export function Home() {
   const firstName = me?.user.full_name.split(" ")[0] || "there";
   return (
     <div className="space-y-4">
-      <div>
+      <div className="[overflow-wrap:anywhere]">
         <h1 className="text-2xl font-bold text-navy">{greeting()}, {firstName}</h1>
         <p className="text-sm text-body">{activeMembership?.agency_name}</p>
       </div>
