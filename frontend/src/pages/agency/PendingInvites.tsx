@@ -1,10 +1,11 @@
 import { useMutation, useQueryClient, type UseMutationResult } from "@tanstack/react-query";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { api, type Me, type PendingInvite } from "@/api/client";
 import { errorText, unwrap } from "@/api/errors";
 import { ME_KEY, useAuth } from "@/auth/AuthProvider";
 import { ROLE_LABELS } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
+import { useFocusMessage } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { Button, Notice, useToast } from "@/ui";
 
@@ -61,12 +62,15 @@ export function PendingInvites({ accept: given }: { accept?: AcceptInvite }) {
   const invites = me?.pending_invites ?? [];
   const refusedId = accept.isError ? accept.variables?.membership_id : undefined;
   const listed = invites.some((i) => i.membership_id === refusedId);
+  // The button goes with an invite that can no longer be used: its message takes the focus.
+  const message = useRef<HTMLParagraphElement>(null);
+  useFocusMessage(accept.isError && !listed, message);
   if (invites.length === 0) {
     // The invite the person pressed is gone from the list: say why, where the list was.
     if (!accept.isError) return null;
     return (
       <Notice label="Invites" tone="attention" icon="alert">
-        <p role="alert" className="font-semibold text-navy">{refusalText(accept.error)}</p>
+        <p ref={message} tabIndex={-1} role="alert" className="font-semibold text-navy outline-none">{refusalText(accept.error)}</p>
       </Notice>
     );
   }
@@ -102,7 +106,7 @@ export function PendingInvites({ accept: given }: { accept?: AcceptInvite }) {
           );
         })}
       </ul>
-      {accept.isError && !listed && <p role="alert" className="font-semibold text-red-700">{refusalText(accept.error)}</p>}
+      {accept.isError && !listed && <p ref={message} tabIndex={-1} role="alert" className="font-semibold text-red-700 outline-none">{refusalText(accept.error)}</p>}
     </Notice>
   );
 }

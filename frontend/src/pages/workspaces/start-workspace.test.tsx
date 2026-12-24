@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import type { Me } from "@/api/client";
 import { isSelfManaged, membershipTitle } from "@/auth/workspace";
 import { AppRoutes } from "@/routes";
@@ -170,4 +170,33 @@ test("the profile links to starting a workspace and the switcher names it", asyn
   expect(within(own).getByText("Owner · My properties")).toBeInTheDocument();
   await userEvent.click(within(own).getByRole("button", { name: "Switch" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Now viewing your properties");
+});
+
+test("the form has a way back and says beforehand which names are looked at", async () => {
+  workspaceApi({ before: NO_ACCESS, after: OWNER_ACTIVE });
+  renderWithProviders(<AppRoutes />, { route: "/start-workspace" });
+  expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
+  expect(screen.getByLabelText("Name shown on listings")).toHaveAccessibleDescription(
+    "Applicants see this instead of your name. Private landlord can be used straight away. We look at any other name, such as a business name, before your adverts are shown.",
+  );
+});
+
+test("a multiple press creates one workspace", async () => {
+  let created = 0;
+  workspaceApi({ before: NO_ACCESS, after: OWNER_ACTIVE });
+  server.use(
+    http.post("*/api/v1/workspaces", async () => {
+      created += 1;
+      await delay(100);
+      return HttpResponse.json(workspaceCreatedFixture(), { status: 201 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/start-workspace" });
+  const form = (await screen.findByLabelText("Workspace name")).closest("form")!;
+  // All three in one tick, before the button can be drawn as busy.
+  act(() => {
+    for (let i = 0; i < 3; i += 1) form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  expect(created).toBe(1);
 });

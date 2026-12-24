@@ -5,10 +5,14 @@ import { api, type Me } from "@/api/client";
 import { ApiError, fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { ME_KEY, useAuth } from "@/auth/AuthProvider";
 import { ownWorkspaceMembership } from "@/auth/workspace";
-import { Button, Card, EmptyState, FormError, TextField, useFocusFirstError } from "@/ui";
+import { useSendOnce } from "@/lib/useSendOnce";
+import { BackLink, Button, Card, EmptyState, FormError, TextField, useFocusFirstError } from "@/ui";
 
 export const DEFAULT_WORKSPACE_NAME = "My properties";
 export const DEFAULT_PUBLIC_LABEL = "Private landlord";
+
+/** Said before the name is chosen, not found out on Home afterwards (spec D9, D86). */
+const LABEL_HINT = "Applicants see this instead of your name. Private landlord can be used straight away. We look at any other name, such as a business name, before your adverts are shown.";
 
 type Values = { name: string; public_label: string };
 
@@ -29,6 +33,7 @@ export function StartWorkspace() {
   const { me, switchMembership } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const sendOnce = useSendOnce();
   const formRef = useRef<HTMLFormElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const [values, setValues] = useState<Values>({ name: DEFAULT_WORKSPACE_NAME, public_label: DEFAULT_PUBLIC_LABEL });
@@ -78,18 +83,21 @@ export function StartWorkspace() {
       setAttempt((a) => a + 1);
       return;
     }
-    create.mutate();
+    sendOnce(create);
   };
 
   return (
     <div className="mx-auto max-w-md space-y-4 p-6">
-      <h1 ref={heading} tabIndex={-1} className="text-2xl font-bold text-navy outline-none">Start managing your properties</h1>
+      <div className="flex items-center gap-3">
+        <BackLink to="/" />
+        <h1 ref={heading} tabIndex={-1} className="min-w-0 flex-1 text-2xl font-bold text-navy outline-none">Start managing your properties</h1>
+      </div>
       {existing && !create.isPending ? (
         <EmptyState
           title="You already manage your own properties"
           text="Open your properties to carry on where you left off."
           action={
-            <Button loading={open.isPending} onClick={() => open.mutate(existing.id)}>
+            <Button loading={open.isPending} onClick={() => sendOnce(open, existing.id)}>
               Open your properties
             </Button>
           }
@@ -118,7 +126,7 @@ export function StartWorkspace() {
                 onChange={set("public_label")}
                 error={errors.public_label}
                 maxLength={80}
-                hint="Applicants see this instead of your name."
+                hint={LABEL_HINT}
                 required
               />
             </div>

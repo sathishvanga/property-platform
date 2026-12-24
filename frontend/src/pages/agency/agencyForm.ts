@@ -93,7 +93,7 @@ export function validateAgency(v: AgencyValues, { terms }: { terms: boolean | nu
   if (!v.office_postcode.trim()) errors.office_postcode = "Enter your office postcode";
   else if (!isUkPostcode(v.office_postcode)) errors.office_postcode = "Enter a full UK postcode";
   if (v.cmp_state === "member" && !v.cmp_scheme) errors.cmp_scheme = "Choose a scheme";
-  if (v.fees_url.trim() && !/^https:\/\/\S+$/.test(v.fees_url.trim())) errors.fees_url = "Enter a link that starts with https://";
+  if (v.fees_url.trim() && !/^https:\/\/\S+$/i.test(v.fees_url.trim())) errors.fees_url = "Enter a link that starts with https://";
   if (terms === false) errors.accept_terms = "You must agree to the terms to continue";
   return errors;
 }

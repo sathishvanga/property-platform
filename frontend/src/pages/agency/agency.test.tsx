@@ -73,6 +73,7 @@ test("validateAgency asks for the required fields and the terms, in the API's wo
     fees_url: "Enter a link that starts with https://",
   });
   expect(validateAgency({ ...FILLED, contact_phone: "+44 (0)20 7946-0000", office_postcode: "e145ab", fees_url: "https://prime.example.com/fees" }, { terms: true })).toEqual({});
+  expect(validateAgency({ ...FILLED, fees_url: "HTTPS://prime.example.com/fees" }, { terms: true })).toEqual({});
 });
 
 test("agencyBody sends empty optional fields as null and a scheme only for a member", () => {
@@ -388,6 +389,8 @@ test("an invite that is no longer waiting says so in place, and leaves the list"
   );
   expect(within(card).queryByRole("button", { name: "Accept" })).toBeNull();
   expect(screen.queryByText("Invite accepted")).toBeNull();
+  // The pressed button has gone with the invite: focus is on what is said about it.
+  await vi.waitFor(() => expect(within(screen.getByRole("region", { name: "Invites" })).getByRole("alert")).toHaveFocus());
 });
 
 test("an invite that was accepted a moment ago in another tab counts as accepted", async () => {
@@ -558,4 +561,46 @@ test("someone who already works in a workspace can start an agency too", async (
   renderWithProviders(<AppRoutes />, { route: "/start-agency" });
   expect(await screen.findByRole("heading", { level: 1, name: "Set up your letting agency" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Create agency" })).toBeInTheDocument();
+});
+
+test("a person who already has agencies is told so and can open one, or still set up another", async () => {
+  let switched: unknown = null;
+  const mine = [
+    membershipFixture({ id: "m-prime" }),
+    membershipFixture({ id: "m-river", agency_id: "a2", agency_name: "Riverside Lettings" }),
+    membershipFixture({ id: "m-staff", agency_id: "a3", agency_name: "Harbour Homes", role: "agency_staff" }),
+  ];
+  const none = { ...NO_ACCESS, memberships: mine };
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(switched ? meFixture("agency_admin", { memberships: mine, active_membership_id: "m-river" }) : none)),
+    http.post("*/api/v1/auth/switch-membership", async ({ request }) => {
+      switched = await request.json();
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/start-agency" });
+  const notice = await screen.findByRole("region", { name: "Your agencies" });
+  expect(within(notice).getAllByRole("listitem").map((li) => li.querySelector("span")?.textContent)).toEqual([
+    "You already have an agency called Prime Property Management",
+    "You already have an agency called Riverside Lettings",
+  ]);
+  const form = screen.getByLabelText("Agency name");
+  expect(notice.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Create agency" })).toBeEnabled();
+  await userEvent.click(within(notice).getByRole("button", { name: "Open Riverside Lettings" }));
+  expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
+  expect(switched).toEqual({ membership_id: "m-river" });
+});
+
+test("someone with no agency is told nothing about one", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_staff"))));
+  renderWithProviders(<AppRoutes />, { route: "/start-agency" });
+  expect(await screen.findByRole("button", { name: "Create agency" })).toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Your agencies" })).toBeNull();
+});
+
+test("the terms link goes to the public site, wherever the API says it is", async () => {
+  server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...NO_ACCESS, public_site_url: "http://localhost:3000" })));
+  renderWithProviders(<AppRoutes />, { route: "/start-agency" });
+  expect(await screen.findByRole("link", { name: "terms of use" })).toHaveAttribute("href", "http://localhost:3000/terms");
 });
