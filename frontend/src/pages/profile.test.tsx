@@ -115,7 +115,14 @@ test("Your workspaces lists every workspace with Current, Switch, Suspended and 
     active_membership_id: "m-staff",
   });
   const after = { ...me, memberships: [me.memberships[1]], active_membership_id: null, permissions: [], role_lost: true };
+  let askedAfterLeaving = 0;
+  const own = (body: object) => () => {
+    if (left) askedAfterLeaving += 1;
+    return HttpResponse.json(body);
+  };
   server.use(
+    http.get("*/api/v1/me/notification-preferences", own({ categories: [] })),
+    http.get("*/api/v1/me/notification-deliveries", own({ items: [], next_cursor: null })),
     http.get("*/api/v1/auth/me", () => HttpResponse.json(left ? after : me)),
     http.post("*/api/v1/members/leave", async ({ request }) => {
       left += 1;
@@ -157,6 +164,11 @@ test("Your workspaces lists every workspace with Current, Switch, Suspended and 
   // The person lands where they choose what to open next, with nothing kept from the workspace they left.
   expect(await screen.findByRole("heading", { level: 1, name: "Your access has changed" })).toBeInTheDocument();
   expect(queryClient.getQueryData(["properties", { q: "" }])).toBeUndefined();
+  // With no workspace open the API refuses these two: they are not asked for again (V-L8), and
+  // the recent emails of the workspace that was left are not kept.
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(askedAfterLeaving).toBe(0);
+  expect(queryClient.getQueryData(["me", "notification-deliveries"])).toBeUndefined();
 });
 
 test("the last admin is told why they cannot leave, in the dialog", async () => {
@@ -207,6 +219,8 @@ test("leaving a workspace that is no longer the open one is refused in the dialo
   expect(screen.queryByText(/You have left/)).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Stay" }));
   expect(await within(workspaceRow("Riverside Lettings")).findByText("Current")).toBeInTheDocument();
+  // The Leave button that opened the question has gone with "Current": focus is on the list.
+  await vi.waitFor(() => expect(screen.getByRole("list", { name: "Your workspaces" })).toHaveFocus());
 });
 
 test.each([

@@ -50,6 +50,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => setCsrfToken(me?.csrf_token ?? null), [me?.csrf_token]);
 
+  // The person's own settings and recent emails are kept under the same first word as `me`, so
+  // they outlive the clearing done when a workspace is left. They go here, once the page that
+  // showed them has gone: any earlier and it would ask for them again and be refused.
+  const open = me?.active_membership_id;
+  useEffect(() => {
+    queryClient.removeQueries({ type: "inactive", predicate: (q) => q.queryKey[0] === ME_KEY[0] && q.queryKey.length > 1 });
+  }, [open, queryClient]);
+
   const value = useMemo<AuthApi>(() => {
     const activeMembership = me?.memberships.find((m) => m.id === me.active_membership_id) ?? null;
     return {
@@ -57,7 +65,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading: query.isPending,
       error: query.isError,
       retry: () => void refetch(),
-      refresh: () => queryClient.invalidateQueries({ queryKey: ME_KEY }),
+      // Exact: the notification settings' keys start with the same word and are not about access.
+      refresh: () => queryClient.invalidateQueries({ queryKey: ME_KEY, exact: true }),
       switchMembership: async (membershipId) => {
         unwrap(await api.POST("/api/v1/auth/switch-membership", { body: { membership_id: membershipId } }));
         queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] });

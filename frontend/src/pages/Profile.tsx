@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, type Membership } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
@@ -7,6 +7,7 @@ import { ME_KEY, useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { isOwnWorkspace, ownWorkspaceMembership, useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS } from "@/layout/nav";
+import { useFocusFallback } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { PendingInvites } from "@/pages/agency/PendingInvites";
 import { NotificationSettings } from "@/pages/notifications/NotificationSettings";
@@ -25,6 +26,9 @@ function YourWorkspaces() {
   const sendOnce = useSendOnce();
   const id = useId();
   const [leaving, setLeaving] = useState<Membership | null>(null);
+  // After a refused Leave the workspaces are read again and the row's Leave button may be gone.
+  const list = useRef<HTMLUListElement>(null);
+  useFocusFallback(leaving !== null, list);
 
   const switchTo = useMutation({
     networkMode: "always",
@@ -62,7 +66,7 @@ function YourWorkspaces() {
   const closeLeave = () => setLeaving(null);
   return (
     <Card title="Your workspaces">
-      <ul className="divide-y divide-surface">
+      <ul ref={list} tabIndex={-1} aria-label="Your workspaces" className="divide-y divide-surface outline-none">
         {me.memberships.map((m) => {
           const current = m.id === me.active_membership_id;
           const suspended = m.agency_status === "suspended";

@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, type ButtonHTMLAttributes } from "react";
 
 const VARIANTS = {
   primary: "bg-primary text-white hover:bg-primary-dark",
@@ -12,15 +12,31 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   loading?: boolean;
 };
 
-/** A ref reaches the button itself: for a control that must take focus back (a menu's own button). */
+/** A ref reaches the button itself: for a control that must take focus back (a menu's own button).
+ *
+ * A button is disabled while its request is on its way, and a browser then drops focus to the
+ * page body. When the request has settled and the button is still there (the action was refused,
+ * or can be done again), focus comes back to it, unless something else has taken it since. */
 export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
   { variant = "primary", loading = false, className = "", disabled, children, ...rest },
   ref,
 ) {
+  const own = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(ref, () => own.current as HTMLButtonElement, []);
+  const pressed = useRef(false);
+  useLayoutEffect(() => {
+    if (loading) {
+      // Read before the browser has moved focus off the button that has just been disabled.
+      pressed.current = document.activeElement === own.current;
+      return;
+    }
+    if (pressed.current && document.activeElement === document.body) own.current?.focus();
+    pressed.current = false;
+  }, [loading]);
   return (
     <button
       {...rest}
-      ref={ref}
+      ref={own}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition disabled:opacity-60 ${VARIANTS[variant]} ${className}`}
