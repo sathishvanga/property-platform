@@ -377,6 +377,28 @@ async def led_application_ids(db: AsyncSession, user_id: UUID) -> list[UUID]:
     return list((await db.execute(stmt)).scalars())
 
 
+# A removed team row (alias `m`) that a role change ended: the person did not lose access, they
+# were given the other role, so the row is not "Access removed" and cannot be restored (spec 12,
+# D82). A change of role ends the row and writes its audit row in one transaction, so the two
+# times are the same; an operator making a team member an admin leaves the live admin row.
+REPLACED_ROLE = """(
+    m.status = 'removed'
+    AND m.role_id IN (SELECT id FROM roles WHERE key IN ('agency_admin', 'agency_staff'))
+    AND (
+      EXISTS (
+        SELECT 1 FROM memberships live JOIN roles lr ON lr.id = live.role_id
+        WHERE live.agency_id = m.agency_id AND live.user_id = m.user_id
+          AND live.status <> 'removed' AND lr.key IN ('agency_admin', 'agency_staff')
+      )
+      OR EXISTS (
+        SELECT 1 FROM audit_log al
+        WHERE al.agency_id = m.agency_id AND al.outcome = 'allowed'
+          AND al.action = 'member.role_change' AND al.target_type = 'membership'
+          AND al.target_id = m.id::text AND al.created_at >= m.status_changed_at
+      )
+    )
+)"""
+
 # The audit actions that make up a person's access history (spec 12, D28).
 ACCESS_ACTIONS = (
     "member.invite",
@@ -391,10 +413,13 @@ ACCESS_ACTIONS = (
 
 async def access_rows(db: AsyncSession, agency_id: UUID, user_id: UUID) -> list[Any]:
     """The person's memberships in this agency, every role and every status: id, role,
-    status, invite_sent_at, status_changed_at."""
+    status, invite_sent_at, status_changed_at, and `replaced` for a role that a change of
+    role ended (its history is still the person's; it is not a role they lost)."""
     rows = await db.execute(
         text(
-            "SELECT m.id, r.key AS role, m.status, m.invite_sent_at, m.status_changed_at "
+            "SELECT m.id, r.key AS role, m.status, m.invite_sent_at, "  # noqa: S608 - constant
+            "m.status_changed_at, "
+            f"{REPLACED_ROLE} AS replaced "
             "FROM memberships m JOIN roles r ON r.id = m.role_id "
             "WHERE m.agency_id = :a AND m.user_id = :u ORDER BY r.id, m.id"
         ),
@@ -408,14 +433,29 @@ async def access_history(
 ) -> list[Any]:
     """The audit rows about these memberships, newest first: created_at, action, to_role
     (a role change's new role), by_name (empty for an erased or unknown actor). Ids and
-    role keys only are stored; the name is joined here."""
+    role keys only are stored; the name is joined here.
+
+    The action is the audit action, except that a person added with no invite reads
+    `member.add`, and the first invite sent to them after that reads `member.invite` (it is
+    stored as a resend). Rows from before the `sent` flag read as they are stored."""
     if not membership_ids:
         return []
     rows = await db.execute(
         text(
-            "SELECT al.created_at, al.action, al.metadata->>'to' AS to_role, "
+            "WITH steps AS (SELECT id, metadata->>'sent' AS sent, lag(metadata->>'sent') "
+            "OVER (PARTITION BY target_id ORDER BY created_at, id) AS sent_before "
+            "FROM audit_log WHERE agency_id = :a AND outcome = 'allowed' "
+            "AND target_type = 'membership' AND target_id = ANY(:ids) "
+            "AND action IN ('member.invite', 'member.resend_invite', 'member.restore')) "
+            "SELECT al.created_at, "
+            "CASE WHEN al.action = 'member.invite' AND s.sent = 'false' "
+            "AND al.metadata->>'added' = 'true' THEN 'member.add' "
+            "WHEN al.action = 'member.resend_invite' AND s.sent_before = 'false' "
+            "THEN 'member.invite' ELSE al.action END AS action, "
+            "al.metadata->>'to' AS to_role, "
             "coalesce(CASE WHEN au.erased_at IS NULL THEN au.full_name END, '') AS by_name "
             "FROM audit_log al LEFT JOIN users au ON au.id = al.actor_user_id "
+            "LEFT JOIN steps s ON s.id = al.id "
             "WHERE al.agency_id = :a AND al.outcome = 'allowed' "
             "AND al.target_type = 'membership' "
             "AND al.target_id = ANY(:ids) AND al.action = ANY(:actions) "

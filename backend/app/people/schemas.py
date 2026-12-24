@@ -52,7 +52,7 @@ class AccessOut(BaseModel):
 
 class AccessEventOut(BaseModel):
     at: datetime
-    action: str  # the audit action, e.g. "member.invite"; the app turns it into words
+    action: str  # e.g. "member.invite" (see `access_history`); the app turns it into words
     role: str | None = None  # for "member.role_change": the role the person was given
     by_name: str  # empty when the person who did it has been erased
 

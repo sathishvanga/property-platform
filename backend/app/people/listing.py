@@ -12,6 +12,7 @@ from app.access.invites import GROUP_ROLES, invite_expires_at, invite_state
 from app.access.schemas import InviteState
 from app.auth.deps import Ctx
 from app.core.errors import Forbidden, field_error
+from app.people.repository import REPLACED_ROLE
 from app.people.schemas import PeoplePageOut, PeopleRowOut
 
 PAGE_SIZE = 50
@@ -24,7 +25,7 @@ STATE_SQL: dict[str | None, str] = {
     "invited": f"m.status = 'pending' AND m.invite_sent_at IS NOT NULL AND NOT ({_EXPIRED})",
     "invite_expired": f"m.status = 'pending' AND {_EXPIRED}",
     "active": "m.status = 'active'",
-    "removed": "m.status = 'removed'",
+    "removed": f"m.status = 'removed' AND NOT {REPLACED_ROLE}",
 }
 _FROM = """
     FROM memberships m JOIN users u ON u.id = m.user_id JOIN roles r ON r.id = m.role_id

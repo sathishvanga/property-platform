@@ -572,12 +572,97 @@ async def test_the_person_page_shows_access_and_its_history(
     )
     assert made.status_code == 200
     page = (await client.get(f"/api/v1/people/{colleague}")).json()
-    assert [(a["role"], a["state"]) for a in page["access"]] == [
-        ("agency_admin", "active"),
-        ("agency_staff", "removed"),
-    ]
+    # The old role was replaced, not lost: it is in the history only (spec 12, D82).
+    assert [(a["role"], a["state"]) for a in page["access"]] == [("agency_admin", "active")]
     assert [(e["action"], e["role"]) for e in page["history"]] == [
         ("member.role_change", "agency_admin")
     ]
     # Another person's history is not mixed in.
     assert len((await client.get(f"/api/v1/people/{user}")).json()["history"]) == 2
+
+
+async def test_a_role_replaced_by_a_role_change_is_not_listed_as_access_removed(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    """Spec 12, D82: a change of role is not a loss of access, and nothing offers to restore
+    the old role. Access that is then removed is listed once, in the role that was lost."""
+    who, h = await _as("agency_admin", client, cognito, idp, migrator_engine)
+    user, staff, _ = await _member(migrator_engine, who["agency"], "agency_staff")
+
+    async def removed() -> list[tuple[str, str]]:
+        params = {"group": "team", "state": "removed"}
+        body = (await client.get("/api/v1/people", params=params)).json()
+        assert body["total"] == len(body["items"])
+        return [(r["membership_id"], r["role"]) for r in body["items"]]
+
+    async def access() -> list[tuple[str, str]]:
+        page = (await client.get(f"/api/v1/people/{user}")).json()
+        return [(a["role"], a["state"]) for a in page["access"]]
+
+    made = await client.post(
+        f"/api/v1/members/{staff}/role", json={"role": "agency_admin"}, headers=h
+    )
+    admin = made.json()["membership_id"]
+    assert await removed() == []
+    assert await access() == [("agency_admin", "active")]
+
+    assert (await client.delete(f"/api/v1/members/{admin}", headers=h)).status_code == 204
+    assert await removed() == [(admin, "agency_admin")]
+    assert await access() == [("agency_admin", "removed")]
+    history = (await client.get(f"/api/v1/people/{user}")).json()["history"]
+    assert [e["action"] for e in history] == ["member.remove", "member.role_change"]
+
+    # A role that was really removed is still listed, whatever other people did.
+    _, plain, _ = await _member(migrator_engine, who["agency"], "agency_staff")
+    assert (await client.delete(f"/api/v1/members/{plain}", headers=h)).status_code == 204
+    assert (str(plain), "agency_staff") in await removed()
+
+
+async def test_history_says_added_then_invited_then_resent(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    who, h = await _as("agency_admin", client, cognito, idp, migrator_engine)
+    body = {
+        "email": f"nell-{uuid.uuid4().hex[:8]}@example.com",
+        "full_name": "Nell New",
+        "role": "landlord",
+        "send_invite": False,
+    }
+    added = (await client.post("/api/v1/members/invite", json=body, headers=h)).json()
+    membership, user = added["membership_id"], added["user_id"]
+
+    async def history() -> list[str]:
+        page = (await client.get(f"/api/v1/people/{user}")).json()
+        return [e["action"] for e in page["history"]]
+
+    async def send() -> None:
+        r = await client.post(f"/api/v1/members/{membership}/resend-invite", headers=h)
+        assert r.status_code == 200, r.text
+        await set_invite_sent(  # past the ten minutes
+            migrator_engine, who["agency"], UUID(membership), datetime.now(UTC) - timedelta(hours=1)
+        )
+
+    assert await history() == ["member.add"]
+    await send()
+    assert await history() == ["member.invite", "member.add"]
+    await send()
+    assert await history() == ["member.resend_invite", "member.invite", "member.add"]
+
+
+async def test_the_last_admin_refusal_has_one_wording(
+    client: AsyncClient,
+    cognito: FakeCognito,
+    idp: FakeIdentityProvider,
+    migrator_engine: AsyncEngine,
+) -> None:
+    who, h = await _as("agency_admin", client, cognito, idp, migrator_engine)
+    page = (await client.get("/api/v1/people", params={"group": "team"})).json()
+    [own] = [r["membership_id"] for r in page["items"] if r["is_you"]]
+    r = await client.delete(f"/api/v1/members/{own}", headers=h)
+    assert (r.status_code, r.json()["detail"]) == (409, LAST_ADMIN_MESSAGE)

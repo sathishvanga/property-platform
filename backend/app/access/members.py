@@ -9,12 +9,17 @@ from app.access import invites
 from app.access import repository as repo
 from app.access.models import MembershipStatus
 from app.access.schemas import ResendPendingOut
-from app.access.service import audit, deliver_invite, lock_agency_members, send_invite_again
+from app.access.service import (
+    LAST_ADMIN_MESSAGE,
+    audit,
+    deliver_invite,
+    lock_agency_members,
+    send_invite_again,
+)
 from app.auth.deps import Ctx
 from app.auth.idp import IdentityProvider
 from app.core.errors import Conflict, Forbidden, NotFound, ProblemError
 
-LAST_ADMIN_MESSAGE = "An agency must keep at least one active admin."
 NOT_REMOVED_MESSAGE = "Only access that was removed can be restored."
 ERASED_MESSAGE = "This person's data has been erased, so their access cannot be restored."
 ROLE_NOT_ACTIVE_MESSAGE = "Only an active team member's role can be changed."

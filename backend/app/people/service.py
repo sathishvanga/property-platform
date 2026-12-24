@@ -78,6 +78,7 @@ async def get_person_detail(ctx: Ctx, user_id: UUID, settings: Settings) -> Pers
                 since=since(a),
             )
             for a in access
+            if not a.replaced
         ],
         history=[
             AccessEventOut(at=e.created_at, action=e.action, role=e.to_role, by_name=e.by_name)

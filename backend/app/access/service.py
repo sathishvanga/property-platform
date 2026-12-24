@@ -559,6 +559,8 @@ async def lock_agency_members(ctx: "Ctx") -> None:
     )
 
 
+# The one wording of this refusal: removing access, changing a role and leaving (spec 8.4).
+LAST_ADMIN_MESSAGE = "An agency must keep at least one active admin."
 ALREADY_ACCEPTED_MESSAGE = "This person has already accepted. Use Remove access."
 
 
@@ -580,7 +582,7 @@ async def remove_member(ctx: "Ctx", membership_id: UUID, *, expect_pending: bool
         and ADMIN_FLOOR_PERMISSION in await repo.permissions_for_role(ctx.db, m.role_key)
         and await repo.count_active_admins(ctx.db, ctx.agency_id) <= 1
     ):
-        raise Conflict("an agency must keep at least one active admin")
+        raise Conflict(LAST_ADMIN_MESSAGE)
     await repo.set_membership_status(ctx.db, m.id, MembershipStatus.removed)
     await audit(
         ctx.db,
