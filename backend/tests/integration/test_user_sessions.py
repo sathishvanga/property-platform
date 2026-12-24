@@ -82,6 +82,14 @@ async def test_new_user_returns_to_apply_page(c: AsyncClient, cognito: FakeCogni
     assert (await me(c))["memberships"] == []
 
 
+async def test_someone_asking_for_a_viewing_returns_to_the_viewing_form(
+    c: AsyncClient, cognito: FakeCognito
+) -> None:
+    sub, email = _ids()
+    r = await _login(c, cognito, sub=sub, email=email, return_to=f"{APPLY_PATH}#viewing")
+    assert r.headers["location"] == f"http://test{APPLY_PATH}#viewing"
+
+
 @pytest.mark.parametrize(
     "return_to",
     [
