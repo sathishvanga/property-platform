@@ -13,12 +13,14 @@ import { GET as termsRoute } from "@/app/terms/route";
 import { TERMS, TERMS_VERSION } from "@/content/terms";
 import { assetVersion } from "@/lib/assets";
 import { MORE_HOMES_TIMEOUT_MS, termsPage } from "@/lib/pages";
+import { proxy } from "@/proxy";
 import { sitemapXml } from "@/lib/sitemap";
 import { config } from "@/config";
 import { cssRules, declared } from "./css";
 import { byId, findAll, holders, lineage, matches, parseHtml, textOf, type El } from "./dom";
 import { AREAS, CARD, card, FakeApi, GONE, later, LISTING, PHOTO, paths, searchOut } from "./fake-api";
 import { REFUSED_WORDS } from "./words";
+import { NextRequest } from "next/server";
 
 const api = new FakeApi();
 const SITE = "https://homes.example.com";
@@ -1668,3 +1670,12 @@ describe("sitemap, robots and unknown paths", () => {
     expect(api.seen).toEqual([]);
   });
 });
+  test("a broken percent sign in the path is our own 404, and nothing else is stopped", async () => {
+    for (const path of ["/to-rent/%zz", "/property/%ff", "/%", "/terms/%E0%A4"]) {
+      const r = proxy(new NextRequest(`${SITE}${path}`));
+      expect([path, r?.status]).toEqual([path, 404]);
+      expect(await r?.text()).toContain('<h1 class="h1">Page not found</h1>');
+    }
+    for (const path of ["/to-rent/%25", "/to-rent/caf%C3%A9", "/to-rent?location=%zz"]) expect([path, proxy(new NextRequest(`${SITE}${path}`))]).toEqual([path, undefined]);
+  });
+

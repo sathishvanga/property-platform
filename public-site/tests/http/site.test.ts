@@ -83,6 +83,12 @@ test("every page type answers the right status with no cookies and no script but
     ["/terms", 200],
     ["/terms/anything", 404],
     ["/somewhere/else", 404],
+    // A broken percent sign: the framework alone answers these with a bare 500.
+    ["/to-rent/%zz", 404],
+    ["/property/%ff", 404],
+    ["/%zz", 404],
+    ["/site-assets/%zz", 404],
+    ["/to-rent/%25", 404],
   ];
   for (const [path, status] of pages) {
     const r = await get(path);
