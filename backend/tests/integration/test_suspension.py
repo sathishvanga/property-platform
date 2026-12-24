@@ -109,6 +109,10 @@ async def test_me_carries_the_support_address(
     assert (await me(client))["support_email"] is None
     app.state.settings.support_email = "help@example.test"
     assert (await me(client))["support_email"] == "help@example.test"
+    app.state.settings.public_site_url = ""  # as in AWS: the app's own host
+    assert (await me(client))["public_site_url"] is None
+    app.state.settings.public_site_url = "http://localhost:3100"
+    assert (await me(client))["public_site_url"] == "http://localhost:3100"
 
 
 async def test_reminder_jobs_leave_out_suspended_workspaces(migrator_engine: AsyncEngine) -> None:

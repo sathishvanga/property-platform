@@ -57,6 +57,8 @@ class MeOut(BaseModel):
     operator_permissions: list[str]
     # Where "contact support" points (spec 12, D42); null when the platform has not set one.
     support_email: str | None = None
+    # The public site's address, for links to its pages; null when it is the app's own host.
+    public_site_url: str | None = None
     # Invites waiting for the person to press Accept (spec 12, D21).
     pending_invites: list[PendingInviteOut] = []
 

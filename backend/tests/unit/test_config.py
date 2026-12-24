@@ -84,3 +84,13 @@ def test_operator_idle_timeout_defaults_to_thirty_minutes() -> None:
     assert Settings().operator_session_idle_seconds == 1800
     with pytest.raises(ValidationError):
         Settings(operator_session_idle_seconds=60)
+
+
+def test_the_public_site_is_the_apps_own_host_except_on_one_computer() -> None:
+    """Spec 12, D87: empty means "the same host", which is how AWS serves both."""
+    cognito = {"cognito_user_pool_id": "p", "cognito_client_id": "c", "cognito_domain": "d"}
+    assert Settings().public_site_url == "http://localhost:3000"
+    assert Settings(public_site_url="http://localhost:3100/").public_site_url == (
+        "http://localhost:3100"
+    )
+    assert Settings(env="dev", report_ip_salt="s" * 32, **cognito).public_site_url == ""

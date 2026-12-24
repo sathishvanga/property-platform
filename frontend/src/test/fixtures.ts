@@ -76,6 +76,7 @@ export function meFixture(role: Role, overrides: Partial<Me> = {}): Me {
     operator_permissions: [],
     pending_invites: [],
     support_email: null,
+    public_site_url: null,
     ...overrides,
   };
 }

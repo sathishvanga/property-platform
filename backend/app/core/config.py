@@ -6,6 +6,7 @@ from urllib.parse import quote
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+LOCAL_PUBLIC_SITE = "http://localhost:3000"  # where docker compose serves the public site
 LOCAL_REPORT_IP_SALT = "local-only-report-ip-salt"
 
 
@@ -45,6 +46,9 @@ class Settings(BaseSettings):
     rate_limit_agency_create_per_minute: int = Field(5, ge=1)
     rate_limit_account_lookup_per_minute: int = Field(10, ge=1)
     terms_version: str = "2026-12-draft"  # recorded with each agency's acceptance (spec D5)
+    # Where the public site is, for the app's links to it (the terms). Empty means the same host
+    # as the app, which is how it is served in AWS; local runs have it on its own port.
+    public_site_url: str = ""
     support_email: str = ""  # shown where the app says "contact support" (spec D42)
     # Must equal the sign-in pool's temporary password life (infra/pp_infra/auth.py).
     invite_valid_days: int = Field(7, ge=1, le=30)
@@ -168,6 +172,13 @@ class Settings(BaseSettings):
             raise ValueError("document_scanner=fake is only allowed when env=local")
         if self.email_sender == "ses" and "@" not in self.email_from:
             raise ValueError("email_from must be set when email_sender=ses")
+        return self
+
+    @model_validator(mode="after")
+    def _public_site(self) -> Self:
+        if self.env == "local" and not self.public_site_url:
+            self.public_site_url = LOCAL_PUBLIC_SITE
+        self.public_site_url = self.public_site_url.rstrip("/")
         return self
 
     @property

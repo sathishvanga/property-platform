@@ -248,6 +248,7 @@ async def me(
         ],
         operator_permissions=sorted(await operator_permissions(db, auth.user_id)),
         support_email=_settings(request).support_email or None,
+        public_site_url=_settings(request).public_site_url or None,
         pending_invites=[
             PendingInviteOut(
                 membership_id=m.id,
