@@ -566,8 +566,16 @@ describe("results", () => {
 
   test("the link from the home page for searching near a place opens the form on that field", async () => {
     const body = await toRent("/to-rent?near=");
-    expect(body).toContain('<input class="input" name="near" autocomplete="off" value="" autofocus>');
-    expect(await toRent("/to-rent?near=LS6")).not.toContain("autofocus");
+    expect(body).toContain('<input class="input" name="near" autocomplete="off" value="" autofocus data-focus>');
+    // site.js puts the cursor on the one element marked: that box here, Close otherwise.
+    expect(body.match(/ data-focus/g)).toHaveLength(1);
+    expect(await toRent("/to-rent")).toContain('<a href="/to-rent?near=#filters">Search near a postcode instead</a>');
+    for (const path of ["/to-rent?near=LS6", "/to-rent?location=Leeds&near="]) {
+      const other = await toRent(path);
+      expect(other).not.toContain("autofocus");
+      expect(other.match(/ data-focus/g)).toHaveLength(1);
+      expect(other).toContain('<a class="filters__close" href="#results" data-focus>Close</a>');
+    }
   });
 
   test("API field errors are shown beside the filter and in a summary", async () => {

@@ -99,6 +99,15 @@ function hiddenFields(state: SearchState, skip: readonly string[]): Html[] {
 
 /* ---------- the filter form ---------- */
 
+/**
+ * The home page's "Search near a postcode instead" arrives with an empty `near`: the cursor
+ * starts in that box. `data-focus` is where site.js puts it, as a browser leaves `autofocus`
+ * alone when the address has a #fragment.
+ */
+function startsNear(view: SearchView): boolean {
+  return !view.areaPage && !view.state.location && !view.state.near && view.nearAsked === true;
+}
+
 function placeGroup(view: SearchView): Html {
   const text = SEARCH_PAGE.filters;
   const { state, errors } = view;
@@ -107,8 +116,7 @@ function placeGroup(view: SearchView): Html {
     return html`<div class="filters__group"><p class="legend">${text.place}</p>
 <div class="filters__place">${shown}<a class="link-quiet" href="/to-rent#search">${text.changePlace}</a></div></div>`;
   }
-  // The home page's "Search near a postcode instead" arrives with an empty `near`: start there.
-  const startNear = !state.location && !state.near && view.nearAsked === true;
+  const startNear = startsNear(view);
   const radius = state.radius_miles === DEFAULT_RADIUS ? "" : state.radius_miles;
   return html`<div class="filters__group"><fieldset class="fieldset"><legend class="legend">${text.where}</legend>
 <label class="field"><span class="field__hint field__hint--above">${text.location}</span><input class="input" name="location" list="places" autocomplete="off" value="${state.location}"${described(errors, "location")}></label>${fieldError(errors, "location")}
@@ -116,7 +124,7 @@ function placeGroup(view: SearchView): Html {
     .slice(0, DATALIST_TOWNS)
     .map((t) => html`<option value="${t.name}">`)}</datalist>
 <p class="filters__or">${text.or}</p>
-<label class="field"><span class="field__hint field__hint--above">${text.near}</span><input class="input" name="near" autocomplete="off" value="${state.near}"${described(errors, "near")}${startNear ? html` autofocus` : ""}></label>${fieldError(errors, "near")}
+<label class="field"><span class="field__hint field__hint--above">${text.near}</span><input class="input" name="near" autocomplete="off" value="${state.near}"${described(errors, "near")}${startNear ? html` autofocus data-focus` : ""}></label>${fieldError(errors, "near")}
 <label class="field field--gap"><span class="field__hint field__hint--above">${text.within}</span><select class="select" name="radius_miles"${described(errors, "radius_miles")}>${options(
     // The usual distance is sent as nothing at all, so a search with no place carries no distance.
     RADII.map((r): [string, string] => [r === DEFAULT_RADIUS ? "" : r, miles(r)]),
@@ -131,7 +139,7 @@ function filterForm(view: SearchView): Html {
   const { state, errors } = view;
   return html`<form class="filters" id="filters" action="${view.path}" method="get" aria-labelledby="filters-title">
 <a class="filters__skip" href="#results">${text.skip}</a>
-<div class="filters__head"><h2 class="h3" id="filters-title">${text.heading}</h2><a class="filters__close" href="#results" data-focus>${text.close}</a></div>
+<div class="filters__head"><h2 class="h3" id="filters-title">${text.heading}</h2><a class="filters__close" href="#results"${startsNear(view) ? "" : html` data-focus`}>${text.close}</a></div>
 <div class="filters__body">
 ${placeGroup(view)}
 <fieldset class="fieldset filters__group"><legend class="legend">${text.rent}</legend>
