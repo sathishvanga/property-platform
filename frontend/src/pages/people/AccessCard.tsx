@@ -8,7 +8,7 @@ import { formatDate } from "@/lib/format";
 import { useFocusFallback } from "@/lib/useFocusFallback";
 import { Badge, Card } from "@/ui";
 import { dateLine, historyLabel, STATE_LABELS, STATE_TONES } from "./labels";
-import { useRowActions } from "./PeopleDialogs";
+import { RefusedGone, useRowActions } from "./PeopleDialogs";
 import { PeopleRowActions, rowActions, type ActionTarget } from "./PeopleRow";
 
 type Person = components["schemas"]["PersonOut"];
@@ -31,6 +31,7 @@ export function AccessCard({ person }: { person: Person }) {
       <span id={nameId} hidden>
         {person.full_name || person.email || "This person"}
       </span>
+      {rows.refused && !person.access.some((a) => a.membership_id === rows.refused?.membership_id) && <RefusedGone refused={rows.refused} />}
       {person.access.length === 0 ? (
         <p className="text-sm text-body">No current access.</p>
       ) : (

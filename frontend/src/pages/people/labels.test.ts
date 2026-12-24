@@ -34,6 +34,7 @@ test("landlords and tenants show what they are linked to", () => {
 });
 
 test("access history is put into words", () => {
+  expect(historyLabel("member.add")).toBe("Added");
   expect(historyLabel("member.invite")).toBe("Invited");
   expect(historyLabel("member.resend_invite")).toBe("Invite resent");
   expect(historyLabel("membership.activate")).toBe("Joined");

@@ -4,12 +4,12 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { Icon } from "@/layout/Icon";
 import { useFocusFallback } from "@/lib/useFocusFallback";
-import { useLastPage } from "@/lib/useLastPage";
+import { pageFrom, useLastPage } from "@/lib/useLastPage";
 import { Button, Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TabLinks, TAP_TARGET } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { InviteDialog } from "./InviteDialog";
 import { GROUPS, STATE_FILTER, STATE_LABELS, TENANT_INVITE_NOTE, type InviteRole, type PeopleGroup, type PeopleState } from "./labels";
-import { ResendAllDialog, useRowActions } from "./PeopleDialogs";
+import { RefusedGone, ResendAllDialog, useRowActions } from "./PeopleDialogs";
 import { PeopleRow, rowActions } from "./PeopleRow";
 import { usePeople } from "./queries";
 
@@ -37,7 +37,7 @@ export function PeoplePage() {
   const group = groups.find((g) => g.key === params.get("tab"))?.key ?? groups[0].key;
   const asked = params.get("state");
   const state = isState(asked) ? asked : "";
-  const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+  const page = pageFrom(params);
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
   const allowed = can("people.view");
@@ -46,6 +46,14 @@ export function PeoplePage() {
   const [resendingAll, setResendingAll] = useState(false);
   const workspace = activeMembership?.agency_name ?? "this workspace";
   const rows = useRowActions(workspace);
+  // The list the last action was started from. A refusal whose row the re-read took away is still
+  // said there, above the rows, and not on another tab, search or page the person has gone to.
+  const list = `${group}|${state}|${q}`;
+  const [actedIn, setActedIn] = useState("");
+  const refusedGone =
+    rows.refused && actedIn === list && people.data && !people.isPlaceholderData && !people.data.items.some((r) => r.membership_id === rows.refused?.membership_id)
+      ? rows.refused
+      : null;
   // After "Remove access", "Cancel invite" or "Remove" the row has left the list and so has the
   // button that opened the question: focus goes to the list, not nowhere.
   const results = useRef<HTMLDivElement>(null);
@@ -147,6 +155,7 @@ export function PeoplePage() {
         <SelectField label="State" name="state" value={state} onChange={(v) => set({ state: v, page: "" })} options={STATE_FILTER} />
       </div>
       <div ref={results} tabIndex={-1} role="group" aria-label={`${groups.find((g) => g.key === group)?.label ?? "People"} list`} className="space-y-4 outline-none">
+      {refusedGone && <RefusedGone refused={refusedGone} />}
       {people.isPending || pastTheEnd ? (
         <Spinner />
       ) : people.error ? (
@@ -170,7 +179,10 @@ export function PeoplePage() {
                   row={row}
                   group={group}
                   actions={rowActions(row, can, selfManaged)}
-                  onAction={(action) => rows.start(action, row)}
+                  onAction={(action) => {
+                    setActedIn(list);
+                    rows.start(action, row);
+                  }}
                   sending={rows.sending?.target.membership_id === row.membership_id ? rows.sending.action : null}
                   busy={rows.busy}
                   refused={rows.refused?.membership_id === row.membership_id ? rows.refused.text : null}
@@ -179,7 +191,10 @@ export function PeoplePage() {
             </ul>
           </Card>
           {onlyYou && <EmptyState title={empty.title} text={empty.text} action={canInviteHere ? invite : undefined} />}
-          <Pager page={data.page} totalPages={data.total_pages} onPage={goTo} />
+          <Pager page={data.page} totalPages={data.total_pages} onPage={(to) => {
+              setActedIn("");
+              goTo(to);
+            }} />
         </>
       )}
       </div>

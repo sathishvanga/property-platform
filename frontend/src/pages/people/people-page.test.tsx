@@ -293,7 +293,7 @@ test("a refused invite shows the API's words, under the field or in the dialog",
   peopleApi([EMMA]);
   let answer: () => Response = () =>
     HttpResponse.json(
-      { type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["body", "email"], msg: "value is not a valid email address: The part after the @-sign is a reserved name." }] },
+      { type: "validation-error", title: "Invalid request", status: 422, errors: [{ loc: ["body", "email"], msg: "Enter an email address" }] },
       { status: 422 },
     );
   server.use(http.post("*/api/v1/members/invite", () => answer()));
@@ -305,7 +305,7 @@ test("a refused invite shows the API's words, under the field or in the dialog",
   await userEvent.type(within(dialog).getByLabelText("Email"), "sam@example.com");
   await userEvent.click(within(dialog).getByRole("button", { name: "Send invite" }));
   await vi.waitFor(() =>
-    expect(within(dialog).getByLabelText("Email")).toHaveAccessibleDescription("value is not a valid email address: The part after the @-sign is a reserved name."),
+    expect(within(dialog).getByLabelText("Email")).toHaveAccessibleDescription("Enter an email address"),
   );
   expect(within(dialog).getByLabelText("Email")).toHaveFocus();
   answer = () => problem(409, "This person is already on the team. Change their role instead.");
@@ -689,4 +689,51 @@ test("a click outside the invite dialog does not throw away what was typed", asy
   expect(within(dialog).getByLabelText("Full name")).toHaveValue("Nina New");
   await userEvent.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a refusal about someone whose row has gone is still shown, by name, with the focus", async () => {
+  let gone = false;
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people", () => HttpResponse.json(peoplePage(gone ? [EMMA] : [EMMA, INVITED]))),
+    http.post("*/api/v1/members/:id/resend-invite", () => {
+      gone = true; // cancelled in another tab a moment ago
+      return problem(409, "This membership is not waiting for an invite.");
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  const button = within((await screen.findByRole("link", { name: "Ivy Invited" })).closest("li")!).getByRole("button", { name: "Resend invite" });
+  await userEvent.click(button);
+  const said = await screen.findByText("Ivy Invited: This membership is not waiting for an invite.");
+  expect(said).toHaveAttribute("role", "alert");
+  expect(screen.queryByRole("link", { name: "Ivy Invited" })).toBeNull();
+  await vi.waitFor(() => expect(said).toHaveFocus());
+  // It is about this list: another tab does not show it.
+  await userEvent.click(screen.getByRole("link", { name: "Landlords" }));
+  await vi.waitFor(() => expect(screen.queryByText(/not waiting for an invite/)).toBeNull());
+});
+
+test("a page number larger than the API takes goes to the last page", async () => {
+  const asked: number[] = [];
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("agency_admin"))),
+    http.get("*/api/v1/people", ({ request }) => {
+      const page = Number(new URL(request.url).searchParams.get("page"));
+      asked.push(page);
+      if (page > 10_000) return HttpResponse.json({ type: "validation-error", title: "Invalid request", status: 422 }, { status: 422 });
+      return HttpResponse.json(peoplePage(page > 2 ? [] : [SAM], { page, total: 51, total_pages: 2 }));
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team&page=99999999999" });
+  expect(await screen.findByRole("link", { name: "Sam Staff" })).toBeInTheDocument();
+  expect(asked).toEqual([10_000, 2]);
+});
+
+test("a name that takes two lines keeps its place above what follows it", async () => {
+  // jsdom has no layout: this pins that the link's own box is not pulled over the badge.
+  peopleApi([SAM]);
+  renderWithProviders(<AppRoutes />, { route: "/people?tab=team" });
+  const link = await screen.findByRole("link", { name: "Sam Staff" });
+  expect(link.className).not.toMatch(/(^| )-m[ytb]?-/);
+  expect(link).toHaveClass("after:-inset-y-3");
 });

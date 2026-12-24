@@ -1,6 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { errorText } from "@/api/errors";
+import { useFocusMessage } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
 import { Button, Dialog, FormError, useToast } from "@/ui";
 import type { PeopleGroup } from "./labels";
@@ -71,6 +72,20 @@ export const noEmailSent = (name: string, email: string) => `No new email was se
 type Job = { action: RowAction; target: ActionTarget };
 const nameOf = (target: ActionTarget) => target.full_name || target.email || "This person";
 
+export type Refused = { membership_id: string; name: string; text: string };
+
+/** A refusal about someone whose row the re-read took away: said where the list is, by name,
+ * and given the focus that went with the row (spec D84). */
+export function RefusedGone({ refused }: { refused: Refused }) {
+  const message = useRef<HTMLParagraphElement>(null);
+  useFocusMessage(refused.membership_id, message);
+  return (
+    <p ref={message} tabIndex={-1} role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm font-medium text-red-700 outline-none [overflow-wrap:anywhere]">
+      {refused.name}: {refused.text}
+    </p>
+  );
+}
+
 /** Runs the actions of People and the person page: at once for an invite, after a question for
  * the rest. One action runs at a time; `busy` says so, `sending` says which, and `dialog` is the
  * question to render. A refusal is shown in the API's own words and stays until the next action:
@@ -80,7 +95,7 @@ export function useRowActions(workspace: string): {
   start: (action: RowAction, target: ActionTarget) => void;
   busy: boolean;
   sending: Job | null;
-  refused: { membership_id: string; text: string } | null;
+  refused: Refused | null;
   dialog: ReactNode;
 } {
   const reload = useReloadPeople();
@@ -110,7 +125,7 @@ export function useRowActions(workspace: string): {
   // An invite is sent with no question, so its refusal has no dialog to be shown in.
   const refused =
     act.isError && act.variables && !CONFIRMS[act.variables.action]
-      ? { membership_id: act.variables.target.membership_id, text: errorText(act.error, "Could not send the invite. Please try again.") }
+      ? { membership_id: act.variables.target.membership_id, name: nameOf(act.variables.target), text: errorText(act.error, "Could not send the invite. Please try again.") }
       : null;
   const dialog =
     asking && confirm ? (

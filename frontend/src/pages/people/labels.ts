@@ -80,6 +80,7 @@ export type InviteRole = (typeof INVITE_ROLES)[number]["role"];
 export const TENANT_INVITE_NOTE = "Tenants are invited when their tenancy is made active.";
 
 const HISTORY_LABELS: Record<string, string> = {
+  "member.add": "Added",
   "member.invite": "Invited",
   "member.resend_invite": "Invite resent",
   "membership.activate": "Joined",
