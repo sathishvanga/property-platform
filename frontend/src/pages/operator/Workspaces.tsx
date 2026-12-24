@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { Icon } from "@/layout/Icon";
 import { formatDate } from "@/lib/format";
-import { useLastPage } from "@/lib/useLastPage";
+import { pageFrom, useLastPage } from "@/lib/useLastPage";
 import { Badge, Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TabLinks, TAP_TARGET } from "@/ui";
 import { isDefaultLabel } from "../agency/agencyForm";
 import { NotFound } from "../NotFound";
@@ -89,7 +89,7 @@ export function Workspaces() {
   const days = [7, 30].find((n) => String(n) === params.get("created_days"));
   // The Overview's tiles count active workspaces, so the list they open shows active ones only.
   const activeOnly = tab === "" && params.get("status") === "active";
-  const page = Math.max(1, Math.floor(Number(params.get("page"))) || 1);
+  const page = pageFrom(params);
   const [typed, setTyped] = useState("");
   const [q, setQ] = useState("");
   const filters: WorkspaceFilters = {
