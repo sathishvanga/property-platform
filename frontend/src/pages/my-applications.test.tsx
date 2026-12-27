@@ -42,7 +42,7 @@ test("no applications yet", async () => {
   expect(await screen.findByText("You haven't applied for any properties yet")).toBeInTheDocument();
 });
 
-test("the no-access screen offers My applications to applicants", async () => {
+test("an applicant with one role goes straight to My applications", async () => {
   let active: string | null = null;
   server.use(
     http.get("*/api/v1/auth/me", () =>
@@ -59,8 +59,7 @@ test("the no-access screen offers My applications to applicants", async () => {
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/home" });
-  await userEvent.click(await screen.findByRole("button", { name: "My applications" }));
+  renderWithProviders(<AppRoutes />, { route: "/my-applications" });
   expect(await screen.findByRole("heading", { level: 1, name: "My applications" })).toBeInTheDocument();
 });
 
@@ -85,13 +84,28 @@ test("staff who open /my-applications are sent to the agency list", async () => 
   expect(screen.queryByRole("heading", { name: "My applications" })).toBeNull();
 });
 
-test("applicants who open an agency application URL are sent to My applications", async () => {
+test("an applicant opens their own application: where it is, what they sent and the home", async () => {
+  let withdrawn = false;
   server.use(
-    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant"))),
-    http.get("*/api/v1/applications", () => HttpResponse.json({ items: MINE, next_cursor: null })),
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant", { public_site_url: "http://homes.test" }))),
+    http.get("*/api/v1/applications/a-amelia", () =>
+      HttpResponse.json(myApplicationOut({ id: "a-amelia", status: withdrawn ? "withdrawn" : "submitted", can_withdraw: !withdrawn, listing_slug: "bright-flat", message: "We love it" })),
+    ),
+    http.post("*/api/v1/applications/a-amelia/withdraw", () => {
+      withdrawn = true;
+      return new HttpResponse(null, { status: 204 });
+    }),
   );
+  // The agency's address for the same application leads to the applicant's own page.
   renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
-  expect(await screen.findByRole("heading", { level: 1, name: "My applications" })).toBeInTheDocument();
+  const steps = await screen.findByRole("list", { name: "Progress" });
+  expect(within(steps).getByText("Being reviewed")).toBeInTheDocument();
+  expect(screen.getByText("We love it")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "See the home again" })).toHaveAttribute("href", "http://homes.test/property/bright-flat");
+  await userEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Withdraw" }));
+  expect(await screen.findByText("You withdrew this application")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Withdraw" })).toBeNull();
 });
 
 test("someone who applies to more than one advertiser is told whose applications these are", async () => {

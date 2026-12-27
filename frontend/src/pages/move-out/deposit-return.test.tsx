@@ -71,7 +71,7 @@ async function section() {
 
 test("the summary shows the deposit, the lines, the balance and says no money moves", async () => {
   signIn("agency_staff");
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = await section();
   expect(s.getByText("£1,200")).toBeInTheDocument();
   expect(s.getByText("Cleaning: Oven clean")).toBeInTheDocument();
@@ -94,7 +94,7 @@ test("the managing side adds a deduction with a request key and the form checks 
       return HttpResponse.json(ENDED, { status: 201 });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = await section();
   await userEvent.click(s.getByRole("button", { name: "Add deduction" }));
   const dialog = screen.getByRole("dialog", { name: "Add deduction" });
@@ -124,7 +124,7 @@ test("the managing side reverses a deduction with a reason", async () => {
       return HttpResponse.json(ENDED);
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = await section();
   await userEvent.click(s.getByRole("button", { name: "Reverse Cleaning: Oven clean" }));
   const dialog = screen.getByRole("dialog", { name: "Reverse this deduction" });
@@ -145,7 +145,7 @@ test("the response and the return date are recorded in the move-out dialog", asy
       return HttpResponse.json(ENDED);
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await section();
   await userEvent.click(screen.getByRole("button", { name: "Edit move-out details" }));
   const dialog = screen.getByRole("dialog", { name: "Move-out details" });
@@ -161,7 +161,7 @@ test("once a return date is recorded deductions are locked and the date is shown
     ...ENDED,
     deposit: { ...DEPOSIT, response: "agreed", returned_on: "2027-03-09", can_add_deduction: false, deductions: [{ ...LINE, can_reverse: false }] },
   });
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = await section();
   expect(s.getByText("09 Mar 2027")).toBeInTheDocument();
   expect(s.getByText("Agreed")).toBeInTheDocument();
@@ -175,7 +175,7 @@ test("tenants read the summary without any change buttons", async () => {
     can_edit: false,
     deposit: { ...DEPOSIT, can_add_deduction: false, deductions: [{ ...LINE, can_reverse: false }] },
   });
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=move-out" });
   const s = await section();
   expect(s.getByText("Cleaning: Oven clean")).toBeInTheDocument();
   expect(s.queryByRole("button")).not.toBeInTheDocument();
@@ -183,7 +183,7 @@ test("tenants read the summary without any change buttons", async () => {
 
 test("a deposit carried over to a renewal shows a line instead of the summary", async () => {
   signIn("agency_staff", { ...ENDED, renewed: true, end_reason: "renewed", deposit: { ...DEPOSIT, carried_over_to_renewal: true, deductions: [], can_add_deduction: false } });
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = await section();
   expect(s.getByText("Carried over to the renewal.")).toBeInTheDocument();
   expect(s.queryByText("Balance to return (as recorded)")).not.toBeInTheDocument();
@@ -193,7 +193,7 @@ test("a deposit carried over to a renewal shows a line instead of the summary", 
 test("the summary of a deposit carried over from the earlier tenancy says so, with a link only for those sent the id", async () => {
   const carried = { ...DEPOSIT, carried_from_earlier_tenancy: true, deductions: [], deductions_pence: 0, balance_pence: 120000 };
   signIn("agency_staff", { ...ENDED, deposit: { ...carried, carried_from_tenancy_id: "t-old" } });
-  const staff = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const staff = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   let s = await section();
   expect(s.getByText("Carried over from the tenancy this one renews.")).toBeInTheDocument();
   expect(s.getByRole("link", { name: "Open it" })).toHaveAttribute("href", "/tenancies/t-old");
@@ -201,7 +201,7 @@ test("the summary of a deposit carried over from the earlier tenancy says so, wi
 
   // Activity browser test F9: a tenant is not sent the id, and still reads the sentence.
   signIn("tenant", { ...ENDED, can_edit: false, deposit: { ...carried, can_add_deduction: false } });
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=move-out" });
   s = await section();
   expect(s.getByText("Carried over from the tenancy this one renews.")).toBeInTheDocument();
   expect(s.queryByRole("link", { name: "Open it" })).not.toBeInTheDocument();
@@ -209,14 +209,14 @@ test("the summary of a deposit carried over from the earlier tenancy says so, wi
 
 test("no deposit recorded says so", async () => {
   signIn("agency_staff", { ...ENDED, deposit: { ...DEPOSIT, recorded: false, amount_pence: null, balance_pence: null, deductions: [], deductions_pence: 0, can_add_deduction: false } });
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = await section();
   expect(s.getByText("No deposit recorded. Record it in the Deposit card first.")).toBeInTheDocument();
 });
 
 test("amounts stay on one line on a narrow screen: the label wraps, the money does not", async () => {
   signIn("tenant", { ...ENDED, can_edit: false, deposit: { ...DEPOSIT, rent_unpaid_pence: 850000, can_add_deduction: false } });
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=move-out" });
   const s = await section();
   for (const amount of ["£8,500", "£1,200", "£1,050", "£150"]) {
     const value = s.getAllByText(amount).find((el) => el.tagName === "DD");

@@ -72,7 +72,7 @@ function RenewalDialog({ tenancy, onClose }: { tenancy: Tenancy; onClose: () => 
   const server = fieldErrors(create.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Start a renewal" onClose={create.isPending ? () => {} : onClose}>
+    <Dialog open panel title="Start a renewal" onClose={create.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

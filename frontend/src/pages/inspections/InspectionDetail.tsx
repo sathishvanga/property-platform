@@ -59,7 +59,7 @@ function RescheduleDialog({ inspection, onClose, onDone }: { inspection: Inspect
   });
   const errors = { ...fieldErrors(save.error), ...Object.fromEntries(Object.entries(problems).filter(([, v]) => v)) };
   return (
-    <Dialog open title="Change date" onClose={onClose}>
+    <Dialog open form title="Change date" onClose={onClose}>
       <form
         noValidate
         className="space-y-3"

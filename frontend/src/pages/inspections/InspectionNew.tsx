@@ -6,7 +6,7 @@ import { fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, todayIso } from "@/lib/format";
-import { Button, Card, CheckboxField, DateField, FormError, LoadError, PageHeader, SelectField, Spinner, TextArea, TextField, useFocusFirstError } from "@/ui";
+import { Button, Card, CheckboxField, DateField, FormError, LeaveGuard, LoadError, PageHeader, SelectField, Spinner, TextArea, TextField, useFocusFirstError } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { options } from "../cases/labels";
 import { MAX_LABEL, MAX_MESSAGE, MAX_NOTE, PURPOSES, agentWord, purposeText } from "./labels";
@@ -247,6 +247,7 @@ function ScheduleForm() {
   return (
     <div className="space-y-4">
       <PageHeader title={title} back="/inspections" />
+      <LeaveGuard status={submit.status}>
       <form
         ref={form}
         noValidate
@@ -294,6 +295,7 @@ function ScheduleForm() {
           {past ? "Record inspection" : "Propose visit"}
         </Button>
       </form>
+      </LeaveGuard>
     </div>
   );
 }
@@ -350,6 +352,7 @@ function ScheduleRequestForm({ inspection }: { inspection: Inspection }) {
           </p>
         )}
       </Card>
+      <LeaveGuard status={schedule.status}>
       <form
         ref={form}
         noValidate
@@ -372,6 +375,7 @@ function ScheduleRequestForm({ inspection }: { inspection: Inspection }) {
           Propose visit
         </Button>
       </form>
+      </LeaveGuard>
     </div>
   );
 }
@@ -446,6 +450,7 @@ function RequestForm() {
   return (
     <div className="space-y-4">
       <PageHeader title="Request an inspection" back="/inspections" />
+      <LeaveGuard status={submit.status}>
       <form
         ref={form}
         noValidate
@@ -488,6 +493,7 @@ function RequestForm() {
           Send request
         </Button>
       </form>
+      </LeaveGuard>
     </div>
   );
 }

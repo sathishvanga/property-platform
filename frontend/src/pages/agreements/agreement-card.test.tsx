@@ -54,11 +54,14 @@ test("staff upload the agreement with its details and the responsibility confirm
       return HttpResponse.json(state.a, { status: 201 });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=documents" });
+  await screen.findByRole("region", { name: "Agreement" });
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Overview" }));
+  expect(await screen.findByText("The tenancy agreement must be completed before the tenancy can start.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Activate tenancy" })).toBeDisabled();
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Agreement" }));
   const card = await screen.findByRole("region", { name: "Agreement" });
   expect(await within(card).findByText("Awaiting agency upload")).toBeInTheDocument();
-  expect(screen.getByText("The tenancy agreement must be completed before the tenancy can start.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Activate tenancy" })).toBeDisabled();
 
   await userEvent.click(within(card).getByRole("button", { name: "Upload agreement" }));
   const dialog = screen.getByRole("dialog", { name: "Upload the agreement" });
@@ -114,7 +117,7 @@ test("releasing with a landlord and another party", async () => {
       return HttpResponse.json(agreementFixture({ status: "awaiting_tenant_signature", signers: [agreementSignerFixture()] }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=documents" });
   await userEvent.click(await screen.findByRole("button", { name: "Send for signature" }));
   const dialog = screen.getByRole("dialog", { name: "Send for signature" });
   await userEvent.click(within(dialog).getByLabelText("James Anderson"));
@@ -153,7 +156,7 @@ test("reviewing: accept one copy, ask another signer for a correction, then comp
       return HttpResponse.json(agreementFixture({ status: "correction_requested" }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=documents" });
   const sarah = await screen.findByRole("listitem", { name: "Sarah Williams" });
   expect(screen.getByRole("listitem", { name: "Signed copy 2" })).toHaveTextContent("Tom Reid · by Emma Carter");
   expect(screen.getByRole("listitem", { name: "Signed copy 2" })).toHaveTextContent("on their behalf: Signed at the office");
@@ -189,7 +192,7 @@ test("completing with an accepted signed copy", async () => {
       return HttpResponse.json(agreementFixture({ status: "completed", executed_file_id: "f-s1" }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=documents" });
   expect(await screen.findByRole("button", { name: "Upload executed copy" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Mark completed" }));
   const dialog = screen.getByRole("dialog", { name: "Mark the agreement completed" });
@@ -218,7 +221,7 @@ test("a landlord approves when their approval is required", async () => {
       return HttpResponse.json(agreementFixture({ status: "agency_draft_uploaded", landlord_approval_required: true }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=documents" });
   const card = await screen.findByRole("region", { name: "Agreement" });
   expect(await within(card).findByText("Waiting for landlord approval")).toBeInTheDocument();
   expect(within(card).getByRole("button", { name: "Download Agreement 1" })).toBeInTheDocument();
@@ -240,7 +243,7 @@ test("a rejected file says so instead of waiting for the landlord", async () => 
       can_upload_unsigned: true,
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=documents" });
   const card = await screen.findByRole("region", { name: "Agreement" });
   expect(await within(card).findByText("File rejected")).toBeInTheDocument();
   expect(within(card).getByText("The security check rejected this file. Upload a new version of the agreement.")).toBeInTheDocument();

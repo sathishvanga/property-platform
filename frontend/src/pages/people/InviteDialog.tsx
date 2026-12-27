@@ -47,7 +47,7 @@ export function InviteDialog({ roles, initial, onClose }: { roles: InviteRole[];
   };
 
   return (
-    <Dialog open form title="Invite someone" onClose={busy ? () => {} : onClose}>
+    <Dialog open panel title="Invite someone" onClose={busy ? () => {} : onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <fieldset>
           <legend className="text-sm font-semibold text-navy">Role</legend>

@@ -214,7 +214,7 @@ test("property detail shows the listing card to agency users", async () => {
     http.get("*/api/v1/properties/p-alder", () => HttpResponse.json(ALDER)),
     http.get("*/api/v1/listings", () => HttpResponse.json({ items: [listingFixture({ status: "published" })], next_cursor: null })),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder?section=letting" });
   const card = await screen.findByRole("region", { name: "Listing" });
   expect(await within(card).findByText("Published")).toBeInTheDocument();
   expect(within(card).getByText("£1,450 / month")).toBeInTheDocument();
@@ -460,7 +460,7 @@ test("a listing that fails to load is reported on the property card", async () =
     http.get("*/api/v1/properties/p-alder", () => HttpResponse.json(ALDER)),
     http.get("*/api/v1/listings", () => HttpResponse.json({ type: "internal", title: "Server error", status: 500 }, { status: 500 })),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder?section=letting" });
   const card = await screen.findByRole("region", { name: "Listing" });
   expect(await within(card).findByText("Could not load the listing.")).toBeInTheDocument();
   expect(within(card).queryByText("No open listing.")).not.toBeInTheDocument();

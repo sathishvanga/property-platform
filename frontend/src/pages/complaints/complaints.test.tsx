@@ -256,7 +256,7 @@ test("a landlord gets no title, description, timeline, composer or files and the
   expect(screen.queryByText("Complaint")).toBeNull();
   expect(screen.queryByRole("list", { name: "Timeline" })).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(within(screen.getByRole("main")).queryByRole("button")).toBeNull();
   expect(screen.queryByText("Complaint files")).toBeNull();
   expect(screen.queryByText("Secret")).toBeNull();
   expect(updatesAsked).toBe(false);

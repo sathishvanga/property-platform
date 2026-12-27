@@ -35,7 +35,7 @@ test("the managing side records a deposit; the form checks the fields before sen
       return HttpResponse.json(depositFixture());
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   expect(card.getByText("No deposit recorded")).toBeInTheDocument();
   expect(card.getByText("A deposit is a record only: it does not change the rent balance.")).toBeInTheDocument();
@@ -62,7 +62,7 @@ test("the managing side records a deposit; the form checks the fields before sen
 test("only the managing side sees Not recorded as protected; others read the record", async () => {
   signIn("agency_staff");
   server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture())));
-  const view = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const view = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   let card = await depositCard();
   expect(card.getByText("£1,200")).toBeInTheDocument();
   expect(card.getByText("Not recorded as protected")).toBeInTheDocument();
@@ -72,7 +72,7 @@ test("only the managing side sees Not recorded as protected; others read the rec
 
   signIn("landlord");
   server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ unprotected_notice: false, can_edit: false, can_add_files: false }))));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   card = await depositCard();
   expect(card.queryByText("Not recorded as protected")).not.toBeInTheDocument();
   expect(card.getByText("Not recorded")).toBeInTheDocument();
@@ -90,7 +90,7 @@ test("the date the deposit information was given is shown and checked", async ()
       return HttpResponse.json(depositFixture());
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   expect(card.getByText("Information given on")).toBeInTheDocument();
   expect(card.getByText(formatDate("2027-01-05"))).toBeInTheDocument();
@@ -120,7 +120,7 @@ test("a failed load says so and offers Retry, never No deposit recorded", async 
         : HttpResponse.json(depositFixture());
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   expect(await card.findByText("Server error")).toBeInTheDocument();
   expect(card.queryByText("No deposit recorded")).not.toBeInTheDocument();
@@ -144,7 +144,7 @@ test("certificate files are listed and new ones are added to the deposit", async
     }),
   );
   const user = userEvent.setup();
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   await user.upload(card.getByLabelText("Add certificate files"), new File(["%PDF"], "certificate.pdf", { type: "application/pdf" }));
   await user.click(await card.findByRole("button", { name: "Add to the deposit" }));
@@ -155,7 +155,7 @@ test("certificate files are listed and new ones are added to the deposit", async
 test("My tenancy shows the deposit card to the tenant", async () => {
   signIn("tenant");
   server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ unprotected_notice: false, can_edit: false, can_add_files: false, updated_by: "Agent" }))));
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=money" });
   const card = await depositCard();
   expect(card.getByText("£1,200")).toBeInTheDocument();
   expect(card.getByText("Not recorded")).toBeInTheDocument();
@@ -178,7 +178,7 @@ test("a double click on Add to the deposit sends one request", async () => {
     }),
   );
   const user = userEvent.setup();
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   await user.upload(card.getByLabelText("Add certificate files"), new File(["%PDF"], "certificate.pdf", { type: "application/pdf" }));
   const add = await card.findByRole("button", { name: "Add to the deposit" });
@@ -209,7 +209,7 @@ test("a refused file does not stop the accepted ones being added", async () => {
     }),
   );
   const user = userEvent.setup();
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   await user.upload(card.getByLabelText("Add certificate files"), [new File(["%PDF"], "good.pdf", { type: "application/pdf" }), new File(["%PDF"], "bad.pdf", { type: "application/pdf" })]);
   const add = await card.findByRole("button", { name: "Add to the deposit" });
@@ -222,14 +222,14 @@ test("a refused file does not stop the accepted ones being added", async () => {
 test("a deposit carried over says so on both tenancies, and the renewal links to the earlier one", async () => {
   signIn("agency_staff");
   server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ carried_to_renewal: true, can_edit: false }))));
-  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await depositCard();
   expect(await card.findByText("Carried over to the renewal")).toBeInTheDocument();
   expect(card.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   unmount();
 
   server.use(http.get(DEPOSIT, () => HttpResponse.json(depositFixture({ carried_from_earlier_tenancy: true, carried_from_tenancy_id: "t-old" }))));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const renewal = await depositCard();
   expect(await renewal.findByRole("link", { name: "Open the earlier tenancy" })).toHaveAttribute("href", "/tenancies/t-old");
   expect(renewal.getByText(/Carried over from the tenancy this renews, where the certificate files stay\./)).toBeInTheDocument();
@@ -246,7 +246,7 @@ test("a tenant on a renewal is told the deposit was carried over, with no link t
       HttpResponse.json(depositFixture({ carried_from_earlier_tenancy: true, carried_from_tenancy_id: null, can_edit: false, can_add_files: false, unprotected_notice: false, updated_by: "Agent" })),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=money" });
   const card = await depositCard();
   expect(await card.findByText("Carried over from the tenancy this renews, where the certificate files stay.")).toBeInTheDocument();
   expect(card.queryByRole("link")).not.toBeInTheDocument();

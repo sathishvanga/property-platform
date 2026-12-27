@@ -89,7 +89,7 @@ test("the tenancy page lists its issues with a record link", async () => {
       return HttpResponse.json({ items: [issueItemFixture()], next_cursor: null });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=repairs" });
   const card = await screen.findByRole("region", { name: "Issues" });
   expect(await within(card).findByRole("link", { name: /ISS-00001/ })).toHaveAttribute("href", "/issues/i-leak");
   expect(within(card).getByRole("link", { name: "Record an issue" })).toHaveAttribute("href", expect.stringContaining("tenancy=t-riverside"));
@@ -107,7 +107,7 @@ test("the property page shows open issues before resolved ones", async () => {
       }),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=repairs" });
   const card = await screen.findByRole("region", { name: "Issues" });
   await within(card).findByRole("link", { name: /ISS-00002/ });
   expect(within(card).getAllByRole("link", { name: /ISS-/ }).map((a) => a.getAttribute("href"))).toEqual(["/issues/i-leak", "/issues/i-old"]);
@@ -120,7 +120,7 @@ test("My tenancy shows the tenancy's issues and a report link", async () => {
     http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ status: "active" }))),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=repairs" });
   const card = await screen.findByRole("region", { name: "Issues" });
   expect(within(card).getByRole("link", { name: "Report an issue" })).toHaveAttribute("href", "/issues/new?tenancy=t-riverside");
 });

@@ -13,7 +13,7 @@ export function WorkspaceBanner() {
   const reason = workspace.data?.details?.suspension_note;
   const support = me?.support_email;
   return (
-    <div className="mx-auto w-full max-w-5xl px-5 pb-4 pt-2 md:px-8 print:hidden">
+    <div className="mx-auto w-full max-w-7xl px-5 pt-5 md:px-8 print:hidden">
       <Notice tone="serious" icon="alert" label="Workspace suspended">
         <p className="text-navy">
           <strong>This workspace is suspended.</strong> You can read your records but cannot change anything.

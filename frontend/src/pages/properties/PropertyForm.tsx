@@ -10,7 +10,7 @@ import {
   APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, toOptions,
 } from "@/lib/labels";
 import { isUkPostcode, normalisePostcode } from "@/lib/validation";
-import { Button, Card, EmptyState, FormError, LoadError, PageHeader, SelectField, Spinner, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Button, Card, EmptyState, FormError, LeaveGuard, LoadError, PageHeader, SelectField, Spinner, TextField, useFocusFirstError, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { EMPTY_LANDLORD, LandlordPicker, landlordBody, validateLandlord, type LandlordChoice } from "./LandlordPicker";
 import { usePropertyQuery } from "./queries";
@@ -184,6 +184,7 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
   };
 
   return (
+    <LeaveGuard status={save.status}>
     <form ref={formRef} noValidate onSubmit={submit} className="space-y-4">
       <Card title="Address">
         <div className="grid gap-3 md:grid-cols-2">
@@ -233,5 +234,6 @@ function PropertyForm({ mode, initial, propertyId = "" }: { mode: "create" | "ed
         <Button type="submit" loading={save.isPending}>{mode === "create" ? "Add property" : "Save changes"}</Button>
       </div>
     </form>
+    </LeaveGuard>
   );
 }

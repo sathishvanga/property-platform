@@ -8,10 +8,11 @@ import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { EMPLOYMENT_STATUS_LABELS, PERSON_KIND_LABELS, label } from "@/lib/labels";
-import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Badge, Button, Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge, Steps } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { CheckDialog } from "./CheckDialog";
 import { DecisionPanel } from "./DecisionPanel";
+import { staffSteps } from "./steps";
 
 type ApplicationOut = components["schemas"]["ApplicationOut"];
 type Person = components["schemas"]["ApplicationPersonOut"];
@@ -21,7 +22,7 @@ const OPEN = new Set(["submitted", "under_review"]);
 export function ApplicationDetail() {
   const { applicationId = "" } = useParams();
   const { can, role } = useAuth();
-  if (roleGroup(role) === "applicant") return <Navigate to="/my-applications" replace />;
+  if (roleGroup(role) === "applicant") return <Navigate to={`/my-applications/${applicationId}`} replace />;
   if (!can("applications.view")) return <Forbidden />;
   return <ApplicationDetailBody applicationId={applicationId} />;
 }
@@ -34,20 +35,20 @@ function ApplicationDetailBody({ applicationId }: { applicationId: string }) {
       unwrap(await api.GET("/api/v1/applications/{application_id}", { params: { path: { application_id: applicationId } } })),
   });
   if (query.isPending) return <Spinner />;
-  if (query.isError) return <LoadError error={query.error} thing="application" />;
+  if (query.isError) return <LoadError error={query.error} thing="application" onRetry={() => void query.refetch()} />;
   const a = query.data;
   const lead = a.people.find((p) => p.kind === "lead");
   const canRecord = a.can_review && OPEN.has(a.status);
   return (
     <div className="space-y-4">
-      <PageHeader back="/applications" title={lead?.full_name ?? "Application"} subtitle={`${a.property_address} · applied ${formatDate(a.created_at)}`} />
-      <StatusBadge status={a.status} />
-      <div className="grid gap-4 md:grid-cols-2">
-        <ApplicationSummary application={a} />
+      <PageHeader back="/applications" title={lead?.full_name ?? "Application"} subtitle={`${a.property_address} · applied ${formatDate(a.created_at)}`} badge={<StatusBadge status={a.status} />} />
+      <Card><Steps label="Progress" steps={staffSteps(a)} /></Card>
+      <div className="grid items-start gap-4 md:grid-cols-2">
         <DecisionPanel application={a} />
+        <ApplicationSummary application={a} />
       </div>
       <h2 className="text-base font-semibold text-navy">People and checks</h2>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid items-start gap-4 md:grid-cols-2">
         {a.people.map((person) => (
           <PersonCard key={person.id} person={person} canRecord={canRecord} onRecord={(check) => setEditing({ person, check })} />
         ))}
@@ -71,7 +72,7 @@ export function viewingSummary(viewing: ApplicationOut["viewing"]): string {
   return `${formatDateTime(viewing.starts_at)} - ${VIEWING_STATUS[viewing.status]}`;
 }
 
-function ApplicationSummary({ application: a }: { application: ApplicationOut }) {
+export function ApplicationSummary({ application: a }: { application: ApplicationOut }) {
   return (
     <Card title="Application">
       <KeyValue

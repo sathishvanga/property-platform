@@ -58,7 +58,7 @@ function CloseDialog({ complaint, onDone, onClose }: { complaint: Complaint; onD
   });
   const server = fieldErrors(close.error);
   return (
-    <Dialog open title="Close complaint" onClose={onClose}>
+    <Dialog open form title="Close complaint" onClose={onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -91,7 +91,7 @@ function CloseDialog({ complaint, onDone, onClose }: { complaint: Complaint; onD
 function DeadlineDialog({ complaint, saving, error, onSave, onClose }: { complaint: Complaint; saving: boolean; error: unknown; onSave: (v: string | null) => void; onClose: () => void }) {
   const [due, setDue] = useState(complaint.response_due_on ?? "");
   return (
-    <Dialog open title="Change response deadline" onClose={onClose}>
+    <Dialog open form title="Change response deadline" onClose={onClose}>
       <form
         className="space-y-3"
         onSubmit={(e) => {

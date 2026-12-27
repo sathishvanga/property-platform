@@ -27,7 +27,7 @@ function ListingEditorBody({ propertyId }: { propertyId: string }) {
   const l = listing.data;
   return (
     <div className="space-y-4">
-      <PageHeader back={`/properties/${propertyId}`} title="Listing" subtitle={`${p.address_line1}, ${p.town} ${p.postcode}`} />
+      <PageHeader back={`/properties/${propertyId}?section=letting`} title="Listing" subtitle={`${p.address_line1}, ${p.town} ${p.postcode}`} />
       <AdvertisingNotice />
       {l?.moderation && (
         <p role="alert" className="rounded-card border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">

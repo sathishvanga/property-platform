@@ -1,16 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
-import { errorText, unwrap } from "@/api/errors";
+import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Badge, Button, Card, CheckboxField, EmptyState, LinkRow, PageHeader, SelectField, Spinner } from "@/ui";
+import { Badge, CheckboxField, EmptyState, FilterBar, LinkRow, PageHeader, RecordList, SelectField } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { ISSUE_CATEGORIES, ISSUE_STATUSES, PRIORITIES, options } from "../cases/labels";
 import { ISSUES_KEY, type IssueItem } from "./queries";
 
-const LINK = "inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto";
+const LINK = "inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark";
 
 export function IssueStatusBadge({ status }: { status: string }) {
   const [text, tone] = ISSUE_STATUSES[status] ?? [status, "gray"];
@@ -59,7 +59,8 @@ function IssuesListBody() {
   const managing = can("issues.manage");
   const tenant = can("issues.report");
   const showPriority = !tenant;
-  const open = params.get("open") !== "false";
+  // A tenant sees every issue they reported: one marked fixed must not vanish, it can be reopened.
+  const open = tenant ? params.get("open") === "true" : params.get("open") !== "false";
   const status = params.get("status") ?? "";
   const priority = params.get("priority") ?? "";
   const category = params.get("category") ?? "";
@@ -98,9 +99,8 @@ function IssuesListBody() {
   ) : null;
   return (
     <div className="space-y-4">
-      <PageHeader title="Issues" actions={action} />
-      <Card>
-        <div className="grid gap-3 md:grid-cols-3">
+      <PageHeader title="Issues" actions={action}>
+        <FilterBar active={[status, priority, category, property, mine].filter(Boolean).length}>
           <SelectField label="Status" name="status" value={status} onChange={(v) => set("status", v)} options={[{ value: "", label: "Any status" }, ...options(Object.fromEntries(Object.entries(ISSUE_STATUSES).map(([k, [t]]) => [k, t])))]} />
           {showPriority && (
             <SelectField label="Priority" name="priority" value={priority} onChange={(v) => set("priority", v)} options={[{ value: "", label: "Any priority" }, ...options(PRIORITIES)]} />
@@ -109,34 +109,30 @@ function IssuesListBody() {
           {!tenant && (
             <SelectField label="Property" name="property" value={property} onChange={(v) => set("property", v)} options={[{ value: "", label: "All properties" }, ...(properties.data ?? [])]} />
           )}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-x-6">
-          <CheckboxField label="Open only" name="open" checked={open} onChange={(v) => set("open", v ? "" : "false")} />
+          <CheckboxField label="Open only" name="open" checked={open} onChange={(v) => set("open", v === !tenant ? "" : String(v))} />
           {managing && <CheckboxField label="Assigned to me" name="mine" checked={mine} onChange={(v) => set("handler", v ? "me" : "")} />}
-        </div>
-      </Card>
-      {list.isLoading ? (
-        <Spinner />
-      ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load issues" text={errorText(list.error, "Please try again.")} />
-      ) : list.items.length === 0 ? (
-        <EmptyState title="No issues reported" text="Issues reported about a tenancy or a property appear here." />
-      ) : (
-        <Card className="p-2 md:p-3">
-          <ul className="divide-y divide-surface">
-            {list.items.map((i) => (
-              <li key={i.id}>
-                <IssueRow issue={i} showPriority={showPriority} />
-              </li>
-            ))}
-          </ul>
-          {list.hasMore && (
-            <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
-              Load more
-            </Button>
-          )}
-        </Card>
-      )}
+        </FilterBar>
+      </PageHeader>
+      <RecordList
+        list={list}
+        things="issues"
+        head={["Issue", "Home", "Details", "Status"]}
+        row={(i) => ({
+          to: `/issues/${i.id}`,
+          title: `${i.reference} · ${i.title}`,
+          cells: issueLines(i, showPriority),
+          badge: <IssueStatusBadge status={i.status} />,
+        })}
+        empty={
+          status || priority || category || property || mine ? (
+            <EmptyState title="No issues match your filters" text="Change or clear the filters to see more." />
+          ) : open ? (
+            <EmptyState title="No open issues" text="Issues that are fixed or closed are hidden. Untick Open only to see them." />
+          ) : (
+            <EmptyState title="No issues reported" text="Issues reported about a tenancy or a property appear here." />
+          )
+        }
+      />
     </div>
   );
 }

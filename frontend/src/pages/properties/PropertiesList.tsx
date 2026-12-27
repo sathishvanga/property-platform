@@ -2,15 +2,15 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { errorText, unwrap } from "@/api/errors";
+import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
-import { Icon } from "@/layout/Icon";
 import { roleGroup } from "@/layout/nav";
 import { formatRent } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Button, Card, CheckboxField, EmptyState, LinkRow, PageHeader, SelectField, Spinner, StatusBadge } from "@/ui";
+import { CheckboxField, EmptyState, FilterBar, PageHeader, RecordList, SearchBox, SelectField } from "@/ui";
 import { Forbidden } from "../Forbidden";
+import { OccupancyBadge } from "./OccupancyBadge";
 
 type PropertyListItem = components["schemas"]["PropertyListItem"];
 type Occupancy = "" | "occupied" | "vacant";
@@ -76,39 +76,32 @@ function PropertiesListBody({ landlordView, canAdd, canManage }: { landlordView:
     <div className="space-y-4">
       <PageHeader
         title={landlordView ? "My properties" : "Properties"}
-        subtitle={list.isLoading ? undefined : `${list.items.length} shown`}
+        subtitle={list.isLoading || list.error ? undefined : `${list.items.length} shown${list.hasMore ? ", more below" : ""}`}
         actions={
           canAdd ? (
-            <Link to="/properties/new" className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto">
+            <Link to="/properties/new" className="inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto">
               Add property
             </Link>
           ) : undefined
         }
-      />
-      <div className="grid gap-3 md:grid-cols-[1fr_200px] md:items-end">
-        <div>
-          <label htmlFor="property-search" className="sr-only">Search properties</label>
-          <div className="relative">
-            <Icon name="search" className="pointer-events-none absolute left-3 top-3 h-5 w-5 text-body" />
-            <input
-              id="property-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search properties"
-              className="h-11 w-full rounded-xl border border-line bg-white pl-10 pr-3 text-sm text-navy focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
-        </div>
-        <SelectField label="Occupancy" name="occupancy" value={occupancy} onChange={(v) => setOccupancy(v as Occupancy)} options={OCCUPANCY_OPTIONS} />
-      </div>
-      {canManage && <CheckboxField label="Show archived only" name="archived" checked={archivedOnly} onChange={setArchivedOnly} />}
-      {list.isLoading ? (
-        <Spinner />
-      ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load properties" text={errorText(list.error, "Please try again.")} />
-      ) : list.items.length === 0 ? (
-        filtered ? (
+      >
+        <FilterBar search={<SearchBox label="Search properties" value={search} onChange={setSearch} />} active={(occupancy ? 1 : 0) + (archivedOnly ? 1 : 0)}>
+          <SelectField label="Occupancy" name="occupancy" value={occupancy} onChange={(v) => setOccupancy(v as Occupancy)} options={OCCUPANCY_OPTIONS} />
+          {canManage && <CheckboxField label="Show archived only" name="archived" checked={archivedOnly} onChange={setArchivedOnly} />}
+        </FilterBar>
+      </PageHeader>
+      <RecordList
+        list={list}
+        things="properties"
+        head={["Address", "Town", "Rent and tenant", "Status"]}
+        row={(p) => ({
+          to: `/properties/${p.id}`,
+          title: p.address_line1,
+          cells: [`${p.town} ${p.postcode}`, rentLine(p)],
+          badge: <OccupancyBadge occupancy={p.occupancy} letFrom={p.let_from} archived={p.archived_at !== null} />,
+        })}
+        empty={
+          filtered ? (
           <EmptyState title="No properties match your filters" text="Try a different search or clear the filters." />
         ) : (
           <EmptyState
@@ -116,33 +109,8 @@ function PropertiesListBody({ landlordView, canAdd, canManage }: { landlordView:
             text={canAdd ? "Add your first property to start letting it." : selfManaged ? "Properties you own will appear here once they are added." : "Properties you own will appear here once your agency adds them."}
           />
         )
-      ) : (
-        <Card className="p-2 md:p-3">
-          <ul className="divide-y divide-surface">
-            {list.items.map((p) => (
-              <li key={p.id}>
-                <LinkRow
-                  to={`/properties/${p.id}`}
-                  icon="building"
-                  title={p.address_line1}
-                  lines={[`${p.town} ${p.postcode}`, rentLine(p)]}
-                  badge={<StatusBadge status={p.archived_at ? "archived" : p.occupancy} />}
-                />
-              </li>
-            ))}
-          </ul>
-          {list.error != null && (
-            <p role="alert" className="mt-3 text-sm font-semibold text-red-700">
-              Couldn't load more properties. {errorText(list.error, "Please try again.")}
-            </p>
-          )}
-          {list.hasMore && (
-            <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
-              {list.error ? "Try again" : "Load more"}
-            </Button>
-          )}
-        </Card>
-      )}
+        }
+      />
     </div>
   );
 }

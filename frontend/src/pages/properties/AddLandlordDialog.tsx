@@ -59,7 +59,7 @@ export function AddLandlordDialog({ open, property, onClose }: { open: boolean; 
   };
 
   return (
-    <Dialog open={open} title={selfManaged ? "Invite a co-owner" : "Add a landlord"} onClose={close}>
+    <Dialog open={open} panel title={selfManaged ? "Invite a co-owner" : "Add a landlord"} onClose={close}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <LandlordPicker
           value={choice}

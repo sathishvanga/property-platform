@@ -6,7 +6,7 @@ import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { poundsToPence } from "@/lib/format";
-import { Button, Card, FormError, LoadError, PageHeader, SelectField, Spinner, useFocusFirstError, useToast } from "@/ui";
+import { Button, Card, FormError, LeaveGuard, LoadError, PageHeader, SelectField, Spinner, useFocusFirstError, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { usePropertyOptions, usePropertyQuery } from "../properties/queries";
 import { TenantsEditor, newTenantRow, useCanPickExisting, toTenantIn, validateTenants, type TenantRow } from "./TenantsEditor";
@@ -105,6 +105,7 @@ function TenancyNewForm({ fixed }: { fixed?: PropertyOut }) {
   return (
     <div className="space-y-4">
       <PageHeader back={fixedProperty ? `/properties/${fixedProperty}` : "/properties"} title="New tenancy" subtitle="Creates a draft. Nothing is shared with tenants until you activate it." />
+      <LeaveGuard status={create.status}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-4">
         <Card title="Terms">
           <div className="space-y-3">
@@ -138,6 +139,7 @@ function TenancyNewForm({ fixed }: { fixed?: PropertyOut }) {
           <Button type="submit" loading={create.isPending}>Create draft tenancy</Button>
         </div>
       </form>
+      </LeaveGuard>
     </div>
   );
 }

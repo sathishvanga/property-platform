@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
-import { Icon } from "@/layout/Icon";
 import { useFocusFallback } from "@/lib/useFocusFallback";
 import { pageFrom, useLastPage } from "@/lib/useLastPage";
-import { Button, Card, EmptyState, LoadError, PageHeader, Pager, SelectField, Spinner, TabLinks, TAP_TARGET } from "@/ui";
+import { Button, Card, EmptyState, FilterBar, LoadError, PageHeader, Pager, SearchBox, SelectField, Spinner, TabLinks, TAP_TARGET } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { InviteDialog } from "./InviteDialog";
 import { GROUPS, STATE_FILTER, STATE_LABELS, TENANT_INVITE_NOTE, type InviteRole, type PeopleGroup, type PeopleState } from "./labels";
@@ -34,7 +33,9 @@ export function PeoplePage() {
   const [params, setParams] = useSearchParams();
   // A self-managed workspace has no team, so no Team tab (spec 6.2).
   const groups = GROUPS.filter((g) => g.key !== "team" || (can("staff.view") && !selfManaged));
-  const group = groups.find((g) => g.key === params.get("tab"))?.key ?? groups[0].key;
+  // Someone who may add landlords but not team members starts where their Invite button is.
+  const first = can("people.manage") && !can("staff.invite") && !selfManaged ? "landlords" : groups[0].key;
+  const group = groups.find((g) => g.key === params.get("tab"))?.key ?? first;
   const asked = params.get("state");
   const state = isState(asked) ? asked : "";
   const page = pageFrom(params);
@@ -125,8 +126,12 @@ export function PeoplePage() {
             </>
           )
         }
-      />
-      <TabLinks label="People lists" current={group} tabs={groups.map((g) => ({ key: g.key, label: g.label, to: `/people?tab=${g.key}` }))} />
+      >
+        <TabLinks label="People lists" current={group} tabs={groups.map((g) => ({ key: g.key, label: g.label, to: `/people?tab=${g.key}` }))} />
+        <FilterBar search={<SearchBox label="Search by name or email" value={typed} onChange={(v) => setTyped(v.slice(0, 100))} />} active={state ? 1 : 0}>
+          <SelectField label="State" name="state" value={state} onChange={(v) => set({ state: v, page: "" })} options={STATE_FILTER} />
+        </FilterBar>
+      </PageHeader>
       {group === "tenants" && (
         <p className="text-sm text-body">
           {TENANT_INVITE_NOTE}{" "}
@@ -136,24 +141,6 @@ export function PeoplePage() {
         </p>
       )}
       {group === "landlords" && selfManaged && <p className="text-sm text-body">Add a joint landlord from the property's page.</p>}
-      <div className="grid gap-3 md:grid-cols-[1fr_200px] md:items-end">
-        <div>
-          <label htmlFor="people-search" className="sr-only">Search by name or email</label>
-          <div className="relative">
-            <Icon name="search" className="pointer-events-none absolute left-3 top-3 h-5 w-5 text-body" />
-            <input
-              id="people-search"
-              type="search"
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              maxLength={100}
-              placeholder="Search by name or email"
-              className="h-11 w-full rounded-xl border border-line bg-white pl-10 pr-3 text-sm text-navy focus:outline-none focus:ring-2 focus:ring-primary/40"
-            />
-          </div>
-        </div>
-        <SelectField label="State" name="state" value={state} onChange={(v) => set({ state: v, page: "" })} options={STATE_FILTER} />
-      </div>
       <div ref={results} tabIndex={-1} role="group" aria-label={`${groups.find((g) => g.key === group)?.label ?? "People"} list`} className="space-y-4 outline-none">
       {refusedGone && <RefusedGone refused={refusedGone} />}
       {people.isPending || pastTheEnd ? (

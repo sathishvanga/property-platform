@@ -13,12 +13,12 @@ import { validateNotice } from "./TermsFields";
 type TenancyOut = components["schemas"]["TenancyOut"];
 type TenancyEndIn = components["schemas"]["TenancyEndIn"];
 
-export function ActiveManagement({ tenancy }: { tenancy: TenancyOut }) {
+/** What may change while a tenancy runs: its notice period and who the lead tenant is. */
+export function ActiveTerms({ tenancy }: { tenancy: TenancyOut }) {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid items-start gap-4 lg:grid-cols-2">
       <NoticeCard tenancy={tenancy} />
       {tenancy.tenants.length > 1 && <LeadCard tenancy={tenancy} />}
-      <EndCard tenancy={tenancy} />
     </div>
   );
 }
@@ -112,7 +112,7 @@ function LeadCard({ tenancy }: { tenancy: TenancyOut }) {
   );
 }
 
-function EndCard({ tenancy }: { tenancy: TenancyOut }) {
+export function EndCard({ tenancy }: { tenancy: TenancyOut }) {
   const scheduled = tenancy.ended_on;
   const [open, setOpen] = useState<"end" | "cancel" | null>(null);
   const close = () => setOpen(null);
@@ -207,7 +207,7 @@ function EndDialog({ tenancy, onClose }: { tenancy: TenancyOut; onClose: () => v
   };
   const errors = { ...fieldErrors(end.error), ...clientErrors };
   return (
-    <Dialog open title={scheduled ? "Change the last day" : "End this tenancy?"} onClose={onClose}>
+    <Dialog open panel title={scheduled ? "Change the last day" : "End this tenancy?"} onClose={onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <p className="font-semibold text-navy">
           A last day after today can be changed or cancelled until it has passed. Today or an earlier day ends the tenancy now: that

@@ -200,7 +200,7 @@ test("the property card shows the plan, and the managing side changes it", async
     ),
   );
   const user = userEvent.setup();
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=repairs" });
   const card = await screen.findByRole("region", { name: "Inspections" });
   expect(await within(card).findByText(/Every 6 months, next due 01 Jun 2027/)).toBeInTheDocument();
   expect(await within(card).findByText("Next visit: 20 Jan 2027, 10:00 to 12:00")).toBeInTheDocument();
@@ -220,7 +220,7 @@ test("the property card shows the plan, and the managing side changes it", async
 test("landlords see the plan without a change button and may request an inspection", async () => {
   signIn("landlord");
   server.use(http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture({ can_manage: false }))));
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=repairs" });
   const card = await screen.findByRole("region", { name: "Inspections" });
   expect(await within(card).findByText("No regular inspections")).toBeInTheDocument();
   expect(within(card).queryByRole("button", { name: "Change inspection plan" })).toBeNull();
@@ -235,7 +235,7 @@ test("the tenancy card lists check-in and check-out first", async () => {
       HttpResponse.json({ items: [inspectionItemFixture({ purpose: "check_in", status: "completed", planned_on: "2026-12-01", latest_version: 1 })], next_cursor: null }),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=repairs" });
   const card = await screen.findByRole("region", { name: "Inspections" });
   const moves = await within(card).findByRole("list", { name: "Check-in and check-out" });
   expect(within(moves).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Check-in: completed 01 Dec 2026", "Check-out: not recorded"]);
@@ -257,7 +257,7 @@ test("My tenancy shows the proposed visit with the reply and the shared reports"
       }),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=repairs" });
   const card = await screen.findByRole("region", { name: "Inspections" });
   expect(await within(card).findByRole("link", { name: /Proposed visit: 20 Jan 2027, 10:00 to 12:00 · You replied: / })).toHaveAttribute("href", "/inspections/ins-1");
   expect(within(card).getByRole("link", { name: "INS-00000 report, version 1" })).toHaveAttribute("href", "/inspections/ins-0/reports/1");
@@ -317,7 +317,7 @@ test("the property card picks the soonest visit and the latest report by date", 
   signIn("agency_staff");
   tenancyServer();
   listServer();
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=repairs" });
   const region = await card();
   expect(await within(region).findByText("Next visit: 20 Jan 2027, 09:00 to 18:00")).toBeInTheDocument();
   expect(within(region).getByRole("link", { name: "Latest report: NEW-REPORT, version 2" })).toBeInTheDocument();
@@ -330,7 +330,7 @@ test("a tenant's home and My tenancy show the soonest proposed visit", async () 
   const home = renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await within(await card()).findByRole("link", { name: /Next proposed visit: 20 Jan 2027, 09:00/ })).toHaveAttribute("href", "/inspections/soonest");
   home.unmount();
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=repairs" });
   expect(await within(await card()).findByRole("link", { name: /Proposed visit: 20 Jan 2027, 09:00/ })).toHaveAttribute("href", "/inspections/soonest");
 });
 
@@ -342,7 +342,7 @@ test("an old check-in and check-out are found beyond the first page of activity"
     visit("in", "2025-02-01", "10:00:00", { purpose: "check_in", status: "completed" }),
     visit("out", "2025-09-01", "10:00:00", { purpose: "check_out", status: "completed" }),
   ]);
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=repairs" });
   const moves = await within(await card()).findByRole("list", { name: "Check-in and check-out" });
   expect(await within(moves).findByText("Check-in: completed 01 Feb 2025")).toBeInTheDocument();
   expect(within(moves).getByText("Check-out: completed 01 Sep 2025")).toBeInTheDocument();
@@ -352,11 +352,11 @@ const FAILED = "The server is busy";
 const fail = () => HttpResponse.json({ type: "server-error", title: "Server error", status: 500, detail: FAILED }, { status: 500 });
 
 test.each([
-  ["agency_staff", "/properties/p-riverside", "*/api/v1/inspections", /Next visit|Latest report/],
-  ["agency_staff", "/properties/p-riverside", "*/api/v1/properties/:id/inspection-plan", /No regular inspections/],
-  ["agency_staff", "/tenancies/t-riverside", "*/api/v1/inspections", /not recorded/],
+  ["agency_staff", "/properties/p-riverside?section=repairs", "*/api/v1/inspections", /Next visit|Latest report/],
+  ["agency_staff", "/properties/p-riverside?section=repairs", "*/api/v1/properties/:id/inspection-plan", /No regular inspections/],
+  ["agency_staff", "/tenancies/t-riverside?section=repairs", "*/api/v1/inspections", /not recorded/],
   ["tenant", "/home", "*/api/v1/inspections", /No visit proposed/],
-  ["tenant", "/tenancy", "*/api/v1/inspections", /No visit proposed|No reports shared/],
+  ["tenant", "/tenancy?section=repairs", "*/api/v1/inspections", /No visit proposed|No reports shared/],
 ] as const)("as %s, %s says when %s fails", async (role, route, path, absent) => {
   signIn(role);
   tenancyServer();
@@ -373,6 +373,8 @@ test("the app navigation and the back link are left off printed reports", async 
   renderWithProviders(<AppRoutes />, { route: "/inspections/ins-1/reports/1" });
   expect(await screen.findByRole("link", { name: "Back" })).toHaveClass("print:hidden");
   expect(screen.getByRole("complementary")).toHaveClass("print:hidden");
-  expect(screen.getByRole("banner")).toHaveClass("print:hidden");
+  // The header stays for its title; what is pressed in it does not.
+  expect(within(screen.getByRole("banner")).getByRole("heading", { level: 1 })).toBeInTheDocument();
+  expect(within(screen.getByRole("banner")).getByRole("link", { name: /Notifications/ }).closest(".print\\:hidden")).not.toBeNull();
   expect(screen.getByRole("navigation", { name: "Tabs" })).toHaveClass("print:hidden");
 });

@@ -52,7 +52,7 @@ export function RecordNoticeDialog({ moveOut, startDate, onClose }: { moveOut: M
   const server = fieldErrors(save.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Record notice" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open panel title="Record notice" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -140,7 +140,7 @@ export function WithdrawNoticeDialog({ moveOut, onClose }: { moveOut: MoveOut; o
   });
   const server = fieldErrors(save.error);
   return (
-    <Dialog open title="Withdraw the notice" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open form title="Withdraw the notice" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

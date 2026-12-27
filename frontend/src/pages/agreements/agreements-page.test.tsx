@@ -109,30 +109,13 @@ test("the agency list shows counts, statuses and what needs action", async () =>
   const counts = await screen.findByRole("region", { name: "Agreements" });
   expect(within(counts).getByText("Awaiting tenant signature").nextSibling).toHaveTextContent("3");
   const first = await screen.findByRole("link", { name: /24 Riverside Apartments/ });
-  expect(first).toHaveAttribute("href", "/tenancies/t-riverside");
+  expect(first).toHaveAttribute("href", "/tenancies/t-riverside?section=documents");
   expect(within(first).getByText("Signed document received")).toBeInTheDocument();
   expect(within(first).getByText("Action needed")).toBeInTheDocument();
   const second = screen.getByRole("link", { name: /15 Alder Court/ });
   expect(within(second).getByText("Waiting for landlord approval")).toBeInTheDocument();
   await userEvent.selectOptions(screen.getByLabelText("Show"), "agency_draft_uploaded");
   await vi.waitFor(() => expect(screen.queryByRole("link", { name: /24 Riverside Apartments/ })).toBeNull());
-});
-
-test("home shows the action-needed card", async () => {
-  signIn("landlord");
-  server.use(
-    http.get("*/api/v1/agreements", () =>
-      HttpResponse.json({
-        items: [agreementListItem({ id: "ag-2", tenancy_id: "t-alder", property_id: "p-alder", property_address: "15 Alder Court, London E14 9XY", status: "agency_draft_uploaded", title: "AST", waiting_for_landlord: true, action_needed: true })],
-        next_cursor: null,
-      }),
-    ),
-  );
-  renderWithProviders(<AppRoutes />, { route: "/home" });
-  const card = await screen.findByRole("region", { name: "Action needed" });
-  const row = within(card).getByRole("link", { name: /15 Alder Court/ });
-  expect(row).toHaveAttribute("href", "/tenancies/t-alder");
-  expect(within(row).getByText("Approve the agreement")).toBeInTheDocument();
 });
 
 test("Your uploads lists the tenant's own copies only", async () => {

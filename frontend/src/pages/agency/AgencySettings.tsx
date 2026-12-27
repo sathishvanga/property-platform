@@ -4,7 +4,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { useFormErrors } from "@/lib/useFormErrors";
 import { useSendOnce } from "@/lib/useSendOnce";
-import { Badge, Button, Card, Dialog, FormError, LoadError, PageHeader, Spinner, TextField, useToast, type BadgeTone } from "@/ui";
+import { Badge, type BadgeTone, Button, Card, Dialog, FormError, LeaveGuard, LoadError, PageHeader, Spinner, TextField, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { AgencyFields } from "./AgencyFields";
 import { isDefaultLabel, validateAgency, validateNames, valuesFromWorkspace, workspaceChanges, type AgencyValues, type WorkspaceChanges } from "./agencyForm";
@@ -145,6 +145,7 @@ function SettingsForm({ workspace }: { workspace: Workspace }) {
 
   return (
     <>
+      <LeaveGuard status={save.status}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-4">
         {agency ? (
           <AgencyFields values={values} errors={errors} onChange={set} title="Your agency" intro={null} note={STATED_NOTE} />
@@ -179,6 +180,7 @@ function SettingsForm({ workspace }: { workspace: Workspace }) {
           Save changes
         </Button>
       </form>
+      </LeaveGuard>
       {confirming && (
         <Dialog
           open

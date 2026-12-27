@@ -57,7 +57,7 @@ function AddDeductionDialog({ moveOut, deposit, onClose }: { moveOut: MoveOut; d
   const shown = (field: string) => problems[field] ?? server[field];
   const room = Math.max(0, (deposit.amount_pence ?? 0) - deposit.deductions_pence);
   return (
-    <Dialog open title="Add deduction" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open panel title="Add deduction" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -132,7 +132,7 @@ function ReverseDeductionDialog({ moveOut, line, onClose }: { moveOut: MoveOut; 
   });
   const server = fieldErrors(save.error);
   return (
-    <Dialog open title="Reverse this deduction" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open form title="Reverse this deduction" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

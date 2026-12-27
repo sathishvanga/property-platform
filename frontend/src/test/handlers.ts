@@ -11,6 +11,7 @@ export const handlers = [
   // Viewings (5b): the agency sidebar badge and the property card ask on every agency screen.
   http.get("*/api/v1/viewings", () => HttpResponse.json({ items: [], next_cursor: null })),
   http.get("*/api/v1/viewings/summary", () => HttpResponse.json({ awaiting_time: 0, outcome_needed: 0 })),
+  http.get("*/api/v1/home/tasks", () => HttpResponse.json({ items: [], more: 0 })),
   // Agreements (sub-project 4): Home asks for the action-needed list and, for managers, the counts;
   // a tenancy without an agreement answers 404, which hides the agreement card.
   http.get("*/api/v1/agreements", () => HttpResponse.json({ items: [], next_cursor: null })),

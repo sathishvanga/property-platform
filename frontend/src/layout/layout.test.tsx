@@ -23,7 +23,7 @@ test("agency admin sees the full agency sidebar including People", async () => {
   expect(within(main).getByRole("link", { name: "People" })).toHaveAttribute("href", "/people");
   expect(within(main).queryByRole("link", { name: "Team" })).toBeNull();
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
-  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Agreements", "Rent", "Profile"]);
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Applications", "Messages"]);
 });
 
 test("tenant navigation has tenancy items and no People", async () => {
@@ -34,7 +34,7 @@ test("tenant navigation has tenancy items and no People", async () => {
   expect(within(main).queryByRole("link", { name: "People" })).toBeNull();
   expect(within(main).queryByRole("link", { name: "Get started" })).toBeNull();
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
-  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "My Tenancy", "Payments", "Issues", "Profile"]);
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "My tenancy", "Payments", "Messages"]);
   expect(within(main).getByRole("link", { name: "Issues" })).toHaveAttribute("href", "/issues");
   expect(within(main).getByRole("link", { name: "Complaints" })).toHaveAttribute("href", "/complaints");
   expect(within(main).queryByRole("link", { name: "Support" })).toBeNull();
@@ -46,11 +46,25 @@ test("the old support address opens Issues", async () => {
   expect(await screen.findByRole("heading", { name: "Issues" })).toBeInTheDocument();
 });
 
-test("unbuilt sections show Coming soon", async () => {
+test("a phone reaches every page of the menu from More", async () => {
+  signIn("agency_staff");
+  renderWithProviders(<AppRoutes />, { route: "/home" });
+  const tabs = await screen.findByRole("navigation", { name: "Tabs" });
+  await userEvent.click(within(tabs).getByRole("button", { name: "More" }));
+  const all = await screen.findByRole("dialog", { name: "All pages" });
+  const inMenu = within(screen.getByRole("navigation", { name: "Main", hidden: true })).getAllByRole("link", { hidden: true }).map((a) => a.getAttribute("href"));
+  expect(within(all).getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(inMenu);
+  await userEvent.click(within(all).getByRole("link", { name: "Profile" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("no menu offers a page that is not built", async () => {
   signIn("landlord");
   renderWithProviders(<AppRoutes />, { route: "/documents" });
-  expect(await screen.findByRole("heading", { name: "Documents" })).toBeInTheDocument();
-  expect(screen.getByText("Coming soon")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "Documents" })).toBeNull();
+  expect(screen.getAllByRole("link", { name: "Applications" })[0]).toHaveAttribute("href", "/applications");
 });
 
 test("unknown routes show Not found", async () => {
@@ -73,7 +87,7 @@ test("applicants get their own navigation and land on My applications", async ()
   const main = screen.getByRole("navigation", { name: "Main" });
   expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "My viewings", "Agreement", "Profile"]);
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
-  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["My applications", "My viewings", "Agreement", "Profile"]);
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Applications", "Viewings", "Agreement", "Profile"]);
 });
 
 test("other roles still land on home", async () => {

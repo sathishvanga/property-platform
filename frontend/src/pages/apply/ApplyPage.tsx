@@ -43,7 +43,7 @@ export function ApplyPage() {
         {!valid || (listing.isError && isNotFound(listing.error)) ? (
           <EmptyState title="This listing isn't available" text="It may have been let or withdrawn. Ask the landlord or agency for an up-to-date link." />
         ) : listing.isError ? (
-          <EmptyState title="Couldn't load this listing" text={errorText(listing.error, "Please try again.")} />
+          <EmptyState title="Couldn't load this listing" text={errorText(listing.error, "Please try again.")} action={<Button onClick={() => void listing.refetch()}>Retry</Button>} />
         ) : listing.isPending ? (
           <Spinner />
         ) : (

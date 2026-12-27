@@ -5,11 +5,12 @@ import { useSelfManaged } from "@/auth/workspace";
 import { roleGroup } from "@/layout/nav";
 import { formatDate, formatRent } from "@/lib/format";
 import { APPROVAL_AUTHORITY_LABELS, FURNISHING_LABELS, JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
-import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge } from "@/ui";
+import { Card, KeyValue, LoadError, PageHeader, Spinner, StatusBadge, useSections } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { ApplicationsCard } from "../applications/ApplicationsCard";
 import { ListingCard } from "../listings/ListingCard";
 import { ApprovalToggle } from "./ApprovalToggle";
+import { OccupancyBadge } from "./OccupancyBadge";
 import { PropertyActions } from "./PropertyActions";
 import { TenanciesCard } from "../tenancies/TenanciesCard";
 import { termText } from "../tenancies/queries";
@@ -64,7 +65,7 @@ function CurrentTenancyCard({ property, canOpen }: { property: PropertyOut; canO
 }
 
 function PropertyDetailBody({ propertyId }: { propertyId: string }) {
-  const { can, canAny, role } = useAuth();
+  const { canAny, role } = useAuth();
   // A landlord with the `_own` permissions only ever sees properties they are a landlord of.
   const canEdit = canAny("properties.manage", "properties.manage_own");
   // Spec 4.3: only landlords under an agency see who at the agency can open the property.
@@ -73,7 +74,20 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
   const query = usePropertyQuery(propertyId);
   if (query.isPending) return <Spinner />;
   if (query.isError) return <LoadError error={query.error} thing="property" />;
-  const p = query.data;
+  return <PropertyPage property={query.data} canEdit={canEdit} showAccess={showAccess} />;
+}
+
+function PropertyPage({ property: p, canEdit, showAccess }: { property: PropertyOut; canEdit: boolean; showAccess: boolean }) {
+  const { can, canAny, role } = useAuth();
+  const listings = canAny("listings.manage", "listings.manage_own") && !p.archived_at;
+  const messages = can("messages.use") && (can("messages.manage") || roleGroup(role) === "landlord");
+  const { section, tabs } = useSections("Property sections", [
+    { key: "overview", label: "Overview" },
+    ...(listings || can("applications.view") || can("viewings.view") ? [{ key: "letting", label: "Letting" }] : []),
+    ...(can("tenancies.view") ? [{ key: "tenancies", label: "Tenancies" }] : []),
+    ...(can("issues.view") || can("inspections.view") ? [{ key: "repairs", label: "Repairs and visits" }] : []),
+    { key: "activity", label: messages ? "Messages and activity" : "Activity" },
+  ]);
   return (
     <div className="space-y-4">
       <PageHeader
@@ -81,12 +95,13 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
         title={p.address_line1}
         subtitle={`${p.town} ${p.postcode}`}
         actions={canEdit ? <PropertyActions property={p} canArchive={p.can_manage} /> : undefined}
-      />
-      <div className="flex flex-wrap gap-2">
-        <StatusBadge status={p.occupancy} />
-        {p.archived_at && <StatusBadge status="archived" />}
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
+        badge={<OccupancyBadge occupancy={p.occupancy} letFrom={p.let_from} archived={p.archived_at !== null} />}
+      >
+        {tabs}
+      </PageHeader>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {section === "overview" && (
+          <>
         <Card title="Property details">
           <KeyValue
             rows={[
@@ -101,25 +116,37 @@ function PropertyDetailBody({ propertyId }: { propertyId: string }) {
             ]}
           />
         </Card>
-        <CurrentTenancyCard property={p} canOpen={can("tenancies.manage")} />
-        <LandlordsCard property={p} />
-        {can("tenancies.view") && <TenanciesCard property={p} />}
-        {p.can_set_approval && <ApprovalToggle property={p} />}
-        {canAny("listings.manage", "listings.manage_own") && !p.archived_at && <ListingCard propertyId={p.id} />}
-        {can("applications.view") && <ApplicationsCard propertyId={p.id} />}
-        {can("viewings.view") && <ViewingsCard propertyId={p.id} />}
-        {showAccess && <PropertyAccessCard propertyId={p.id} />}
-        {can("messages.use") && (can("messages.manage") || roleGroup(role) === "landlord") && (
-          <MessagesCard scope={{ propertyId: p.id }} start={p.archived_at ? undefined : { kind: "property", propertyId: p.id }} />
+            <CurrentTenancyCard property={p} canOpen={can("tenancies.manage")} />
+            <LandlordsCard property={p} />
+            {p.can_set_approval && <ApprovalToggle property={p} />}
+            {showAccess && <PropertyAccessCard propertyId={p.id} />}
+          </>
         )}
-        {can("issues.view") && (
-          <IssuesCard
-            scope={{ propertyId: p.id }}
-            action={can("issues.manage") && !p.archived_at ? { label: "Record an issue", to: `/issues/new?property=${p.id}` } : undefined}
-          />
+        {section === "letting" && (
+          <>
+            {listings && <ListingCard propertyId={p.id} />}
+            {can("applications.view") && <ApplicationsCard propertyId={p.id} />}
+            {can("viewings.view") && <ViewingsCard propertyId={p.id} />}
+          </>
         )}
-        {can("inspections.view") && <PropertyInspectionsCard propertyId={p.id} archived={p.archived_at !== null} />}
-        <TimelineCard propertyId={p.id} />
+        {section === "tenancies" && <TenanciesCard property={p} />}
+        {section === "repairs" && (
+          <>
+            {can("issues.view") && (
+              <IssuesCard
+                scope={{ propertyId: p.id }}
+                action={can("issues.manage") && !p.archived_at ? { label: "Record an issue", to: `/issues/new?property=${p.id}` } : undefined}
+              />
+            )}
+            {can("inspections.view") && <PropertyInspectionsCard propertyId={p.id} archived={p.archived_at !== null} />}
+          </>
+        )}
+        {section === "activity" && (
+          <>
+            {messages && <MessagesCard scope={{ propertyId: p.id }} start={p.archived_at ? undefined : { kind: "property", propertyId: p.id }} />}
+            <TimelineCard propertyId={p.id} />
+          </>
+        )}
       </div>
     </div>
   );

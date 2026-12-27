@@ -5,6 +5,7 @@ import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
+import { useSendOnce } from "@/lib/useSendOnce";
 import { Button, Dialog, FormError, SelectField, Spinner, TextArea, TextField } from "@/ui";
 import { MAX_BODY, MAX_SUBJECT } from "./labels";
 import { useRefreshMessages, type ConversationKind } from "./queries";
@@ -55,6 +56,7 @@ export function NewConversationDialog({ onClose, preset }: { onClose: () => void
   const kinds = startableKinds(role, can);
   const navigate = useNavigate();
   const refresh = useRefreshMessages();
+  const sendOnce = useSendOnce();
   const [kind, setKind] = useState<ConversationKind>(preset?.kind ?? kinds[0] ?? "tenancy");
   const [recordId, setRecordId] = useState(preset ? (preset.kind === "tenancy" ? preset.tenancyId : preset.propertyId) : "");
   const [subject, setSubject] = useState("");
@@ -86,18 +88,19 @@ export function NewConversationDialog({ onClose, preset }: { onClose: () => void
   return (
     <Dialog
       open
+      panel
       title="New conversation"
       onClose={onClose}
       actions={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={create.isPending} disabled={!chosen} onClick={() => create.mutate()}>
+          <Button loading={create.isPending} disabled={!chosen} onClick={() => sendOnce(create)}>
             Send
           </Button>
         </>
       }
     >
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); sendOnce(create); }}>
         {!preset && kinds.length > 1 && (
           <SelectField
             label="About"

@@ -25,6 +25,7 @@ export function DecisionPanel({ application }: { application: ApplicationOut }) 
   const formRef = useRef<HTMLFormElement>(null);
   useFocusFirstError(formRef, attempt);
   const open = OPEN.has(application.status);
+  const missing = application.missing_checks;
 
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["application", application.id] });
@@ -94,10 +95,18 @@ export function DecisionPanel({ application }: { application: ApplicationOut }) 
           ]}
         />
       ) : open && application.can_decide ? (
-        <div className="flex flex-col gap-2 md:flex-row">
-          <Button onClick={() => setDialog("approve")}>Approve</Button>
-          <Button variant="destructive" onClick={() => setDialog("reject")}>Reject</Button>
-        </div>
+        <>
+          {missing.length > 0 && (
+            <p className="mb-3 text-sm text-body">
+              <strong className="text-navy">{`${missing.join(" and ")} must be recorded before you can approve.`}</strong>{" "}
+              {application.can_review ? "Record the result under People and checks below." : "The agency records it, and we will tell you when it is done."}
+            </p>
+          )}
+          <div className="flex flex-col gap-2 md:flex-row">
+            {missing.length === 0 && <Button onClick={() => setDialog("approve")}>Approve</Button>}
+            <Button variant="destructive" onClick={() => setDialog("reject")}>Reject</Button>
+          </div>
+        </>
       ) : open ? (
         <p className="text-sm text-body">Waiting for a decision from whoever holds approval authority for this property.</p>
       ) : (
@@ -131,7 +140,7 @@ export function DecisionPanel({ application }: { application: ApplicationOut }) 
         )}
       </Dialog>
 
-      <Dialog open={dialog === "reject"} title="Reject this application?" onClose={close}>
+      <Dialog open={dialog === "reject"} form title="Reject this application?" onClose={close}>
         <form ref={formRef} noValidate onSubmit={submitReject} className="space-y-3">
           <p>The applicant will see that their application was unsuccessful. They won't see your reason.</p>
           <TextArea label="Reason (internal)" name="reason" value={reason} onChange={setReason} maxLength={2000} rows={4} error={reasonError} required />

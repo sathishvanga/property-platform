@@ -5,7 +5,7 @@ import type { components } from "@/api/schema";
 import { fieldErrors, unwrap, type FieldErrors } from "@/api/errors";
 import { MAX_RENT_PENCE, penceToPounds, poundsToPence } from "@/lib/format";
 import { RENT_FREQUENCY_LABELS, toOptions } from "@/lib/labels";
-import { Button, Card, CheckboxField, DateField, FormError, SelectField, TextArea, TextField, useFocusFirstError, useToast } from "@/ui";
+import { Button, Card, CheckboxField, DateField, FormError, LeaveGuard, SelectField, TextArea, TextField, useFocusFirstError, useToast } from "@/ui";
 
 type ListingOut = components["schemas"]["ListingOut"];
 type ListingIn = components["schemas"]["ListingIn"];
@@ -102,6 +102,7 @@ export function ListingForm({ propertyId, listing }: { propertyId: string; listi
   };
 
   return (
+    <LeaveGuard status={save.status}>
     <form ref={formRef} noValidate onSubmit={submit}>
       <Card title="Listing details">
         <div className="grid gap-3 md:grid-cols-2">
@@ -141,5 +142,6 @@ export function ListingForm({ propertyId, listing }: { propertyId: string; listi
         </div>
       </Card>
     </form>
+    </LeaveGuard>
   );
 }

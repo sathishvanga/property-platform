@@ -7,7 +7,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { MAX_INCOME_PENCE, poundsToPence, todayIso } from "@/lib/format";
 import { EMPLOYMENT_STATUS_LABELS, toOptions } from "@/lib/labels";
 import { isEmail } from "@/lib/validation";
-import { Button, Card, CheckboxField, DateField, FormError, SelectField, TextArea, TextField, useFocusFirstError } from "@/ui";
+import { Button, Card, CheckboxField, DateField, FormError, LeaveGuard, SelectField, TextArea, TextField, useFocusFirstError } from "@/ui";
 
 type ApplyIn = components["schemas"]["ApplyIn"];
 type Employment = ApplyIn["lead"]["employment_status"];
@@ -138,6 +138,7 @@ export function ApplyForm({ slug, onSubmitted }: { slug: string; onSubmitted: ()
   };
 
   return (
+    <LeaveGuard status={submit.status}>
     <form ref={formRef} noValidate onSubmit={onSubmit} className="space-y-4">
       <Card title="Your application">
         <div className="grid gap-3 md:grid-cols-2">
@@ -216,5 +217,6 @@ export function ApplyForm({ slug, onSubmitted }: { slug: string; onSubmitted: ()
       <FormError error={submit.error} fallback="Could not send your application. Please try again." />
       <Button type="submit" className="w-full md:w-auto" loading={submit.isPending}>Send application</Button>
     </form>
+    </LeaveGuard>
   );
 }

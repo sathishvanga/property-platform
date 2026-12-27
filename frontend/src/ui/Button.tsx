@@ -18,7 +18,7 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
  * page body. When the request has settled and the button is still there (the action was refused,
  * or can be done again), focus comes back to it, unless something else has taken it since. */
 export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
-  { variant = "primary", loading = false, className = "", disabled, children, ...rest },
+  { variant = "primary", loading, className = "", disabled, children, onClick, ...rest },
   ref,
 ) {
   const own = useRef<HTMLButtonElement>(null);
@@ -38,6 +38,15 @@ export const Button = forwardRef<HTMLButtonElement, Props>(function Button(
       {...rest}
       ref={own}
       disabled={disabled || loading}
+      onClick={(e) => {
+        // A button that sends something (it is given `loading`) counts a double click once: the
+        // second click comes before the button could be drawn as disabled.
+        if (loading !== undefined && e.detail > 1) {
+          e.preventDefault();
+          return;
+        }
+        onClick?.(e);
+      }}
       aria-busy={loading || undefined}
       className={`inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold transition disabled:opacity-60 ${VARIANTS[variant]} ${className}`}
     >

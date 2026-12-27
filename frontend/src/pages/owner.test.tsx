@@ -38,10 +38,10 @@ test("owners get their own navigation, without Team", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
   const main = screen.getByRole("navigation", { name: "Main" });
   expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual([
-    "Dashboard", "Properties", "Listings", "Applications", "Viewings", "Tenancies", "Rent", "Finance", "Agreements", "Inspections", "Issues", "Complaints", "Messages", "People", "Activity", "Get started", "Workspace settings", "Profile",
+    "Dashboard", "Messages", "Properties", "Listings", "Viewings", "Applications", "Agreements", "Tenancies", "Rent", "Issues", "Inspections", "Complaints", "Finance", "People", "Activity", "Get started", "Workspace settings", "Profile",
   ]);
   const tabs = screen.getByRole("navigation", { name: "Tabs" });
-  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Applications", "Tenancies", "Profile"]);
+  expect(within(tabs).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Properties", "Applications", "Messages"]);
   expect(screen.getByText("Owner")).toBeInTheDocument();
   expect(roleGroup("owner_landlord")).toBe("owner");
   expect(homePath("owner")).toBe("/home");
@@ -323,7 +323,7 @@ test("a private landlord's tenant gets tenant wording, not owner wording", async
   expect(document.body.textContent).not.toMatch(/your own properties|agency/i);
   first.unmount();
   renderWithProviders(<AppRoutes />, { route: "/home" });
-  expect(await screen.findByText("See your tenancy and rent, report issues, raise complaints and message your landlord from the menu.")).toBeInTheDocument();
+  expect(await screen.findByText("Nothing needs doing right now.")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/co-own|agency/i);
 });
 

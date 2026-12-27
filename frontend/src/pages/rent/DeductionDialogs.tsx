@@ -52,7 +52,7 @@ export function DeductionDialog({ propertyId, address, today, earliest, onClose 
   const server = fieldErrors(save.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Add a deduction" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open panel title="Add a deduction" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -105,7 +105,7 @@ export function ReverseDeductionDialog({ deduction, onClose }: { deduction: Dedu
   });
   const server = fieldErrors(save.error).reason;
   return (
-    <Dialog open title="Reverse this deduction?" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open form title="Reverse this deduction?" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

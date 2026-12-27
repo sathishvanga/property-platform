@@ -41,7 +41,7 @@ test("an admin of an agency with no acceptance reads and accepts the terms on Ho
   expect(notice).toHaveTextContent("Please read and accept the terms of use");
   expect(within(notice).getByRole("link", { name: "terms of use" })).toHaveAttribute("href", "http://localhost:3000/terms");
   // It blocks nothing: the rest of Home is there.
-  expect(screen.getByText("What you can do now")).toBeInTheDocument();
+  expect(screen.getByText("Needs doing")).toBeInTheDocument();
   const accept = within(notice).getByRole("button", { name: "Accept" });
   fireEvent.click(accept);
   fireEvent.click(accept);

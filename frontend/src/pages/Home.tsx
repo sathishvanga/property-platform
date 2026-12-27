@@ -3,18 +3,18 @@ import { Link } from "react-router-dom";
 import { api } from "@/api/client";
 import { ApiError, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
-import { useSelfManaged } from "@/auth/workspace";
 import { ROLE_LABELS, roleGroup } from "@/layout/nav";
 import { RecentActivityCard } from "@/pages/activity/ActivityCards";
 import { AdvertisingNotice } from "@/pages/agency/AdvertisingNotice";
 import { GetStartedCard } from "@/pages/agency/GetStarted";
 import { PendingInvites } from "@/pages/agency/PendingInvites";
 import { TermsNotice } from "@/pages/agency/TermsNotice";
-import { ActionNeededCard, AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
+import { AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
+import { HomeTasks } from "@/pages/HomeTasks";
 import { HomeRentCard } from "@/pages/rent/RentCards";
-import { Button, Card, useToast } from "@/ui";
+import { Button, PageHeader, useToast } from "@/ui";
 
 function greeting(date = new Date()): string {
   const h = date.getHours();
@@ -53,48 +53,36 @@ function NewAccessNotice() {
 
 export function Home() {
   const { me, activeMembership, can, role } = useAuth();
-  const selfManaged = useSelfManaged();
-  const firstName = me?.user.full_name.split(" ")[0] || "there";
+  const firstName = me?.user.full_name.trim().split(" ")[0];
   return (
     <div className="space-y-4">
-      <div className="[overflow-wrap:anywhere]">
-        <h1 className="text-2xl font-bold text-navy">{greeting()}, {firstName}</h1>
-        <p className="text-sm text-body">{activeMembership?.agency_name}</p>
-      </div>
+      <PageHeader title={firstName ? `${greeting()}, ${firstName}` : greeting()} subtitle={activeMembership?.agency_name} />
       {/* A returning person's invites wait for their own Accept (spec D51, D64), so they are offered here too. */}
       <PendingInvites />
       <NewAccessNotice />
       <TermsNotice />
       <AdvertisingNotice />
+      <HomeTasks />
       <GetStartedCard />
-      <ActionNeededCard />
       {can("agreements.manage") && <AgreementSummaryCard />}
-      {(can("issues.manage") || (role === "landlord" && can("issues.view"))) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <OpenIssuesCard />
-          {can("complaints.view") && <OpenComplaintsCard />}
-        </div>
-      )}
-      {can("issues.report") && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <YourIssuesCard />
-          {can("complaints.raise") && <YourComplaintsCard />}
-        </div>
-      )}
-      {can("rent.manage") && <HomeRentCard />}
-      {can("inspections.view") && <HomeInspectionsCard />}
+      {/* Each card is there only when it has something to say: no rows of zeros. */}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {can("rent.manage") && <HomeRentCard hideEmpty />}
+        {(can("issues.manage") || (role === "landlord" && can("issues.view"))) && (
+          <>
+            <OpenIssuesCard />
+            {can("complaints.view") && <OpenComplaintsCard />}
+          </>
+        )}
+        {can("issues.report") && (
+          <>
+            <YourIssuesCard />
+            {can("complaints.raise") && <YourComplaintsCard />}
+          </>
+        )}
+        {can("inspections.view") && <HomeInspectionsCard />}
+      </div>
       {["agency", "owner", "landlord"].includes(roleGroup(role)) && <RecentActivityCard />}
-      <Card title="What you can do now">
-        <p className="text-sm text-body">
-          {activeMembership?.role === "tenant"
-            ? `See your tenancy and rent, report issues, raise complaints and message your ${selfManaged ? "landlord" : "agent"} from the menu.`
-            : selfManaged && activeMembership?.role === "owner_landlord"
-            ? "Add your properties, publish listings, choose tenants and run tenancies from the menu."
-            : selfManaged
-              ? "See the properties you co-own, and manage your profile and sign-in security."
-              : "Manage your profile and sign-in security. Agency admins invite the team and landlords under People."}
-        </p>
-      </Card>
     </div>
   );
 }

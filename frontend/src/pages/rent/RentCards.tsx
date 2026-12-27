@@ -68,8 +68,10 @@ export function TenancyRentCard({ tenancyId }: { tenancyId: string }) {
 /** Home for the managing side: this month's figures over every tracked tenancy, ended ones
  * included (server totals, never added up from one page), and how many active tenancies are and
  * are not tracked. A failed refetch keeps the figures already loaded. */
-export function HomeRentCard() {
+export function HomeRentCard({ hideEmpty = false }: { hideEmpty?: boolean }) {
   const query = useRentSummary();
+  // On Home, nothing to say before the first tenancy starts.
+  if (hideEmpty && query.data && query.data.tracked + query.data.untracked === 0 && query.data.outstanding_pence === 0) return null;
   return (
     <Card title="Rent this month">
       {query.isPending ? (

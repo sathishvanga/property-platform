@@ -55,7 +55,7 @@ test("the managing side records a notice and the form checks it first", async ()
       return HttpResponse.json(ENDING, { status: 201 });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(c.getByText("No notice recorded")).toBeInTheDocument();
   await userEvent.click(c.getByRole("button", { name: "Record notice" }));
@@ -77,7 +77,7 @@ test("the managing side records a notice and the form checks it first", async ()
 
 test("a self-managed workspace cannot say the agency gave notice", async () => {
   signIn("owner_landlord");
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(moveOutFixture())));
   const c = await card();
   await userEvent.click(c.getByRole("button", { name: "Record notice" }));
@@ -96,7 +96,7 @@ test("the managing side withdraws a notice with a reason", async () => {
       return HttpResponse.json(moveOutFixture());
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   await userEvent.click(c.getByRole("button", { name: "Withdraw notice" }));
   const dialog = screen.getByRole("dialog", { name: "Withdraw the notice" });
@@ -118,7 +118,7 @@ test("dated items show Not recorded and the managing side saves them", async () 
       return HttpResponse.json({ ...ENDING, keys_returned_on: "2027-03-10", keys_note: "Two sets" });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(c.getAllByText("Not recorded").length).toBeGreaterThan(3);
   expect(c.getByText("Forwarding address", { selector: "dt" })).toBeInTheDocument();
@@ -153,10 +153,9 @@ test("a tenant sees an ended tenancy on My tenancy and gives a forwarding addres
       return HttpResponse.json({ ...ENDING, forwarding: { address: "9 Harbour Road", given_on: "2027-03-10", kept_until: "2028-04-08", blanked: false } });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=move-out" });
   const c = await card();
   expect(seen[0]).toBe("false");
-  expect(screen.getByText("Ended on")).toBeInTheDocument();
   expect(c.queryByRole("button", { name: "Edit move-out details" })).not.toBeInTheDocument();
   expect(c.queryByRole("button", { name: "Record notice" })).not.toBeInTheDocument();
   await userEvent.click(c.getByRole("button", { name: "Give a forwarding address" }));
@@ -177,7 +176,7 @@ test("the landlord reads the notice without the forwarding address", async () =>
       HttpResponse.json({ ...ENDING, forwarding: null, can_edit: false, can_give_address: false, can_withdraw_notice: false }),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(c.getByText("Moving abroad")).toBeInTheDocument();
   expect(c.queryByText("Forwarding address")).not.toBeInTheDocument();
@@ -201,7 +200,7 @@ test("the check-out inspection is linked and an unshared report is flagged", asy
       }),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(c.getByRole("link", { name: "INS-0009" })).toHaveAttribute("href", "/inspections/i-9");
   expect(c.getByText("The check-out report has not been shared with the tenants.")).toBeInTheDocument();
@@ -210,7 +209,7 @@ test("the check-out inspection is linked and an unshared report is flagged", asy
 test("without a check-out inspection the managing side is offered to schedule one", async () => {
   signIn("agency_staff", tenancyFixture({ ended_on: "2027-04-09", end_reason: "notice_given", renewal_state: "ending" }));
   server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(ENDING)));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(c.getByRole("link", { name: "Schedule an inspection" })).toHaveAttribute(
     "href",
@@ -221,7 +220,7 @@ test("without a check-out inspection the managing side is offered to schedule on
 test("a renewed tenancy says nobody is moving out", async () => {
   signIn("agency_staff", tenancyFixture({ ended_on: "2027-11-30", end_reason: "renewed", renewal_state: "renewed", can_renew: false }));
   server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(moveOutFixture({ renewed: true, end_reason: "renewed", last_day: "2027-11-30", can_record_notice: false }))));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const region = await screen.findByRole("region", { name: "Move-out" });
   expect(await within(region).findByText("This tenancy was renewed: nobody is moving out.")).toBeInTheDocument();
   expect(within(region).queryByRole("button")).not.toBeInTheDocument();
@@ -240,7 +239,7 @@ test("the managing side archives an ended tenancy after confirming", async () =>
       return HttpResponse.json(tenancyFixture({ status: "ended", archived_at: "2027-03-10T10:00:00Z" }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await card();
   await userEvent.click(screen.getByRole("button", { name: "Archive tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "Archive this tenancy?" });
@@ -267,30 +266,30 @@ test("withdrawn notices are listed as a short history line with dates only", asy
           can_give_address: false,
           forwarding: null,
           withdrawn_notices: [
-            { given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" },
-            { given_on: "2027-02-01", last_day: "2027-03-31", withdrawn_on: "2027-02-03" },
+            { given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20", replaced: false },
+            { given_on: "2027-02-01", last_day: "2027-03-31", withdrawn_on: "2027-02-03", replaced: false },
           ],
         }),
       ),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(
     c.getByText(
-      "Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027; given 01 Feb 2027, last day 31 Mar 2027, withdrawn 03 Feb 2027",
+      "Earlier notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027; given 01 Feb 2027, last day 31 Mar 2027, withdrawn 03 Feb 2027",
     ),
   ).toBeInTheDocument();
 });
 
 test("withdrawn notices stay visible to the tenant and the landlord when there is no last day", async () => {
   // Activity browser test F7: the notice was withdrawn, so the tenancy has no last day and no live notice.
-  const WITHDRAWN = "Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027";
+  const WITHDRAWN = "Earlier notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027";
   const plain = moveOutFixture({ can_record_notice: false });
-  const withdrawn = { ...plain, withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" }] };
+  const withdrawn = { ...plain, withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20", replaced: false }] };
   for (const [role, route] of [
-    ["tenant", "/tenancy"],
-    ["landlord", "/tenancies/t-riverside"],
+    ["tenant", "/tenancy?section=move-out"],
+    ["landlord", "/tenancies/t-riverside?section=move-out"],
   ] as const) {
     signIn(role, tenancyFixture({ can_manage: false, can_renew: false }));
     server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(withdrawn)));
@@ -302,11 +301,12 @@ test("withdrawn notices stay visible to the tenant and the landlord when there i
     expect(c.queryByRole("button")).not.toBeInTheDocument();
     shown.unmount();
 
-    // With nothing to show, the card stays away as before.
+    // With nothing to show, the landlord sees no card and the tenant reads why the section is empty.
     server.use(http.get(`${BASE}/move-out`, () => HttpResponse.json(plain)));
     const empty = renderWithProviders(<AppRoutes />, { route });
-    await screen.findByRole("region", { name: "Activity" });
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Move-out" })).not.toBeInTheDocument());
+    if (role === "tenant") expect(await screen.findByText(/No last day is set for this tenancy/)).toBeInTheDocument();
+    else await screen.findByRole("region", { name: "Renewal" });
+    expect(screen.queryByText("No notice recorded")).toBeNull();
     empty.unmount();
   }
 });
@@ -321,15 +321,15 @@ test("a renewed tenancy still lists its withdrawn notices", async () => {
           end_reason: "renewed",
           last_day: "2027-11-30",
           can_record_notice: false,
-          withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20" }],
+          withdrawn_notices: [{ given_on: "2027-01-05", last_day: "2027-03-01", withdrawn_on: "2027-01-20", replaced: false }],
         }),
       ),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const region = await screen.findByRole("region", { name: "Move-out" });
   expect(await within(region).findByText("This tenancy was renewed: nobody is moving out.")).toBeInTheDocument();
-  expect(within(region).getByText("Withdrawn notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027")).toBeInTheDocument();
+  expect(within(region).getByText("Earlier notices: given 05 Jan 2027, last day 01 Mar 2027, withdrawn 20 Jan 2027")).toBeInTheDocument();
 });
 
 test("landlords see only the date of the last change; the managing side sees who and when", async () => {
@@ -341,7 +341,7 @@ test("landlords see only the date of the last change; the managing side sees who
       ),
     ),
   );
-  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const c = await card();
   expect(c.getByText("Updated 12 Mar 2027")).toBeInTheDocument();
   expect(c.queryByText(/Last changed by/)).not.toBeInTheDocument();
@@ -353,7 +353,7 @@ test("landlords see only the date of the last change; the managing side sees who
       HttpResponse.json(moveOutFixture({ ...ENDING, updated_by: "Tara Tenant", updated_at: "2027-03-12T10:00:00Z", updated_on: "2027-03-12" })),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const staff = await card();
   expect(staff.getByText(/Last changed by Tara Tenant/)).toBeInTheDocument();
   expect(staff.queryByText("Updated 12 Mar 2027")).not.toBeInTheDocument();
@@ -374,7 +374,7 @@ test("a tenant reads who really made the last change: themself, another tenant o
         ),
       ),
     );
-    const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+    const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancy?section=move-out" });
     const c = await card();
     expect(c.getByText(line)).toBeInTheDocument();
     unmount();
@@ -388,7 +388,7 @@ test("a notice left on a renewed tenancy reads as no longer applying", async () 
       HttpResponse.json(moveOutFixture({ renewed: true, end_reason: "renewed", last_day: "2027-11-30", can_record_notice: false, notice: { ...ENDING.notice!, given_on: "2027-10-01", last_day: "2027-12-15" } })),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const region = await screen.findByRole("region", { name: "Move-out" });
   expect(await within(region).findByText("The notice given on 01 Oct 2027, last day 15 Dec 2027, no longer applies.")).toBeInTheDocument();
   expect(within(region).queryByRole("button")).toBeNull();

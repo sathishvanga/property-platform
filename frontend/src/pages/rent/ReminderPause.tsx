@@ -76,7 +76,7 @@ function PauseDialog({ tenancyId, onClose }: { tenancyId: string; onClose: () =>
   const toast = useToast();
   const server = fieldErrors(save.error).note;
   return (
-    <Dialog open title="Pause rent reminders?" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open form title="Pause rent reminders?" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

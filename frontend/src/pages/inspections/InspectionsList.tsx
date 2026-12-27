@@ -5,14 +5,14 @@ import { errorText, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Badge, Button, Card, EmptyState, LinkRow, PageHeader, SelectField, Spinner } from "@/ui";
+import { Badge, Button, Card, EmptyState, LinkRow, FilterBar, PageHeader, RecordList, SelectField, Spinner, TabButtons } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { options } from "../cases/labels";
 import { PURPOSES, REPLIES, STATUSES, purposeText, visitText } from "./labels";
 import { FollowUpList, type FollowUp } from "./FollowUps";
 import { INSPECTIONS_KEY, type InspectionBucket, type InspectionItem, useRefreshInspections } from "./queries";
 
-const LINK = "inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto";
+const LINK = "inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark";
 
 type Tab = { key: string; label: string; bucket?: InspectionBucket; status?: InspectionItem["status"] };
 
@@ -174,23 +174,10 @@ function InspectionsListBody() {
   ) : null;
   return (
     <div className="space-y-4">
-      <PageHeader title="Inspections" actions={action} />
-      <nav aria-label="Inspection lists" className="flex flex-wrap gap-2">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            aria-pressed={t.key === tab.key}
-            onClick={() => set("tab", t.key === tabs[0].key ? "" : t.key)}
-            className={`min-h-11 rounded-xl px-4 text-sm font-semibold ${t.key === tab.key ? "bg-primary text-white" : "bg-white text-navy ring-1 ring-line"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </nav>
-      {!tenant && (
-        <Card>
-          <div className="grid gap-3 md:grid-cols-3">
+      <PageHeader title="Inspections" actions={action}>
+        <TabButtons label="Inspection lists" tabs={tabs} current={tab.key} onChange={(key) => set("tab", key === tabs[0].key ? "" : key)} />
+        {!tenant && (
+          <FilterBar active={[purpose, status, property].filter(Boolean).length}>
             <SelectField label="Purpose" name="purpose" value={purpose} onChange={(v) => set("purpose", v)} options={[{ value: "", label: "Any purpose" }, ...options(PURPOSES)]} />
             {tab.key === "all" && (
               <SelectField
@@ -202,33 +189,31 @@ function InspectionsListBody() {
               />
             )}
             <SelectField label="Property" name="property" value={property} onChange={(v) => set("property", v)} options={[{ value: "", label: "All properties" }, ...(properties.data ?? [])]} />
-          </div>
-        </Card>
-      )}
+          </FilterBar>
+        )}
+      </PageHeader>
       {tab.key === "overdue" && <DueProperties manage={manage} />}
       {tab.key === "follow_ups" ? (
         <FollowUpsTab manage={manage} property={property} />
-      ) : list.isLoading ? (
-        <Spinner />
-      ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load inspections" text={errorText(list.error, "Please try again.")} />
-      ) : list.items.length === 0 ? (
-        <EmptyState title="No inspections yet" text="Inspections you can see appear here." />
       ) : (
-        <Card className="p-2 md:p-3">
-          <ul className="divide-y divide-surface">
-            {list.items.map((i) => (
-              <li key={i.id}>
-                <InspectionRow inspection={i} showReply={!tenant} />
-              </li>
-            ))}
-          </ul>
-          {list.hasMore && (
-            <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
-              Load more
-            </Button>
-          )}
-        </Card>
+        <RecordList
+          list={list}
+          things="inspections"
+          head={["Inspection", "Home", "Visit", "Status"]}
+          row={(i) => ({
+            to: `/inspections/${i.id}`,
+            title: `${i.reference} · ${purposeText(i.purpose, i.purpose_label)}`,
+            cells: inspectionLines(i, !tenant),
+            badge: <InspectionStatusBadge status={i.status} />,
+          })}
+          empty={
+            tab.key === "all" && !purpose && !status && !property ? (
+              <EmptyState title="No inspections yet" text="Inspections you can see appear here." />
+            ) : (
+              <EmptyState title="No inspections here" text="Look under another tab, or clear the filters, to see more." />
+            )
+          }
+        />
       )}
     </div>
   );

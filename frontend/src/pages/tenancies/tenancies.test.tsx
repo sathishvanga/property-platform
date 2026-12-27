@@ -242,7 +242,8 @@ test("active tenancy: only notice period and lead can change, and it can be ende
     }),
   );
 
-  await userEvent.click(screen.getByRole("button", { name: "End tenancy" }));
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Renewal and move-out" }));
+  await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
   fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2026-11-01" } });
   await userEvent.click(within(dialog).getByRole("button", { name: "End tenancy" }));
@@ -253,6 +254,7 @@ test("active tenancy: only notice period and lead can change, and it can be ende
   await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Tenancy ended"));
   expect(ended).toEqual({ ended_on: "2027-06-30", end_reason: "notice_given" });
   await vi.waitFor(() => expect([rentList, rentSummary].map((key) => queryClient.getQueryState(key)?.isInvalidated)).toEqual([true, true]));
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Overview" }));
   const details = await screen.findByRole("region", { name: "Tenancy details" });
   expect(await within(details).findByText("30 Jun 2027")).toBeInTheDocument();
   expect(within(details).getByText("Notice given")).toBeInTheDocument();
@@ -284,7 +286,7 @@ test("property detail lists tenancies and offers to create one", async () => {
       return HttpResponse.json({ items: TENANCY_LIST, next_cursor: null });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder?section=tenancies" });
   const card = await screen.findByRole("region", { name: "Tenancies" });
   const row = await within(card).findByRole("link", { name: /Sarah Williams/ });
   expect(row).toHaveAttribute("href", "/tenancies/t-riverside");
@@ -295,13 +297,13 @@ test("property detail lists tenancies and offers to create one", async () => {
 test("delete draft is hidden for active tenancies and for people who cannot manage", async () => {
   signIn("agency_admin");
   tenancyReturns(tenancyFixture({ status: "active" }));
-  const first = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const first = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await screen.findByRole("button", { name: "End tenancy" });
   expect(screen.queryByRole("button", { name: "Delete draft" })).toBeNull();
   first.unmount();
 
   tenancyReturns(tenancyFixture({ status: "draft", can_manage: false }));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await screen.findByText("Draft");
   expect(screen.queryByRole("button", { name: "Delete draft" })).toBeNull();
 });
@@ -454,7 +456,7 @@ test("when the lead is an invitee the lead can still be changed, and only to som
 test("the property's tenancies card shows a load failure, not an empty list", async () => {
   signIn("agency_admin");
   server.use(http.get("*/api/v1/tenancies", () => HttpResponse.json({ type: "boom", title: "Boom", status: 500, detail: "The database is down" }, { status: 500 })));
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder?section=tenancies" });
   const card = await screen.findByRole("region", { name: "Tenancies" });
   expect(await within(card).findByRole("alert")).toHaveTextContent("The database is down");
   expect(within(card).queryByText("No tenancies yet.")).toBeNull();
@@ -469,7 +471,7 @@ test("the property's tenancies card can show more", async () => {
       return HttpResponse.json(cursor ? { items: [older], next_cursor: null } : { items: TENANCY_LIST, next_cursor: "c2" });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder?section=tenancies" });
   const card = await screen.findByRole("region", { name: "Tenancies" });
   await within(card).findByRole("link", { name: /Sarah Williams/ });
   await userEvent.click(within(card).getByRole("button", { name: "Show more" }));
@@ -531,7 +533,7 @@ test("a tenancy can end on its first day", async () => {
       return HttpResponse.json(tenancyFixture({ status: "ended", ended_on: "2026-12-01", end_reason: "created_in_error" }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
   fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2026-12-01" } });
@@ -545,7 +547,7 @@ test("ending a tenancy has no preselected reason and says it is final", async ()
   tenancyReturns(tenancyFixture());
   let posts = 0;
   server.use(http.post("*/api/v1/tenancies/t-riverside/end", () => { posts += 1; return HttpResponse.json(tenancyFixture()); }));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
   expect(within(dialog).getByText(/ends the tenancy now: that can't be undone. Tenants keep access to the ended tenancy until it is archived./)).toBeInTheDocument();

@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
+import { AppHeader } from "@/layout/AppHeader";
+import { HeaderSlotProvider } from "@/layout/HeaderSlot";
 import { Icon } from "@/layout/Icon";
 import { OPERATOR_SIDEBAR } from "@/layout/nav";
 import { Button, useToast } from "@/ui";
@@ -17,6 +19,7 @@ export function OperatorLayout() {
   const menuId = useId();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const main = useRef<HTMLElement>(null);
   const wasOpen = useRef(false);
   wasOpen.current = open;
@@ -35,7 +38,7 @@ export function OperatorLayout() {
   const items = OPERATOR_SIDEBAR.filter((i) => !i.permission || canOperate(i.permission));
   return (
     <div className="min-h-screen md:flex">
-      <aside className="flex shrink-0 flex-col bg-navy p-4 text-white md:w-64 print:hidden">
+      <aside className="flex shrink-0 flex-col bg-navy p-4 text-white md:sticky md:top-0 md:h-dvh md:w-60 md:overflow-y-auto print:hidden">
         <div className="flex items-center gap-3 px-2 md:mb-6">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary"><Icon name="shield" /></div>
           <p className="min-w-0 flex-1 text-sm font-semibold">Platform operator</p>
@@ -64,15 +67,20 @@ export function OperatorLayout() {
         </nav>
       </aside>
       <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 px-5 pb-2 pt-6 md:px-8 print:hidden">
-          <p className="min-w-0 truncate text-sm font-semibold text-body">{me?.user.email}</p>
-          <div className="flex shrink-0 items-center gap-3">
-            {me?.active_membership_id && <NavLink to="/home" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Back to the app</NavLink>}
-            <Button variant="secondary" loading={signOut.isPending} onClick={() => signOut.mutate()}>Log out</Button>
-          </div>
-        </header>
-        <main ref={main} tabIndex={-1} className="mx-auto w-full max-w-5xl flex-1 px-5 pb-10 outline-none md:px-8">
-          <Outlet />
+        <AppHeader
+          onSlot={setSlot}
+          end={
+            <>
+              {me?.active_membership_id && <NavLink to="/home" className="inline-flex min-h-11 items-center text-sm font-semibold text-primary">Back to the app</NavLink>}
+              <Button variant="secondary" loading={signOut.isPending} onClick={() => signOut.mutate()}>Log out</Button>
+            </>
+          }
+        />
+        <main ref={main} tabIndex={-1} className="mx-auto w-full max-w-7xl flex-1 px-5 pb-10 pt-5 outline-none md:px-8">
+          <p className="mb-3 truncate text-sm text-body print:hidden">Signed in as {me?.user.email}</p>
+          <HeaderSlotProvider value={slot}>
+            <Outlet />
+          </HeaderSlotProvider>
         </main>
       </div>
     </div>

@@ -90,7 +90,7 @@ function MyViewingsBody() {
       {list.isLoading ? (
         <Spinner />
       ) : list.error ? (
-        <EmptyState title="Couldn't load your viewings" text={errorText(list.error, "Please try again.")} />
+        <EmptyState title="Couldn't load your viewings" text={errorText(list.error, "Please try again.")} action={<Button onClick={list.refetch}>Retry</Button>} />
       ) : list.items.length === 0 ? (
         <EmptyState title="You haven't asked to view any properties yet" text="Open a listing and choose Request a viewing to ask the agent or landlord for a time." />
       ) : (

@@ -38,7 +38,7 @@ test("the property page lists its conversations and starts one about the propert
     http.get("*/api/v1/conversations/:id/messages", () => HttpResponse.json({ items: [], next_cursor: null })),
     http.post("*/api/v1/conversations/:id/read", () => new HttpResponse(null, { status: 204 })),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Messages" });
   const row = await within(card).findByRole("link", { name: /Boiler access/ });
   expect(row).toHaveAttribute("href", "/messages/c-boiler");
@@ -58,7 +58,7 @@ test("the property page lists its conversations and starts one about the propert
 test("an archived property shows its conversations but starts none", async () => {
   signIn("landlord");
   server.use(http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture({ archived_at: "2027-01-01T00:00:00Z", can_manage: false }))));
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Messages" });
   expect(await within(card).findByText("No conversations yet.")).toBeInTheDocument();
   expect(within(card).queryByRole("button", { name: "Start a conversation" })).toBeNull();
@@ -67,22 +67,22 @@ test("an archived property shows its conversations but starts none", async () =>
 test("tenancy conversations are on the tenancy page for the managing side only", async () => {
   signIn("agency_staff");
   server.use(http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture())));
-  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const { unmount } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Messages" });
   expect(within(card).getByRole("button", { name: "Start a conversation" })).toBeInTheDocument();
   unmount();
 
   signIn("landlord");
   server.use(http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
-  expect(await screen.findByRole("region", { name: "Tenancy details" })).toBeInTheDocument();
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=activity" });
+  expect(await screen.findByRole("region", { name: "Activity" })).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Messages" })).toBeNull();
 });
 
 test("an ended tenancy keeps its history but starts no conversation", async () => {
   signIn("agency_admin");
   server.use(http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ status: "ended", ended_on: "2027-06-01", end_reason: "other" }))));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Messages" });
   expect(within(card).queryByRole("button", { name: "Start a conversation" })).toBeNull();
 });
@@ -93,7 +93,7 @@ test("My tenancy has a Messages card for the tenant", async () => {
     http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=activity" });
   const card = await screen.findByRole("region", { name: "Messages" });
   expect(within(card).getByRole("button", { name: "Message the agent" })).toBeInTheDocument();
   expect(within(card).getByRole("link", { name: "View all messages" })).toHaveAttribute("href", "/messages");
@@ -108,7 +108,7 @@ test("in a self-managed workspace the My tenancy button messages the owner", asy
     http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: TENANCY_LIST, next_cursor: null })),
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=activity" });
   const card = await screen.findByRole("region", { name: "Messages" });
   expect(within(card).getByRole("button", { name: "Message the owner" })).toBeInTheDocument();
   expect(within(card).queryByRole("button", { name: "Message the agent" })).toBeNull();

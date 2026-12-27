@@ -22,7 +22,7 @@ test("the tenancy card says rent is not tracked and links to the setup", async (
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture())),
     http.get(RENT, () => HttpResponse.json(UNTRACKED)),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await screen.findByRole("region", { name: "Rent" });
   expect(await within(card).findByText("Rent not tracked")).toBeInTheDocument();
   expect(within(card).getByRole("link", { name: "Set up rent tracking" })).toHaveAttribute("href", "/tenancies/t-riverside/rent");
@@ -40,7 +40,7 @@ test("a failed rent load says so on the card and never reads as not tracked", as
         : HttpResponse.json(rentAccountFixture({ tenancy_id: "t-riverside" }));
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=money" });
   const card = await screen.findByRole("region", { name: "Rent" });
   await userEvent.click(await within(card).findByRole("button", { name: "Retry" }));
   expect(within(card).queryByText("Rent not tracked")).not.toBeInTheDocument();
@@ -130,12 +130,12 @@ test("a tenant sees the rent card on My tenancy and a read-only ledger", async (
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ can_manage: false }))),
     http.get(RENT, () => HttpResponse.json(rentAccountFixture({ tenancy_id: "t-riverside", can_record: false }))),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=money" });
   const card = await screen.findByRole("region", { name: "Rent" });
   await userEvent.click(await within(card).findByRole("link", { name: "Open the rent ledger" }));
   expect(await screen.findByRole("region", { name: "Summary" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Record a payment" })).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/tenancy");
+  expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/tenancy?section=money");
 });
 
 test("an archived tenancy's rent page offers no write: the flags from the server are all false", async () => {

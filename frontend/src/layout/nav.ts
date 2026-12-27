@@ -27,119 +27,134 @@ export function homePath(group: RoleGroup): string {
 
 export function initials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
+  if (parts.length === 0) return "";
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
+/** The phone's tab bar: the few pages used most. Everything else is one press away under More,
+ * which lists the whole menu below. */
 export const MOBILE_TABS: Record<RoleGroup, NavItem[]> = {
   agency: [
     { label: "Home", to: "/home", icon: "home" },
     { label: "Properties", to: "/properties", icon: "building" },
-    { label: "Agreements", to: "/agreements", icon: "file" },
-    { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { label: "Applications", to: "/applications", icon: "users" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
   ],
   owner: [
     { label: "Home", to: "/home", icon: "home" },
     { label: "Properties", to: "/properties", icon: "building" },
     { label: "Applications", to: "/applications", icon: "users" },
-    { label: "Tenancies", to: "/tenancies", icon: "file" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
   ],
   landlord: [
     { label: "Home", to: "/home", icon: "home" },
     { label: "Properties", to: "/properties", icon: "building" },
-    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
-    { label: "Activity", to: "/activity", icon: "activity" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { label: "Applications", to: "/applications", icon: "users", permission: "applications.view" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
   ],
   tenant: [
     { label: "Home", to: "/home", icon: "home" },
-    { label: "My Tenancy", to: "/tenancy", icon: "file" },
+    { label: "My tenancy", to: "/tenancy", icon: "building" },
     { label: "Payments", to: "/payments", icon: "wallet" },
-    { label: "Issues", to: "/issues", icon: "alert" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
   ],
   applicant: [
-    { label: "My applications", to: "/my-applications", icon: "file" },
-    { label: "My viewings", to: "/my-viewings", icon: "clip" },
+    { label: "Applications", to: "/my-applications", icon: "file" },
+    { label: "Viewings", to: "/my-viewings", icon: "clip" },
     { label: "Agreement", to: "/agreements", icon: "receipt" },
     { label: "Profile", to: "/profile", icon: "user" },
   ],
 };
 
-export const SIDEBAR: Record<RoleGroup, NavItem[]> = {
+export type NavGroup = { heading?: string; items: NavItem[] };
+
+const MESSAGES: NavItem = { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" };
+const VIEWINGS: NavItem = { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" };
+const RENT: NavItem = { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" };
+const FINANCE: NavItem = { label: "Finance", to: "/finance", icon: "receipt", permission: "rent.statements" };
+const INSPECTIONS: NavItem = { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" };
+const ISSUES: NavItem = { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" };
+const COMPLAINTS: NavItem = { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" };
+const PEOPLE: NavItem = { label: "People", to: "/people", icon: "team", permission: "people.view" };
+const ACTIVITY: NavItem = { label: "Activity", to: "/activity", icon: "activity" };
+const GET_STARTED: NavItem = { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" };
+const PROFILE: NavItem = { label: "Profile", to: "/profile", icon: "user" };
+
+/** The whole menu, in groups with plain headings. The side menu on a wide screen, More on a phone. */
+export const SIDEBAR: Record<RoleGroup, NavGroup[]> = {
   agency: [
-    { label: "Dashboard", to: "/home", icon: "home" },
-    { label: "Properties", to: "/properties", icon: "building" },
-    { label: "Agreements", to: "/agreements", icon: "file" },
-    { label: "Applications", to: "/applications", icon: "users" },
-    { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" },
-    { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" },
-    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
-    { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
-    { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
-    { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
-    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
-    { label: "Documents", to: "/documents", icon: "receipt" },
-    { label: "Activity", to: "/activity", icon: "activity" },
-    { label: "People", to: "/people", icon: "team", permission: "people.view" },
-    { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
-    { label: "Agency settings", to: "/settings/agency", icon: "sliders", permission: "workspace.manage" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { items: [{ label: "Dashboard", to: "/home", icon: "home" }, MESSAGES] },
+    {
+      heading: "Lettings",
+      items: [
+        { label: "Properties", to: "/properties", icon: "building" },
+        VIEWINGS,
+        { label: "Applications", to: "/applications", icon: "users" },
+        { label: "Agreements", to: "/agreements", icon: "file" },
+      ],
+    },
+    { heading: "Tenancies", items: [{ label: "Tenancies", to: "/tenancies", icon: "file", permission: "tenancies.manage" }, RENT, ISSUES, INSPECTIONS, COMPLAINTS] },
+    { heading: "Business", items: [FINANCE, PEOPLE, ACTIVITY] },
+    { heading: "Settings", items: [GET_STARTED, { label: "Agency settings", to: "/settings/agency", icon: "sliders", permission: "workspace.manage" }, PROFILE] },
   ],
   // Self-managing landlords: People has no Team tab (co-owners are added from a property's Landlords card).
   owner: [
-    { label: "Dashboard", to: "/home", icon: "home" },
-    { label: "Properties", to: "/properties", icon: "building" },
-    { label: "Listings", to: "/listings", icon: "photo" },
-    { label: "Applications", to: "/applications", icon: "users" },
-    { label: "Viewings", to: "/viewings", icon: "clip", permission: "viewings.manage", badge: "viewings" },
-    { label: "Tenancies", to: "/tenancies", icon: "file" },
-    { label: "Rent", to: "/rent", icon: "wallet", permission: "rent.manage" },
-    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
-    { label: "Agreements", to: "/agreements", icon: "receipt" },
-    { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
-    { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
-    { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
-    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
-    { label: "People", to: "/people", icon: "team", permission: "people.view" },
-    { label: "Activity", to: "/activity", icon: "activity" },
-    { label: "Get started", to: "/get-started", icon: "check", permission: "workspace.manage" },
-    { label: "Workspace settings", to: "/settings/agency", icon: "sliders", permission: "workspace.manage" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { items: [{ label: "Dashboard", to: "/home", icon: "home" }, MESSAGES] },
+    {
+      heading: "Lettings",
+      items: [
+        { label: "Properties", to: "/properties", icon: "building" },
+        { label: "Listings", to: "/listings", icon: "photo" },
+        VIEWINGS,
+        { label: "Applications", to: "/applications", icon: "users" },
+        { label: "Agreements", to: "/agreements", icon: "receipt" },
+      ],
+    },
+    { heading: "Tenancies", items: [{ label: "Tenancies", to: "/tenancies", icon: "file" }, RENT, ISSUES, INSPECTIONS, COMPLAINTS] },
+    { heading: "Business", items: [FINANCE, PEOPLE, ACTIVITY] },
+    { heading: "Settings", items: [GET_STARTED, { label: "Workspace settings", to: "/settings/agency", icon: "sliders", permission: "workspace.manage" }, PROFILE] },
   ],
   landlord: [
-    { label: "Dashboard", to: "/home", icon: "home" },
-    { label: "My properties", to: "/properties", icon: "building" },
-    // Landlords in an agency run their own listings; co-owners in a workspace hold no listings.manage_own.
-    { label: "Listings", to: "/listings", icon: "photo", permission: "listings.manage_own" },
-    { label: "Agreements", to: "/agreements", icon: "file" },
-    { label: "Finance", to: "/finance", icon: "wallet", permission: "rent.statements" },
-    { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
-    { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
-    { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
-    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
-    { label: "Activity", to: "/activity", icon: "activity" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { items: [{ label: "Dashboard", to: "/home", icon: "home" }, MESSAGES] },
+    {
+      heading: "Lettings",
+      items: [
+        { label: "My properties", to: "/properties", icon: "building" },
+        // Landlords in an agency run their own listings; co-owners in a workspace hold no listings.manage_own.
+        { label: "Listings", to: "/listings", icon: "photo", permission: "listings.manage_own" },
+        // A landlord decides applications for their homes unless they let the agency decide.
+        { label: "Applications", to: "/applications", icon: "users", permission: "applications.view" },
+        { label: "Agreements", to: "/agreements", icon: "file" },
+      ],
+    },
+    { heading: "Money and care", items: [FINANCE, ISSUES, INSPECTIONS, COMPLAINTS, ACTIVITY] },
+    { heading: "Settings", items: [PROFILE] },
   ],
   tenant: [
-    { label: "Home", to: "/home", icon: "home" },
-    { label: "My tenancy", to: "/tenancy", icon: "building" },
-    { label: "Agreement", to: "/agreements", icon: "file" },
-    { label: "Payments", to: "/payments", icon: "wallet" },
-    { label: "Inspections", to: "/inspections", icon: "clip", permission: "inspections.view" },
-    { label: "Issues", to: "/issues", icon: "alert", permission: "issues.view" },
-    { label: "Complaints", to: "/complaints", icon: "flag", permission: "complaints.view" },
-    { label: "Messages", to: "/messages", icon: "msg", permission: "messages.use", badge: "messages" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    { items: [{ label: "Home", to: "/home", icon: "home" }, MESSAGES] },
+    {
+      heading: "My home",
+      items: [
+        { label: "My tenancy", to: "/tenancy", icon: "building" },
+        { label: "Agreement", to: "/agreements", icon: "file" },
+        { label: "Payments", to: "/payments", icon: "wallet" },
+        ISSUES,
+        INSPECTIONS,
+        COMPLAINTS,
+      ],
+    },
+    { heading: "Settings", items: [PROFILE] },
   ],
   applicant: [
-    { label: "My applications", to: "/my-applications", icon: "file" },
-    { label: "My viewings", to: "/my-viewings", icon: "clip" },
-    // A tenancy's people are still applicants while they sign: the tenant role comes with activation.
-    { label: "Agreement", to: "/agreements", icon: "receipt" },
-    { label: "Profile", to: "/profile", icon: "user" },
+    {
+      items: [
+        { label: "My applications", to: "/my-applications", icon: "file" },
+        { label: "My viewings", to: "/my-viewings", icon: "clip" },
+        // A tenancy's people are still applicants while they sign: the tenant role comes with activation.
+        { label: "Agreement", to: "/agreements", icon: "receipt" },
+        PROFILE,
+      ],
+    },
   ],
 };
 
@@ -159,7 +174,3 @@ export const OPERATOR_SIDEBAR: NavItem[] = [
 export function operatorHome(canOperate: (permission: string) => boolean): string {
   return OPERATOR_SIDEBAR.find((item) => !item.permission || canOperate(item.permission))?.to ?? "/operator/reports";
 }
-
-export const COMING_SOON_ROUTES = [
-  { path: "/documents", title: "Documents" },
-];

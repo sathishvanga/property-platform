@@ -29,7 +29,7 @@ test("the managing side starts a renewal and lands on the new draft", async () =
       HttpResponse.json(tenancyFixture({ id: "t-next", status: "draft", renews_tenancy_id: "t-riverside", start_date: "2027-12-01", can_renew: false })),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const card = within(await screen.findByRole("region", { name: "Renewal" }));
   expect(card.getByText("Fixed term ends 30 Nov 2027")).toBeInTheDocument();
   expect(card.getByText("No decision recorded")).toBeInTheDocument();
@@ -57,7 +57,7 @@ test("the managing side starts a renewal and lands on the new draft", async () =
 
 test("a renewal in progress links the draft and cannot be started twice", async () => {
   signIn(tenancyFixture({ renewal_state: "in_progress", renewal_tenancy_id: "t-next", can_renew: false }));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const card = within(await screen.findByRole("region", { name: "Renewal" }));
   expect(card.getByText("Renewal in progress")).toBeInTheDocument();
   expect(card.getByRole("link", { name: "Open the renewal" })).toHaveAttribute("href", "/tenancies/t-next");
@@ -66,7 +66,7 @@ test("a renewal in progress links the draft and cannot be started twice", async 
 
 test("a landlord sees the renewal state without the button", async () => {
   signIn(tenancyFixture({ renewal_state: "ending", ended_on: "2027-05-31", can_manage: false, can_renew: false }), "landlord");
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const card = within(await screen.findByRole("region", { name: "Renewal" }));
   expect(card.getByText("Ending on 31 May 2027")).toBeInTheDocument();
   expect(card.queryByRole("button", { name: "Start a renewal" })).not.toBeInTheDocument();
@@ -124,7 +124,7 @@ test("a renewal start less than 7 days after the current start is caught before 
     sent.push(1);
     return HttpResponse.json(tenancyFixture(), { status: 201 });
   }));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const card = within(await screen.findByRole("region", { name: "Renewal" }));
   await userEvent.click(card.getByRole("button", { name: "Start a renewal" }));
   const dialog = screen.getByRole("dialog", { name: "Start a renewal" });

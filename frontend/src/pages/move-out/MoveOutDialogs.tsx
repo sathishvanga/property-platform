@@ -71,7 +71,7 @@ export function MoveOutDetailsDialog({ moveOut, onClose }: { moveOut: MoveOut; o
   const shown = (field: string) => problems[field] ?? server[field];
   const future = (value: string) => (value && value > moveOut.today ? FUTURE : undefined);
   return (
-    <Dialog open title="Move-out details" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open panel title="Move-out details" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -173,7 +173,7 @@ export function ForwardingDialog({ moveOut, onClose }: { moveOut: MoveOut; onClo
   const server = fieldErrors(save.error);
   const keptUntil = moveOut.forwarding?.kept_until;
   return (
-    <Dialog open title="Forwarding address" onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open panel title="Forwarding address" onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

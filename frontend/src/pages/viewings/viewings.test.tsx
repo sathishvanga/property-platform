@@ -182,7 +182,7 @@ test("landlords read viewings of their properties but cannot act", async () => {
   );
   renderWithProviders(<AppRoutes />, { route: "/viewings/v-amelia" });
   expect(await screen.findByRole("heading", { level: 1, name: "Amelia Grant" })).toBeInTheDocument();
-  expect(screen.queryByRole("button")).toBeNull();
+  expect(within(screen.getByRole("main")).queryByRole("button")).toBeNull();
   expect(screen.getByText("Moved abroad")).toBeInTheDocument();
   expect(screen.queryByText("amelia@example.test")).toBeNull();
   expect(screen.getByRole("link", { name: "Back" })).toHaveAttribute("href", "/properties/p-alder");
@@ -212,7 +212,7 @@ test("the property page lists its viewings", async () => {
       return HttpResponse.json({ items: [LIST[1]], next_cursor: null });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=letting" });
   const card = await screen.findByRole("region", { name: "Viewings" });
   const row = await within(card).findByRole("link", { name: /Noah Bennett/ });
   expect(row).toHaveAttribute("href", "/viewings/v-late");

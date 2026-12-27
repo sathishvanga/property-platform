@@ -30,7 +30,7 @@ test("the landlord sidebar has Listings after My properties", async () => {
   renderWithProviders(<AppRoutes />, { route: "/home" });
   const main = await screen.findByRole("navigation", { name: "Main" });
   expect(within(main).getAllByRole("link").map((a) => a.textContent)).toEqual([
-    "Dashboard", "My properties", "Listings", "Agreements", "Finance", "Inspections", "Issues", "Complaints", "Messages", "Activity", "Profile",
+    "Dashboard", "Messages", "My properties", "Listings", "Applications", "Agreements", "Finance", "Issues", "Inspections", "Complaints", "Activity", "Profile",
   ]);
 });
 
@@ -75,7 +75,7 @@ test("the add form hides the landlord and approval fields and sends the landlord
 
 test("on their own property a landlord sees Edit and the listing card, but no archive or landlord controls", async () => {
   signInAsLandlord();
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=letting" });
   expect(await screen.findByRole("link", { name: "Edit" })).toHaveAttribute("href", "/properties/p-riverside/edit");
   const card = await screen.findByRole("region", { name: "Listing" });
   expect(await within(card).findByRole("link", { name: "Create listing" })).toHaveAttribute("href", "/properties/p-riverside/listing");

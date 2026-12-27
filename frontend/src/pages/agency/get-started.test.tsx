@@ -125,7 +125,7 @@ test("the card goes from Home when every step is done, and the page says so", as
   );
   const home = renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
-  await screen.findByRole("region", { name: "What you can do now" });
+  await screen.findByRole("region", { name: "Needs doing" });
   expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
   home.unmount();
   renderWithProviders(<AppRoutes />, { route: "/get-started" });
@@ -247,7 +247,7 @@ test("staff see no notice, no card and no menu item, and cannot open the page", 
   );
   const home = renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByRole("heading", { level: 1, name: /Emma/ })).toBeInTheDocument();
-  await screen.findByRole("region", { name: "What you can do now" });
+  await screen.findByRole("region", { name: "Needs doing" });
   expect(screen.queryByRole("region", { name: "Advertising" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Get started" })).toBeNull();
@@ -268,7 +268,7 @@ test("a suspended workspace shows its banner, and neither the advertising notice
   );
   const home = renderWithProviders(<AppRoutes />, { route: "/home" });
   expect(await screen.findByRole("region", { name: "Workspace suspended" })).toBeInTheDocument();
-  await screen.findByRole("region", { name: "What you can do now" });
+  await screen.findByRole("region", { name: "Needs doing" });
   expect(screen.queryByRole("region", { name: "Advertising" })).toBeNull();
   // No step can be done while suspended, and the banner already takes the top of the page.
   expect(screen.queryByRole("region", { name: "Get started" })).toBeNull();

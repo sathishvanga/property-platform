@@ -49,7 +49,7 @@ test("the managing side sees its tabs, rows, filters and the properties due an i
 test("landlords request and tenants see their two lists without filters or replies", async () => {
   signIn("landlord");
   const { unmount } = renderWithProviders(<AppRoutes />, { route: "/inspections" });
-  expect(await screen.findByText("No inspections yet")).toBeInTheDocument();
+  expect(await screen.findByText("No inspections here")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Request an inspection" })).toBeInTheDocument();
   const tabs = screen.getByRole("navigation", { name: "Inspection lists" });
   expect(within(tabs).getAllByRole("button").map((b) => b.textContent)).toEqual(["Upcoming", "Overdue", "To acknowledge", "Requests", "All", "Follow-ups"]);
@@ -82,7 +82,7 @@ test("people without inspections.view are refused and the menus follow the permi
   renderWithProviders(<AppRoutes />, { route: "/home" });
   const main = await screen.findByRole("navigation", { name: "Main" });
   const labels = within(main).getAllByRole("link").map((a) => a.textContent);
-  expect(labels.indexOf("Inspections")).toBe(labels.indexOf("Agreements") + 1);
+  expect(labels.indexOf("Inspections")).toBe(labels.indexOf("Issues") + 1);
   expect(within(main).getByRole("link", { name: "Inspections" })).toHaveAttribute("href", "/inspections");
 });
 
@@ -400,7 +400,7 @@ test("a status chosen on All is not sent from other tabs", async () => {
     }),
   );
   renderWithProviders(<AppRoutes />, { route: "/inspections?tab=all&status=missed" });
-  expect(await screen.findByText("No inspections yet")).toBeInTheDocument();
+  expect(await screen.findByText("No inspections here")).toBeInTheDocument();
   await vi.waitFor(() => expect(asked.at(-1)?.get("status")).toBe("missed"));
   await userEvent.click(screen.getByRole("button", { name: "Upcoming" }));
   await vi.waitFor(() => expect(asked.at(-1)?.get("bucket")).toBe("upcoming"));

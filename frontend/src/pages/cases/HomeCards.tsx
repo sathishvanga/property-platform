@@ -17,7 +17,7 @@ function Counts({ label, counts, names }: { label: string; counts: Record<string
   const rows = Object.keys(names).filter((k) => (counts[k] ?? 0) > 0);
   return (
     <div>
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-body">{label}</h3>
+      <h3 className="text-sm font-semibold text-body">{label}</h3>
       {rows.length === 0 ? (
         <p className="text-sm text-body">None</p>
       ) : (
@@ -37,6 +37,8 @@ export function OpenIssuesCard() {
     queryKey: [...ISSUES_KEY, "summary"],
     queryFn: async () => unwrap(await api.GET("/api/v1/issues/summary")),
   });
+  const total = Object.values(summary.data?.open_by_status ?? {}).reduce((n, count) => n + count, 0);
+  if (summary.data && total === 0) return null;
   const statuses = Object.fromEntries(Object.entries(ISSUE_STATUSES).map(([k, [t]]) => [k, t]));
   return (
     <Card title="Open issues">
@@ -48,7 +50,7 @@ export function OpenIssuesCard() {
         <div className="grid gap-3 sm:grid-cols-2">
           <Counts label="By status" counts={summary.data.open_by_status} names={statuses} />
           <Counts label="By priority" counts={summary.data.open_by_priority} names={PRIORITIES} />
-          {summary.data.unassigned !== null && <p className="text-sm font-semibold text-navy">{`Unassigned: ${summary.data.unassigned}`}</p>}
+          {!!summary.data.unassigned && <p className="text-sm font-semibold text-navy">{`Unassigned: ${summary.data.unassigned}`}</p>}
         </div>
       )}
       <Link to="/issues" className={MORE}>View issues</Link>
@@ -63,6 +65,7 @@ export function OpenComplaintsCard() {
     queryKey: [...COMPLAINTS_KEY, "summary"],
     queryFn: async () => unwrap(await api.GET("/api/v1/complaints/summary")),
   });
+  if (summary.data && summary.data.open === 0) return null;
   return (
     <Card title="Open complaints">
       {summary.isPending ? (
@@ -72,8 +75,8 @@ export function OpenComplaintsCard() {
       ) : (
         <ul aria-label="Complaint counts" className="text-sm text-navy">
           <li>{`Open: ${summary.data.open}`}</li>
-          <li>{`Overdue: ${summary.data.overdue}`}</li>
-          {can("complaints.manage") && <li>{`Escalated: ${summary.data.escalated}`}</li>}
+          {summary.data.overdue > 0 && <li>{`Overdue: ${summary.data.overdue}`}</li>}
+          {can("complaints.manage") && !!summary.data.escalated && <li>{`Escalated: ${summary.data.escalated}`}</li>}
         </ul>
       )}
       <Link to="/complaints" className={MORE}>View complaints</Link>

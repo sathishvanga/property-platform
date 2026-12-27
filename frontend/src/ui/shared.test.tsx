@@ -28,7 +28,7 @@ test("load error distinguishes not found from other failures", () => {
   expect(screen.getByText("Property not found")).toBeInTheDocument();
   rerender(<MemoryRouter><LoadError error={new ApiError({ type: "internal-error", title: "Something went wrong", status: 500 })} thing="property" /></MemoryRouter>);
   expect(screen.getByText("Couldn't load this property")).toBeInTheDocument();
-  expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+  expect(screen.getByText("Something went wrong on our side. Please try again in a moment.")).toBeInTheDocument();
 });
 
 test("page header with back link and list row link", () => {

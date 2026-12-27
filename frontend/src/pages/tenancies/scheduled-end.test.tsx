@@ -32,7 +32,7 @@ test("a last day after today schedules the end and the tenancy stays active", as
       return HttpResponse.json(state.t);
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog", { name: "End this tenancy?" });
   fireEvent.change(within(dialog).getByLabelText("Last day of the tenancy"), { target: { value: "2027-06-30" } });
@@ -41,6 +41,7 @@ test("a last day after today schedules the end and the tenancy stays active", as
   await vi.waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Tenancy will end on 30 Jun 2027"));
   const card = await screen.findByRole("region", { name: "Scheduled end" });
   expect(within(card).getByText(/Ends on 30 Jun 2027/)).toBeInTheDocument();
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Overview" }));
   expect(within(await details()).getByText("Ends on")).toBeInTheDocument();
   expect(within(await details()).queryByText("Ended on")).toBeNull();
   expect(screen.getByLabelText("Notice period (days)")).toBeInTheDocument();
@@ -57,7 +58,7 @@ test("the scheduled last day can be changed", async () => {
       return HttpResponse.json(state.t);
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await userEvent.click(await screen.findByRole("button", { name: "Change the last day" }));
   const dialog = screen.getByRole("dialog", { name: "Change the last day" });
   const day = within(dialog).getByLabelText("Last day of the tenancy");
@@ -83,7 +84,7 @@ test("the scheduled end can be cancelled, and a refusal is shown", async () => {
       return HttpResponse.json(state.t);
     }),
   );
-  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const rentSummary = ["rent", "summary"];
   queryClient.setQueryData(rentSummary, {});
   await userEvent.click(await screen.findByRole("button", { name: "Cancel the scheduled end" }));
@@ -130,6 +131,7 @@ test("the property page shows the scheduled last day", async () => {
   const current = await screen.findByRole("region", { name: "Current tenancy" });
   expect(within(current).getByText("Ends on")).toBeInTheDocument();
   expect(within(current).getByText("30 Jun 2027")).toBeInTheDocument();
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Property sections" })).getByRole("link", { name: "Tenancies" }));
   const list = await screen.findByRole("region", { name: "Tenancies" });
   expect(await within(list).findByText("Ends on 30 Jun 2027")).toBeInTheDocument();
 });
@@ -138,7 +140,7 @@ test("the tenancies list shows the scheduled last day", async () => {
   signIn("agency_admin");
   server.use(http.get("*/api/v1/tenancies", () => HttpResponse.json({ items: [{ ...TENANCY_LIST[0], ended_on: "2027-06-30" }], next_cursor: null })));
   renderWithProviders(<AppRoutes />, { route: "/tenancies" });
-  expect(await screen.findByText("Ends on 30 Jun 2027")).toBeInTheDocument();
+  expect(await screen.findByText(/Ends on 30 Jun 2027/)).toBeInTheDocument();
 });
 
 test("O2: a periodic tenancy with a scheduled end shows that day, never periodic", async () => {

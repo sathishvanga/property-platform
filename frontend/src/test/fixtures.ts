@@ -106,6 +106,7 @@ export const PROPERTY_LIST: Schemas["PropertyListItem"][] = [
     rent_frequency: "monthly",
     lead_tenant_name: "Sarah Williams",
     archived_at: null,
+    let_from: null,
   },
   {
     id: "p-alder",
@@ -117,6 +118,7 @@ export const PROPERTY_LIST: Schemas["PropertyListItem"][] = [
     rent_frequency: null,
     lead_tenant_name: null,
     archived_at: null,
+    let_from: null,
   },
 ];
 
@@ -150,6 +152,7 @@ export function propertyFixture(overrides: Partial<Schemas["PropertyOut"]> = {})
     bathrooms: 1,
     furnishing: "furnished",
     approval_authority: "landlord",
+    let_from: null,
     archived_at: null,
     occupancy: "occupied",
     current_tenancy: {
@@ -400,6 +403,8 @@ export function myApplicationOut(overrides: Partial<Schemas["ApplicationOut"]> =
     can_review: false,
     can_decide: false,
     can_withdraw: true,
+    missing_checks: [],
+    listing_slug: null,
     ...overrides,
   };
 }
@@ -487,6 +492,8 @@ export function applicationFixture(overrides: Partial<Schemas["ApplicationOut"]>
     can_decide: true,
     can_withdraw: false,
     tenancy_id: null,
+    missing_checks: [],
+    listing_slug: null,
     ...overrides,
   };
 }
@@ -661,6 +668,7 @@ export function agreementFixture(overrides: Partial<Schemas["AgreementOut"]> = {
     landlord_approval_required: false,
     landlord_approved_at: null,
     waiting_for_landlord: false,
+    ready_to_release: false,
     file_rejected: false,
     released_at: null,
     completed_at: null,
@@ -692,6 +700,7 @@ export function agreementListItem(overrides: Partial<Schemas["AgreementListItem"
     title: null,
     signing_deadline: null,
     waiting_for_landlord: false,
+    ready_to_release: false,
     file_rejected: false,
     action_needed: false,
     updated_at: "2026-12-14T09:00:00Z",

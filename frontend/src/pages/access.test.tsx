@@ -100,19 +100,16 @@ test("someone who never had a role is not told their access changed, and can ope
     }),
     http.get("*/api/v1/viewings", () => HttpResponse.json({ items: [], next_cursor: null })),
   );
-  renderWithProviders(<AppRoutes />, { route: "/" });
-  expect(await screen.findByRole("heading", { level: 1, name: "Welcome to Property Platform" })).toBeInTheDocument();
-  expect(screen.queryByText(/access has changed|no longer available/)).toBeNull();
-  expect(screen.getByText("Choose where to continue.")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "My applications" })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "My viewings" }));
+  // One role: nothing to choose, so it opens by itself and the address asked for is kept.
+  renderWithProviders(<AppRoutes />, { route: "/my-viewings" });
   expect(await screen.findByRole("heading", { name: "My viewings" })).toBeInTheDocument();
+  expect(screen.queryByText(/access has changed|no longer available|Choose where to continue/)).toBeNull();
   expect(switched).toEqual({ membership_id: applicant.memberships[0].id });
 });
 
 test("the tenant's home describes what is there, with no placeholder", async () => {
   server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("tenant"))));
   renderWithProviders(<AppRoutes />, { route: "/home" });
-  expect(await screen.findByText("See your tenancy and rent, report issues, raise complaints and message your agent from the menu.")).toBeInTheDocument();
+  expect(await screen.findByText("Nothing needs doing right now.")).toBeInTheDocument();
   expect(screen.queryByText(/on its way|next releases/)).toBeNull();
 });

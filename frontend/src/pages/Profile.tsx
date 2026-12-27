@@ -9,9 +9,10 @@ import { isOwnWorkspace, ownWorkspaceMembership, useSelfManaged } from "@/auth/w
 import { ROLE_LABELS } from "@/layout/nav";
 import { useFocusFallback } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
+import { NameDialog } from "@/pages/NameForm";
 import { PendingInvites } from "@/pages/agency/PendingInvites";
 import { NotificationSettings } from "@/pages/notifications/NotificationSettings";
-import { Badge, Button, Card, Dialog, FormError, KeyValue, ListRow, useToast } from "@/ui";
+import { Badge, Button, Card, Dialog, FormError, KeyValue, ListRow, PageHeader, useToast } from "@/ui";
 
 const TEAM_ROLES = new Set(["agency_admin", "agency_staff"]);
 /** A person's own workspace is "Your properties" everywhere in the app; any other goes by its name. */
@@ -145,6 +146,7 @@ export function Profile() {
   const selfManaged = useSelfManaged();
   const toast = useToast();
   const navigate = useNavigate();
+  const [naming, setNaming] = useState(false);
 
   const logout = useMutation({
     mutationFn: signOut,
@@ -158,7 +160,7 @@ export function Profile() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold text-navy">Profile</h1>
+      <PageHeader title="Profile" />
       <Card>
         <KeyValue
           rows={[
@@ -168,6 +170,8 @@ export function Profile() {
             { label: "Organisation", value: activeMembership?.agency_name ?? "-" },
           ]}
         />
+        {me.user.full_name.trim() && <Button variant="secondary" className="mt-3" onClick={() => setNaming(true)}>Change name</Button>}
+        {naming && <NameDialog onClose={() => setNaming(false)} />}
       </Card>
       <NotificationSettings />
       <PendingInvites />
@@ -187,7 +191,6 @@ export function Profile() {
               onClick={() => navigate("/settings/agency")}
             />
           )}
-          {/* The menu is not on a phone's tab bar, so the list is reached from here too. */}
           {manages && <ListRow title="Get started" subtitle="The steps to set up your workspace" onClick={() => navigate("/get-started")} />}
           {!ownWorkspaceMembership(me) && (
             <ListRow title="Manage my own properties" subtitle="Let and manage your own properties" onClick={() => navigate("/start-workspace")} />

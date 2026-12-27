@@ -5,7 +5,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, formatMoney } from "@/lib/format";
 import { JURISDICTION_LABELS, PROPERTY_TYPE_LABELS, label } from "@/lib/labels";
-import { Badge, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner } from "@/ui";
+import { Badge, Button, Card, EmptyState, KeyValue, LoadError, PageHeader, SelectField, Spinner, useSections } from "@/ui";
 import { YourAgreement } from "../agreements/YourAgreement";
 import { Forbidden } from "../Forbidden";
 import { MyTenancyInspectionsCard } from "../inspections/InspectionCards";
@@ -35,9 +35,16 @@ function MyTenancyBody() {
   const fromLink = items.find((i) => i.id === asked)?.id;
   const tenancyId = selected || fromLink || items[0]?.id || "";
   const detail = useTenancyQuery(tenancyId, items.length > 0);
+  const { section, tabs } = useSections("Tenancy sections", [
+    { key: "overview", label: "Overview" },
+    ...(can("rent.view") ? [{ key: "money", label: "Rent and deposit" }] : []),
+    ...(can("issues.view") || can("inspections.view") ? [{ key: "repairs", label: "Repairs and visits" }] : []),
+    ...(can("move_out.view") ? [{ key: "move-out", label: "Moving out" }] : []),
+    { key: "activity", label: "Messages and activity" },
+  ]);
 
   if (list.isPending) return <Spinner />;
-  if (list.isError) return <EmptyState title="Couldn't load your tenancy" text={errorText(list.error, "Please try again.")} />;
+  if (list.isError) return <EmptyState title="Couldn't load your tenancy" text={errorText(list.error, "Please try again.")} action={<Button onClick={() => void list.refetch()}>Retry</Button>} />;
   if (items.length === 0) {
     return (
       <div className="space-y-4">
@@ -49,7 +56,9 @@ function MyTenancyBody() {
   const t = detail.data;
   return (
     <div className="space-y-4">
-      <PageHeader title="My tenancy" subtitle={t ? termText(t, formatDate) : undefined} />
+      <PageHeader title="My tenancy" subtitle={t ? termText(t, formatDate) : undefined}>
+        {t && tabs}
+      </PageHeader>
       {items.length > 1 && (
         <SelectField
           label="Tenancy"
@@ -62,9 +71,11 @@ function MyTenancyBody() {
       {detail.isPending ? (
         <Spinner />
       ) : detail.isError ? (
-        <LoadError error={detail.error} thing="tenancy" />
+        <LoadError error={detail.error} thing="tenancy" onRetry={() => void detail.refetch()} />
       ) : t ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid items-start gap-4 lg:grid-cols-2">
+          {section === "overview" && (
+          <>
           <Card title="Tenancy details">
             <KeyValue
               rows={[
@@ -103,25 +114,6 @@ function MyTenancyBody() {
           <Card title="Managed by">
             <KeyValue rows={[{ label: "Name", value: t.agency_name }]} />
           </Card>
-          {can("messages.use") && (
-            <MessagesCard
-              scope={{ tenancyId: t.id }}
-              start={t.status === "active" ? { kind: "tenancy", tenancyId: t.id } : undefined}
-              startLabel={selfManaged ? "Message the owner" : "Message the agent"}
-            />
-          )}
-          {can("issues.view") && (
-            <IssuesCard
-              scope={{ tenancyId: t.id }}
-              showPriority={false}
-              action={can("issues.report") && t.status === "active" ? { label: "Report an issue", to: `/issues/new?tenancy=${t.id}` } : undefined}
-            />
-          )}
-          {can("inspections.view") && <MyTenancyInspectionsCard tenancyId={t.id} />}
-          {can("rent.view") && <TenancyRentCard tenancyId={t.id} />}
-          {can("rent.view") && <TenancyDepositCard tenancyId={t.id} />}
-          {can("move_out.view") && <MoveOutCard tenancy={t} />}
-          <TimelineCard tenancyId={t.id} />
           {t.tenants.length > 1 && (
             <Card title="Tenants">
               <ul className="divide-y divide-surface">
@@ -133,6 +125,39 @@ function MyTenancyBody() {
                 ))}
               </ul>
             </Card>
+          )}
+          </>
+          )}
+          {section === "money" && (
+            <>
+              <TenancyRentCard tenancyId={t.id} />
+              <TenancyDepositCard tenancyId={t.id} />
+            </>
+          )}
+          {section === "repairs" && (
+            <>
+          {can("issues.view") && (
+            <IssuesCard
+              scope={{ tenancyId: t.id }}
+              showPriority={false}
+              action={can("issues.report") && t.status === "active" ? { label: "Report an issue", to: `/issues/new?tenancy=${t.id}` } : undefined}
+            />
+          )}
+          {can("inspections.view") && <MyTenancyInspectionsCard tenancyId={t.id} />}
+            </>
+          )}
+          {section === "move-out" && <MoveOutCard tenancy={t} empty />}
+          {section === "activity" && (
+            <>
+          {can("messages.use") && (
+            <MessagesCard
+              scope={{ tenancyId: t.id }}
+              start={t.status === "active" ? { kind: "tenancy", tenancyId: t.id } : undefined}
+              startLabel={selfManaged ? "Message the owner" : "Message the agent"}
+            />
+          )}
+          <TimelineCard tenancyId={t.id} />
+            </>
           )}
         </div>
       ) : null}

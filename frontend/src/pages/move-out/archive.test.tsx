@@ -44,7 +44,7 @@ test("an archived tenancy shows a badge and the read-only line, and offers no ch
 
 test("the end form never offers the renewed reason", async () => {
   signIn("agency_staff");
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await userEvent.click(await screen.findByRole("button", { name: "End tenancy" }));
   const dialog = screen.getByRole("dialog");
   expect(within(dialog).getByRole("option", { name: "Other" })).toBeInTheDocument();
@@ -56,9 +56,9 @@ test("a renewed tenancy shows Renewed and its last day cannot be changed or canc
     "agency_staff",
     tenancyFixture({ ended_on: "2027-11-30", end_reason: "renewed", renewal_state: "renewed", renewal_tenancy_id: "t-next", can_renew: false }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   expect(await screen.findByText(/This tenancy was renewed, so its last day is set by the renewal/)).toBeInTheDocument();
-  expect(screen.getAllByText("Renewed").length).toBe(2); // the end reason and the Renewal card
+  expect(screen.getByText("Renewed")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Change the last day" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Cancel the scheduled end" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "End tenancy" })).not.toBeInTheDocument();
@@ -78,7 +78,7 @@ test("a renewed tenancy that already had a scheduled end offers nothing the serv
       ),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const moveOut = await screen.findByRole("region", { name: "Move-out" });
   expect(await within(moveOut).findByText("This tenancy was renewed: nobody is moving out.")).toBeInTheDocument();
   expect(within(moveOut).queryByText("Two sets")).not.toBeInTheDocument();
@@ -100,7 +100,7 @@ test("an earlier end kept by an active renewal cannot be changed or cancelled fr
       HttpResponse.json(moveOutFixture({ open: true, end_reason: "notice_given", last_day: "2027-10-31", can_edit: true, can_record_notice: false })),
     ),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const end = await screen.findByRole("region", { name: "Scheduled end" });
   expect(within(end).getByText("Ends on 31 Oct 2027.")).toBeInTheDocument();
   expect(within(end).getByText(/Its renewal is active, so this last day cannot be changed or cancelled\./)).toBeInTheDocument();

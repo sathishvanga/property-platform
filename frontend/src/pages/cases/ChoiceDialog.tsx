@@ -23,7 +23,7 @@ export function ChoiceDialog({
 }) {
   const [value, setValue] = useState(initial);
   return (
-    <Dialog open title={title} onClose={onClose}>
+    <Dialog open form title={title} onClose={onClose}>
       <form
         className="space-y-3"
         onSubmit={(e) => {

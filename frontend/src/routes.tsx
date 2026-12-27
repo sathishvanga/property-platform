@@ -12,8 +12,7 @@ import { AgreementsPage } from "@/pages/agreements/AgreementsPage";
 import { ApplyPage } from "@/pages/apply/ApplyPage";
 import { AccessChanged } from "@/pages/AccessChanged";
 import { AppLayout } from "@/layout/AppLayout";
-import { COMING_SOON_ROUTES, homePath, operatorHome, roleGroup } from "@/layout/nav";
-import { ComingSoon } from "@/pages/ComingSoon";
+import { homePath, operatorHome, roleGroup } from "@/layout/nav";
 import { ActivityPage } from "@/pages/activity/ActivityPage";
 import { Home } from "@/pages/Home";
 import { InspectionDetail } from "@/pages/inspections/InspectionDetail";
@@ -34,6 +33,7 @@ import { ComplaintNew } from "@/pages/complaints/ComplaintNew";
 import { ComplaintsList } from "@/pages/complaints/ComplaintsList";
 import { ConversationPage } from "@/pages/messages/ConversationPage";
 import { MessagesList } from "@/pages/messages/MessagesList";
+import { MyApplication } from "@/pages/MyApplication";
 import { MyApplications } from "@/pages/MyApplications";
 import { Accounts } from "@/pages/operator/Accounts";
 import { Activity } from "@/pages/operator/Activity";
@@ -131,6 +131,7 @@ function MainRoutes() {
   if (!me) {
     return (
       <Routes>
+        <Route path="/start-workspace" element={<SignedIn to="/start-workspace"><Spinner /></SignedIn>} />
         <Route path="*" element={<Welcome />} />
       </Routes>
     );
@@ -190,15 +191,13 @@ function MainRoutes() {
         <Route path="/applications" element={<ApplicationsList />} />
         <Route path="/applications/:applicationId" element={<ApplicationDetail />} />
         <Route path="/my-applications" element={<MyApplications />} />
+        <Route path="/my-applications/:applicationId" element={<MyApplication />} />
         <Route path="/my-viewings" element={<MyViewings />} />
         <Route path="/viewings" element={<ViewingsList />} />
         <Route path="/viewings/:viewingId" element={<ViewingDetail />} />
         <Route path="/agreements" element={<AgreementsPage />} />
         <Route path="/activity" element={<ActivityPage />} />
         <Route path="/start-workspace" element={<StartWorkspace />} />
-        {COMING_SOON_ROUTES.map((r) => (
-          <Route key={r.path} path={r.path} element={<ComingSoon title={r.title} />} />
-        ))}
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

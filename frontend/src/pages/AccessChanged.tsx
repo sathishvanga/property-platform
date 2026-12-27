@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { ApiError } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { membershipTitle } from "@/auth/workspace";
 import { PendingInvites } from "@/pages/agency/PendingInvites";
-import { Button, Card, EmptyState, ListRow, useToast } from "@/ui";
+import { Button, Card, EmptyState, ListRow, Spinner, useToast } from "@/ui";
 
 export function AccessChanged() {
   const { me, switchMembership, logout: signOut } = useAuth();
@@ -16,6 +16,7 @@ export function AccessChanged() {
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not switch role", "error"),
   });
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const openAs = useMutation({
     mutationFn: switchMembership,
     onError: (e) => toast.show(e instanceof ApiError ? e.message : "Could not open that page", "error"),
@@ -36,6 +37,18 @@ export function AccessChanged() {
   const memberships = me?.memberships ?? [];
   // Someone who has just applied or asked for a viewing has a role but never had one to lose.
   const changed = memberships.length > 0 && me?.role_lost;
+  // Nothing to choose: one role, or an address that belongs to the applicant's own pages.
+  const own = /^\/my-(applications|viewings)/.test(pathname) ? applicant : undefined;
+  const only = changed || (me?.pending_invites?.length ?? 0) > 0 ? undefined : (own ?? (memberships.length === 1 ? memberships[0] : undefined));
+  const onlyId = only?.id;
+  const tried = useRef(false);
+  const { mutate: openOnly } = switchTo;
+  useEffect(() => {
+    if (!onlyId || tried.current) return;
+    tried.current = true;
+    openOnly(onlyId);
+  }, [onlyId, openOnly]);
+  if (onlyId && !switchTo.isError) return <Spinner />;
   const logoutButton = (
     <Button variant="secondary" className="w-full" loading={logout.isPending} onClick={() => logout.mutate()}>
       Log out

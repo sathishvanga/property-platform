@@ -24,7 +24,7 @@ function signIn(moveOut = moveOutFixture(), tenancy = tenancyFixture()) {
 test("a 409 on recording a notice shows the server's message", async () => {
   signIn();
   server.use(http.post(`${BASE}/notice`, () => problem(409, "a notice is already recorded for this tenancy")));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   await userEvent.click(await screen.findByRole("button", { name: "Record notice" }));
   const dialog = screen.getByRole("dialog", { name: "Record notice" });
   await userEvent.selectOptions(within(dialog).getByLabelText("Given by"), "tenant");
@@ -36,7 +36,7 @@ test("a 409 on recording a notice shows the server's message", async () => {
 test("a 422 on starting a renewal shows the server's message", async () => {
   signIn();
   server.use(http.post(`${BASE}/renewal`, () => problem(422, "the renewal must start after the tenancy ends")));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const card = within(await screen.findByRole("region", { name: "Renewal" }));
   await userEvent.click(card.getByRole("button", { name: "Start a renewal" }));
   const dialog = screen.getByRole("dialog", { name: "Start a renewal" });
@@ -74,7 +74,7 @@ test("a 422 on saving a deduction shows the server's message", async () => {
   };
   signIn(moveOutFixture({ tenancy_status: "ended", last_day: "2027-03-01", end_reason: "notice_given", open: true, can_edit: true, deposit }));
   server.use(http.post(`${BASE}/deposit/deductions`, () => problem(422, "deductions cannot be more than the deposit")));
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=move-out" });
   const s = within(await screen.findByRole("region", { name: "Deposit return" }));
   await userEvent.click(s.getByRole("button", { name: "Add deduction" }));
   const dialog = screen.getByRole("dialog", { name: "Add deduction" });

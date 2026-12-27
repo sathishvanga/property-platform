@@ -1,17 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
-import { errorText, unwrap } from "@/api/errors";
+import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Badge, Button, Card, CheckboxField, EmptyState, LinkRow, PageHeader, SelectField, Spinner } from "@/ui";
+import { Badge, CheckboxField, EmptyState, FilterBar, LinkRow, PageHeader, RecordList, SelectField } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { COMPLAINT_STATUSES, complaintCategories, options } from "../cases/labels";
 import { COMPLAINTS_KEY, type ComplaintItem } from "./queries";
 
-const LINK = "inline-flex h-11 w-full items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark md:w-auto";
+const LINK = "inline-flex h-11 items-center justify-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark";
 
 export function ComplaintStatusBadge({ status }: { status: string }) {
   const [text, tone] = COMPLAINT_STATUSES[status] ?? [status, "gray"];
@@ -27,14 +27,19 @@ export function ComplaintBadges({ status, overdue }: { status: string; overdue: 
   );
 }
 
+const complaintTitle = (c: ComplaintItem) => (c.title ? `${c.reference} · ${c.title}` : c.reference);
+
+function complaintLines(c: ComplaintItem, categories: Record<string, string>): string[] {
+  return [c.address, `${categories[c.category] ?? c.category} · Received ${formatDate(c.received_on)}`];
+}
+
 export function ComplaintRow({ complaint, categories }: { complaint: ComplaintItem; categories: Record<string, string> }) {
-  const lines = [complaint.address, `${categories[complaint.category] ?? complaint.category} · Received ${formatDate(complaint.received_on)}`];
   return (
     <LinkRow
       to={`/complaints/${complaint.id}`}
       icon="flag"
-      title={complaint.title ? `${complaint.reference} · ${complaint.title}` : complaint.reference}
-      lines={lines}
+      title={complaintTitle(complaint)}
+      lines={complaintLines(complaint, categories)}
       badge={<ComplaintBadges status={complaint.status} overdue={complaint.overdue} />}
     />
   );
@@ -99,42 +104,24 @@ function ComplaintsListBody() {
   ) : null;
   return (
     <div className="space-y-4">
-      <PageHeader title="Complaints" actions={action} />
-      {managing && (
-        <Card>
-          <div className="grid gap-3 md:grid-cols-3">
+      <PageHeader title="Complaints" actions={action}>
+        {managing && (
+          <FilterBar active={[status, category, property, overdue, mine].filter(Boolean).length}>
             <SelectField label="Status" name="status" value={status} onChange={(v) => set("status", v)} options={[{ value: "", label: "Any status" }, ...options(Object.fromEntries(Object.entries(COMPLAINT_STATUSES).map(([k, [t]]) => [k, t])))]} />
             <SelectField label="Category" name="category" value={category} onChange={(v) => set("category", v)} options={[{ value: "", label: "Any category" }, ...options(categories)]} />
             <SelectField label="Property" name="property" value={property} onChange={(v) => set("property", v)} options={[{ value: "", label: "All properties" }, ...(properties.data ?? [])]} />
-          </div>
-          <div className="mt-2 flex flex-wrap gap-x-6">
             <CheckboxField label="Overdue only" name="overdue" checked={overdue} onChange={(v) => set("overdue", v ? "true" : "")} />
             <CheckboxField label="Assigned to me" name="mine" checked={mine} onChange={(v) => set("handler", v ? "me" : "")} />
-          </div>
-        </Card>
-      )}
-      {list.isLoading ? (
-        <Spinner />
-      ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load complaints" text={errorText(list.error, "Please try again.")} />
-      ) : list.items.length === 0 ? (
-        <EmptyState title="No complaints" text="Formal complaints about how a tenancy is managed appear here." />
-      ) : (
-        <Card className="p-2 md:p-3">
-          <ul className="divide-y divide-surface">
-            {list.items.map((c) => (
-              <li key={c.id}>
-                <ComplaintRow complaint={c} categories={categories} />
-              </li>
-            ))}
-          </ul>
-          {list.hasMore && (
-            <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
-              Load more
-            </Button>
-          )}
-        </Card>
-      )}
+          </FilterBar>
+        )}
+      </PageHeader>
+      <RecordList
+        list={list}
+        things="complaints"
+        head={["Complaint", "Home", "Details", "Status"]}
+        row={(c) => ({ to: `/complaints/${c.id}`, title: complaintTitle(c), cells: complaintLines(c, categories), badge: <ComplaintBadges status={c.status} overdue={c.overdue} /> })}
+        empty={<EmptyState title="No complaints" text="Formal complaints about how a tenancy is managed appear here." />}
+      />
     </div>
   );
 }

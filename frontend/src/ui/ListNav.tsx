@@ -1,13 +1,13 @@
-import { Link } from "react-router-dom";
+import { Link, type To } from "react-router-dom";
 import { Button } from "./Button";
 
-type Tab = { key: string; label: string; to: string };
+type Tab = { key: string; label: string; to: To };
 
 /** The strip of tabs above a list. Each tab is a link, so a tab can be opened, kept and shared
  * by its address; the open one is marked for a screen reader, not by colour alone. */
 export function TabLinks({ label, tabs, current }: { label: string; tabs: Tab[]; current: string }) {
   return (
-    <nav aria-label={label} className="flex flex-wrap gap-x-2 border-b border-line">
+    <nav aria-label={label} className="flex gap-x-2 overflow-x-auto border-b border-line">
       {tabs.map((tab) => {
         const open = tab.key === current;
         return (
@@ -15,7 +15,7 @@ export function TabLinks({ label, tabs, current }: { label: string; tabs: Tab[];
             key={tab.key}
             to={tab.to}
             aria-current={open ? "page" : undefined}
-            className={`-mb-px inline-flex h-11 items-center border-b-2 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${open ? "border-primary text-primary-dark" : "border-transparent text-body hover:border-line hover:text-navy"}`}
+            className={`inline-flex h-11 shrink-0 whitespace-nowrap items-center border-b-2 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 ${open ? "border-primary text-primary-dark" : "border-transparent text-body hover:border-line hover:text-navy"}`}
           >
             {tab.label}
           </Link>
@@ -38,6 +38,25 @@ export function Pager({ page, totalPages, onPage }: { page: number; totalPages: 
       <Button variant="secondary" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
         Next
       </Button>
+    </nav>
+  );
+}
+
+/** The same strip for a list whose tab is one of its filters: buttons, the chosen one pressed. */
+export function TabButtons({ label, tabs, current, onChange }: { label: string; tabs: { key: string; label: string }[]; current: string; onChange: (key: string) => void }) {
+  return (
+    <nav aria-label={label} className="flex gap-x-2 overflow-x-auto border-b border-line">
+      {tabs.map((tab) => (
+        <button
+          key={tab.key}
+          type="button"
+          aria-pressed={tab.key === current}
+          onClick={() => onChange(tab.key)}
+          className={`h-11 shrink-0 whitespace-nowrap border-b-2 px-3 text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/40 ${tab.key === current ? "border-primary text-primary-dark" : "border-transparent text-body hover:border-line hover:text-navy"}`}
+        >
+          {tab.label}
+        </button>
+      ))}
     </nav>
   );
 }

@@ -167,7 +167,7 @@ function Body({ agreement }: { agreement: AgreementOut }) {
       await saved();
     },
   });
-  const [text, tone] = agreementStatus(agreement.status, "staff", agreement.waiting_for_landlord, agreement.file_rejected);
+  const [text, tone] = agreementStatus(agreement.status, "staff", agreement.waiting_for_landlord, agreement.file_rejected, agreement.ready_to_release);
   const canExecuted = agreement.can_complete && !agreement.files.some((f) => f.kind === "executed");
   return (
     <div className="space-y-4">

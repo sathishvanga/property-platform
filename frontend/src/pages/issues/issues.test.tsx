@@ -217,7 +217,7 @@ test("a landlord cannot report an issue", async () => {
   server.use(http.get("*/api/v1/properties", () => HttpResponse.json({ items: PROPERTY_LIST, next_cursor: null })));
   server.use(http.get("*/api/v1/issues", () => HttpResponse.json({ items: [], next_cursor: null })));
   const list = renderWithProviders(<AppRoutes />, { route: "/issues" });
-  await screen.findByText(/No issues/);
+  await screen.findByText(/No (open )?issues/);
   expect(screen.queryByRole("link", { name: /Report an issue|Record an issue/ })).toBeNull();
   list.unmount();
   renderWithProviders(<AppRoutes />, { route: "/issues/new" });

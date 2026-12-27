@@ -30,7 +30,7 @@ export function TextDialog({
   const [missing, setMissing] = useState(false);
   const server = fieldErrors(error)[field];
   return (
-    <Dialog open title={title} onClose={onClose}>
+    <Dialog open form title={title} onClose={onClose}>
       <form
         noValidate
         className="space-y-3"

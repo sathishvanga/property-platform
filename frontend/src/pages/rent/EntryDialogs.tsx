@@ -94,7 +94,7 @@ export function PaymentDialog({ tenancyId, today, earliest, onClose }: { tenancy
   const server = fieldErrors(save.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Record a payment" onClose={save.isPending ? stayOpen : onClose}>
+    <Dialog open panel title="Record a payment" onClose={save.isPending ? stayOpen : onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -152,7 +152,7 @@ export function AdjustmentDialog({ tenancyId, today, range, onClose }: { tenancy
   const server = fieldErrors(save.error);
   const shown = (field: string) => problems[field] ?? server[field];
   return (
-    <Dialog open title="Add an adjustment" onClose={save.isPending ? stayOpen : onClose}>
+    <Dialog open panel title="Add an adjustment" onClose={save.isPending ? stayOpen : onClose}>
       <form
         noValidate
         className="space-y-3"
@@ -216,7 +216,7 @@ export function ReverseDialog({ entry, onClose }: { entry: RentEntry; onClose: (
   });
   const server = fieldErrors(save.error).reason;
   return (
-    <Dialog open title={`Reverse this ${KIND_LABELS[entry.kind].toLowerCase()}?`} onClose={save.isPending ? stayOpen : onClose}>
+    <Dialog open form title={`Reverse this ${KIND_LABELS[entry.kind].toLowerCase()}?`} onClose={save.isPending ? stayOpen : onClose}>
       <form
         noValidate
         className="space-y-3"

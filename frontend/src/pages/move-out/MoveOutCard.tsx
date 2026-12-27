@@ -87,21 +87,22 @@ function itemRows(m: MoveOut, tenancy: Tenancy) {
   ];
 }
 
-/** Spec 9, D28 and D30: notices that were withdrawn, dates only, for everyone who sees the card. */
+/** Spec 9, D28 and D30: notices that no longer apply, dates only, for everyone who sees the card.
+ * One replaced because the last day was changed was never withdrawn by anyone, and says so. */
 function WithdrawnNotices({ m }: { m: MoveOut }) {
   if (m.withdrawn_notices.length === 0) return null;
   return (
     <p className="text-xs text-body">
-      Withdrawn notices:{" "}
+      Earlier notices:{" "}
       {m.withdrawn_notices
-        .map((n) => `given ${formatDate(n.given_on)}, last day ${formatDate(n.last_day)}, withdrawn ${formatDate(n.withdrawn_on)}`)
+        .map((n) => `given ${formatDate(n.given_on)}, last day ${formatDate(n.last_day)}, ${n.replaced ? "last day changed on" : "withdrawn"} ${formatDate(n.withdrawn_on)}`)
         .join("; ")}
     </p>
   );
 }
 
 /** Spec 9, D10 to D13 and D22: the Move-out card, then the Deposit return card beside it. */
-export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
+export function MoveOutCard({ tenancy, empty = false }: { tenancy: Tenancy; empty?: boolean }) {
   const { role } = useAuth();
   const tenantView = roleGroup(role) === "tenant";
   const query = useMoveOut(tenancy.id);
@@ -125,7 +126,10 @@ export function MoveOutCard({ tenancy }: { tenancy: Tenancy }) {
   // Before a last day there is nothing to show anyone but the managing side, who can record a
   // notice; unless a notice was withdrawn, which everyone who sees the tenancy may read (D30).
   const nothingYet = !m.renewed && !m.open && !m.archived && m.tenancy_status === "active" && !m.notice && !m.can_record_notice;
-  if (nothingYet && m.withdrawn_notices.length === 0) return null;
+  if (nothingYet && m.withdrawn_notices.length === 0) {
+    // `empty`: the card is a section of its own, which must say something.
+    return empty ? <Card title="Move-out"><p className="text-sm text-body">No last day is set for this tenancy. When one is, what to do and by when appears here.</p></Card> : null;
+  }
   const unshared = m.check_out !== null && m.check_out.status === "completed" && !m.check_out.shared_with_tenants;
   return (
     <>

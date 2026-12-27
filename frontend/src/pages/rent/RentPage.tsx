@@ -27,7 +27,7 @@ export function RentPageBody({ tenancyId, title = "Rent", showBack = true }: { t
   const query = useRentAccount(tenancyId);
   const [changing, setChanging] = useState(false);
   const [dialog, setDialog] = useState<"payment" | "adjustment" | null>(null);
-  const back = roleGroup(role) === "tenant" ? "/tenancy" : `/tenancies/${tenancyId}`;
+  const back = roleGroup(role) === "tenant" ? "/tenancy?section=money" : `/tenancies/${tenancyId}?section=money`;
   if (query.isPending) return <Spinner />;
   // A failed background refetch keeps the page, and any open form, on the data already loaded.
   if (query.data === undefined) return <LoadError error={query.error} thing="rent record" onRetry={() => void query.refetch()} />;

@@ -40,6 +40,6 @@ export function activityLink(
       // agreement of theirs in every state, completed and cancelled ones too (spec D18).
       if (!item.tenancy_id || group === "applicant") return "/agreements";
       if (tenant) return myTenancies?.has(item.tenancy_id) ? `/tenancy?tenancy=${item.tenancy_id}` : "/agreements";
-      return `/tenancies/${item.tenancy_id}`;
+      return `/tenancies/${item.tenancy_id}?section=documents`;
   }
 }

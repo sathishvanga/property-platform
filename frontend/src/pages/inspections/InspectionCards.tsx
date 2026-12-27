@@ -51,7 +51,7 @@ function ListError({ error }: { error: unknown }) {
 }
 
 function CountLink({ label, count, tab }: { label: string; count: number | null | undefined; tab: string }) {
-  if (count === null || count === undefined) return null;
+  if (!count) return null;
   return (
     <li>
       <Link className="inline-flex min-h-11 items-center text-sm text-navy hover:text-primary" to={tab ? `/inspections?tab=${tab}` : "/inspections"}>
@@ -74,6 +74,8 @@ export function HomeInspectionsCard() {
   const scheduled = useInspections({ status: "scheduled" }, "next", !manage && !landlord);
   const next = nextVisit(scheduled.data ?? []);
   const s = summary.data;
+  const counts = [s?.upcoming, s?.overdue, s?.awaiting_report, s?.requests, s?.awaiting_acknowledgement];
+  if (s && counts.every((n) => !n) && (manage || landlord || (scheduled.isSuccess && !next))) return null;
   return (
     <Card title="Inspections">
       {summary.isPending ? (
@@ -102,7 +104,7 @@ export function HomeInspectionsCard() {
           ) : (
             <p className="text-body">No visit proposed</p>
           )}
-          <p className="text-navy">{`Reports to read: ${s?.awaiting_acknowledgement ?? 0}`}</p>
+          {!!s?.awaiting_acknowledgement && <p className="text-navy">{`Reports to read: ${s.awaiting_acknowledgement}`}</p>}
         </div>
       )}
       <Link to="/inspections" className={MORE}>View inspections</Link>
@@ -126,7 +128,7 @@ function PlanDialog({ propertyId, interval, startsOn, onClose }: { propertyId: s
   });
   const server = fieldErrors(save.error);
   return (
-    <Dialog open title="Regular inspections" onClose={onClose}>
+    <Dialog open panel title="Regular inspections" onClose={onClose}>
       <form
         noValidate
         className="space-y-3"

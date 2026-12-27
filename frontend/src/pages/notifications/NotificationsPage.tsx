@@ -57,7 +57,7 @@ export function NotificationsPage() {
       {list.isLoading ? (
         <Spinner />
       ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load notifications" text={errorText(list.error, "Please try again.")} />
+        <EmptyState title="Couldn't load notifications" text={errorText(list.error, "Please try again.")} action={<Button onClick={list.refetch}>Retry</Button>} />
       ) : list.items.length === 0 ? (
         <EmptyState title={unread ? "Nothing unread" : "No notifications yet"} text="Updates about agreements, rent, messages, issues, complaints and inspections appear here." />
       ) : (

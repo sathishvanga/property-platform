@@ -85,7 +85,7 @@ function DepositDialog({ deposit, onClose }: { deposit: Deposit; onClose: () => 
   const shown = (field: string) => problems[field] ?? server[field];
   const title = deposit.recorded ? "Edit the deposit" : "Record the deposit";
   return (
-    <Dialog open title={title} onClose={save.isPending ? () => {} : onClose}>
+    <Dialog open panel title={title} onClose={save.isPending ? () => {} : onClose}>
       <form
         noValidate
         className="space-y-3"

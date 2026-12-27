@@ -5,7 +5,7 @@ import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
-import { Button, Card, EmptyState, FormError, PageHeader, SelectField, Spinner, TextArea, TextField, useFocusFirstError } from "@/ui";
+import { Button, Card, EmptyState, FormError, LeaveGuard, PageHeader, SelectField, Spinner, TextArea, TextField, useFocusFirstError } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { EvidenceUploader, blocking, readyIds, type Upload } from "../cases/EvidenceUploader";
 import { ISSUE_CATEGORIES, MAX_TEXT, MAX_TITLE, options, textProblem } from "../cases/labels";
@@ -143,6 +143,7 @@ function IssueNewBody({ manage }: { manage: boolean }) {
           {selfManaged ? "Your owner arranges any repair." : "Your agent arranges any repair."} This app records your report and their updates.
         </div>
       )}
+      <LeaveGuard status={submit.status}>
       <form
         ref={form}
         noValidate
@@ -236,6 +237,7 @@ function IssueNewBody({ manage }: { manage: boolean }) {
           Submit issue
         </Button>
       </form>
+      </LeaveGuard>
     </div>
   );
 }

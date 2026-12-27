@@ -5,7 +5,7 @@ import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
-import { Button, Card, DateField, EmptyState, FormError, PageHeader, SelectField, Spinner, TextArea, TextField, useFocusFirstError } from "@/ui";
+import { Button, Card, DateField, EmptyState, FormError, LeaveGuard, PageHeader, SelectField, Spinner, TextArea, TextField, useFocusFirstError } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { EvidenceUploader, blocking, readyIds, type Upload } from "../cases/EvidenceUploader";
 import { MAX_TEXT, MAX_TITLE, complaintCategories, options, textProblem } from "../cases/labels";
@@ -130,6 +130,7 @@ function ComplaintNewBody({ manage }: { manage: boolean }) {
         Use this form for a formal complaint about how your tenancy is managed. To report something that needs repairing,{" "}
         <Link to="/issues/new" className="font-semibold text-primary">report an issue</Link> instead.
       </p>
+      <LeaveGuard status={submit.status}>
       <form
         ref={form}
         noValidate
@@ -203,6 +204,7 @@ function ComplaintNewBody({ manage }: { manage: boolean }) {
           Submit complaint
         </Button>
       </form>
+      </LeaveGuard>
     </div>
   );
 }

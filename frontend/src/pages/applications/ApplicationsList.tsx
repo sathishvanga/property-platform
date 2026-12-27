@@ -1,14 +1,14 @@
 import { Navigate, useSearchParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
-import { errorText, unwrap } from "@/api/errors";
+import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { useSelfManaged } from "@/auth/workspace";
 import { Icon } from "@/layout/Icon";
 import { roleGroup } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Button, Card, EmptyState, LinkRow, PageHeader, SelectField, Spinner, StatusBadge } from "@/ui";
+import { EmptyState, FilterBar, PageHeader, RecordList, SelectField, StatusBadge } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { usePropertyOptions } from "../properties/queries";
 
@@ -71,45 +71,30 @@ function ApplicationsListBody({ landlordView, ownerView }: { landlordView: boole
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Applications" subtitle={selected?.label ?? "All properties"} />
-      <div className="grid gap-3 md:grid-cols-2">
-        <SelectField label="Property" name="property_id" value={propertyId} onChange={(v) => setFilter("property_id", v)} options={propertyOptions} />
-        <SelectField label="Status" name="status" value={status} onChange={(v) => setFilter("status", v)} options={STATUS_OPTIONS} />
-      </div>
-      <h2 className="text-base font-semibold text-navy">Tenant applications</h2>
-      {list.isLoading ? (
-        <Spinner />
-      ) : list.error && list.items.length === 0 ? (
-        <EmptyState title="Couldn't load applications" text={errorText(list.error, "Please try again.")} />
-      ) : list.items.length === 0 ? (
-        <EmptyState title="No applications yet" text="Applications appear here when people apply through a published listing." />
-      ) : (
-        <Card className="p-2 md:p-3">
-          <ul className="divide-y divide-surface">
-            {list.items.map((a) => (
-              <li key={a.id}>
-                <LinkRow
-                  to={`/applications/${a.id}`}
-                  icon="user"
-                  title={a.lead_name}
-                  lines={[a.property_address, `Applied ${formatDate(a.created_at)}`]}
-                  badge={<StatusBadge status={a.status} />}
-                />
-              </li>
-            ))}
-          </ul>
-          {list.error != null && (
-            <p role="alert" className="mt-3 text-sm font-semibold text-red-700">
-              Couldn't load more applications. {errorText(list.error, "Please try again.")}
-            </p>
-          )}
-          {list.hasMore && (
-            <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>
-              Load more
-            </Button>
-          )}
-        </Card>
-      )}
+      <PageHeader title="Applications" subtitle={selected?.label ?? "All properties"}>
+        <FilterBar active={(propertyId ? 1 : 0) + (status ? 1 : 0)}>
+          <SelectField label="Property" name="property_id" value={propertyId} onChange={(v) => setFilter("property_id", v)} options={propertyOptions} />
+          <SelectField label="Status" name="status" value={status} onChange={(v) => setFilter("status", v)} options={STATUS_OPTIONS} />
+        </FilterBar>
+      </PageHeader>
+      <RecordList
+        list={list}
+        things="applications"
+        head={["Applicant", "Home", "Applied", "Status"]}
+        row={(a) => ({
+          to: `/applications/${a.id}`,
+          title: a.lead_name,
+          cells: [a.property_address, `Applied ${formatDate(a.created_at)}`],
+          badge: <StatusBadge status={a.status} />,
+        })}
+        empty={
+          propertyId || status ? (
+            <EmptyState title="No applications match your filters" text="Choose another property or status to see more." />
+          ) : (
+            <EmptyState title="No applications yet" text="Applications appear here when people apply through a published listing." />
+          )
+        }
+      />
       <aside className="flex gap-3 rounded-card bg-surface p-4">
         <Icon name="shield" className="h-5 w-5 shrink-0 text-muted" />
         <div>

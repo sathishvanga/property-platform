@@ -191,9 +191,24 @@ test("approve creates a draft tenancy and links to it", async () => {
   await userEvent.click(within(dialog).getByRole("button", { name: "Approve application" }));
   expect(await screen.findByRole("status")).toHaveTextContent("Application approved. A draft tenancy has been created.");
   expect(await screen.findByRole("link", { name: "View draft tenancy" })).toHaveAttribute("href", "/tenancies/t-new");
-  expect(screen.getByText("Approved")).toBeInTheDocument();
+  expect(screen.getAllByText("Approved").length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   await vi.waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveFocus());
+});
+
+test("a missing check is named and Approve waits for it", async () => {
+  signIn("agency_admin");
+  detailReturns(applicationFixture({ status: "under_review", missing_checks: ["Right to Rent"] }));
+  const first = renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
+  expect(await screen.findByText("Right to Rent must be recorded before you can approve.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Reject" })).toBeInTheDocument();
+  first.unmount();
+  // The landlord decides but cannot record checks: they are told who does.
+  signIn("landlord");
+  detailReturns(applicationFixture({ status: "under_review", missing_checks: ["Right to Rent"], can_decide: true, can_review: false }));
+  renderWithProviders(<AppRoutes />, { route: "/applications/a-amelia" });
+  expect(await screen.findByText(/The agency records it, and we will tell you when it is done/)).toBeInTheDocument();
 });
 
 test("approve refusals are shown in the dialog", async () => {
@@ -278,7 +293,7 @@ test("a decided application shows the decision and reason", async () => {
 test("property detail links to its applications", async () => {
   signIn("landlord");
   server.use(http.get("*/api/v1/properties/p-alder", () => HttpResponse.json(propertyFixture({ id: "p-alder", can_manage: false }))));
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-alder?section=letting" });
   const card = await screen.findByRole("region", { name: "Applications" });
   expect(within(card).getByRole("link", { name: "View applications" })).toHaveAttribute("href", "/applications?property_id=p-alder");
 });

@@ -40,7 +40,10 @@ export function unwrap<T>(result: { data?: T; error?: unknown; response: Respons
 }
 
 export function errorText(error: unknown, fallback: string): string {
-  return error instanceof ApiError ? error.message : fallback;
+  if (!(error instanceof ApiError)) return fallback;
+  // A fault on our side carries no words for the person ("Internal error", "Request failed").
+  if (error.problem.status >= 500 && !error.problem.detail) return "Something went wrong on our side. Please try again in a moment.";
+  return error.message;
 }
 
 export function isNotFound(error: unknown): boolean {

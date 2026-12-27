@@ -7,7 +7,7 @@ import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Badge, Button, Card, EmptyState, LinkRow, PageHeader, SelectField, Spinner } from "@/ui";
+import { Badge, Card, EmptyState, FilterBar, PageHeader, RecordList, SelectField, Spinner } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { MessagesCard } from "../messages/MessagesCard";
 import { agreementStatus } from "./labels";
@@ -38,10 +38,13 @@ export function useAgreementSummary(enabled: boolean) {
 export function AgreementSummaryCard() {
   const summary = useAgreementSummary(true);
   if (summary.isPending || summary.isError) return null;
+  // Only what is in progress: a wall of zeros says nothing.
+  const rows = SUMMARY.filter(([key]) => summary.data[key] > 0);
+  if (rows.length === 0) return null;
   return (
     <Card title="Agreements">
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {SUMMARY.map(([key, text]) => (
+        {rows.map(([key, text]) => (
           <div key={key} className="rounded-xl bg-surface px-3 py-2">
             <dt className="text-xs text-body">{text}</dt>
             <dd className="text-lg font-bold text-navy">{summary.data[key]}</dd>
@@ -69,40 +72,32 @@ function StaffList() {
   const options = [{ value: "", label: "All in progress" }, ...SUMMARY_STATUSES.map(([value, text]) => ({ value, label: text }))];
   return (
     <div className="space-y-4">
-      <PageHeader title="Agreements" />
+      <PageHeader title="Agreements">
+        <FilterBar active={status ? 1 : 0}>
+          <SelectField label="Show" name="status" value={status} onChange={setStatus} options={options} />
+        </FilterBar>
+      </PageHeader>
       {can("agreements.manage") && <AgreementSummaryCard />}
-      <SelectField label="Show" name="status" value={status} onChange={setStatus} options={options} />
-      {list.isLoading ? (
-        <Spinner />
-      ) : list.error ? (
-        <EmptyState title="Couldn't load the agreements" text={errorText(list.error, "Please try again.")} />
-      ) : list.items.length === 0 ? (
-        <EmptyState title="No agreements here" text="Each draft tenancy gets an agreement. Open a draft tenancy to upload one." />
-      ) : (
-        <Card>
-          <div className="divide-y divide-surface">
-            {list.items.map((a) => {
-              const [text, tone] = agreementStatus(a.status, "staff", a.waiting_for_landlord, a.file_rejected);
-              return (
-                <LinkRow
-                  key={a.id}
-                  to={`/tenancies/${a.tenancy_id}`}
-                  icon="file"
-                  title={a.property_address}
-                  lines={rowLines(a)}
-                  badge={
-                    <span className="flex gap-1">
-                      <Badge tone={tone}>{text}</Badge>
-                      {a.action_needed && <Badge tone="red">Action needed</Badge>}
-                    </span>
-                  }
-                />
-              );
-            })}
-          </div>
-          {list.hasMore && <Button variant="secondary" className="mt-3 w-full" loading={list.isLoadingMore} onClick={list.loadMore}>Load more</Button>}
-        </Card>
-      )}
+      <RecordList
+        list={list}
+        things="the agreements"
+        head={["Home", "Agreement", "Status"]}
+        row={(a) => {
+          const [text, tone] = agreementStatus(a.status, "staff", a.waiting_for_landlord, a.file_rejected, a.ready_to_release);
+          return {
+            to: `/tenancies/${a.tenancy_id}?section=documents`,
+            title: a.property_address,
+            cells: [rowLines(a).join(" · ")],
+            badge: (
+              <span className="flex flex-wrap gap-1">
+                <Badge tone={tone}>{text}</Badge>
+                {a.action_needed && <Badge tone="red">Action needed</Badge>}
+              </span>
+            ),
+          };
+        }}
+        empty={<EmptyState title="No agreements here" text="Each draft tenancy gets an agreement. Open a draft tenancy to upload one." />}
+      />
     </div>
   );
 }
@@ -154,35 +149,4 @@ export function AgreementsPage() {
   if (!can("agreements.view")) return <Forbidden />;
   const group = roleGroup(role);
   return group === "tenant" || group === "applicant" ? <TenantAgreements applicant={group === "applicant"} /> : <StaffList />;
-}
-
-/** Home: the agreements waiting for the caller ("Action needed" cards, spec section 6). */
-export function ActionNeededCard() {
-  const { can } = useAuth();
-  const list = useQuery({
-    queryKey: ["agreements", { actionNeeded: true }],
-    enabled: can("agreements.view"),
-    queryFn: async () => unwrap(await api.GET("/api/v1/agreements", { params: { query: { action_needed: true, limit: 50 } } })).items,
-  });
-  if (!list.data || list.data.length === 0) return null;
-  return (
-    <section aria-label="Action needed" className="rounded-card border border-amber-200 bg-amber-50 p-4">
-      <h2 className="text-base font-semibold text-navy">Action needed</h2>
-      <div className="mt-1 divide-y divide-amber-100">
-        {list.data.map((a) => (
-          <LinkRow key={a.id} to={homeLink(a, can)} icon="file" title={a.property_address} lines={[actionText(a, can)]} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function homeLink(a: AgreementListItem, can: (p: string) => boolean): string {
-  return can("agreements.approve") || can("agreements.manage") ? `/tenancies/${a.tenancy_id}` : "/agreements";
-}
-
-function actionText(a: AgreementListItem, can: (p: string) => boolean): string {
-  if (a.waiting_for_landlord && can("agreements.approve")) return "Approve the agreement";
-  if (can("agreements.manage")) return agreementStatus(a.status, "staff", a.waiting_for_landlord, a.file_rejected)[0];
-  return a.status === "correction_requested" ? "Your signed copy needs a correction" : "Sign and upload your agreement";
 }

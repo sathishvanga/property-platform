@@ -59,7 +59,7 @@ export function CheckDialog({ applicationId, person, check, onClose }: { applica
   };
 
   return (
-    <Dialog open title={`${check.name}: ${person.full_name}`} onClose={onClose}>
+    <Dialog open panel title={`${check.name}: ${person.full_name}`} onClose={onClose}>
       <form ref={formRef} noValidate onSubmit={submit} className="space-y-3">
         <SelectField label="Result" name="status" value={status} onChange={(v) => { setStatus(v); setClientErrors({}); }} options={RESULTS} error={errors.status} />
         <TextArea label="Note (optional)" name="note" value={note} onChange={setNote} maxLength={1000} rows={3} error={errors.note} />

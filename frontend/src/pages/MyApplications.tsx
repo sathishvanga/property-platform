@@ -1,16 +1,16 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, unwrap } from "@/api/errors";
-import { Navigate } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
 import { useCursorList } from "@/lib/useCursorList";
-import { Button, Card, Dialog, EmptyState, PageHeader, Spinner, StatusBadge, useToast } from "@/ui";
+import { Button, Card, EmptyState, PageHeader, Spinner, StatusBadge } from "@/ui";
 import { Forbidden } from "./Forbidden";
 import { OtherAdvertisers } from "./OtherAdvertisers";
+import { WithdrawDialog } from "./WithdrawDialog";
 
 type ApplicationListItem = components["schemas"]["ApplicationListItem"];
 const OPEN = new Set(["submitted", "under_review"]);
@@ -27,8 +27,8 @@ function Row({ a, canWithdraw, onWithdraw }: { a: ApplicationListItem; canWithdr
   return (
     <li aria-labelledby={titleId} className="flex flex-col gap-2 py-3 md:flex-row md:items-center">
       <div className="min-w-0 flex-1">
-        <p id={titleId} className="truncate text-sm font-semibold text-navy">{a.headline}</p>
-        <p className="truncate text-xs text-body">{`${a.property_address} · applied ${formatDate(a.created_at)}`}</p>
+        <Link id={titleId} to={`/my-applications/${a.id}`} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary-dark hover:underline [overflow-wrap:anywhere]">{a.headline}</Link>
+        <p className="text-sm text-body">{`${a.property_address} · applied ${formatDate(a.created_at)}`}</p>
         <div className="mt-1"><StatusBadge status={a.status} audience="applicant" /></div>
       </div>
       {canWithdraw && OPEN.has(a.status) && (
@@ -39,22 +39,10 @@ function Row({ a, canWithdraw, onWithdraw }: { a: ApplicationListItem; canWithdr
 }
 
 function MyApplicationsBody({ canWithdraw }: { canWithdraw: boolean }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
   const [toWithdraw, setToWithdraw] = useState<ApplicationListItem | null>(null);
   const list = useCursorList<ApplicationListItem>(["applications", { mine: true }], async (cursor) =>
     unwrap(await api.GET("/api/v1/applications", { params: { query: { cursor: cursor ?? undefined, limit: 25 } } })),
   );
-  const withdraw = useMutation({
-    mutationFn: async (id: string) =>
-      unwrap(await api.POST("/api/v1/applications/{application_id}/withdraw", { params: { path: { application_id: id } } })),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ["applications"] });
-      toast.show("Application withdrawn");
-    },
-    onError: (e) => toast.show(errorText(e, "Could not withdraw the application"), "error"),
-    onSettled: () => setToWithdraw(null),
-  });
   return (
     <div className="space-y-4">
       <PageHeader title="My applications" />
@@ -62,9 +50,9 @@ function MyApplicationsBody({ canWithdraw }: { canWithdraw: boolean }) {
       {list.isLoading ? (
         <Spinner />
       ) : list.error ? (
-        <EmptyState title="Couldn't load your applications" text={errorText(list.error, "Please try again.")} />
+        <EmptyState title="Couldn't load your applications" text={errorText(list.error, "Please try again.")} action={<Button onClick={list.refetch}>Retry</Button>} />
       ) : list.items.length === 0 ? (
-        <EmptyState title="You haven't applied for any properties yet" text="When an agency shares a property link with you, you can apply from there." />
+        <EmptyState title="You haven't applied for any properties yet" text="Find a home on the public site and choose Apply. Your applications are followed here." />
       ) : (
         <Card>
           <ul className="divide-y divide-surface">
@@ -77,19 +65,7 @@ function MyApplicationsBody({ canWithdraw }: { canWithdraw: boolean }) {
           )}
         </Card>
       )}
-      <Dialog
-        open={toWithdraw !== null}
-        title="Withdraw this application?"
-        onClose={() => setToWithdraw(null)}
-        actions={
-          <>
-            <Button variant="secondary" onClick={() => setToWithdraw(null)}>Cancel</Button>
-            <Button variant="destructive" loading={withdraw.isPending} onClick={() => toWithdraw && withdraw.mutate(toWithdraw.id)}>Withdraw</Button>
-          </>
-        }
-      >
-        The agency will stop considering it. You can apply again while the listing is open.
-      </Dialog>
+      {toWithdraw && <WithdrawDialog applicationId={toWithdraw.id} onClose={() => setToWithdraw(null)} />}
     </div>
   );
 }

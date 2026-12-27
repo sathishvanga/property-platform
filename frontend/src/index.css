@@ -2,4 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root { color-scheme: light; --header-height: 0px; }
+
+/* The header stays on the screen while the page scrolls: a field that takes focus, or a heading
+   that is jumped to, must stop below it and above the phone's tab bar. */
+html { scroll-padding: calc(var(--header-height) + 1rem) 0 6rem; }
+
+/* A form in a side panel: its last row holds the buttons, and stays in view. */
+.panel-body > form > div:last-child:has(button[type="submit"]) {
+  position: sticky;
+  bottom: 0;
+  padding-block: 1rem;
+  background: #fff;
+  border-top: 1px solid #d5dbe5;
+}
+
+/* On a very short screen (a phone on its side) nothing is fixed, so the page stays readable. */
+@media (max-height: 480px) {
+  .app-header, .list-head { position: static !important; }
+}
+@media print {
+  .app-header, .list-head { position: static !important; }
+}

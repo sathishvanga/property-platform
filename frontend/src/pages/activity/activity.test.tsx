@@ -109,7 +109,7 @@ test("the property page shows that property's timeline", async () => {
       return HttpResponse.json({ items: [ISSUE], next_cursor: null });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Activity" });
   expect(await within(card).findByText("Issue ISS-00012 reported")).toBeInTheDocument();
   expect(within(card).getByText("19 Dec 2026")).toBeInTheDocument();
@@ -130,7 +130,7 @@ test("the tenant's My tenancy timeline links to their own pages", async () => {
       });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=activity" });
   const card = await screen.findByRole("region", { name: "Activity" });
   expect(await within(card).findByRole("link", { name: "Open: Payment of £850.00 recorded" })).toHaveAttribute("href", "/payments?tenancy=t-riverside");
   expect(within(card).getByRole("link", { name: "Open: Tenancy started on 01 Dec 2026" })).toHaveAttribute("href", "/tenancy?tenancy=t-riverside");
@@ -150,7 +150,7 @@ test("a deposit line opens the page that has the Deposit card", async () => {
   expect(await screen.findByRole("link", { name: "Open: Deposit recorded" })).toHaveAttribute("href", "/tenancies/t-riverside");
   unmount();
   as("tenant");
-  renderWithProviders(<AppRoutes />, { route: "/tenancy" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancy?section=activity" });
   const card = await screen.findByRole("region", { name: "Activity" });
   expect(await within(card).findByRole("link", { name: "Open: Deposit recorded" })).toHaveAttribute("href", "/tenancy?tenancy=t-riverside");
 });
@@ -258,7 +258,7 @@ test("the tenancy page shows that tenancy's timeline", async () => {
       return HttpResponse.json({ items: [item()], next_cursor: null });
     }),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Activity" });
   expect(await within(card).findByText("Payment of £850.00 recorded")).toBeInTheDocument();
   expect(scope).toBe("t-riverside");
@@ -282,14 +282,17 @@ test("saving on the tenancy page refreshes its timeline", async () => {
     http.get("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture())),
     http.patch("*/api/v1/tenancies/t-riverside", () => HttpResponse.json(tenancyFixture({ notice_period_days: 60 }))),
   );
-  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside" });
+  renderWithProviders(<AppRoutes />, { route: "/tenancies/t-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Activity" });
   await within(card).findByText("Payment of £850.00 recorded");
   const before = calls.n;
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Overview" }));
   const notice = await screen.findByLabelText("Notice period (days)");
   await userEvent.clear(notice);
   await userEvent.type(notice, "60");
   await userEvent.click(screen.getByRole("button", { name: "Save notice period" }));
+  await screen.findByRole("status");
+  await userEvent.click(within(screen.getByRole("navigation", { name: "Tenancy sections" })).getByRole("link", { name: "Messages and activity" }));
   await waitFor(() => expect(calls.n).toBeGreaterThan(before));
 });
 
@@ -300,7 +303,7 @@ test("archiving a property marks every cached timeline stale", async () => {
     http.get("*/api/v1/properties/p-riverside", () => HttpResponse.json(propertyFixture({ current_tenancy: null }))),
     http.post("*/api/v1/properties/p-riverside/archive", () => HttpResponse.json(propertyFixture({ archived_at: "2026-12-23T10:00:00Z" }))),
   );
-  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside" });
+  const { queryClient } = renderWithProviders(<AppRoutes />, { route: "/properties/p-riverside?section=activity" });
   const card = await screen.findByRole("region", { name: "Activity" });
   await within(card).findByText("Payment of £850.00 recorded");
   // A timeline cached elsewhere (Home) goes stale too.
@@ -315,7 +318,7 @@ test("archiving a property marks every cached timeline stale", async () => {
 test("links per role and plain wording", () => {
   expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, "tenant")).toBe("/agreements");
   for (const group of ["agency", "owner", "landlord"] as const) {
-    expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, group)).toBe("/tenancies/t");
+    expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: "t" }, group)).toBe("/tenancies/t?section=documents");
     expect(activityLink({ link_kind: "agreement", link_id: "a", tenancy_id: null }, group)).toBe("/agreements");
   }
   expect(activityLink({ link_kind: "inspection", link_id: "x", tenancy_id: null }, "landlord")).toBe("/inspections/x");

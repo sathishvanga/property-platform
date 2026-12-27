@@ -73,7 +73,7 @@ test("failed loads show errors, never an empty list or £0", async () => {
   const failure = () => HttpResponse.json({ type: "about:blank", title: "Error", status: 500, detail: "Server error" }, { status: 500 });
   server.use(http.get("*/api/v1/rent", failure), http.get("*/api/v1/rent/summary", failure));
   renderWithProviders(<AppRoutes />, { route: "/rent" });
-  expect(await screen.findByText("Couldn't load this rent list")).toBeInTheDocument();
+  expect(await screen.findByText("Couldn't load the rent list")).toBeInTheDocument();
   const figures = screen.getByRole("region", { name: "Rent this month" });
   expect(await within(figures).findByText("Server error")).toBeInTheDocument();
   expect(within(figures).queryByText("£0")).not.toBeInTheDocument();
@@ -155,7 +155,7 @@ test("a failed Load more keeps the rows already shown and can be tried again", a
   expect(await screen.findByRole("alert")).toHaveTextContent("Server error");
   expect(screen.getByRole("link", { name: /12 Elm Street/ })).toBeInTheDocument();
   fail = false;
-  await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("link", { name: /9 Birch Road/ })).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
