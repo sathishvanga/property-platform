@@ -31,7 +31,7 @@ export function PageHeader({ title, subtitle, back, badge, actions, children }: 
             <Icon name="chevronLeft" />
           </Link>
         )}
-        <div className="min-w-0 flex-1 md:basis-80">
+        <div className="min-w-0 flex-1 md:basis-56">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-xl font-bold leading-7 text-navy [overflow-wrap:anywhere] md:text-2xl md:leading-8">{title}</h1>
             {badge}
