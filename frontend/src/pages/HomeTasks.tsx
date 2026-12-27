@@ -14,6 +14,8 @@ export function HomeTasks() {
     queryFn: async () => unwrap(await api.GET("/api/v1/home/tasks")),
   });
   const today = todayIso();
+  // The column of days is there only when a task has one.
+  const dated = tasks.data?.items.some((t) => t.due_on || t.overdue);
   return (
     <Card title="Needs doing">
       {tasks.isPending ? (
@@ -33,7 +35,7 @@ export function HomeTasks() {
               const when = t.overdue ? "Overdue" : t.due_on === today ? "Today" : t.due_on ? formatDate(t.due_on) : null;
               return (
                 <li key={t.key} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0 md:flex-nowrap">
-                  <p className={`w-full text-sm font-semibold md:w-28 md:shrink-0 ${t.overdue ? "text-red-700" : "text-body"} ${when ? "" : "hidden md:block"}`}>{when}</p>
+                  <p className={`w-full text-sm font-semibold md:w-28 md:shrink-0 ${t.overdue ? "text-red-700" : "text-body"} ${when ? "" : dated ? "hidden md:block" : "hidden"}`}>{when}</p>
                   <div className="min-w-0 flex-1">
                     <p id={titleId} className="text-sm font-semibold text-navy">{t.title}</p>
                     {t.detail && <p className="text-sm text-body">{t.detail}</p>}

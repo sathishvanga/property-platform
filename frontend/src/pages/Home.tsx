@@ -12,6 +12,7 @@ import { TermsNotice } from "@/pages/agency/TermsNotice";
 import { AgreementSummaryCard } from "@/pages/agreements/AgreementsPage";
 import { OpenComplaintsCard, OpenIssuesCard, YourComplaintsCard, YourIssuesCard } from "@/pages/cases/HomeCards";
 import { HomeInspectionsCard } from "@/pages/inspections/InspectionCards";
+import { AskForName } from "@/pages/NameForm";
 import { HomeTasks } from "@/pages/HomeTasks";
 import { HomeRentCard } from "@/pages/rent/RentCards";
 import { Button, PageHeader, useToast } from "@/ui";
@@ -58,6 +59,7 @@ export function Home() {
     <div className="space-y-4">
       <PageHeader title={firstName ? `${greeting()}, ${firstName}` : greeting()} subtitle={activeMembership?.agency_name} />
       {/* A returning person's invites wait for their own Accept (spec D51, D64), so they are offered here too. */}
+      <AskForName />
       <PendingInvites />
       <NewAccessNotice />
       <TermsNotice />

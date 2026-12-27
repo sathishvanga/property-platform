@@ -5,7 +5,7 @@ import { api } from "@/api/client";
 import { fieldErrors, unwrap } from "@/api/errors";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, todayIso } from "@/lib/format";
-import { Button, Card, Dialog, FormError, LoadError, PageHeader, Spinner } from "@/ui";
+import { Button, Card, Dialog, FormError, LoadError, PageHeader, Spinner, TAP_TARGET } from "@/ui";
 import { CommentBox } from "./CommentBox";
 import { FollowUpList } from "./FollowUps";
 import { InspectionTimeline } from "./InspectionTimeline";
@@ -145,7 +145,7 @@ function Header({ inspection, statusRef, onChange }: { inspection: Inspection; s
           <div>
             <dt className="sr-only">Tenancy</dt>
             <dd>
-              <Link className="font-semibold text-primary" to={`/tenancies/${inspection.tenancy_id}`}>
+              <Link className={`${TAP_TARGET} font-semibold text-primary`} to={`/tenancies/${inspection.tenancy_id}`}>
                 View tenancy
               </Link>
             </dd>

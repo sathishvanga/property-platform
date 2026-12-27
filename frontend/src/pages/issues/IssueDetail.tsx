@@ -5,7 +5,7 @@ import { api } from "@/api/client";
 import { unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate } from "@/lib/format";
-import { Badge, Button, Card, LoadError, PageHeader, Spinner } from "@/ui";
+import { Badge, Button, Card, LoadError, PageHeader, Spinner, TAP_TARGET } from "@/ui";
 import { ChoiceDialog } from "../cases/ChoiceDialog";
 import { FileGallery } from "../cases/FileGallery";
 import { ISSUE_CATEGORIES, PRIORITIES, options } from "../cases/labels";
@@ -71,7 +71,7 @@ function Header({ issue, manage, statusRef }: { issue: Issue; manage: boolean; s
           <div>
             <dt className="sr-only">Tenancy</dt>
             <dd>
-              <Link className="font-semibold text-primary" to={`/tenancies/${issue.tenancy_id}`}>
+              <Link className={`${TAP_TARGET} font-semibold text-primary`} to={`/tenancies/${issue.tenancy_id}`}>
                 View tenancy
               </Link>
             </dd>

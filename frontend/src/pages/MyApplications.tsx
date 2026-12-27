@@ -17,7 +17,7 @@ const OPEN = new Set(["submitted", "under_review"]);
 
 export function MyApplications() {
   const { can, role } = useAuth();
-  if (roleGroup(role) !== "applicant") return <Navigate to="/applications" replace />;
+  if (roleGroup(role) !== "applicant") return <Navigate to={roleGroup(role) === "tenant" ? "/home" : "/applications"} replace />;
   if (!can("applications.view")) return <Forbidden />;
   return <MyApplicationsBody canWithdraw={can("applications.apply")} />;
 }

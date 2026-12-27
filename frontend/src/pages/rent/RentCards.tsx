@@ -1,10 +1,10 @@
 import { Link } from "react-router-dom";
 import { errorText } from "@/api/errors";
 import { formatDate, formatMoney } from "@/lib/format";
-import { Badge, Button, Card, KeyValue, Spinner } from "@/ui";
+import { Badge, Button, Card, KeyValue, Spinner, TAP_TARGET } from "@/ui";
 import { useRentAccount, useRentSummary, type RentAccount } from "./queries";
 
-const LINK = "text-sm font-semibold text-primary";
+const LINK = `${TAP_TARGET} text-sm font-semibold text-primary`;
 
 function figures(a: RentAccount) {
   const balance = a.balance_pence ?? 0;

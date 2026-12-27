@@ -5,7 +5,7 @@ import { api } from "@/api/client";
 import { errorText, fieldErrors, unwrap } from "@/api/errors";
 import { useSelfManaged } from "@/auth/workspace";
 import { formatDate, formatMoney, penceToPounds, poundsToPence } from "@/lib/format";
-import { Badge, Button, Card, DateField, Dialog, FormError, KeyValue, SelectField, Spinner, TextArea, TextField, useToast } from "@/ui";
+import { Badge, Button, Card, DateField, Dialog, FormError, KeyValue, SelectField, Spinner, TAP_TARGET, TextArea, TextField, useToast } from "@/ui";
 import { EvidenceUploader, readyIds, type Upload } from "../cases/EvidenceUploader";
 import { FileGallery } from "../cases/FileGallery";
 import {
@@ -249,7 +249,7 @@ export function TenancyDepositCard({ tenancyId }: { tenancyId: string }) {
               {d.carried_from_tenancy_id && (
                 <>
                   {" "}
-                  <Link className="font-semibold text-primary" to={`/tenancies/${d.carried_from_tenancy_id}`}>
+                  <Link className={`${TAP_TARGET} font-semibold text-primary`} to={`/tenancies/${d.carried_from_tenancy_id}`}>
                     Open the earlier tenancy
                   </Link>
                 </>

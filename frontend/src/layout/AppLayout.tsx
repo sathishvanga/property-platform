@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { MessagesBadge } from "@/pages/messages/MessagesBadge";
-import { AskForName } from "@/pages/NameForm";
 import { NotificationBell } from "@/pages/notifications/NotificationBell";
 import { ViewingsBadge } from "@/pages/viewings/ViewingsBadge";
 import { Dialog } from "@/ui/Dialog";
@@ -77,7 +76,6 @@ export function AppLayout() {
         <HeaderSlotProvider value={slot}>
           <WorkspaceBanner />
           <main className="mx-auto w-full max-w-7xl flex-1 px-5 pb-28 pt-5 md:px-8 md:pb-10">
-            <AskForName />
             <TenancyStarted />
             <Outlet />
           </main>

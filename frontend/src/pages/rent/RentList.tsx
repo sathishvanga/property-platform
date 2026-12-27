@@ -1,7 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { formatDate, formatMoney, formatRent } from "@/lib/format";
-import { Badge, EmptyState, PageHeader, RecordList, TabButtons } from "@/ui";
+import { Badge, EmptyState, PageHeader, RecordList, TabButtons, TAP_TARGET } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { HomeRentCard } from "./RentCards";
 import { ReminderSettingsCard } from "./ReminderSettings";
@@ -49,7 +49,7 @@ function RentListPage() {
         <TabButtons label="Rent lists" tabs={TABS} current={filter} onChange={(key) => choose(key as RentFilter)} />
       </PageHeader>
       {can("rent.statements") && (
-        <Link className="text-sm font-semibold text-primary" to="/finance">
+        <Link className={`${TAP_TARGET} text-sm font-semibold text-primary`} to="/finance">
           Landlord statements and exports
         </Link>
       )}
@@ -57,7 +57,7 @@ function RentListPage() {
       {propertyId && (
         <p className="text-sm text-body">
           Showing one property.{" "}
-          <Link className="font-semibold text-primary" to={filter === "all" ? "/rent" : `/rent?filter=${filter}`}>
+          <Link className={`${TAP_TARGET} font-semibold text-primary`} to={filter === "all" ? "/rent" : `/rent?filter=${filter}`}>
             Show all properties
           </Link>
         </p>

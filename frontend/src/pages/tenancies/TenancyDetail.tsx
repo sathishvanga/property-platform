@@ -40,7 +40,7 @@ function TenantsCard({ tenancy }: { tenancy: TenancyOut }) {
           <li key={t.id} className="flex flex-wrap items-center gap-2 py-2.5">
             <div className="min-w-0 flex-1">
               {t.user_id && can("people.view") ? (
-                <Link to={`/people/${t.user_id}`} className="block truncate text-sm font-semibold text-primary">{t.full_name}</Link>
+                <Link to={`/people/${t.user_id}`} className="flex min-h-6 items-center text-sm font-semibold text-primary [overflow-wrap:anywhere]">{t.full_name}</Link>
               ) : (
                 <p className="truncate text-sm font-semibold text-navy">{t.full_name}</p>
               )}

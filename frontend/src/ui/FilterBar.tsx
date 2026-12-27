@@ -1,12 +1,12 @@
 import { useId, useState, type ReactNode } from "react";
-import { useWide } from "@/lib/useWide";
+import { useWide, XL } from "@/lib/useWide";
 import { Icon } from "@/layout/Icon";
 import { Button } from "./Button";
 
-/** A list's search box and filters, in the fixed header. On a phone the filters are behind one
- * button that says how many are on, so they do not cover the list. */
+/** A list's search box and filters, in the fixed header. Where a row of filters
+ * does not fit (phones, tablets) they are behind one button that says how many are on, so they do not cover the list. */
 export function FilterBar({ search, active = 0, children }: { search?: ReactNode; active?: number; children?: ReactNode }) {
-  const wide = useWide();
+  const wide = useWide(XL);
   const id = useId();
   const [open, setOpen] = useState(false);
   if (wide) {
@@ -28,7 +28,7 @@ export function FilterBar({ search, active = 0, children }: { search?: ReactNode
           </Button>
         )}
       </div>
-      {children && open && <div id={id} className="max-h-[45dvh] space-y-3 overflow-y-auto">{children}</div>}
+      {children && open && <div id={id} className="grid max-h-[45dvh] gap-3 overflow-y-auto md:grid-cols-3 md:items-end">{children}</div>}
     </div>
   );
 }

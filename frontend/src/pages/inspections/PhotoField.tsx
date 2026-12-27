@@ -83,7 +83,7 @@ export function PhotoField({
                 <span className="flex min-w-0 items-center gap-3">
                   {f?.has_thumbnail && <Thumbnail file={f} />}
                   <span className="min-w-0">
-                    <span className="block truncate font-semibold text-navy">{f?.display_filename || "Photo"}</span>
+                    <span className="block font-semibold text-navy [overflow-wrap:anywhere]">{f?.display_filename || "Photo"}</span>
                     {f && photoDates(f).map((line) => <span key={line} className="block text-xs text-body">{line}</span>)}
                   </span>
                 </span>

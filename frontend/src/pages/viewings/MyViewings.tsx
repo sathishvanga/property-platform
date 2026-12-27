@@ -17,7 +17,7 @@ type ViewingListItem = components["schemas"]["ViewingListItem"];
 /** Spec 2026-12-16 viewings, section 8: the applicant's own viewings in the active membership. */
 export function MyViewings() {
   const { can, role } = useAuth();
-  if (roleGroup(role) !== "applicant") return <Navigate to="/viewings" replace />;
+  if (roleGroup(role) !== "applicant") return <Navigate to={roleGroup(role) === "tenant" ? "/home" : "/viewings"} replace />;
   if (!can("viewings.view")) return <Forbidden />;
   return <MyViewingsBody />;
 }

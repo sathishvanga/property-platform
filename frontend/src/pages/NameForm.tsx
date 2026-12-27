@@ -36,14 +36,14 @@ function useSaveName(onDone?: () => void) {
   return { save, submit, field };
 }
 
-/** Someone who signed up by themselves was never asked for a name. Asked once, on every page
- * until it is given, because it is printed on reports and shown to the people they deal with. */
+/** Someone who signed up by themselves was never asked for a name. Asked on Home and
+ * Profile until it is given, because it is printed on reports and shown to the people they deal with. */
 export function AskForName() {
   const { me } = useAuth();
   const { save, submit, field } = useSaveName();
   if (!me || me.user.full_name.trim()) return null;
   return (
-    <Card title="What is your name?" className="mb-4">
+    <Card title="What is your name?">
       <form noValidate onSubmit={submit} className="max-w-md space-y-3">
         <p className="text-sm text-body">It is shown to the people you work with and on the reports you publish.</p>
         {field}

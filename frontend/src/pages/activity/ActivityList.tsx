@@ -4,7 +4,7 @@ import { errorText } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
-import { Button, Spinner } from "@/ui";
+import { Button, Spinner, TAP_TARGET } from "@/ui";
 import { useMyTenancies } from "../tenancies/queries";
 import { activityLink } from "./links";
 import { useActivity, type ActivityScope } from "./queries";
@@ -53,7 +53,7 @@ export function ActivityList({
                 <p className="text-xs text-body">{`${formatDate(item.occurred_at)}${showProperty ? ` · ${item.property_label}` : ""}`}</p>
               </div>
               {to && (
-                <Link to={to} className="text-sm font-semibold text-primary" aria-label={`Open: ${item.text}`}>
+                <Link to={to} className={`${TAP_TARGET} text-sm font-semibold text-primary`} aria-label={`Open: ${item.text}`}>
                   Open
                 </Link>
               )}

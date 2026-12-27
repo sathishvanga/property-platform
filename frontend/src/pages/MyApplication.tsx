@@ -18,7 +18,7 @@ import { WithdrawDialog } from "./WithdrawDialog";
 export function MyApplication() {
   const { applicationId = "" } = useParams();
   const { can, role } = useAuth();
-  if (roleGroup(role) !== "applicant") return <Navigate to={`/applications/${applicationId}`} replace />;
+  if (roleGroup(role) !== "applicant") return <Navigate to={roleGroup(role) === "tenant" ? "/home" : `/applications/${applicationId}`} replace />;
   if (!can("applications.view")) return <Forbidden />;
   return <Body applicationId={applicationId} />;
 }

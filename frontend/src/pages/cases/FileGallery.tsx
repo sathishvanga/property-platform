@@ -40,7 +40,7 @@ function FileItem({ file }: { file: FileOut }) {
       <span className="flex min-w-0 items-center gap-3">
         {picture && <Thumbnail file={file} />}
         <span className="min-w-0">
-          <span className="block truncate font-semibold text-navy">{file.display_filename || "Removed file"}</span>
+          <span className="block font-semibold text-navy [overflow-wrap:anywhere]">{file.display_filename || "Removed file"}</span>
           <span className="block text-xs text-body">{state ?? sizeText(file.size_bytes)}</span>
         </span>
       </span>

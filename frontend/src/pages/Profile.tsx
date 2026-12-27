@@ -9,7 +9,7 @@ import { isOwnWorkspace, ownWorkspaceMembership, useSelfManaged } from "@/auth/w
 import { ROLE_LABELS } from "@/layout/nav";
 import { useFocusFallback } from "@/lib/useFocusFallback";
 import { useSendOnce } from "@/lib/useSendOnce";
-import { NameDialog } from "@/pages/NameForm";
+import { AskForName, NameDialog } from "@/pages/NameForm";
 import { PendingInvites } from "@/pages/agency/PendingInvites";
 import { NotificationSettings } from "@/pages/notifications/NotificationSettings";
 import { Badge, Button, Card, Dialog, FormError, KeyValue, ListRow, PageHeader, useToast } from "@/ui";
@@ -161,6 +161,7 @@ export function Profile() {
   return (
     <div className="space-y-4">
       <PageHeader title="Profile" />
+      <AskForName />
       <Card>
         <KeyValue
           rows={[

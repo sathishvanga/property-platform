@@ -6,7 +6,7 @@ import { errorText, fieldErrors, unwrap } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
 import { roleGroup } from "@/layout/nav";
 import { formatDate, formatDateTime, formatMoney, formatRent, penceToPounds, poundsToPence } from "@/lib/format";
-import { Badge, Button, Card, DateField, EmptyState, FormError, KeyValue, LoadError, PageHeader, SelectField, Spinner, TextField, useToast } from "@/ui";
+import { Badge, Button, Card, DateField, EmptyState, FormError, KeyValue, LoadError, PageHeader, SelectField, Spinner, TAP_TARGET, TextField, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { AdjustmentDialog, PaymentDialog, ReverseDialog } from "./EntryDialogs";
 import { AMOUNT_MESSAGE, KIND_LABELS, MAX_AMOUNT_PENCE, METHOD_LABELS, STATUS, isCredit } from "./labels";
@@ -194,7 +194,7 @@ function EntryRow({ entry, restored, onReverse }: { entry: RentEntry; restored: 
           </p>
         )}
         {entry.receipt_number && (
-          <Link className="text-xs font-semibold text-primary" to={`/rent/receipts/${entry.id}`}>
+          <Link className={`${TAP_TARGET} text-xs font-semibold text-primary`} to={`/rent/receipts/${entry.id}`}>
             Receipt {entry.receipt_number}
           </Link>
         )}

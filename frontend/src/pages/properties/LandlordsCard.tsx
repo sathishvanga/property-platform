@@ -62,7 +62,7 @@ export function LandlordsCard({ property }: { property: PropertyOut }) {
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <div className="min-w-0 flex-1">
                 {can("people.view") ? (
-                  <Link to={`/people/${l.user_id}`} className="block truncate text-sm font-semibold text-primary">{l.full_name}</Link>
+                  <Link to={`/people/${l.user_id}`} className="flex min-h-6 items-center text-sm font-semibold text-primary [overflow-wrap:anywhere]">{l.full_name}</Link>
                 ) : (
                   <p className="truncate text-sm font-semibold text-navy">{l.full_name}</p>
                 )}

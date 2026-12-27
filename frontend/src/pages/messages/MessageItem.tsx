@@ -24,7 +24,7 @@ function AttachmentRow({ conversationId, attachment }: { conversationId: string;
   return (
     <li className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2 text-sm">
       <span className="min-w-0">
-        <span className="block truncate font-semibold text-navy">{attachment.display_filename || "Removed file"}</span>
+        <span className="block font-semibold text-navy [overflow-wrap:anywhere]">{attachment.display_filename || "Removed file"}</span>
         <span className="block text-xs text-body">{state ?? sizeText(attachment.size_bytes)}</span>
       </span>
       {state === null && (
@@ -83,7 +83,7 @@ export function MessageItem({ conversationId, message, showDelivery }: { convers
         )}
         {showDelivery && (
           <div>
-            <button type="button" className="text-xs font-semibold text-primary" aria-expanded={delivery} onClick={() => setDelivery((v) => !v)}>
+            <button type="button" className="inline-flex min-h-6 items-center text-xs font-semibold text-primary" aria-expanded={delivery} onClick={() => setDelivery((v) => !v)}>
               Delivery
             </button>
             {delivery && <DeliveryLines conversationId={conversationId} messageId={message.id} />}

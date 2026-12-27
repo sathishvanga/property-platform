@@ -155,7 +155,9 @@ export function MoveOutCard({ tenancy, empty = false }: { tenancy: Tenancy; empt
                 </p>
               </>
             ) : (
-              <p className="text-sm text-body">No notice recorded</p>
+              <p className="text-sm text-body">
+                {m.last_day && m.withdrawn_notices.some((n) => n.replaced) ? "The last day was changed after the notice was given." : "No notice recorded"}
+              </p>
             )}
             <WithdrawnNotices m={m} />
             {(m.open || m.archived || m.tenancy_status === "ended") && <KeyValue rows={itemRows(m, tenancy)} />}
@@ -174,7 +176,7 @@ export function MoveOutCard({ tenancy, empty = false }: { tenancy: Tenancy; empt
             {(m.can_record_notice || m.can_withdraw_notice || m.can_edit || m.can_give_address) && (
               <div className="flex flex-col gap-2 md:flex-row md:flex-wrap">
                 {m.can_record_notice && (
-                  <Button className="w-full md:w-auto" onClick={() => setOpen("notice")}>
+                  <Button variant={m.last_day ? "secondary" : "primary"} className="w-full md:w-auto" onClick={() => setOpen("notice")}>
                     Record notice
                   </Button>
                 )}

@@ -25,13 +25,13 @@ export function PageHeader({ title, subtitle, back, badge, actions, children }: 
   const actionsInPage = inShell && !wide;
   const header = (
     <>
-      <div className="flex min-w-0 flex-wrap items-center gap-3">
+      <div className={`flex min-w-0 flex-wrap items-center gap-3 ${inShell ? "pr-[var(--header-end,7rem)] print:pr-0" : ""}`}>
         {back && (
           <Link to={back} aria-label="Back" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-white text-navy hover:bg-surface print:hidden">
             <Icon name="chevronLeft" />
           </Link>
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 md:basis-80">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="text-xl font-bold leading-7 text-navy [overflow-wrap:anywhere] md:text-2xl md:leading-8">{title}</h1>
             {badge}

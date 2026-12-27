@@ -1300,6 +1300,8 @@ OPEN_EXEMPT = {
     ("GET", "/api/v1/check-types"),
     ("GET", "/api/v1/public/listings/{}"),
     ("POST", "/api/v1/apply/{}"),
+    # Says only whether the caller runs this listing. Tested in test_apply_api.py.
+    ("GET", "/api/v1/apply/{}"),
     ("POST", "/api/v1/viewings/request/{}"),
     ("POST", "/api/v1/workspaces"),
     # Makes the caller the admin of a new agency (spec 12, D1). Tested in

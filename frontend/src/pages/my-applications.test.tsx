@@ -63,6 +63,25 @@ test("an applicant with one role goes straight to My applications", async () => 
   expect(await screen.findByRole("heading", { level: 1, name: "My applications" })).toBeInTheDocument();
 });
 
+test("an applicant whose tenancy started opens their tenant pages in one press", async () => {
+  let active = "m-app";
+  const memberships = [
+    membershipFixture({ id: "m-app", agency_id: "a1", role: "applicant" }),
+    membershipFixture({ id: "m-ten", agency_id: "a1", role: "tenant" }),
+  ];
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture(active === "m-app" ? "applicant" : "tenant", { memberships, active_membership_id: active }))),
+    http.post("*/api/v1/auth/switch-membership", () => {
+      active = "m-ten";
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  renderWithProviders(<AppRoutes />, { route: "/my-applications" });
+  await userEvent.click(await screen.findByRole("button", { name: "Open my tenancy" }));
+  expect(await screen.findByRole("heading", { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Applications" })).toBeNull();
+});
+
 test("a signed-in user with no memberships is told how to continue", async () => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("applicant", { memberships: [], active_membership_id: null, permissions: [] }))),
