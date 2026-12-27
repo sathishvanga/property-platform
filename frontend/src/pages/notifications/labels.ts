@@ -2,6 +2,7 @@ import type { Delivery } from "./queries";
 
 /** Notification categories a person can switch email off for (spec D9), in display order. */
 export const CATEGORIES = [
+  { key: "lettings", label: "Applications and viewings", hint: "New applications and viewing requests, viewing times, decisions and a tenancy starting" },
   { key: "agreements", label: "Agreements", hint: "Approvals, documents to sign, corrections and completed agreements" },
   { key: "messages", label: "Messages", hint: "New messages about your properties and tenancies" },
   { key: "issues", label: "Issues", hint: "New issues, updates, status changes and issues assigned to you" },
@@ -12,6 +13,13 @@ export const CATEGORIES = [
 ] as const;
 
 const TYPE_LABELS: Record<string, string> = {
+  "application.received": "New application",
+  "application.ready": "Application ready to decide",
+  "application.approved": "Application approved",
+  "application.unsuccessful": "Application decided",
+  "viewing.requested": "Viewing requested",
+  "viewing.scheduled": "Viewing booked",
+  "viewing.cancelled": "Viewing cancelled",
   "agreement.approval_needed": "Agreement approval",
   "agreement.released": "Agreement ready to sign",
   "agreement.signed_received": "Signed copies to review",
@@ -41,6 +49,8 @@ const TYPE_LABELS: Record<string, string> = {
   "rent.due_soon": "Rent due soon",
   "rent.unpaid": "Rent payment not recorded",
   "rent.arrears": "Late rent",
+  "tenancy.started": "Tenancy started",
+  "tenancy.last_day_changed": "Last day changed",
   "tenancy.renewal_due": "Fixed term ending soon",
   "tenancy.renewal_due_tenant": "Your fixed term ends soon",
   "tenancy.notice_recorded": "Notice recorded",
