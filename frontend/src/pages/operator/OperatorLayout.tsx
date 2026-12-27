@@ -38,7 +38,7 @@ export function OperatorLayout() {
   const items = OPERATOR_SIDEBAR.filter((i) => !i.permission || canOperate(i.permission));
   return (
     <div className="min-h-screen md:flex">
-      <aside className="flex shrink-0 flex-col bg-navy p-4 text-white md:sticky md:top-0 md:h-dvh md:w-60 md:overflow-y-auto print:hidden">
+      <aside className="top-bar sticky top-0 z-40 flex max-h-dvh shrink-0 flex-col overflow-y-auto bg-navy px-4 py-2 text-white md:z-auto md:h-dvh md:w-60 md:py-4 print:hidden">
         <div className="flex items-center gap-3 px-2 md:mb-6">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary"><Icon name="shield" /></div>
           <p className="min-w-0 flex-1 text-sm font-semibold">Platform operator</p>
