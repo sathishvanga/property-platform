@@ -144,14 +144,16 @@ async def refresh_profile(
 ) -> UserRow:
     """Apply identity-provider claims to the profile (login only).
 
-    The email changes only when the provider marks it verified and no other user owns it.
+    The name only fills an empty one: people change their own on the profile page, and the
+    provider keeps the name an inviter once typed. The email changes only when the provider
+    marks it verified and no other user owns it.
     """
     row = (
         await session.execute(
             text(
                 """
                 UPDATE users SET
-                  full_name = CASE WHEN CAST(:name AS text) <> '' THEN CAST(:name AS text)
+                  full_name = CASE WHEN full_name = '' THEN CAST(:name AS text)
                                    ELSE full_name END,
                   email = CASE WHEN CAST(:verified AS boolean) AND NOT EXISTS (
                                  SELECT 1 FROM users o
@@ -166,6 +168,13 @@ async def refresh_profile(
         )
     ).one()
     return UserRow(*row)
+
+
+async def set_full_name(session: AsyncSession, user_id: UUID, full_name: str) -> None:
+    await session.execute(
+        text("UPDATE users SET full_name = :n, updated_at = now() WHERE id = :id"),
+        {"id": user_id, "n": full_name},
+    )
 
 
 async def get_user(session: AsyncSession, user_id: UUID) -> UserRow | None:

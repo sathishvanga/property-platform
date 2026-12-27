@@ -491,12 +491,18 @@ def kept_until(last_day: date | None) -> date | None:
 async def withdrawn_notices(db: AsyncSession, tenancy_id: UUID) -> list[WithdrawnNoticeOut]:
     london = func.timezone("Europe/London", TenancyNotice.withdrawn_at)
     rows = await db.execute(
-        select(TenancyNotice.given_on, TenancyNotice.last_day, func.date(london))
+        select(
+            TenancyNotice.given_on,
+            TenancyNotice.last_day,
+            func.date(london),
+            func.coalesce(TenancyNotice.withdrawal_reason == END_CHANGED, False),
+        )
         .where(TenancyNotice.tenancy_id == tenancy_id, TenancyNotice.withdrawn_at.is_not(None))
         .order_by(TenancyNotice.withdrawn_at, TenancyNotice.id)
     )
     return [
-        WithdrawnNoticeOut(given_on=g, last_day=last, withdrawn_on=w) for g, last, w in rows.all()
+        WithdrawnNoticeOut(given_on=g, last_day=last, withdrawn_on=w, replaced=replaced)
+        for g, last, w, replaced in rows.all()
     ]
 
 

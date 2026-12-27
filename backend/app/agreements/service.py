@@ -62,12 +62,18 @@ def released(row: repo.AgreementRow) -> bool:
     return row.status in RELEASED_STATUSES or row.status == "completed"
 
 
-def waiting_for_landlord(row: repo.AgreementRow) -> bool:
+def waiting_for_landlord(row: repo.AgreementRow | repo.AgreementListRow) -> bool:
     return (
         row.status == "agency_draft_uploaded"
         and row.landlord_approval_required
         and row.landlord_approved_at is None
     )
+
+
+def ready_to_release(status: str, waiting: bool, scan_status: str | None) -> bool:
+    """The uploaded draft is clean and needs no (or has its) landlord approval: the agency can
+    send it to the tenants."""
+    return status == "agency_draft_uploaded" and not waiting and scan_status == "clean"
 
 
 def current_unsigned(files: list[repo.FileRow]) -> repo.FileRow | None:
@@ -158,7 +164,9 @@ async def build_out(ctx: Ctx, row: repo.AgreementRow) -> AgreementOut:
     files = await repo.list_files(ctx.db, row.id)
     own = await repo.signer_ids_of_user(ctx.db, row.id, ctx.user_id)
     current = current_unsigned(files)
-    clean_current = current is not None and current.scan_status == "clean"
+    scan_status = current.scan_status if current else None
+    clean_current = scan_status == "clean"
+    ready = ready_to_release(row.status, waiting_for_landlord(row), scan_status)
     is_open = row.status not in CLOSED_STATUSES
     by_file = {f.id: f for f in files}
     review = row.status in ("under_agency_review", "awaiting_other_signature")
@@ -200,6 +208,7 @@ async def build_out(ctx: Ctx, row: repo.AgreementRow) -> AgreementOut:
         landlord_approval_required=row.landlord_approval_required,
         landlord_approved_at=row.landlord_approved_at,
         waiting_for_landlord=waiting_for_landlord(row),
+        ready_to_release=ready,
         file_rejected=not released(row) and current is not None and rejected(current),
         released_at=row.released_at,
         completed_at=row.completed_at,
@@ -216,10 +225,7 @@ async def build_out(ctx: Ctx, row: repo.AgreementRow) -> AgreementOut:
         ],
         can_upload_unsigned=view.manage and is_open,
         can_approve=view.approver and waiting_for_landlord(row) and clean_current,
-        can_release=view.manage
-        and row.status == "agency_draft_uploaded"
-        and clean_current
-        and not waiting_for_landlord(row),
+        can_release=view.manage and ready,
         can_start_review=view.manage and row.status == "signed_document_received",
         can_complete=view.manage and review and all_accepted(signers),
         can_cancel=view.manage and is_open,
@@ -310,11 +316,7 @@ def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:
 def _action_needed(
     ctx: Ctx, r: repo.AgreementListRow, mine: dict[UUID, str], landlord_of: set[UUID]
 ) -> bool:
-    waiting = (
-        r.status == "agency_draft_uploaded"
-        and r.landlord_approval_required
-        and r.landlord_approved_at is None
-    )
+    waiting = waiting_for_landlord(r)
     file_rejected = r.current_scan_status in ("infected", "failed")
     if waiting and file_rejected:  # nothing to approve: the agency uploads a new version
         return ctx.has("agreements.manage")
@@ -381,9 +383,10 @@ async def list_agreements(
             status=r.status,
             title=r.title,
             signing_deadline=r.signing_deadline,
-            waiting_for_landlord=r.status == "agency_draft_uploaded"
-            and r.landlord_approval_required
-            and r.landlord_approved_at is None,
+            waiting_for_landlord=waiting_for_landlord(r),
+            ready_to_release=ready_to_release(
+                r.status, waiting_for_landlord(r), r.current_scan_status
+            ),
             file_rejected=r.status == "agency_draft_uploaded"
             and r.current_scan_status in ("infected", "failed"),
             action_needed=needed,

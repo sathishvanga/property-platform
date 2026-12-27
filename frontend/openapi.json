@@ -968,6 +968,10 @@
             "title": "Property Id",
             "type": "string"
           },
+          "ready_to_release": {
+            "title": "Ready To Release",
+            "type": "boolean"
+          },
           "signing_deadline": {
             "anyOf": [
               {
@@ -1030,6 +1034,7 @@
           "title",
           "signing_deadline",
           "waiting_for_landlord",
+          "ready_to_release",
           "file_rejected",
           "action_needed",
           "updated_at"
@@ -1193,6 +1198,10 @@
             "title": "Property Id",
             "type": "string"
           },
+          "ready_to_release": {
+            "title": "Ready To Release",
+            "type": "boolean"
+          },
           "released_at": {
             "anyOf": [
               {
@@ -1284,6 +1293,7 @@
           "landlord_approval_required",
           "landlord_approved_at",
           "waiting_for_landlord",
+          "ready_to_release",
           "file_rejected",
           "released_at",
           "completed_at",
@@ -1561,6 +1571,17 @@
             "title": "Listing Id",
             "type": "string"
           },
+          "listing_slug": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Listing Slug"
+          },
           "message": {
             "anyOf": [
               {
@@ -1571,6 +1592,13 @@
               }
             ],
             "title": "Message"
+          },
+          "missing_checks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Checks",
+            "type": "array"
           },
           "move_in_date": {
             "format": "date",
@@ -1657,7 +1685,9 @@
           "can_review",
           "can_decide",
           "can_withdraw",
-          "tenancy_id"
+          "tenancy_id",
+          "missing_checks",
+          "listing_slug"
         ],
         "title": "ApplicationOut",
         "type": "object"
@@ -5087,6 +5117,91 @@
           "name"
         ],
         "title": "HandlerOut",
+        "type": "object"
+      },
+      "HomeTask": {
+        "description": "One thing the caller can act on now. Titles name an address or a reference, never a\nperson; `action` is the label of the button that opens `link`.",
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due On"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "link": {
+            "title": "Link",
+            "type": "string"
+          },
+          "overdue": {
+            "title": "Overdue",
+            "type": "boolean"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "title",
+          "detail",
+          "due_on",
+          "overdue",
+          "link",
+          "action"
+        ],
+        "title": "HomeTask",
+        "type": "object"
+      },
+      "HomeTasksOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/HomeTask"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "more"
+        ],
+        "title": "HomeTasksOut",
         "type": "object"
       },
       "InspectionFilesIn": {
@@ -8616,7 +8731,8 @@
               "complaints",
               "inspections",
               "rent",
-              "tenancy"
+              "tenancy",
+              "lettings"
             ],
             "title": "Category",
             "type": "string"
@@ -8668,7 +8784,9 @@
               "inspection",
               "inspection_summary",
               "rent",
-              "tenancy"
+              "tenancy",
+              "application",
+              "viewing"
             ],
             "title": "Target Type",
             "type": "string"
@@ -11188,7 +11306,8 @@
               "complaints",
               "inspections",
               "rent",
-              "tenancy"
+              "tenancy",
+              "lettings"
             ],
             "title": "Category",
             "type": "string"
@@ -11335,6 +11454,21 @@
           "fields"
         ],
         "title": "PresignedPostOut",
+        "type": "object"
+      },
+      "ProfileIn": {
+        "properties": {
+          "full_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "full_name"
+        ],
+        "title": "ProfileIn",
         "type": "object"
       },
       "PropertyAccessMemberOut": {
@@ -11541,6 +11675,18 @@
             ],
             "title": "Lead Tenant Name"
           },
+          "let_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Let From"
+          },
           "occupancy": {
             "enum": [
               "occupied",
@@ -11590,6 +11736,7 @@
           "town",
           "postcode",
           "occupancy",
+          "let_from",
           "rent_pence",
           "rent_frequency",
           "lead_tenant_name",
@@ -11692,6 +11839,18 @@
             "title": "Landlords",
             "type": "array"
           },
+          "let_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Let From"
+          },
           "occupancy": {
             "enum": [
               "occupied",
@@ -11748,6 +11907,7 @@
           "approval_authority",
           "archived_at",
           "occupancy",
+          "let_from",
           "current_tenancy",
           "landlords",
           "can_manage",
@@ -15161,7 +15321,7 @@
         "type": "object"
       },
       "WithdrawnNoticeOut": {
-        "description": "A withdrawn notice, dates only (spec 9, D9): never its note or the reason.",
+        "description": "A notice that no longer applies, dates only (spec 9, D9): never its note or the reason.\n`replaced`: nobody withdrew it; the last day it gave was changed afterwards.",
         "properties": {
           "given_on": {
             "format": "date",
@@ -15173,6 +15333,10 @@
             "title": "Last Day",
             "type": "string"
           },
+          "replaced": {
+            "title": "Replaced",
+            "type": "boolean"
+          },
           "withdrawn_on": {
             "format": "date",
             "title": "Withdrawn On",
@@ -15182,7 +15346,8 @@
         "required": [
           "given_on",
           "last_day",
-          "withdrawn_on"
+          "withdrawn_on",
+          "replaced"
         ],
         "title": "WithdrawnNoticeOut",
         "type": "object"
@@ -17605,6 +17770,39 @@
         "tags": [
           "auth"
         ]
+      },
+      "patch": {
+        "description": "The caller's own name, with or without a workspace (self sign-up collects none).",
+        "operationId": "update_me_api_v1_auth_me_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Me",
+        "tags": [
+          "auth"
+        ]
       }
     },
     "/api/v1/auth/me/invites/accept": {
@@ -19153,6 +19351,27 @@
         "summary": "List Handlers",
         "tags": [
           "cases"
+        ]
+      }
+    },
+    "/api/v1/home/tasks": {
+      "get": {
+        "operationId": "home_tasks_api_v1_home_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeTasksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Home Tasks",
+        "tags": [
+          "home"
         ]
       }
     },

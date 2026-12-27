@@ -23,6 +23,7 @@ from app.auth.schemas import (
     MeOut,
     NewMembershipOut,
     PendingInviteOut,
+    ProfileIn,
     SwitchMembershipIn,
     UserOut,
 )
@@ -267,6 +268,33 @@ async def me(
             if m.invite_sent_at is not None
         ],
     )
+
+
+@router.patch(
+    "/me",
+    status_code=204,
+    response_class=Response,
+    dependencies=[Depends(rate_limit("auth", "rate_limit_auth_per_minute"))],
+)
+async def update_me(
+    body: ProfileIn,
+    auth: AuthState = Depends(current_auth),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """The caller's own name, with or without a workspace (self sign-up collects none)."""
+    await set_db_scope(db, user_id=auth.user_id)
+    await repo.set_full_name(db, auth.user_id, body.full_name)
+    await audit(
+        db,
+        agency_id=None,
+        actor_user_id=auth.user_id,
+        action="user.update_name",
+        outcome="allowed",
+        target_type="user",
+        target_id=str(auth.user_id),
+    )
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/me/notices/dismiss", status_code=204, response_class=Response)

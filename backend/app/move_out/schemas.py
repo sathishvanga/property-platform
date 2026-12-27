@@ -63,11 +63,13 @@ class NoticeOut(BaseModel):
 
 
 class WithdrawnNoticeOut(BaseModel):
-    """A withdrawn notice, dates only (spec 9, D9): never its note or the reason."""
+    """A notice that no longer applies, dates only (spec 9, D9): never its note or the reason.
+    `replaced`: nobody withdrew it; the last day it gave was changed afterwards."""
 
     given_on: date
     last_day: date
-    withdrawn_on: date  # Europe/London
+    withdrawn_on: date  # Europe/London; the day of the change for a replaced notice
+    replaced: bool
 
 
 class ForwardingOut(BaseModel):

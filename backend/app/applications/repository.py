@@ -80,6 +80,8 @@ class ApplicationRow:
     listing_rent_pence: int
     listing_rent_frequency: str
     decided_by_name: str | None
+    listing_slug: str
+    listing_status: str
 
 
 @dataclass(frozen=True)
@@ -274,6 +276,8 @@ async def get_application(
             Listing.rent_pence,
             Listing.rent_frequency,
             _user_display_name(decider),
+            Listing.slug,
+            Listing.status,
         )
         .join(Listing, Listing.id == Application.listing_id)
         .join(Property, Property.id == Application.property_id)

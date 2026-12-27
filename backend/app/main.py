@@ -36,6 +36,7 @@ from app.core.request_text import refuse_nul
 from app.core.scanning import build_scanner
 from app.core.telemetry import QueryHiddenFromTelemetry
 from app.evidence.router import router as evidence_router
+from app.home.router import router as home_router
 from app.inspections.resolver import InspectionResolver
 from app.inspections.router import router as inspections_router
 from app.issues.resolver import IssueResolver
@@ -176,6 +177,8 @@ def create_app(
     app.include_router(people_router)
     # Activity (spec 7b): reads the modules above through their resolvers.
     app.include_router(activity_router)
+    # Home tasks: reads the modules above through their resolvers.
+    app.include_router(home_router)
     # The notification centre and preferences: own rows only, no resolver.
     app.include_router(notifications_router)
     # Public marketplace and platform operators: no agency scope, no resolver.

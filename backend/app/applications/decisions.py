@@ -8,7 +8,7 @@ from sqlalchemy import func, update
 from app.access.service import audit
 from app.applications import repository as repo
 from app.applications.models import OPEN_APPLICATION_STATUSES, Application
-from app.applications.service import KIND, decide_allowed, get_visible
+from app.applications.service import KIND, decide_allowed, get_visible, missing_checks
 from app.auth.deps import Ctx
 from app.core.errors import Conflict, Forbidden
 from app.listings.models import Listing
@@ -65,6 +65,15 @@ async def _set_decision(ctx: Ctx, application_id: UUID, status: str, reason: str
         raise Conflict("This application has already been decided or withdrawn")
 
 
+def _check_refusal(ctx: Ctx, check: repo.CheckRow) -> str:
+    """Names the check in the way and who can deal with it; never whose check it is."""
+    if check.status == "failed":
+        return f"{check.name} was recorded as failed, so this application cannot be approved."
+    if ctx.has("applications.review"):
+        return f"{check.name} has not been recorded yet. Record it first."
+    return f"{check.name} has not been recorded yet. The agency must record it first."
+
+
 async def approve(ctx: Ctx, application_id: UUID) -> UUID:
     """Approve: required checks done, draft tenancy for the lead and every joint applicant,
     listing stops accepting applications and the open viewings of it are cancelled, except the
@@ -72,13 +81,9 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
     Returns the new tenancy id."""
     row = await _decide_guard(ctx, application_id, "application.approve")
     checks = await repo.list_checks(ctx.db, application_id)
-    outstanding = [
-        c
-        for c in checks
-        if row.jurisdiction in c.required_in and c.status not in ("passed", "not_required")
-    ]
+    outstanding = missing_checks(row, checks)
     if outstanding:
-        raise Conflict("Complete the required checks before approving")
+        raise Conflict(_check_refusal(ctx, outstanding[0]))
     if await repo.applicant_membership_status(ctx.db, ctx.agency_id, row.lead_user_id) != "active":
         raise Conflict("The lead applicant no longer has access")
     people = await repo.list_people(ctx.db, application_id)

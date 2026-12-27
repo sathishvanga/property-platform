@@ -259,6 +259,24 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     return await build_out(db, row, viewer)
 
 
+def missing_checks(row: repo.ApplicationRow, checks: list[repo.CheckRow]) -> list[repo.CheckRow]:
+    """The required checks that still stand in the way of approving, in display order."""
+    return [
+        c
+        for c in checks
+        if row.jurisdiction in c.required_in and c.status not in ("passed", "not_required")
+    ]
+
+
+async def _public_slug(db: AsyncSession, row: repo.ApplicationRow) -> str | None:
+    """The listing's slug while anyone can open it (published, in a workspace that may
+    advertise)."""
+    if row.listing_status != "published":
+        return None
+    public = await listings_repo.published_listing_agency(db, row.listing_slug)
+    return row.listing_slug if public is not None else None
+
+
 async def build_out(db: AsyncSession, row: repo.ApplicationRow, viewer: Viewer) -> ApplicationOut:
     erased_app = row.erased_at is not None
     checks = [] if viewer.applicant_view else await repo.list_checks(db, row.id)
@@ -328,6 +346,10 @@ async def build_out(db: AsyncSession, row: repo.ApplicationRow, viewer: Viewer) 
         tenancy_id=None
         if viewer.applicant_view
         else await repo.tenancy_for_application(db, row.id),
+        missing_checks=list(dict.fromkeys(c.name for c in missing_checks(row, checks)))
+        if row.status in OPEN_APPLICATION_STATUSES
+        else [],
+        listing_slug=await _public_slug(db, row),
     )
 
 

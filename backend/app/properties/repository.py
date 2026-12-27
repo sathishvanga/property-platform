@@ -93,6 +93,7 @@ class PropertyListRow:
     town: str
     postcode: str
     occupancy: str
+    let_from: date | None
     rent_pence: int | None
     rent_frequency: str | None
     lead_tenant_name: str | None
@@ -145,6 +146,20 @@ def occupancy_expr() -> ColumnElement[str]:
         _covers_today(),
     )
     return case((covering, literal("occupied")), else_=literal("vacant"))
+
+
+def let_from_expr() -> ColumnElement[Any]:
+    """The first day of the next active tenancy that starts after today. Correlates to
+    Property."""
+    return (
+        select(func.min(Tenancy.start_date))
+        .where(
+            Tenancy.property_id == Property.id,
+            Tenancy.status == "active",
+            Tenancy.start_date > func.current_date(),
+        )
+        .scalar_subquery()
+    )
 
 
 def lead_tenant_name_expr(tenancy_id: Any) -> ColumnElement[str]:
@@ -224,9 +239,15 @@ async def has_open_tenancy(db: AsyncSession, property_id: UUID) -> bool:
     return bool((await db.execute(stmt)).scalar_one())
 
 
-async def get_occupancy(db: AsyncSession, property_id: UUID) -> str:
-    stmt = select(occupancy_expr()).select_from(Property).where(Property.id == property_id)
-    return str((await db.execute(stmt)).scalar_one())
+async def get_occupancy(db: AsyncSession, property_id: UUID) -> tuple[str, date | None]:
+    """Occupancy today, and the day the property is let from when that is still to come."""
+    stmt = (
+        select(occupancy_expr(), let_from_expr())
+        .select_from(Property)
+        .where(Property.id == property_id)
+    )
+    row = (await db.execute(stmt)).one()
+    return str(row[0]), row[1]
 
 
 async def get_current_tenancy(db: AsyncSession, property_id: UUID) -> TenancySummaryRow | None:
@@ -268,6 +289,7 @@ async def list_properties(
             Property.town,
             Property.postcode,
             occ,
+            let_from_expr(),
             cur.c.rent_pence,
             cur.c.rent_frequency,
             lead_tenant_name_expr(cur.c.id),

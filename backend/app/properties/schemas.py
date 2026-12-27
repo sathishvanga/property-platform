@@ -152,6 +152,7 @@ class PropertyListItem(BaseModel):
     town: str
     postcode: str
     occupancy: Occupancy
+    let_from: date | None  # the start of an active tenancy that begins after today
     rent_pence: int | None
     rent_frequency: RentFrequency | None
     lead_tenant_name: str | None
@@ -173,6 +174,7 @@ class PropertyOut(BaseModel):
     approval_authority: ApprovalAuthority
     archived_at: datetime | None
     occupancy: Occupancy
+    let_from: date | None  # the start of an active tenancy that begins after today
     current_tenancy: TenancySummary | None
     landlords: list[LandlordOut]
     can_manage: bool

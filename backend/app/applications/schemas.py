@@ -156,6 +156,10 @@ class ApplicationOut(BaseModel):
     can_decide: bool
     can_withdraw: bool
     tenancy_id: UUID | None
+    # Required checks not passed yet, by name, while the application is open: always empty for
+    # applicants.
+    missing_checks: list[str]
+    listing_slug: str | None  # only while the listing is public
 
 
 class ApplicationListItem(BaseModel):

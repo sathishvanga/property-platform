@@ -515,7 +515,11 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update Me
+         * @description The caller's own name, with or without a workspace (self sign-up collects none).
+         */
+        patch: operations["update_me_api_v1_auth_me_patch"];
         trace?: never;
     };
     "/api/v1/auth/me/invites/accept": {
@@ -957,6 +961,23 @@ export interface paths {
          * @description Managing-side members of the workspace who can handle issues or complaints, by name.
          */
         get: operations["list_handlers_api_v1_handlers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Home Tasks */
+        get: operations["home_tasks_api_v1_home_tasks_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3755,6 +3776,8 @@ export interface components {
              * Format: uuid
              */
             property_id: string;
+            /** Ready To Release */
+            ready_to_release: boolean;
             /** Signing Deadline */
             signing_deadline: string | null;
             /**
@@ -3835,6 +3858,8 @@ export interface components {
              * Format: uuid
              */
             property_id: string;
+            /** Ready To Release */
+            ready_to_release: boolean;
             /** Released At */
             released_at: string | null;
             /** Signers */
@@ -3978,8 +4003,12 @@ export interface components {
              * Format: uuid
              */
             listing_id: string;
+            /** Listing Slug */
+            listing_slug: string | null;
             /** Message */
             message: string | null;
+            /** Missing Checks */
+            missing_checks: string[];
             /**
              * Move In Date
              * Format: date
@@ -5304,6 +5333,36 @@ export interface components {
              */
             user_id: string;
         };
+        /**
+         * HomeTask
+         * @description One thing the caller can act on now. Titles name an address or a reference, never a
+         *     person; `action` is the label of the button that opens `link`.
+         */
+        HomeTask: {
+            /** Action */
+            action: string;
+            /** Detail */
+            detail: string | null;
+            /** Due On */
+            due_on: string | null;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Link */
+            link: string;
+            /** Overdue */
+            overdue: boolean;
+            /** Title */
+            title: string;
+        };
+        /** HomeTasksOut */
+        HomeTasksOut: {
+            /** Items */
+            items: components["schemas"]["HomeTask"][];
+            /** More */
+            more: number;
+        };
         /** InspectionFilesIn */
         InspectionFilesIn: {
             /** File Ids */
@@ -6568,7 +6627,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent" | "tenancy";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent" | "tenancy" | "lettings";
             /**
              * Created At
              * Format: date-time
@@ -6592,7 +6651,7 @@ export interface components {
              * Target Type
              * @enum {string}
              */
-            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary" | "rent" | "tenancy";
+            target_type: "agreement" | "conversation" | "issue" | "complaint" | "inspection" | "inspection_summary" | "rent" | "tenancy" | "application" | "viewing";
             /** Title */
             title: string;
             /** Type */
@@ -7468,7 +7527,7 @@ export interface components {
              * Category
              * @enum {string}
              */
-            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent" | "tenancy";
+            category: "agreements" | "messages" | "issues" | "complaints" | "inspections" | "rent" | "tenancy" | "lettings";
             /** Email Enabled */
             email_enabled: boolean;
         };
@@ -7528,6 +7587,11 @@ export interface components {
             };
             /** Url */
             url: string;
+        };
+        /** ProfileIn */
+        ProfileIn: {
+            /** Full Name */
+            full_name: string;
         };
         /**
          * PropertyAccessMemberOut
@@ -7606,6 +7670,8 @@ export interface components {
             id: string;
             /** Lead Tenant Name */
             lead_tenant_name: string | null;
+            /** Let From */
+            let_from: string | null;
             /**
              * Occupancy
              * @enum {string}
@@ -7659,6 +7725,8 @@ export interface components {
             jurisdiction: "england" | "wales" | "scotland" | "northern_ireland";
             /** Landlords */
             landlords: components["schemas"]["LandlordOut"][];
+            /** Let From */
+            let_from: string | null;
             /**
              * Occupancy
              * @enum {string}
@@ -8915,7 +8983,8 @@ export interface components {
         };
         /**
          * WithdrawnNoticeOut
-         * @description A withdrawn notice, dates only (spec 9, D9): never its note or the reason.
+         * @description A notice that no longer applies, dates only (spec 9, D9): never its note or the reason.
+         *     `replaced`: nobody withdrew it; the last day it gave was changed afterwards.
          */
         WithdrawnNoticeOut: {
             /**
@@ -8928,6 +8997,8 @@ export interface components {
              * Format: date
              */
             last_day: string;
+            /** Replaced */
+            replaced: boolean;
             /**
              * Withdrawn On
              * Format: date
@@ -10171,6 +10242,37 @@ export interface operations {
             };
         };
     };
+    update_me_api_v1_auth_me_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     accept_invites_api_v1_auth_me_invites_accept_post: {
         parameters: {
             query?: never;
@@ -11118,6 +11220,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    home_tasks_api_v1_home_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeTasksOut"];
                 };
             };
         };

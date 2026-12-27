@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.access.schemas import AgencyKind
 
@@ -61,6 +61,11 @@ class MeOut(BaseModel):
     public_site_url: str | None = None
     # Invites waiting for the person to press Accept (spec 12, D21).
     pending_invites: list[PendingInviteOut] = []
+
+
+class ProfileIn(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    full_name: str = Field(min_length=1, max_length=120)
 
 
 class SwitchMembershipIn(BaseModel):

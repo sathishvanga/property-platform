@@ -342,7 +342,8 @@ async def require_user(
 ) -> UserCtx:
     """Any valid session or bearer token, with or without a membership.
 
-    A user-only session can reach exactly: `/auth/me`, `/auth/logout`, `/auth/switch-membership`,
+    A user-only session can reach exactly: `/auth/me` (read, and change the caller's own name),
+    `/auth/logout`, `/auth/switch-membership`,
     `/auth/me/notices/dismiss`, `/auth/me/invites/accept` (the caller's own invites),
     `POST /workspaces` and `POST /agencies` (each creates the caller's own workspace),
     `/apply/{slug}` and `/viewings/request/{slug}` (both make the caller an applicant of the

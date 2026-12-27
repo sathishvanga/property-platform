@@ -279,6 +279,7 @@ async def get_property_detail(ctx: Ctx, property_id: UUID) -> PropertyOut:
         raise NotFound(f"{KIND} not found")
     landlords = await repo.list_landlords(ctx.db, property_id)
     current = await repo.get_current_tenancy(ctx.db, property_id)
+    occupancy, let_from = await repo.get_occupancy(ctx.db, property_id)
     is_landlord = any(landlord.user_id == ctx.user_id for landlord in landlords)
     return PropertyOut(
         id=row.id,
@@ -294,7 +295,8 @@ async def get_property_detail(ctx: Ctx, property_id: UUID) -> PropertyOut:
         furnishing=row.furnishing,
         approval_authority=row.approval_authority,
         archived_at=row.archived_at,
-        occupancy=await repo.get_occupancy(ctx.db, property_id),
+        occupancy=occupancy,
+        let_from=let_from,
         current_tenancy=TenancySummary(**current.__dict__) if current else None,
         landlords=[_landlord_out(ctx, landlord) for landlord in landlords],
         can_manage=ctx.has("properties.manage"),
@@ -344,6 +346,7 @@ async def list_properties(
             town=r.town,
             postcode=r.postcode,
             occupancy=r.occupancy,
+            let_from=r.let_from,
             rent_pence=r.rent_pence,
             rent_frequency=r.rent_frequency,
             lead_tenant_name=r.lead_tenant_name,
