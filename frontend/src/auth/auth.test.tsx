@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { useEffect } from "react";
@@ -11,20 +11,35 @@ import { useAuth } from "./AuthProvider";
 import { SessionExpiredNotice } from "./SessionExpiredNotice";
 import { loginRedirect } from "./loginRedirect";
 
-test("signed-out users see the welcome screen and can log in", async () => {
+afterEach(() => loginRedirect.forget());
+
+test("signed-out users go straight to sign-in", async () => {
   const go = vi.spyOn(loginRedirect, "go").mockImplementation(() => {});
   renderWithProviders(<AppRoutes />);
-  expect(await screen.findByText(/One Property\./)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Log in" }));
-  expect(go).toHaveBeenCalled();
+  await waitFor(() => expect(go).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole("button", { name: "Log in" })).toBeNull();
+});
+
+test("back from sign-in at once without a session: asks instead of going round for ever", async () => {
+  const go = vi.spyOn(loginRedirect, "go").mockImplementation(() => {});
+  loginRedirect.auto();
+  go.mockClear();
+  renderWithProviders(<AppRoutes />);
+  const button = await screen.findByRole("button", { name: "Log in" });
+  expect(go).not.toHaveBeenCalled();
+  await userEvent.click(button);
+  expect(go).toHaveBeenCalledTimes(1);
 });
 
 test.each([
   ["no_access", "Your account doesn't have access yet. Ask your agency to invite you."],
+  ["something_new", "We couldn't sign you in. Please try again."],
   ["expired", "Your sign-in link expired. Please try again."],
 ])("shows the %s login error", async (code, text) => {
+  const go = vi.spyOn(loginRedirect, "go").mockImplementation(() => {});
   renderWithProviders(<AppRoutes />, { route: `/?login_error=${code}` });
   expect(await screen.findByText(text)).toBeInTheDocument();
+  expect(go).not.toHaveBeenCalled();
 });
 
 test("signed-in users land on home with a greeting", async () => {
@@ -74,6 +89,7 @@ test("a 503 on /me is retried and the app then loads", async () => {
 });
 
 test("a 401 on /me is not retried", async () => {
+  const go = vi.spyOn(loginRedirect, "go").mockImplementation(() => {});
   let calls = 0;
   server.use(
     http.get("*/api/v1/auth/me", () => {
@@ -82,7 +98,7 @@ test("a 401 on /me is not retried", async () => {
     }),
   );
   renderWithProviders(<AppRoutes />);
-  expect(await screen.findByText(/One Property\./)).toBeInTheDocument();
+  await waitFor(() => expect(go).toHaveBeenCalled());
   expect(calls).toBe(1);
 });
 

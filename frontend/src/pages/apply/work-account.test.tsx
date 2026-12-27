@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterSignOut } from "@/auth/afterSignOut";
+import { loginRedirect } from "@/auth/loginRedirect";
 import { externalRedirect } from "@/auth/externalRedirect";
 import { AppRoutes } from "@/routes";
 import { meFixture, membershipFixture, PUBLIC_LISTING } from "@/test/fixtures";
@@ -50,6 +51,7 @@ test("Use a different account signs out, and the first page leads back to the li
   const back = renderWithProviders(<AppRoutes />, { route: "/" });
   expect(await screen.findByRole("button", { name: "Sign in to request a viewing" })).toBeInTheDocument();
   back.unmount();
+  const signIn = vi.spyOn(loginRedirect, "go").mockImplementation(() => {});
   renderWithProviders(<AppRoutes />, { route: "/" });
-  expect(await screen.findByRole("button", { name: "Log in" })).toBeInTheDocument();
+  await waitFor(() => expect(signIn).toHaveBeenCalledTimes(1));
 });
