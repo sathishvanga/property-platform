@@ -12,7 +12,7 @@ from datetime import date, datetime, time
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, exists, false, func, not_, select
+from sqlalchemy import ColumnElement, Select, and_, exists, false, func, not_, select
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit
@@ -232,9 +232,9 @@ def _flags(row: repo.InspectionRow, level: Level, today: date) -> list[Bucket]:
     if row.purged_at is not None:
         return flags
     if row.status == "scheduled" and row.planned_on is not None:
-        if today <= row.planned_on <= plans.upcoming_until(today):
+        if row.planned_on >= today:
             flags.append("upcoming")
-        elif row.planned_on < today:
+        else:
             flags.append("awaiting_report" if row.has_draft else "overdue")
     if row.status == "requested":
         flags.append("requests")
@@ -281,15 +281,11 @@ async def _landlord_properties(ctx: Ctx) -> set[UUID]:
     return set((await ctx.db.execute(landlord_of(ctx))).scalars())
 
 
-def _bucket_filter(ctx: Ctx, stmt: Select[Any], bucket: str, today: date) -> Select[Any]:
+def bucket_filter(ctx: Ctx, stmt: Select[Any], bucket: str, today: date) -> Select[Any]:
     has_draft = exists().where(InspectionDraft.inspection_id == Inspection.id)
     scheduled = and_(Inspection.status == "scheduled", Inspection.purged_at.is_(None))
     if bucket == "upcoming":
-        return stmt.where(
-            scheduled,
-            Inspection.planned_on >= today,
-            Inspection.planned_on <= plans.upcoming_until(today),
-        )
+        return stmt.where(scheduled, Inspection.planned_on >= today)
     if bucket == "overdue":
         return stmt.where(scheduled, Inspection.planned_on < today, not_(has_draft))
     if bucket == "awaiting_report":
@@ -346,7 +342,7 @@ async def list_inspections(
         stmt = stmt.where(Inspection.tenancy_id == tenancy_id)
     today = london_today()
     if bucket is not None:
-        stmt = _bucket_filter(ctx, stmt, bucket, today)
+        stmt = bucket_filter(ctx, stmt, bucket, today)
     if cursor:
         at, last_id = decode_id_cursor(cursor)
         stmt = stmt.where(
@@ -375,7 +371,7 @@ async def _count(ctx: Ctx, bucket: str, today: date, scope: Any = None) -> int:
         stmt = stmt.where(Inspection.id.in_(ids))
     if scope is not None:
         stmt = stmt.where(scope)
-    stmt = _bucket_filter(ctx, stmt, bucket, today)
+    stmt = bucket_filter(ctx, stmt, bucket, today)
     found: int = (await ctx.db.execute(stmt)).scalar_one()
     return found
 
@@ -391,6 +387,21 @@ async def _due_count(ctx: Ctx, today: date) -> int:
         stmt = stmt.where(InspectionPlan.property_id.in_(landlord_of(ctx)))
     found: int = (await ctx.db.execute(stmt)).scalar_one()
     return found
+
+
+def awaiting_my_reply(ctx: Ctx, today: date) -> ColumnElement[bool]:
+    """Visits proposed to the caller's household, from today on, that nobody there answered."""
+    replied = exists().where(
+        InspectionUpdate.inspection_id == Inspection.id,
+        InspectionUpdate.kind == "response",
+        InspectionUpdate.created_at > repo.last_proposed(),
+    )
+    return and_(
+        Inspection.tenancy_id.in_(tenant_of(ctx)),
+        Inspection.status == "scheduled",
+        Inspection.planned_on >= today,
+        not_(replied),
+    )
 
 
 async def summary(ctx: Ctx) -> InspectionSummaryOut:
@@ -409,20 +420,8 @@ async def summary(ctx: Ctx) -> InspectionSummaryOut:
         )
     acknowledge = await _count(ctx, "awaiting_acknowledgement", today)
     if ctx.role_key == "tenant":
-        replied = exists().where(
-            InspectionUpdate.inspection_id == Inspection.id,
-            InspectionUpdate.kind == "response",
-            InspectionUpdate.created_at > repo.last_proposed(),
-        )
         outstanding = (
-            select(func.count())
-            .select_from(Inspection)
-            .where(
-                Inspection.tenancy_id.in_(tenant_of(ctx)),
-                Inspection.status == "scheduled",
-                Inspection.planned_on >= today,
-                not_(replied),
-            )
+            select(func.count()).select_from(Inspection).where(awaiting_my_reply(ctx, today))
         )
         return InspectionSummaryOut(
             upcoming=upcoming,

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.deps import Ctx
 from app.cases.people import active_holders, is_active_holder
-from app.notifications.centre import TENANCY_LINK, TITLES
+from app.notifications.centre import TITLES, tenancy_link
 from app.notifications.models import Notification
 from app.notifications.service import PendingEmail, notify, register_composer
 from app.properties.address import property_address_expr
@@ -25,7 +25,10 @@ RENEWAL_DUE_TENANT = "tenancy.renewal_due_tenant"
 NOTICE_RECORDED = "tenancy.notice_recorded"
 NOTICE_WITHDRAWN = "tenancy.notice_withdrawn"
 DEPOSIT_RETURNED = "tenancy.deposit_returned"
-TYPES = (RENEWAL_DUE, RENEWAL_DUE_TENANT, NOTICE_RECORDED, NOTICE_WITHDRAWN, DEPOSIT_RETURNED)
+LAST_DAY_CHANGED = "tenancy.last_day_changed"
+STARTED = "tenancy.started"
+NOTICE_TYPES = (NOTICE_RECORDED, NOTICE_WITHDRAWN, LAST_DAY_CHANGED)
+TYPES = (RENEWAL_DUE, RENEWAL_DUE_TENANT, *NOTICE_TYPES, STARTED, DEPOSIT_RETURNED)
 
 
 async def landlords(db: AsyncSession, tenancy_id: UUID) -> list[UUID]:
@@ -47,6 +50,13 @@ async def notice_changed(ctx: Ctx, tenancy_id: UUID, type_: str) -> list[Pending
     if ctx.agency_kind == "agency":
         recipients += await landlords(ctx.db, tenancy_id)
     return await notify(ctx, recipients, type_, CATEGORY, TARGET, tenancy_id)
+
+
+async def started(ctx: Ctx, tenancy_id: UUID) -> list[PendingEmail]:
+    """Each tenant with accepted access, once the tenancy is active. A tenant who still has to
+    accept gets the invite instead."""
+    tenants = await current_tenants(ctx.db, ctx.agency_id, tenancy_id)
+    return await notify(ctx, tenants, STARTED, CATEGORY, TARGET, tenancy_id)
 
 
 async def deposit_returned(ctx: Ctx, tenancy_id: UUID) -> list[PendingEmail]:
@@ -78,7 +88,7 @@ async def _still_relevant(db: AsyncSession, job: PendingEmail) -> bool:
     agency_id = found[0]
     if job.user_id in await current_tenants(db, agency_id, job.target_id):
         return True
-    if job.type in (RENEWAL_DUE, NOTICE_RECORDED, NOTICE_WITHDRAWN):
+    if job.type in (RENEWAL_DUE, *NOTICE_TYPES):
         if job.user_id in await landlords(db, job.target_id):
             return True
         return await is_active_holder(db, agency_id, job.user_id, MANAGE)
@@ -96,7 +106,11 @@ async def compose(db: AsyncSession, job: PendingEmail, app_url: str) -> tuple[st
         )
     ).scalar_one()
     title = TITLES[job.type].format(address=address)
-    link = TENANCY_LINK.format(id=job.target_id)
+    agency_id = (
+        await db.execute(select(Tenancy.agency_id).where(Tenancy.id == job.target_id))
+    ).scalar_one()
+    tenant = job.user_id in await current_tenants(db, agency_id, job.target_id)
+    link = tenancy_link(job.type, job.target_id, tenant=tenant)
     return title, f"{title}.\n\nSign in to see it: {app_url}{link}\n"
 
 

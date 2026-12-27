@@ -35,7 +35,7 @@ from app.auth.deps import Ctx
 from app.inspections.models import Inspection, InspectionUpdate
 from app.inspections.resolver import landlord_of, proposed, tenant_of
 from app.issues.models import Issue, IssueUpdate
-from app.move_out.models import NOTICE_RENEWED, MoveOut, TenancyNotice
+from app.move_out.models import END_CHANGED, NOTICE_RENEWED, MoveOut, TenancyNotice
 from app.rent.models import RentEntry, TenancyDeposit
 from app.tenancies.models import Tenancy
 
@@ -272,6 +272,7 @@ def move_out_sources(ctx: Ctx) -> list[Select[Any]]:
             case(
                 (TenancyNotice.withdrawn_at.is_(None), "notice_renewed"),
                 (TenancyNotice.withdrawal_reason == NOTICE_RENEWED, "notice_renewed"),
+                (TenancyNotice.withdrawal_reason == END_CHANGED, "notice_replaced"),
                 else_="notice_withdrawn",
             ),
             func.coalesce(TenancyNotice.withdrawn_at, renewed_at, TenancyNotice.recorded_at),

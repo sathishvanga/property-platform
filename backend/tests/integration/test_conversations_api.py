@@ -414,9 +414,9 @@ async def test_the_message_rate_limit_counts_only_sent_messages(
     )
     url = f"/api/v1/conversations/{conversation}/messages"
     assert (await client.post(url, headers=w["tenant_h"], json={"body": ""})).status_code == 422
-    for _ in range(2):
+    for i in range(2):
         assert (
-            await client.post(url, headers=w["tenant_h"], json={"body": "Hi"})
+            await client.post(url, headers=w["tenant_h"], json={"body": f"Hi {i}"})
         ).status_code == 201
     r = await client.post(url, headers=w["tenant_h"], json={"body": "Hi"})
     assert r.status_code == 429 and r.headers["Retry-After"] == "3600"

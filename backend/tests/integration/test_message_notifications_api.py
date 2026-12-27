@@ -59,7 +59,9 @@ async def _entries(engine: AsyncEngine, conversation: str) -> dict[UUID, int]:
 
 async def _send(client: AsyncClient, conversation: str, headers: dict[str, str]) -> Any:
     r = await client.post(
-        f"/api/v1/conversations/{conversation}/messages", headers=headers, json={"body": "Hi"}
+        f"/api/v1/conversations/{conversation}/messages",
+        headers=headers,
+        json={"body": f"Hi {uuid4()}"},  # never a repeat of the one before
     )
     assert r.status_code == 201, r.text
     return r.json()

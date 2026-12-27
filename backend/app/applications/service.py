@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.resources import require_resource, visible_ids
 from app.access.service import audit, grant_membership
+from app.applications import notify
 from app.applications import repository as repo
 from app.applications.models import OPEN_APPLICATION_STATUSES
 from app.applications.schemas import (
@@ -34,6 +35,7 @@ from app.core.errors import (
 )
 from app.core.pagination import Page, decode_cursor, encode_cursor
 from app.listings import repository as listings_repo
+from app.notifications.service import PendingEmail
 from app.properties import repository as property_repo
 from app.viewings import repository as viewings_repo
 
@@ -117,10 +119,13 @@ async def count_apply(request: Request, user_id: UUID) -> None:
         await pipe.execute()
 
 
-async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> ApplicationOut:
+async def apply(
+    request: Request, user: UserCtx, slug: str, body: ApplyIn
+) -> tuple[ApplicationOut, UUID, list[PendingEmail]]:
     """One transaction: lock the property then the listing (the order every staff path uses),
-    add the applicant membership, the application, its people and their pending checks, and
-    audit. The caller commits."""
+    add the applicant membership, the application, its people and their pending checks, audit,
+    and tell those who handle it. Returns the application, the workspace and the emails to
+    send. The caller commits."""
     await _check_apply_limit(request, user.user_id)
     db = user.db
     agency_id = await listings_repo.published_listing_agency(db, slug)
@@ -256,7 +261,8 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
     if row is None:  # pragma: no cover - written in this transaction
         raise NotFound(f"{KIND} not found")
     viewer = Viewer(applicant_view=True, can_review=False, can_decide=False, can_withdraw=True)
-    return await build_out(db, row, viewer)
+    pending = await notify.received(db, agency_id, application_id, actor=user.user_id)
+    return await build_out(db, row, viewer), agency_id, pending
 
 
 def missing_checks(row: repo.ApplicationRow, checks: list[repo.CheckRow]) -> list[repo.CheckRow]:
@@ -379,12 +385,15 @@ async def withdraw(ctx: Ctx, application_id: UUID) -> None:
 
 async def record_check(
     ctx: Ctx, application_id: UUID, person_id: UUID, check_type_key: str, body: CheckIn
-) -> CheckOut:
+) -> tuple[CheckOut, list[PendingEmail]]:
+    """Returns the check, and the emails telling the landlords who decide that nothing stands in
+    the way any more, when this was the last required check."""
     row = await get_visible(ctx, application_id, for_update=True)
     if row.status not in OPEN_APPLICATION_STATUSES:
         raise Conflict("Checks can only be recorded while the application is open")
     if not await repo.person_in_application(ctx.db, application_id, person_id):
         raise NotFound("person not found")
+    before = missing_checks(row, await repo.list_checks(ctx.db, application_id))
     recorded = await repo.record_check(
         ctx.db,
         person_id=person_id,
@@ -405,12 +414,13 @@ async def record_check(
         check_type=check_type_key,
         status=body.status,
     )
+    checks = await repo.list_checks(ctx.db, application_id)
+    ready = before and not missing_checks(row, checks)
+    pending = await notify.ready(ctx, application_id) if ready else []
     check = next(
-        c
-        for c in await repo.list_checks(ctx.db, application_id)
-        if c.person_id == person_id and c.check_type_key == check_type_key
+        c for c in checks if c.person_id == person_id and c.check_type_key == check_type_key
     )
-    return CheckOut(
+    out = CheckOut(
         check_type_key=check.check_type_key,
         name=check.name,
         required=row.jurisdiction in check.required_in,
@@ -420,6 +430,7 @@ async def record_check(
         note=check.note,
         follow_up_on=check.follow_up_on,
     )
+    return out, pending
 
 
 def _cursor(cursor: str | None) -> tuple[datetime, UUID] | None:

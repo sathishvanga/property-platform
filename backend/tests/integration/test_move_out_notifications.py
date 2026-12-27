@@ -37,12 +37,17 @@ async def test_a_notice_notifies_tenants_and_landlords_and_a_return_notifies_ten
         },
     )
     assert r.status_code == 201, r.text
-    for h in (w["tenant_h"], w["landlord_h"]):
+    pages = {
+        "tenant_h": "/tenancy?section=move-out",
+        "landlord_h": f"/tenancies/{w['tenancy']}?section=move-out",
+    }
+    for who, page in pages.items():
+        h = w[who]
         [(title, link)] = await _titles(client, h)
         assert title.startswith("A notice to end the tenancy at ") and title.endswith(
             "has been recorded"
         )
-        assert link == f"/tenancies/{w['tenancy']}" and "Private note" not in title
+        assert link == page and "Private note" not in title
     assert await _titles(client, w["staff"]) == []  # the actor is never notified
 
     await create_deposit(migrator_engine, w["agency"], w["tenancy"], w["staff_user"])

@@ -215,8 +215,9 @@ async def publish(ctx: Ctx, media: MediaStore, listing_id: UUID) -> None:
     await _audit(ctx, "listing.publish", listing_id, photos=len(ready))
 
 
-async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
-    """Close the listing. Returns the public keys to delete after the commit."""
+async def close(ctx: Ctx, listing_id: UUID) -> tuple[list[str], list[UUID]]:
+    """Close the listing. Returns the public keys to delete after the commit, and the viewings
+    it cancelled (the router tells their requesters)."""
     row = await _locked(ctx, listing_id, "listing.close")
     if row.status == "closed":
         raise Conflict("This listing is already closed")
@@ -226,14 +227,15 @@ async def close(ctx: Ctx, listing_id: UUID) -> list[str]:
         {"status": "closed", "closed_at": func.now(), "accepting_applications": False},
     )
     await sync_marketplace_listing(ctx.db, listing_id)
-    await cancel_open_viewings(
+    cancelled = await cancel_open_viewings(
         ctx.db, agency_id=ctx.agency_id, listing_id=listing_id, actor_user_id=ctx.user_id
     )
     await _audit(ctx, "listing.close", listing_id, previous_status=row.status)
     if row.status != "published":
-        return []
+        return [], cancelled
     photos = await repo.list_photos(ctx.db, [listing_id])
-    return public_keys_for(row.slug, [p.id for p in photos if p.status == "ready"])
+    keys = public_keys_for(row.slug, [p.id for p in photos if p.status == "ready"])
+    return keys, cancelled
 
 
 async def start_photo_upload(ctx: Ctx, media: MediaStore, listing_id: UUID) -> PhotoUploadOut:

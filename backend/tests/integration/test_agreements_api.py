@@ -213,6 +213,7 @@ async def test_the_whole_flow_with_landlord_approval_and_a_landlord_signature(
     unsigned = body["files"][0]
     assert (unsigned["display_filename"], unsigned["scan_status"]) == ("AST 2027.pdf", "clean")
     assert body["can_release"] is False and body["title"] == "Assured shorthold tenancy"
+    assert body["ready_to_release"] is False
     assert [e.type for e in outbox.sent] == ["agreement.approval_needed"]
     stored = stored_key(w["agency"], w["agreement"], UUID(unsigned["id"]))
     assert documents.objects[stored] == PDF
@@ -227,6 +228,9 @@ async def test_the_whole_flow_with_landlord_approval_and_a_landlord_signature(
     assert refused.status_code == 409 and "landlord must approve" in refused.json()["detail"]
 
     approved = await _post(client, w, landlord_h, "/approve")
+    assert approved.json()["ready_to_release"] is True
+    [listed] = (await client.get("/api/v1/agreements", headers=staff)).json()["items"]
+    assert listed["ready_to_release"] is True
     assert approved.status_code == 200 and approved.json()["waiting_for_landlord"] is False
     assert approved.json()["can_approve"] is False
 

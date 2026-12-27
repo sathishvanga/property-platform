@@ -65,6 +65,7 @@ async def test_recording_a_notice_schedules_the_end_and_withdrawing_cancels_it(
                 "given_on": TODAY.isoformat(),
                 "last_day": (TODAY + timedelta(days=30)).isoformat(),
                 "withdrawn_on": TODAY.isoformat(),
+                "replaced": False,
             }
         ]
         assert "Tenant stays" not in str(seen) and NOTE not in str(seen)
@@ -182,7 +183,7 @@ async def test_a_notice_reaching_into_a_later_tenancy_is_refused_and_not_kept(
     assert seen["notice"] is None
 
 
-async def test_the_end_form_withdraws_a_notice_naming_another_last_day(
+async def test_the_end_form_replaces_a_notice_naming_another_last_day(
     client: AsyncClient, issuer: FakeIssuer, idp: FakeIdentityProvider, migrator_engine: AsyncEngine
 ) -> None:
     """Spec 9, D27: the notice and the scheduled end never disagree."""
@@ -207,9 +208,22 @@ async def test_the_end_form_withdraws_a_notice_naming_another_last_day(
     out = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
     assert out["notice"] is None and out["can_record_notice"] is True
     assert (out["last_day"], out["end_reason"]) == (changed, "surrender")
+    # Nobody withdrew it: the notice stays as evidence, and people hear what happened.
+    assert [(n["last_day"], n["replaced"]) for n in out["withdrawn_notices"]] == [(same, True)]
+    for who, link in (
+        ("tenant_h", "/tenancy?section=move-out"),
+        ("landlord_h", f"/tenancies/{w['tenancy']}?section=move-out"),
+    ):
+        told = (await client.get("/api/v1/notifications", headers=w[who])).json()["items"]
+        assert [n["type"] for n in told] == [
+            "tenancy.last_day_changed",
+            "tenancy.notice_recorded",
+        ]
+        assert told[0]["link"] == link
+        assert told[0]["title"].startswith("The last day of the tenancy at ")
     r = await client.post(f"{url}/notice/withdraw", headers=w["staff"], json={"reason": "Wrong"})
     assert (r.status_code, r.json()["detail"]) == (409, "This tenancy has no notice to withdraw")
-    [row] = await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")
+    [row] = await audit_rows(migrator_engine, w["agency"], "move_out.notice_replace")
     assert row["metadata"]["by_end_form"] is True
 
     # Cancelling the last day with the End form withdraws a new notice too, and tells people.
@@ -221,9 +235,9 @@ async def test_the_end_form_withdraws_a_notice_naming_another_last_day(
     assert (r.json()["ended_on"], r.json()["end_reason"]) == (None, None)
     out = (await client.get(f"{url}/move-out", headers=w["staff"])).json()
     assert out["notice"] is None
-    assert len(await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")) == 2
+    assert len(await audit_rows(migrator_engine, w["agency"], "move_out.notice_withdraw")) == 1
     titles = (await client.get("/api/v1/notifications", headers=w["tenant_h"])).json()["items"]
-    assert sum("withdrawn" in t["title"] for t in titles) == 2
+    assert sum("withdrawn" in t["title"] for t in titles) == 1
 
     r = await client.post(f"{url}/notice", headers=w["staff"], json=_notice())
     assert r.status_code == 201

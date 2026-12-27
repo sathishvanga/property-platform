@@ -42,6 +42,9 @@ from app.viewings.rules import invalid
 KIND = "conversation"
 Files = tuple[DocumentStore, Scanner]
 RATE_WINDOW_SECONDS = 3600
+# A repeat inside these is a double click or a retry, not a second message.
+REPEAT_CONVERSATION_SECONDS = 60
+REPEAT_MESSAGE_SECONDS = 5
 SUBJECT_MESSAGE = "Enter a subject of up to 120 characters"
 BODY_MESSAGE = "Enter a message of up to 5,000 characters"
 CANNOT_START = "You cannot start this kind of conversation"
@@ -237,22 +240,25 @@ async def _record_for_create(ctx: Ctx, body: ConversationIn) -> tuple[UUID, UUID
     return body.property_id, None
 
 
-async def create_conversation(ctx: Ctx, body: ConversationIn) -> tuple[UUID, UUID]:
+async def create_conversation(ctx: Ctx, body: ConversationIn) -> tuple[UUID, UUID | None]:
     """One transaction: the conversation, its first message, the sender's read state and the
-    audit rows. Returns (conversation id, message id). The caller commits."""
+    audit rows. Returns (conversation id, message id). The caller commits. A repeat by the same
+    person within a minute writes nothing: the first conversation, and no message id."""
     subject, text = _check_text(body.subject, body.body)
     property_id, tenancy_id = await _record_for_create(ctx, body)
-    conversation_id = await repo.insert_conversation(
-        ctx.db,
-        {
-            "agency_id": ctx.agency_id,
-            "kind": body.kind,
-            "property_id": property_id,
-            "tenancy_id": tenancy_id,
-            "subject": subject,
-            "created_by": ctx.user_id,
-        },
-    )
+    values = {
+        "agency_id": ctx.agency_id,
+        "kind": body.kind,
+        "property_id": property_id,
+        "tenancy_id": tenancy_id,
+        "subject": subject,
+        "created_by": ctx.user_id,
+    }
+    await repo.lock_sender(ctx.db, ctx.agency_id, ctx.user_id)
+    first = await repo.repeated_conversation(ctx.db, values, text, REPEAT_CONVERSATION_SECONDS)
+    if first is not None:
+        return first, None
+    conversation_id = await repo.insert_conversation(ctx.db, values)
     await _audit(
         ctx,
         "conversation.create",
@@ -319,12 +325,24 @@ async def writable_row(ctx: Ctx, conversation_id: UUID) -> repo.ConversationRow:
     return row
 
 
-async def send_message(ctx: Ctx, conversation_id: UUID, body: MessageIn) -> UUID:
-    """A new message, with its attachments, in an open conversation. Returns the message id.
-    The caller commits."""
+async def send_message(ctx: Ctx, conversation_id: UUID, body: MessageIn) -> tuple[UUID, bool]:
+    """A new message, with its attachments, in an open conversation. Returns the message id and
+    whether it is new: a repeat within seconds writes nothing and gives the first one. The
+    caller commits."""
     _, text = _check_text(None, body.body)
+    await repo.lock_sender(ctx.db, ctx.agency_id, ctx.user_id)
     await writable_row(ctx, conversation_id)
-    return await _add_message(ctx, conversation_id, text, body.attachment_ids)
+    first = await repo.repeated_message(
+        ctx.db,
+        conversation_id,
+        ctx.user_id,
+        text,
+        set(body.attachment_ids),
+        REPEAT_MESSAGE_SECONDS,
+    )
+    if first is not None:
+        return first, False
+    return await _add_message(ctx, conversation_id, text, body.attachment_ids), True
 
 
 async def mark_read(ctx: Ctx, conversation_id: UUID) -> None:

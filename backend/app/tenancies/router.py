@@ -19,6 +19,7 @@ from app.tenancies.schemas import (
     TenancyUpdate,
     TenantsIn,
 )
+from app.viewings import notify as viewings_notify
 
 router = APIRouter(prefix="/api/v1/tenancies", tags=["tenancies"])
 # Activation may send Cognito invites to tenants without an account.
@@ -98,6 +99,10 @@ async def activate_tenancy(
     # Spec 9, D34: the renewal ended the old tenancy, so its notice no longer stands.
     old = result.notice_withdrawn_on
     pending = await notify.notice_changed(ctx, old, notify.NOTICE_WITHDRAWN) if old else []
+    pending += await notify.started(ctx, tenancy_id)
+    pending += await viewings_notify.told_requesters(
+        ctx, result.cancelled_viewings, viewings_notify.CANCELLED
+    )
     out = await service.get_tenancy_detail(ctx, tenancy_id)
     await ctx.db.commit()
     await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
@@ -108,10 +113,13 @@ async def activate_tenancy(
 
 
 async def _follow_end_form(ctx: Ctx, tenancy_id: UUID) -> list[PendingEmail]:
-    """Spec 9, D27: a live notice naming another last day is withdrawn, and told as such."""
-    if not await move_out.follow_end_form(ctx, tenancy_id):
+    """Spec 9, D27: a live notice naming another last day is replaced (the last day changed) or
+    withdrawn (the end was cancelled), and told as what it is."""
+    followed = await move_out.follow_end_form(ctx, tenancy_id)
+    if followed is None:
         return []
-    return await notify.notice_changed(ctx, tenancy_id, notify.NOTICE_WITHDRAWN)
+    type_ = notify.LAST_DAY_CHANGED if followed == "replaced" else notify.NOTICE_WITHDRAWN
+    return await notify.notice_changed(ctx, tenancy_id, type_)
 
 
 @router.post("/{tenancy_id}/end", response_model=TenancyOut)

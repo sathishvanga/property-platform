@@ -2,7 +2,7 @@
 never schedules a visit or sends a notice."""
 
 import calendar
-from datetime import date, timedelta
+from datetime import date
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, exists, func, select, update
@@ -101,7 +101,3 @@ def overdue_plan(today: date) -> ColumnElement[bool]:
         Inspection.planned_on >= InspectionPlan.next_due_on,
     )
     return and_(InspectionPlan.next_due_on < today, ~arranged)
-
-
-def upcoming_until(today: date) -> date:
-    return today + timedelta(days=14)

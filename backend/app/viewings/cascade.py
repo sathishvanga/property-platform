@@ -27,7 +27,8 @@ async def cancel_open_viewings(
     keep_requesters: Collection[UUID] = (),
 ) -> list[UUID]:
     """Cancel every requested or booked viewing of the listing except those requested by
-    `keep_requesters`, each audited once with the caller as actor. Returns the ids cancelled."""
+    `keep_requesters`, each audited once with the caller as actor. Returns the ids cancelled;
+    the router tells their requesters (`notify.told_requesters`)."""
     stmt = (
         update(Viewing)
         .where(Viewing.listing_id == listing_id, Viewing.status.in_(OPEN_VIEWING_STATUSES))

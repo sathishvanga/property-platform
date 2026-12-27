@@ -174,7 +174,12 @@ async def test_approve_blocked_until_required_checks_pass(
     h = await _caller(issuer, idp, migrator_engine, world, "landlord")
     url = f"/api/v1/applications/{world['application']}/approve"
     blocked = await client.post(url, headers=h)
-    assert blocked.status_code == 409 and "required checks" in blocked.json()["detail"]
+    assert (blocked.status_code, blocked.json()["detail"]) == (
+        409,
+        "Right to Rent has not been recorded yet. The agency must record it first.",
+    )
+    detail = f"/api/v1/applications/{world['application']}"
+    assert (await client.get(detail, headers=h)).json()["missing_checks"] == ["Right to Rent"]
     statuses = {"lead": "passed", "joint": "passed", "occupier": "not_required"}
     for name, person in world["people"].items():
         r = await client.put(
@@ -183,6 +188,7 @@ async def test_approve_blocked_until_required_checks_pass(
             json={"status": statuses[name]},
         )
         assert r.status_code == 200, r.text
+    assert (await client.get(detail, headers=h)).json()["missing_checks"] == []
     # Optional affordability checks are still pending: they do not block.
     r = await client.post(url, headers=h)
     assert r.status_code == 200, r.text

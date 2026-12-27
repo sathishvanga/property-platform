@@ -1239,6 +1239,9 @@ AGENCY_SCOPED_EXEMPT = {
     # The activity feed (spec 7b, D2, D3): no permission of its own, each source filtered by
     # its record's resolver inside the active workspace. Tested in test_activity_isolation.py.
     ("GET", "/api/v1/activity"),
+    # The Home tasks: no permission of its own, each source filtered by its record's resolver
+    # inside the active workspace. Tested in test_home_tasks_api.py.
+    ("GET", "/api/v1/home/tasks"),
     # The notification centre, preferences and own delivery status (spec 7a, 6.2): no
     # permission, the caller's own rows in the active workspace only. Tested in
     # test_notifications_api.py and by test_notification_routes_reach_only_own_rows.
@@ -1285,6 +1288,8 @@ AUTH_EXEMPT = {
     ("GET", "/api/v1/auth/login"),
     ("POST", "/api/v1/auth/logout"),
     ("GET", "/api/v1/auth/me"),
+    # The caller's own name. Tested in test_user_sessions.py.
+    ("PATCH", "/api/v1/auth/me"),
     ("POST", "/api/v1/auth/me/notices/dismiss"),
     # Activates the caller's own pending invites (spec 12, D21). Tested in test_invites.py.
     ("POST", "/api/v1/auth/me/invites/accept"),

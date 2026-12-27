@@ -14,7 +14,7 @@ is erased. Lock order: property, tenancy (both by `_locked`), then the notice or
 record."""
 
 from datetime import date, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from sqlalchemy import exists, func, insert, select, update
@@ -29,6 +29,7 @@ from app.core.config import get_settings
 from app.core.errors import Conflict, NotFound
 from app.inspections.repository import latest_move_inspection
 from app.move_out.models import (
+    END_CHANGED,
     GIVEN_BY,
     MAX_ADDRESS,
     MAX_KEYS_NOTE,
@@ -85,7 +86,6 @@ NOTICE_YEARS_AHEAD = 2
 # What a tenant reads after "Last changed by" for a tenant's change (D31).
 CHANGED_BY_YOU = "you"
 CHANGED_BY_TENANT = "Tenant"
-END_CHANGED = "The last day was changed with the End tenancy form"
 END_CANCELLED = "The last day was cancelled with the End tenancy form"
 LENGTH_500 = "Enter up to 500 characters"
 LENGTH_200 = "Enter up to 200 characters"
@@ -313,32 +313,33 @@ async def _can_withdraw(ctx: Ctx, row: repo.TenancyRow, notice: TenancyNotice) -
     return await tenancies.end_can_be_cancelled(ctx, row)
 
 
-async def follow_end_form(ctx: Ctx, tenancy_id: UUID) -> bool:
+async def follow_end_form(ctx: Ctx, tenancy_id: UUID) -> Literal["replaced", "withdrawn"] | None:
     """Spec 9, D27: after the End tenancy form changed or cancelled the last day (the caller
-    holds the property and the tenancy), a live notice naming another last day is withdrawn
-    with a fixed reason, so the notice and the scheduled end never disagree. Returns True when
-    a notice was withdrawn (the router then notifies, as for a withdrawal by hand)."""
+    holds the property and the tenancy), a live notice naming another last day no longer
+    applies, so the notice and the scheduled end never disagree. The row is kept as evidence.
+    With another last day the notice is `replaced`: it was given, and nobody withdrew it. With
+    the end cancelled it is `withdrawn`. None when the notice still stands or there is none."""
     notice = await live_notice(ctx.db, tenancy_id, for_update=True)
     if notice is None:
-        return False
+        return None
     row = await repo.get_tenancy(ctx.db, tenancy_id)
     if row is None:  # pragma: no cover - the caller just locked it
         raise NotFound("tenancy not found")
-    if row.ended_on == notice.last_day and row.end_reason == "notice_given":
-        return False
+    if row.ended_on == notice.last_day:
+        return None
+    replaced = row.ended_on is not None
     await ctx.db.execute(
         update(TenancyNotice)
         .where(TenancyNotice.id == notice.id)
         .values(
             withdrawn_at=func.now(),
             withdrawn_by=ctx.user_id,
-            withdrawal_reason=END_CANCELLED if row.ended_on is None else END_CHANGED,
+            withdrawal_reason=END_CHANGED if replaced else END_CANCELLED,
         )
     )
-    await _audit(
-        ctx, "move_out.notice_withdraw", tenancy_id, notice_id=str(notice.id), by_end_form=True
-    )
-    return True
+    action = "move_out.notice_replace" if replaced else "move_out.notice_withdraw"
+    await _audit(ctx, action, tenancy_id, notice_id=str(notice.id), by_end_form=True)
+    return "replaced" if replaced else "withdrawn"
 
 
 # ---- The move-out record (D10, D14) ---------------------------------------------------------

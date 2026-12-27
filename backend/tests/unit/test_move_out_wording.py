@@ -21,7 +21,7 @@ def test_no_banned_word_in_move_out_strings() -> None:
 
 def test_no_banned_word_in_tenancy_titles() -> None:
     titles = {key: title for key, title in TITLES.items() if key.startswith("tenancy.")}
-    assert len(titles) == 5
+    assert len(titles) == 7
     for key, title in titles.items():
         assert not BANNED.search(title), key
 

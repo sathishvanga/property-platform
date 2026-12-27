@@ -93,6 +93,7 @@ TEMPLATES: dict[tuple[str, str], Callable[[ActivityRow], str]] = {
     ("rent", "deposit_carried"): lambda r: "Deposit carried over from the previous tenancy",
     ("move_out", "notice"): _notice,
     ("move_out", "notice_withdrawn"): lambda r: "Notice withdrawn",
+    ("move_out", "notice_replaced"): lambda r: "Last day changed after the notice was given",
     ("move_out", "notice_renewed"): lambda r: (
         "The notice no longer applies because the tenancy was renewed"
     ),

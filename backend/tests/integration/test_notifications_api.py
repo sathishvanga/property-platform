@@ -59,6 +59,7 @@ async def test_agreement_notices_create_entries_and_keep_their_email_wording(
     email = outbox.of_type("agreement.approval_needed")[0]
     assert email.subject == "A tenancy agreement is waiting for your approval"
     assert email.text.startswith("An agreement for the tenancy at ")
+    assert f"/tenancies/{w['tenancy']}?section=documents" in email.text
     entries = await _rows(
         migrator_engine,
         w["agency"],
@@ -81,7 +82,7 @@ async def test_agreement_notices_create_entries_and_keep_their_email_wording(
         (
             "agreement.approval_needed",
             f"An agreement for {address} needs your approval",
-            "/agreements",
+            f"/tenancies/{w['tenancy']}?section=documents",
             None,
         )
     ]
@@ -282,6 +283,7 @@ async def test_preferences_default_on_are_per_person_audited_and_validated(
             {"category": "inspections", "email_enabled": True},
             {"category": "rent", "email_enabled": True},
             {"category": "tenancy", "email_enabled": True},
+            {"category": "lettings", "email_enabled": True},
         ]
     }
     r = await client.put(

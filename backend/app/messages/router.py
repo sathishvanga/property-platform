@@ -65,6 +65,8 @@ async def create_conversation(
     conversation_id, message_id = await service.create_conversation(ctx, body)
     row = await service.visible_row(ctx, conversation_id)
     out = await service.build_out(ctx, row)
+    if message_id is None:  # a repeat of the one just sent
+        return out
     pending = await notify_message(ctx, row, message_id)
     await _commit_and_deliver(request, ctx, pending)
     return out
@@ -111,8 +113,10 @@ async def send_message(
     ctx: Ctx = Depends(require("messages.use")),
 ) -> MessageOut:
     await service.check_rate(request, ctx.user_id)
-    message_id = await service.send_message(ctx, conversation_id, body)
+    message_id, is_new = await service.send_message(ctx, conversation_id, body)
     out = await service.get_message_out(ctx, conversation_id, message_id)
+    if not is_new:
+        return out
     row = await service.visible_row(ctx, conversation_id)
     pending = await notify_message(ctx, row, message_id)
     await _commit_and_deliver(request, ctx, pending)

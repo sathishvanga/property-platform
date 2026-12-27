@@ -176,6 +176,13 @@ _PERMANENT_IDP_ERRORS = {
 }
 
 
+# Every provider call here is part of sending an invite, and comes before the commit: the refusal
+# rolls back whatever the request had written.
+INVITE_NOT_SENT = (
+    "We could not send the invite just now. Nothing was saved. Please try again in a few minutes."
+)
+
+
 @asynccontextmanager
 async def _idp_errors() -> AsyncIterator[None]:
     try:
@@ -187,16 +194,16 @@ async def _idp_errors() -> AsyncIterator[None]:
                 "identity provider rejected request", extra={"fields": {"error_code": code}}
             )
             raise Conflict(_PERMANENT_IDP_ERRORS[code]) from exc
-        log.warning(
+        log.error(
             "identity provider call failed", extra={"fields": {"error_type": type(exc).__name__}}
         )
-        raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
+        raise ServiceUnavailable(INVITE_NOT_SENT) from exc
     except BotoCoreError as exc:
         # Provider text can contain addresses; log the type only.
-        log.warning(
+        log.error(
             "identity provider call failed", extra={"fields": {"error_type": type(exc).__name__}}
         )
-        raise ServiceUnavailable("identity provider unavailable, try again shortly") from exc
+        raise ServiceUnavailable(INVITE_NOT_SENT) from exc
 
 
 async def _membership_in_agency(

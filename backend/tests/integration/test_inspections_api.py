@@ -665,7 +665,7 @@ async def test_buckets_and_dashboard_counts_per_audience(
         )
 
     upcoming = await make(planned_on=TODAY + timedelta(days=14))
-    later = await make(planned_on=TODAY + timedelta(days=15))
+    later = await make(planned_on=TODAY + timedelta(days=200))
     overdue = await make(planned_on=TODAY - timedelta(days=2))
     awaiting = await make(planned_on=TODAY - timedelta(days=3))
     await _exec(
@@ -688,7 +688,7 @@ async def test_buckets_and_dashboard_counts_per_audience(
         assert r.status_code == 200, r.text
         return {i["id"] for i in r.json()["items"]}
 
-    assert await bucket("upcoming", w["staff"]) == {str(upcoming)}
+    assert await bucket("upcoming", w["staff"]) == {str(upcoming), str(later)}
     assert await bucket("overdue", w["staff"]) == {str(overdue)}
     assert await bucket("awaiting_report", w["staff"]) == {str(awaiting)}
     assert await bucket("requests", w["staff"]) == {str(requested)}
@@ -701,7 +701,7 @@ async def test_buckets_and_dashboard_counts_per_audience(
     assert await bucket("requests", w["tenant_h"]) == set()
     staff_summary = (await client.get("/api/v1/inspections/summary", headers=w["staff"])).json()
     assert staff_summary == {
-        "upcoming": 1,
+        "upcoming": 2,
         "overdue": 1,
         "awaiting_report": 1,
         "requests": 1,
@@ -710,7 +710,7 @@ async def test_buckets_and_dashboard_counts_per_audience(
     }
     landlord = (await client.get("/api/v1/inspections/summary", headers=w["landlord_h"])).json()
     assert landlord == {
-        "upcoming": 1,
+        "upcoming": 2,
         "overdue": 1,
         "awaiting_report": None,
         "requests": 1,
@@ -719,12 +719,12 @@ async def test_buckets_and_dashboard_counts_per_audience(
     }
     tenant = (await client.get("/api/v1/inspections/summary", headers=w["tenant_h"])).json()
     assert tenant == {
-        "upcoming": 1,
+        "upcoming": 2,
         "overdue": None,
         "awaiting_report": None,
         "requests": None,
         "awaiting_acknowledgement": 1,
-        "replies_outstanding": 2,  # the visit in 14 days and the one in 15
+        "replies_outstanding": 2,  # the visit in 14 days and the one in 200
     }
     await create_inspection_update(
         migrator_engine, agency, later, w["tenant"], kind="response", response="suits", body=""

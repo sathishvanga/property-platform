@@ -240,8 +240,9 @@ def _amount_sum(condition: ColumnElement[bool]) -> ColumnElement[int]:
 
 
 def figures(today: date) -> Subquery:
-    """Per tracked tenancy: live debits, credits, debits due before today, and the next charge
-    due today or later that still has money owed, with that amount. Payments and credits clear
+    """Per tracked tenancy: live debits, credits, debits due before today, the oldest day before
+    today with money still owed, and the next charge due today or later that still has money
+    owed, with that amount. Payments and credits clear
     the oldest debit first, as in app.rent.ledger."""
     debit = case((RentEntry.kind.in_(DEBIT_KINDS), RentEntry.amount_pence), else_=0)
     credit = case((RentEntry.kind.in_(CREDIT_KINDS), RentEntry.amount_pence), else_=0)
@@ -269,6 +270,8 @@ def figures(today: date) -> Subquery:
     )
     is_next = and_(live.c.kind == "charge", live.c.effective_on >= today, outstanding > 0)
 
+    is_overdue = and_(live.c.kind.in_(DEBIT_KINDS), live.c.effective_on < today, outstanding > 0)
+
     def amount_sum(condition: ColumnElement[bool]) -> ColumnElement[int]:
         return cast(func.sum(case((condition, live.c.amount_pence), else_=0)), BigInteger)
 
@@ -280,6 +283,7 @@ def figures(today: date) -> Subquery:
             amount_sum(and_(live.c.kind.in_(DEBIT_KINDS), live.c.effective_on < today)).label(
                 "due"
             ),
+            func.min(case((is_overdue, live.c.effective_on))).label("oldest_due"),
             func.min(case((is_next, live.c.effective_on))).label("next_due"),
             # A due date has at most one live charge, so the first in date order is that one.
             func.array_agg(

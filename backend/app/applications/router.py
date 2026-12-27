@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
 
-from app.applications import decisions, service
+from app.applications import decisions, notify, service
 from app.applications.schemas import (
     ApplicationListItem,
     ApplicationOut,
@@ -19,9 +19,17 @@ from app.auth.deps import Ctx, UserCtx, require, require_user
 from app.core.errors import NotFound
 from app.core.pagination import DEFAULT_LIMIT, Page, clamp_limit
 from app.core.ratelimit import rate_limit
+from app.notifications.service import PendingEmail, deliver, deliver_in
+from app.viewings import notify as viewings_notify
 
 router = APIRouter(prefix="/api/v1", tags=["applications"])
 SLUG = re.compile(r"[A-Za-z0-9]{12}")
+
+
+async def _commit_and_deliver(request: Request, ctx: Ctx, pending: list[PendingEmail]) -> None:
+    await ctx.db.commit()
+    settings = request.app.state.settings
+    await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
 
 
 @router.post(
@@ -37,9 +45,18 @@ async def apply(
     here, in the listing's agency."""
     if not SLUG.fullmatch(slug):
         raise NotFound("listing not found")
-    out = await service.apply(request, user, slug, body)
+    out, agency_id, pending = await service.apply(request, user, slug, body)
     await user.db.commit()
     await service.count_apply(request, user.user_id)
+    state = request.app.state
+    await deliver_in(
+        user.db,
+        agency_id,
+        state.email,
+        state.settings.app_base_url,
+        pending,
+        user_id=user.user_id,
+    )
     return out
 
 
@@ -82,29 +99,38 @@ async def record_check(
     person_id: UUID,
     check_type_key: str,
     body: CheckIn,
+    request: Request,
     ctx: Ctx = Depends(require("applications.review")),
 ) -> CheckOut:
-    out = await service.record_check(ctx, application_id, person_id, check_type_key, body)
-    await ctx.db.commit()
+    out, pending = await service.record_check(ctx, application_id, person_id, check_type_key, body)
+    await _commit_and_deliver(request, ctx, pending)
     return out
 
 
 @router.post("/applications/{application_id}/approve", response_model=ApproveOut)
 async def approve_application(
-    application_id: UUID, ctx: Ctx = Depends(require("applications.decide"))
+    application_id: UUID,
+    request: Request,
+    ctx: Ctx = Depends(require("applications.decide")),
 ) -> ApproveOut:
-    tenancy_id = await decisions.approve(ctx, application_id)
-    await ctx.db.commit()
+    tenancy_id, cancelled = await decisions.approve(ctx, application_id)
+    pending = await notify.decided(ctx, application_id, notify.APPROVED)
+    pending += await viewings_notify.told_requesters(ctx, cancelled, viewings_notify.CANCELLED)
+    await _commit_and_deliver(request, ctx, pending)
     return ApproveOut(tenancy_id=tenancy_id)
 
 
 @router.post("/applications/{application_id}/reject", response_model=ApplicationOut)
 async def reject_application(
-    application_id: UUID, body: RejectIn, ctx: Ctx = Depends(require("applications.decide"))
+    application_id: UUID,
+    body: RejectIn,
+    request: Request,
+    ctx: Ctx = Depends(require("applications.decide")),
 ) -> ApplicationOut:
     await decisions.reject(ctx, application_id, body.reason)
     out = await service.get_application_detail(ctx, application_id)
-    await ctx.db.commit()
+    pending = await notify.decided(ctx, application_id, notify.UNSUCCESSFUL)
+    await _commit_and_deliver(request, ctx, pending)
     return out
 
 

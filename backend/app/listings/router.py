@@ -16,6 +16,8 @@ from app.listings.schemas import (
     PhotoOut,
     PhotoUploadOut,
 )
+from app.notifications.service import deliver
+from app.viewings import notify as viewings_notify
 
 router = APIRouter(prefix="/api/v1", tags=["listings"])
 # Every listing route: agency-wide, or a landlord for the listings of their own properties
@@ -93,11 +95,16 @@ async def publish_listing(
 
 @router.post("/listings/{listing_id}/close", response_model=ListingOut)
 async def close_listing(
-    listing_id: UUID, ctx: Ctx = Depends(_manage), media: MediaStore = Depends(_media)
+    listing_id: UUID,
+    request: Request,
+    ctx: Ctx = Depends(_manage),
+    media: MediaStore = Depends(_media),
 ) -> ListingOut:
-    keys = await service.close(ctx, listing_id)
+    keys, cancelled = await service.close(ctx, listing_id)
+    pending = await viewings_notify.told_requesters(ctx, cancelled, viewings_notify.CANCELLED)
     out = await service.get_listing_detail(ctx, media, listing_id)
     await ctx.db.commit()
+    await deliver(ctx, request.app.state.email, request.app.state.settings.app_base_url, pending)
     await service.delete_objects(media, keys)
     return out
 

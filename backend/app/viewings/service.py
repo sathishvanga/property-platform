@@ -24,7 +24,9 @@ from app.core.errors import (
 )
 from app.core.pagination import Page
 from app.listings import repository as listings_repo
+from app.notifications.service import PendingEmail
 from app.properties import repository as property_repo
+from app.viewings import notify
 from app.viewings import repository as repo
 from app.viewings.models import OPEN_VIEWING_STATUSES, OUTCOMES
 from app.viewings.rules import (
@@ -152,10 +154,11 @@ async def count_request(request: Request, user_id: UUID) -> None:
 
 async def request_viewing(
     request: Request, user: UserCtx, slug: str, body: ViewingRequestIn
-) -> ViewingOut:
+) -> tuple[ViewingOut, UUID, list[PendingEmail]]:
     """One transaction, in the listing's agency: the same listing gate and locks as applying
     (property, then listing), the applicant membership, the name and phone on the account, the
-    viewing and its audit row. The caller commits."""
+    viewing, its audit row and the managing side's entries. Returns the viewing, the workspace
+    and the emails to send. The caller commits."""
     await _check_request_limit(request, user.user_id)
     check_preferred_times([(t.date, t.part) for t in body.preferred_times], london_today())
     check_phone(body.phone)
@@ -247,7 +250,8 @@ async def request_viewing(
     if row is None:  # pragma: no cover - written in this transaction
         raise NotFound(f"{KIND} not found")
     view = View(full=False, manage=False, own=True, can_request=True)
-    return build_out(row, view, _now())
+    pending = await notify.requested(db, agency_id, viewing_id, actor=user.user_id)
+    return build_out(row, view, _now()), agency_id, pending
 
 
 async def get_visible(ctx: Ctx, viewing_id: UUID) -> repo.ViewingRow:

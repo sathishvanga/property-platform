@@ -28,6 +28,8 @@ MAX_NOTE = 500
 # Why a notice was withdrawn when a renewal ended the tenancy (spec 9, D34). Stored on the
 # notice, where the activity feed recognises it.
 NOTICE_RENEWED = "The notice no longer applies because the tenancy was renewed"
+# The End tenancy form gave another last day. Nobody withdrew the notice: it is read as replaced.
+END_CHANGED = "The last day was changed with the End tenancy form"
 MAX_KEYS_NOTE = 200
 MAX_METER_READINGS = 500
 MAX_ADDRESS = 500

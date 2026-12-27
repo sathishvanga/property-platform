@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from app.access.service import audit
 from app.agreements.models import Agreement
+from app.applications.models import Application
 from app.auth.deps import Ctx
 from app.cases.counters import format_reference
 from app.complaints.models import Complaint
@@ -18,6 +19,7 @@ from app.core.errors import NotFound
 from app.core.pagination import Page, decode_id_cursor, encode_cursor
 from app.inspections.models import Inspection
 from app.issues.models import Issue
+from app.listings.models import Listing
 from app.messages.models import Conversation
 from app.notifications.models import (
     CATEGORIES,
@@ -37,6 +39,7 @@ from app.properties.address import property_address_expr
 from app.properties.models import Property
 from app.rent.models import RentAccount
 from app.tenancies.models import Tenancy
+from app.viewings.models import Viewing
 from app.viewings.rules import invalid
 
 DELIVERY_DAYS = 90
@@ -86,9 +89,23 @@ TITLES = {
     "tenancy.renewal_due_tenant": "Your fixed term at {address} ends soon",
     "tenancy.notice_recorded": "A notice to end the tenancy at {address} has been recorded",
     "tenancy.notice_withdrawn": "A notice to end the tenancy at {address} has been withdrawn",
+    "tenancy.last_day_changed": "The last day of the tenancy at {address} has changed",
+    "tenancy.started": "Your tenancy at {address} is active",
     "tenancy.deposit_returned": "The deposit for {address} is recorded as returned",
+    # Applications and viewings: a place only, never a person, a reason or a time.
+    "application.received": "New application for {address}",
+    "application.ready": "An application for {address} is ready for your decision",
+    "application.approved": "Your application for {address} has been approved",
+    "application.unsuccessful": "Your application for {address} was not successful",
+    "viewing.requested": "New viewing request for {address}",
+    "viewing.scheduled": "A time has been set for your viewing of {address}",
+    "viewing.cancelled": "Your viewing of {address} has been cancelled",
 }
-TENANCY_LINK = "/tenancies/{id}"
+DOCUMENTS_LINK = "/tenancies/{id}?section=documents"
+MY_AGREEMENTS_LINK = "/agreements"
+MOVE_OUT_LINK = "/tenancies/{id}?section=move-out"
+MY_TENANCY_LINK = "/tenancy"
+MY_MOVE_OUT_LINK = "/tenancy?section=move-out"
 RENT_LINK = "/tenancies/{id}/rent"
 # Where each case target opens in the app.
 CASE_LINKS = {
@@ -97,13 +114,40 @@ CASE_LINKS = {
     "inspection": "/inspections/{id}",
 }
 
+# By type, not by target: an applicant and the managing side open different pages.
+LETTINGS_LINKS = {
+    "application.received": "/applications/{id}",
+    "application.ready": "/applications/{id}",
+    "application.approved": "/my-applications/{id}",
+    "application.unsuccessful": "/my-applications/{id}",
+    "viewing.requested": "/viewings/{id}",
+    "viewing.scheduled": "/my-viewings",
+    "viewing.cancelled": "/my-viewings",
+}
+
+
+def lettings_title(type_: str, *, address: str, area: str) -> str:
+    """Applicants are given the listing's area, never the address: an unsuccessful one, or
+    one whose viewing was cancelled, must not learn it from a title."""
+    to_applicant = LETTINGS_LINKS[type_].startswith("/my-")
+    return TITLES[type_].format(address=area if to_applicant else address)
+
+
+def tenancy_link(type_: str, tenancy_id: UUID, *, tenant: bool) -> str:
+    """Renewals, notices, a changed last day and the move-out open that section of the tenancy:
+    on the tenant's own page, or on the page of the managing side and landlords."""
+    if type_ == "tenancy.started":  # tenants only
+        return MY_TENANCY_LINK
+    return MY_MOVE_OUT_LINK if tenant else MOVE_OUT_LINK.format(id=tenancy_id)
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
 async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, str | None]]:
-    """For each target: (property address, conversation subject or case reference or None).
+    """For each target: (property address, and by target type the conversation
+    subject, case reference, listing area or agreement's tenancy id, or None).
     Rows go through row-level security, so a target outside the workspace is never named."""
     ids: dict[str, set[UUID]] = defaultdict(set)
     for r in rows:
@@ -111,12 +155,12 @@ async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, 
     found: dict[UUID, tuple[str, str | None]] = {}
     if ids["agreement"]:
         agreements = await ctx.db.execute(
-            select(Agreement.id, property_address_expr())
+            select(Agreement.id, property_address_expr(), Agreement.tenancy_id)
             .join(Tenancy, Tenancy.id == Agreement.tenancy_id)
             .join(Property, Property.id == Tenancy.property_id)
             .where(Agreement.id.in_(ids["agreement"]))
         )
-        found.update({a_id: (address, None) for a_id, address in agreements})
+        found.update({a_id: (address, str(t_id)) for a_id, address, t_id in agreements})
     if ids["conversation"]:
         conversations = await ctx.db.execute(
             select(Conversation.id, property_address_expr(), Conversation.subject)
@@ -148,28 +192,44 @@ async def _targets(ctx: Ctx, rows: list[Notification]) -> dict[UUID, tuple[str, 
             .where(Tenancy.id.in_(ids["tenancy"]))
         )
         found.update({t_id: (address, None) for t_id, address in tenancies})
+    for kind, lettings in (("application", Application), ("viewing", Viewing)):
+        if ids[kind]:
+            places = await ctx.db.execute(
+                select(lettings.id, property_address_expr(), Listing.area_label)
+                .join(Property, Property.id == lettings.property_id)
+                .join(Listing, Listing.id == lettings.listing_id)
+                .where(lettings.id.in_(ids[kind]))
+            )
+            found.update({p_id: (address, area) for p_id, address, area in places})
     return found
 
 
 def _title_and_link(
-    row: Notification, target: tuple[str, str | None] | None
+    ctx: Ctx, row: Notification, target: tuple[str, str | None] | None
 ) -> tuple[str, str | None]:
     if target is None:
         return GONE_TITLE, None
     address, subject = target
+    # A person who applied may have that role open still; both have only their own pages.
+    tenant = ctx.role_key in ("tenant", "applicant")
     if row.target_type in CASE_LINKS:
         title = TITLES.get(row.type, "You have a new notification").format(
             address=address, reference=subject or ""
         )
         return title, CASE_LINKS[row.target_type].format(id=row.target_id)
+    if row.type in LETTINGS_LINKS:
+        title = lettings_title(row.type, address=address, area=subject or "")
+        return title, LETTINGS_LINKS[row.type].format(id=row.target_id)
     title = TITLES.get(row.type, "You have a new notification").format(address=address)
     if row.target_type == "conversation":
         return (f"{title}: {subject}" if subject else title), f"/messages/{row.target_id}"
     if row.target_type == "rent":
         return title, RENT_LINK.format(id=row.target_id)
     if row.target_type == "tenancy":
-        return title, TENANCY_LINK.format(id=row.target_id)
-    return title, "/agreements"
+        return title, tenancy_link(row.type, row.target_id, tenant=tenant)
+    if tenant or not subject:
+        return title, MY_AGREEMENTS_LINK
+    return title, DOCUMENTS_LINK.format(id=subject)
 
 
 def _mine(ctx: Ctx) -> list[ColumnElement[bool]]:
@@ -197,7 +257,7 @@ async def list_notifications(
     targets = await _targets(ctx, rows)
     items = []
     for r in rows:
-        title, link = _title_and_link(r, targets.get(r.target_id))
+        title, link = _title_and_link(ctx, r, targets.get(r.target_id))
         items.append(
             NotificationOut(
                 id=r.id,

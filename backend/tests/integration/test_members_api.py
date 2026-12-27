@@ -219,7 +219,11 @@ async def test_idp_failure_is_503_and_creates_nothing(
         headers={"X-CSRF-Token": admin["csrf"]},
         json={"email": "x@example.com", "full_name": "X", "role": "tenant"},
     )
-    assert r.status_code == 503 and "secret" not in r.text
+    assert (r.status_code, r.json()["detail"]) == (
+        503,
+        "We could not send the invite just now. Nothing was saved. "
+        "Please try again in a few minutes.",
+    )
     listed = (await client.get("/api/v1/members")).json()
     assert "x@example.com" not in {m["email"] for m in listed["items"]}
 

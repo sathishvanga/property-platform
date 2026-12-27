@@ -2,7 +2,7 @@
 (row-level security); resolvers narrow further."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.models import Membership, Permission, User, role_permissions
-from app.messages.models import Conversation, ConversationRead, Message
+from app.messages.models import Conversation, ConversationRead, Message, MessageAttachment
 from app.properties.address import property_address_expr
 from app.properties.models import Property, PropertyLandlord
 from app.tenancies.models import Tenancy, TenancyTenant
@@ -188,6 +188,72 @@ async def insert_message(
         .values(last_message_at=func.now(), updated_at=func.now())
     )
     return message_id
+
+
+async def lock_sender(db: AsyncSession, agency_id: UUID, user_id: UUID) -> None:
+    """One send at a time per person and workspace, until the commit: the second half of a
+    double click waits, then finds what the first one wrote."""
+    await db.execute(
+        select(func.pg_advisory_xact_lock(func.hashtextextended(f"send:{agency_id}:{user_id}", 0)))
+    )
+
+
+async def repeated_conversation(
+    db: AsyncSession, values: dict[str, Any], body: str, seconds: int
+) -> UUID | None:
+    """The conversation this person started on the same record with the same subject and first
+    message in the last `seconds`, if any."""
+    stmt = (
+        select(Conversation.id)
+        .join(
+            Message,
+            and_(
+                Message.conversation_id == Conversation.id,
+                Message.created_at == Conversation.created_at,  # written with it
+            ),
+        )
+        .where(
+            Conversation.created_at > func.now() - timedelta(seconds=seconds),
+            Conversation.purged_at.is_(None),
+            Conversation.kind == values["kind"],
+            Conversation.property_id == values["property_id"],
+            Conversation.tenancy_id.is_not_distinct_from(values["tenancy_id"]),
+            Conversation.subject == values["subject"],
+            Conversation.created_by == values["created_by"],
+            Message.body == body,
+        )
+        .order_by(Conversation.created_at)
+        .limit(1)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
+async def repeated_message(
+    db: AsyncSession,
+    conversation_id: UUID,
+    sender: UUID,
+    body: str,
+    attachment_ids: set[UUID],
+    seconds: int,
+) -> UUID | None:
+    """The same message by the same person, with the same files, in the last `seconds`."""
+    stmt = (
+        select(Message.id)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.sender_user_id == sender,
+            Message.body == body,
+            Message.created_at > func.now() - timedelta(seconds=seconds),
+        )
+        .order_by(Message.created_at.desc())
+    )
+    for message_id in (await db.execute(stmt)).scalars().all():
+        files = await db.execute(
+            select(MessageAttachment.id).where(MessageAttachment.message_id == message_id)
+        )
+        if set(files.scalars()) == attachment_ids:
+            return message_id
+    return None
 
 
 async def mark_read(

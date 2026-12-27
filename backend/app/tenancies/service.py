@@ -77,6 +77,8 @@ class ActivationResult:
     public_keys: list[str] = field(default_factory=list)
     # The renewed tenancy whose live notice this activation withdrew (the router tells people).
     notice_withdrawn_on: UUID | None = None
+    # Viewings of the closed listings that were cancelled (the router tells their requesters).
+    cancelled_viewings: list[UUID] = field(default_factory=list)
 
 
 def specs_from(tenants: list[TenantIn]) -> list[TenantSpec]:
@@ -373,11 +375,12 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
             raise Conflict(OVERLAP_MESSAGE) from exc
         raise
     closed = await repo.close_open_listings(ctx.db, row.property_id)
+    cancelled: list[UUID] = []
     for c in closed:
         # Same transaction and agency scope: a let property leaves the marketplace at once,
         # and its open viewings are cancelled.
         await sync_marketplace_listing(ctx.db, c.id)
-        await cancel_open_viewings(
+        cancelled += await cancel_open_viewings(
             ctx.db, agency_id=ctx.agency_id, listing_id=c.id, actor_user_id=ctx.user_id
         )
         await audit(
@@ -403,6 +406,7 @@ async def activate(ctx: Ctx, idp: IdentityProvider, tenancy_id: UUID) -> Activat
     return ActivationResult(
         public_keys=_public_keys(closed),
         notice_withdrawn_on=previous.id if previous is not None and withdrawn else None,
+        cancelled_viewings=cancelled,
     )
 
 

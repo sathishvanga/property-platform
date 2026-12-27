@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.agreements import repository as repo
 from app.agreements.service import current_unsigned
 from app.auth.deps import Ctx
+from app.notifications.centre import DOCUMENTS_LINK, MY_AGREEMENTS_LINK
 from app.notifications.service import PendingEmail, notify, register_composer
 from app.properties import repository as property_repo
 
@@ -23,6 +24,8 @@ EMAIL_TYPES = (
     "agreement.correction_requested",
     "agreement.completed",
 )
+# Sent only to landlords and the managing side.
+MANAGING_TYPES = ("agreement.approval_needed", "agreement.signed_received")
 
 
 @dataclass(frozen=True)
@@ -49,10 +52,17 @@ def signer_notices(
 
 
 def compose(
-    notice: Notice, row: repo.AgreementRow, version: int | None, app_url: str
+    notice: Notice,
+    row: repo.AgreementRow,
+    version: int | None,
+    app_url: str,
+    *,
+    on_tenancy_page: bool = False,
 ) -> tuple[str, str]:
-    """Subject and plain-text body. Names of other people are never included."""
-    link = f"{app_url}/agreements"
+    """Subject and plain-text body. Names of other people are never included. The managing side
+    and landlords open the tenancy's documents, tenants their own agreement page."""
+    path = DOCUMENTS_LINK.format(id=row.tenancy_id) if on_tenancy_page else MY_AGREEMENTS_LINK
+    link = f"{app_url}{path}"
     doc = f"Document: {row.title or 'Tenancy agreement'}\nVersion: {version or 1}\n"
     place = f"the tenancy at {row.property_address}"
     if notice.type == "agreement.approval_needed":
@@ -116,7 +126,11 @@ async def compose_email(
         return None
     current = current_unsigned(await repo.list_files(db, row.id))
     notice = Notice(job.user_id, job.type, row.id, job.extra.get("reason"))
-    return compose(notice, row, current.version_no if current else None, app_url)
+    on_tenancy_page = job.type in MANAGING_TYPES or await property_repo.is_landlord_of(
+        db, row.property_id, job.user_id
+    )
+    version = current.version_no if current else None
+    return compose(notice, row, version, app_url, on_tenancy_page=on_tenancy_page)
 
 
 for _type in EMAIL_TYPES:

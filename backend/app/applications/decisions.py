@@ -74,11 +74,11 @@ def _check_refusal(ctx: Ctx, check: repo.CheckRow) -> str:
     return f"{check.name} has not been recorded yet. The agency must record it first."
 
 
-async def approve(ctx: Ctx, application_id: UUID) -> UUID:
+async def approve(ctx: Ctx, application_id: UUID) -> tuple[UUID, list[UUID]]:
     """Approve: required checks done, draft tenancy for the lead and every joint applicant,
     listing stops accepting applications and the open viewings of it are cancelled, except the
     lead's and joint applicants' own.
-    Returns the new tenancy id."""
+    Returns the new tenancy id and the viewings cancelled."""
     row = await _decide_guard(ctx, application_id, "application.approve")
     checks = await repo.list_checks(ctx.db, application_id)
     outstanding = missing_checks(row, checks)
@@ -112,7 +112,7 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
         .values(accepting_applications=False, updated_at=func.now())
     )
     await sync_marketplace_listing(ctx.db, row.listing_id)
-    await cancel_open_viewings(
+    cancelled = await cancel_open_viewings(
         ctx.db,
         agency_id=ctx.agency_id,
         listing_id=row.listing_id,
@@ -137,7 +137,7 @@ async def approve(ctx: Ctx, application_id: UUID) -> UUID:
         target_id=str(application_id),
         metadata={"tenancy_id": str(tenancy_id)},
     )
-    return tenancy_id
+    return tenancy_id, cancelled
 
 
 async def reject(ctx: Ctx, application_id: UUID, reason: str) -> None:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select
+from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.errors import NotFound
 
@@ -51,7 +52,10 @@ def visible_ids(ctx: "Ctx", kind: str) -> Select[tuple[UUID]] | None:
 
 
 def filter_visible(
-    stmt: Select[T], column: ColumnElement[UUID], ctx: "Ctx", kind: str
+    stmt: Select[T],
+    column: ColumnElement[UUID] | InstrumentedAttribute[UUID],
+    ctx: "Ctx",
+    kind: str,
 ) -> Select[T]:
     """Restrict a list query to the rows of `kind` the caller may see."""
     ids = visible_ids(ctx, kind)

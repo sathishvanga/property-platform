@@ -241,7 +241,7 @@ async def test_detail_shows_current_tenancy_and_erased_lead(
     await set_user_erased(migrator_engine, landlord)
 
     body = (await client.get(f"/api/v1/properties/{prop}")).json()
-    assert body["occupancy"] == "occupied"
+    assert body["occupancy"] == "occupied" and body["let_from"] is None
     assert body["current_tenancy"] == {
         "id": str(tenancy),
         "status": "active",
@@ -269,6 +269,9 @@ async def test_future_tenancy_does_not_make_property_occupied(
     )
     body = (await client.get(f"/api/v1/properties/{prop}")).json()
     assert body["occupancy"] == "vacant" and body["current_tenancy"]["status"] == "active"
+    # Vacant today, and let from a known day: on the detail and in the list.
+    [row] = (await client.get("/api/v1/properties")).json()["items"]
+    assert body["let_from"] == row["let_from"] == body["current_tenancy"]["start_date"]
 
 
 async def test_patch_updates_only_sent_fields(
