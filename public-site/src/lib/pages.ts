@@ -28,7 +28,7 @@ import type { TownLink } from "@/views/parts";
 import { reportForm, reportSent, type ReportValues } from "@/views/report";
 import { headingText, searchBody, type SearchView } from "@/views/search";
 import { termsBody } from "@/views/terms";
-import { apiFieldErrors, DEFAULT_RADIUS, hasFilters, isSearch, linkQuery, readState, toQuery, type FieldErrors } from "./query";
+import { apiFieldErrors, DEFAULT_RADIUS, hasFilters, isFullPostcode, isSearch, linkQuery, readState, toQuery, type FieldErrors } from "./query";
 import { htmlResponse, NO_STORE, textResponse } from "./respond";
 import { robotsTxt, sitemapXml } from "./sitemap";
 import { listingJsonLd } from "./structured-data";
@@ -141,6 +141,11 @@ export function searchPage(request: Request, area: Area = {}): Promise<Response>
     let town: SearchView["town"] = null;
     let district: SearchView["district"] = null;
     const areaPage = Boolean(area.town);
+    if (!areaPage && !state.near && isFullPostcode(state.location)) {
+      params.set("near", state.location);
+      params.delete("location");
+      return new Response(null, { status: 302, headers: { location: `/to-rent?${params}`, "cache-control": NO_STORE } });
+    }
     // Exact town (and district): `location` would also match other towns' area labels.
     const areaQuery: Pick<SearchQuery, "town" | "district"> = {};
     if (area.town) {

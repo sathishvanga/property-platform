@@ -2,6 +2,7 @@ import uuid
 from collections.abc import AsyncIterator
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from asgi_lifespan import LifespanManager
 from fastapi import APIRouter, Depends, FastAPI
@@ -312,3 +313,16 @@ async def test_user_only_denials_are_audited(
     rows = await _denied_reasons(migrator_engine, user)
     assert ("auth.no_active_membership", "no_active_membership") in rows
     assert ("auth.switch_membership", "membership_not_available") in rows
+
+
+@pytest.mark.parametrize(
+    ("return_to", "page"),
+    [("/start-agency", "/signup"), ("/join", "/oauth2/authorize"), (None, "/oauth2/authorize")],
+)
+async def test_starting_an_agency_opens_the_create_an_account_form(
+    client: AsyncClient, return_to: str | None, page: str
+) -> None:
+    params = {"return_to": return_to} if return_to else {}
+    r = await client.get("/api/v1/auth/login", params=params)
+    assert r.status_code == 302
+    assert httpx.URL(r.headers["location"]).path == page

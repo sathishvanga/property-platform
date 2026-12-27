@@ -27,12 +27,14 @@ const WHOLE = ["min_rent_pcm", "max_rent_pcm", "min_beds", "max_beds", "page"] a
 
 export function readState(params: URLSearchParams): SearchState {
   const text = (k: string) => (params.get(k) ?? "").trim();
+  // "£1,500" is how people write a rent.
+  const rent = (k: "min_rent_pcm" | "max_rent_pcm") => text(k).replace(/^£/, "").replace(/[\s,]/g, "");
   return {
     location: text("location"),
     near: text("near"),
     radius_miles: text("radius_miles"),
-    min_rent_pcm: text("min_rent_pcm"),
-    max_rent_pcm: text("max_rent_pcm"),
+    min_rent_pcm: rent("min_rent_pcm"),
+    max_rent_pcm: rent("max_rent_pcm"),
     min_beds: text("min_beds"),
     max_beds: text("max_beds"),
     property_type: params.getAll("property_type").filter(Boolean),
@@ -42,6 +44,14 @@ export function readState(params: URLSearchParams): SearchState {
     sort: text("sort"),
     page: text("page"),
   };
+}
+
+const FULL_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$/i;
+
+/** A whole postcode typed as the place: homes are searched near it, as a home's own postcode is
+ * never shown and so cannot be matched. */
+export function isFullPostcode(place: string): boolean {
+  return FULL_POSTCODE.test(place.trim().replace(/\s+/g, " "));
 }
 
 /** The API query, or field errors for values that are not numbers at all. */

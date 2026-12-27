@@ -617,6 +617,17 @@ describe("results", () => {
     expect(api.seen.some((s) => s.path === paths.search)).toBe(false);
   });
 
+  test("a full postcode typed as the place searches near it, keeping the filters", async () => {
+    for (const typed of ["RG4+8AE", "rg48ae", "SW1A+1AA"]) {
+      const r = await toRentRoute(req(`/to-rent?location=${typed}&min_beds=2`));
+      expect([r.status, r.headers.get("location")]).toEqual([302, `/to-rent?min_beds=2&near=${typed}`]);
+    }
+    for (const typed of ["RG4", "RG4+8", "E17", "Reading"]) {
+      api.on("GET", paths.search, { status: 200, body: searchOut([CARD]) });
+      expect((await toRentRoute(req(`/to-rent?location=${typed}`))).status).toBe(200);
+    }
+  });
+
   test("a page past the last goes to the last page, keeping the filters", async () => {
     api.on("GET", paths.search, { status: 200, body: searchOut([], 999, 30, 2) });
     const r = await toRentRoute(req("/to-rent?location=Leeds&page=999"));

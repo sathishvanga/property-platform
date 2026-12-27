@@ -861,6 +861,12 @@ a:hover > .plate {
   font-weight: 560;
 }
 
+/* the same box where a photo could not be loaded, which is a link in the gallery */
+.gallery__item.photo--none {
+  display: grid;
+  text-decoration: none;
+}
+
 .photo--none svg {
   width: 34px;
   height: 40px;
@@ -1347,6 +1353,20 @@ a:hover > .plate {
 
 .home-card--mini .home-card__by {
   padding-top: 8px;
+}
+
+/* on a phone the photo goes above the words, so a wide photo is not cut to a strip */
+@media (max-width: 559px) {
+  .home-card--mini {
+    flex-direction: column;
+  }
+
+  .home-card--mini .home-card__photo {
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    aspect-ratio: 3 / 2;
+  }
 }
 
 .newest {

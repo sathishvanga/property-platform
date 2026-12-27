@@ -35,6 +35,7 @@ test("every address of the site's own files carries the version of the files in 
   expect(asset("site.css")).toBe(`/site-assets/${assetVersion()}/site.css`);
   expect(assetFiles()).toEqual([
     "fonts/archivo-variable-latin-ext.woff2",
+    "favicon.svg",
     "fonts/archivo-variable-latin.woff2",
     "img/int-flat-dining-large.webp",
     "img/int-flat-dining-thumb.webp",

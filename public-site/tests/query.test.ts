@@ -72,3 +72,10 @@ test("the place alone keeps where and how far, and drops the distance when there
   const typed = placeOnly(readState(new URLSearchParams("location=Leeds&radius_miles=5&max_beds=3")));
   expect(linkQuery(typed)).toBe("?location=Leeds");
 });
+
+test("a rent may be typed the way people write it", () => {
+  const read = (rent: string) => toQuery(readState(new URLSearchParams({ max_rent_pcm: rent })));
+  for (const typed of ["1500", "1,500", "£1500", "£ 1,500"]) expect(read(typed)).toEqual({ query: { max_rent_pcm: 1500 }, errors: {} });
+  expect(read("£").query).toEqual({});
+  expect(read("1500.50").errors).toEqual({ max_rent_pcm: "Enter a whole number" });
+});

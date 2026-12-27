@@ -112,6 +112,7 @@ export function page(cfg: SiteConfig, options: PageOptions, body: Html): Html {
 <meta name="description" content="${options.description}">
 ${options.canonicalPath ? html`<link rel="canonical" href="${cfg.siteUrl}${options.canonicalPath}">` : ""}
 ${options.noindex ? html`<meta name="robots" content="noindex">` : ""}
+<link rel="icon" type="image/svg+xml" href="${asset("favicon.svg")}">
 <link rel="preload" href="${asset("fonts/archivo-variable-latin.woff2")}" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="${asset("site.css")}">
 <script src="${asset("site.js")}" defer></script>

@@ -24,7 +24,7 @@ export const HOME_PAGE = {
     bedrooms: "Bedrooms",
     rent: "Rent",
     submit: "Search homes",
-    hint: "Try a town, an area such as Chorlton, or a postcode district such as E17.",
+    hint: "Try a town, a postcode district such as E17, or a full postcode.",
     near: "Search near a postcode instead",
     quick: "Or start with a town",
     seeHome: "See this home",

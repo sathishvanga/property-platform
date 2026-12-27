@@ -75,11 +75,14 @@ async def login(
     pkce = new_pkce()
     state, nonce = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
     binding = secrets.token_urlsafe(32)
-    await store.put_oauth_state(
-        state, pkce.verifier, nonce, binding, return_to=safe_return_to(return_to)
-    )
+    target = safe_return_to(return_to)
+    await store.put_oauth_state(state, pkce.verifier, nonce, binding, return_to=target)
     settings = _settings(request)
-    response = RedirectResponse(_oidc(request).authorize_url(state, pkce.challenge, nonce), 302)
+    # Someone starting an agency is new here: open the form that creates an account.
+    url = _oidc(request).authorize_url(
+        state, pkce.challenge, nonce, sign_up=target == "/start-agency"
+    )
+    response = RedirectResponse(url, 302)
     # Binds the OAuth state to this browser so a victim cannot be logged in with an
     # attacker-initiated authorization code (login CSRF).
     response.set_cookie(

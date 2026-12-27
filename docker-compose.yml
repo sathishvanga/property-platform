@@ -16,8 +16,16 @@ services:
   moto:
     # Local stand-in for the S3 media bucket. Port 5050 because macOS uses 5000 for AirPlay.
     image: motoserver/moto:5.2.7
-    environment:
-      MOTO_PORT: "5050"
+    # Moto forgets everything when it stops; run.py keeps the files in a volume.
+    entrypoint: ["python", "/local-s3/run.py"]
+    volumes:
+      - ./dev/local-s3:/local-s3:ro
+      - moto-data:/state
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/restored"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
     ports: ["5050:5050"]
   migrate:
     build: ./backend
@@ -57,7 +65,7 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_started }
-      moto: { condition: service_started }
+      moto: { condition: service_healthy }
   public-site:
     # The public marketplace (Next.js). No database, no secrets: it calls the API over the
     # compose network. Open http://localhost:3000/to-rent.
@@ -69,3 +77,5 @@ services:
     ports: ["3000:3000"]
     depends_on:
       api: { condition: service_started }
+volumes:
+  moto-data:

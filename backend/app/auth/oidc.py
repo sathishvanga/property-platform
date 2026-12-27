@@ -78,7 +78,11 @@ class OidcClient:
         self._keys: dict[str, jwt.PyJWK] = {}
         self._last_attempt: float | None = None
 
-    def authorize_url(self, state: str, code_challenge: str, nonce: str) -> str:
+    def authorize_url(
+        self, state: str, code_challenge: str, nonce: str, *, sign_up: bool = False
+    ) -> str:
+        """`sign_up` opens the provider's "create an account" form, which takes the same
+        parameters and links to sign-in for a person who has an account."""
         params = {
             "response_type": "code",
             "client_id": self._s.cognito_client_id,
@@ -89,7 +93,8 @@ class OidcClient:
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
         }
-        return f"{self._s.cognito_domain}/oauth2/authorize?{urlencode(params)}"
+        page = "signup" if sign_up else "oauth2/authorize"
+        return f"{self._s.cognito_domain}/{page}?{urlencode(params)}"
 
     def logout_url(self) -> str:
         params = {"client_id": self._s.cognito_client_id, "logout_uri": f"{self._s.app_base_url}/"}

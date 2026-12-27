@@ -19,15 +19,33 @@
     if (hash) window.location.replace(hash);
   }
 
+  // The link on this page that opened the viewer. Closing then goes back to before it was
+  // opened, so the browser's own Back leaves the page at the next press.
+  var opener = null;
+
+  function closeViewer(link) {
+    if (!opener) return go(link.getAttribute("href"));
+    var back = opener;
+    opener = null;
+    window.addEventListener("hashchange", function () {
+      back.focus({ preventScroll: true });
+    }, { once: true });
+    window.history.back();
+  }
+
   function openPanel() {
     return document.querySelector(".viewer:target, .filters:target");
   }
 
   document.addEventListener("click", function (event) {
-    var link = event.target.closest ? event.target.closest('.viewer a[href^="#"]') : null;
+    if (!event.target.closest) return;
+    var photo = event.target.closest('a[href^="#photo-"]');
+    if (photo && !photo.closest(".viewer")) opener = photo;
+    var link = event.target.closest('.viewer a[href^="#"]');
     if (!link) return;
     event.preventDefault();
-    go(link.getAttribute("href"));
+    if (link.hasAttribute("data-close")) closeViewer(link);
+    else go(link.getAttribute("href"));
   });
 
   document.addEventListener("keydown", function (event) {
@@ -41,7 +59,8 @@
     }
     if (target && target.getAttribute("href")) {
       event.preventDefault();
-      go(target.getAttribute("href"));
+      if (target.hasAttribute("data-close")) closeViewer(target);
+      else go(target.getAttribute("href"));
     }
   });
 
@@ -57,6 +76,31 @@
   // loads, which takes focus away again, so wait until it has.
   window.addEventListener("load", function () {
     setTimeout(focusPanel, 0);
+  });
+
+  // A photo that cannot be loaded gives way to the same plain box a home without photos has.
+  function photoFailed(img) {
+    var box = img.closest(".photo, .viewer__stage");
+    if (!box) return;
+    var words = document.createElement("span");
+    words.textContent = "Photo not available";
+    img.remove();
+    box.classList.add("photo--none");
+    box.appendChild(words);
+  }
+
+  document.querySelectorAll("img").forEach(function (img) {
+    if (img.complete && img.currentSrc && !img.naturalWidth) photoFailed(img);
+    else img.addEventListener("error", function () { photoFailed(img); });
+  });
+
+  // Escape closes the small-screen menu and returns to its button.
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    document.querySelectorAll("details.menu[open]").forEach(function (menu) {
+      menu.removeAttribute("open");
+      menu.querySelector("summary").focus();
+    });
   });
 
   // Close the small-screen menu when a click lands outside it.

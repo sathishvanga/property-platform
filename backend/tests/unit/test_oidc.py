@@ -43,6 +43,8 @@ def test_authorize_url_contains_required_params() -> None:
     assert q["code_challenge_method"] == ["S256"]
     assert q["state"] == ["state-1"] and q["nonce"] == ["nonce-1"]
     assert q["scope"] == ["openid email profile"]
+    signup = urlparse(client.authorize_url("state-1", "chal", "nonce-1", sign_up=True))
+    assert (signup.path, parse_qs(signup.query)) == ("/signup", q)
 
 
 @respx.mock

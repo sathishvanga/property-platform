@@ -140,7 +140,7 @@ function newestSection(cards: readonly Card[], day: string): Html | "" {
     first && side.length === 3
       ? html`<div class="newest">
 <div class="newest__main">${card(first, { variant: "feature", sizes: "(min-width: 1000px) 720px, 92vw", day })}</div>
-<div class="newest__side">${side.map((c) => card(c, { variant: "mini", sizes: "200px", day }))}</div>
+<div class="newest__side">${side.map((c) => card(c, { variant: "mini", sizes: "(max-width: 559px) 92vw, 400px", day }))}</div>
 </div>`
       : html`<div class="cards-3">${cards.map((c) => card(c, { day }))}</div>`;
   return html`<section class="section section--tight" aria-labelledby="newest-title">
