@@ -20,6 +20,7 @@ from tests.factories import (
     create_property,
     create_self_managed_workspace,
     create_user,
+    make_operator,
     random_slug,
 )
 from tests.oidc_fakes import FakeCognito, FakeIssuer
@@ -596,3 +597,48 @@ async def test_a_landlord_may_apply_for_another_landlords_property_in_the_same_a
     h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
     r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
     assert r.status_code == 201, r.text
+
+
+@pytest.mark.parametrize("path", ["apply", "viewings/request"])
+@pytest.mark.parametrize(
+    ("who", "status"),
+    [
+        ("agency_admin", 403),
+        ("agency_staff", 403),
+        ("operator", 403),
+        ("removed_staff", 201),
+        ("landlord", 201),
+        ("tenant", 201),
+    ],
+)
+async def test_a_work_account_cannot_apply_or_ask_to_view_anywhere(
+    client: AsyncClient,
+    issuer: FakeIssuer,
+    migrator_engine: AsyncEngine,
+    who: str,
+    status: int,
+    path: str,
+) -> None:
+    """The role is held in another agency than the listing's."""
+    user, sub, h = await _bearer_user(issuer, migrator_engine)
+    if who == "operator":
+        await make_operator(migrator_engine, user)
+    else:
+        other = await create_agency(migrator_engine)
+        if who == "removed_staff":
+            await create_membership(migrator_engine, other, user, "agency_staff", "removed")
+        else:
+            await create_membership(migrator_engine, other, user, who)
+    world = await _published(migrator_engine)
+    day = (date.today() + timedelta(days=3)).isoformat()
+    viewing = {"full_name": "Amelia Grant", "preferred_times": [{"date": day, "part": "morning"}]}
+    body = _form() if path == "apply" else viewing
+    r = await client.post(f"/api/v1/{path}/{world['slug']}", headers=h, json=body)
+    assert r.status_code == status, r.text
+    if status == 201:
+        return
+    assert r.json()["detail"].startswith("You are signed in with a work account.")
+    assert await _memberships(migrator_engine, world["agency"], sub) == []
+    action = "application.submit" if path == "apply" else "viewing.request"
+    denied = (await audit_rows(migrator_engine, world["agency"], action))[-1]
+    assert (denied["outcome"], denied["metadata"]) == ("denied", {"reason": "work_account"})

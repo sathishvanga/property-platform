@@ -4,6 +4,7 @@ import { useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, isNotFound, unwrap } from "@/api/errors";
+import { afterSignOut } from "@/auth/afterSignOut";
 import { useAuth } from "@/auth/AuthProvider";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { Icon } from "@/layout/Icon";
@@ -12,6 +13,7 @@ import { ApplyForm } from "./ApplyForm";
 import { ListingSummary } from "./ListingSummary";
 import { useOpenAsApplicant } from "./useOpenAsApplicant";
 import { ViewingRequestCard } from "./ViewingRequestCard";
+import { WorkAccountCard, useIsWorkAccount } from "./WorkAccountCard";
 
 type PublicListingOut = components["schemas"]["PublicListingOut"];
 const SLUG = /^[A-Za-z0-9]{12}$/;
@@ -19,6 +21,8 @@ const SLUG = /^[A-Za-z0-9]{12}$/;
 export function ApplyPage() {
   const { slug = "" } = useParams();
   const valid = SLUG.test(slug);
+  // Back on the listing after "Use a different account": nothing left to remember.
+  useEffect(() => afterSignOut.forget(), []);
   const listing = useQuery({
     queryKey: ["public-listing", slug],
     enabled: valid,
@@ -52,11 +56,12 @@ export function ApplyPage() {
 
 function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: string }) {
   const { me, refresh } = useAuth();
+  const workAccount = useIsWorkAccount();
   const [submitted, setSubmitted] = useState(false);
   return (
     <>
       <ListingSummary listing={listing} />
-      {listing.accepting_applications && <ViewingRequestCard slug={slug} agencyName={listing.agency.name} />}
+      {listing.accepting_applications && !workAccount && <ViewingRequestCard slug={slug} agencyName={listing.agency.name} />}
       {submitted ? (
         <Submitted listing={listing} />
       ) : !listing.accepting_applications ? (
@@ -68,6 +73,8 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
           <p className="text-sm text-body">Sign in or create an account to apply. You'll come straight back here afterwards.</p>
           <Button className="mt-3 w-full md:w-auto" onClick={() => loginRedirect.go(`/apply/${slug}`)}>Sign in to apply</Button>
         </Card>
+      ) : workAccount ? (
+        <WorkAccountCard slug={slug} />
       ) : (
         <ApplyForm
           slug={slug}

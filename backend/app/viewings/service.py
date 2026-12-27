@@ -188,6 +188,21 @@ async def request_viewing(
         )
         await db.commit()
         raise Forbidden("You manage this property, so you cannot request a viewing of it")
+    if await applications_repo.is_work_account(db, user.user_id):
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=user.user_id,
+            action="viewing.request",
+            outcome="denied",
+            target_type="listing",
+            target_id=str(listing.id),
+            metadata={"reason": "work_account"},
+        )
+        await db.commit()
+        raise Forbidden(
+            "You are signed in with a work account. Use a personal account to request a viewing"
+        )
     account = await applications_repo.get_user_for_apply(db, user.user_id)
     if account is None:  # pragma: no cover - the session's user always exists
         raise NotFound("user not found")

@@ -1,4 +1,5 @@
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
+import { afterSignOut } from "@/auth/afterSignOut";
 import { loginRedirect } from "@/auth/loginRedirect";
 import { Button } from "@/ui";
 
@@ -12,6 +13,9 @@ const LOGIN_ERRORS: Record<string, string> = {
 export function Welcome() {
   const [params] = useSearchParams();
   const error = LOGIN_ERRORS[params.get("login_error") ?? ""];
+  // Signed out to use a different account for a listing: back to it.
+  const page = afterSignOut.page();
+  if (page) return <Navigate to={page} replace />;
   return (
     <main className="flex min-h-screen items-stretch justify-center bg-navy text-white">
       <div className="flex w-full max-w-md flex-col justify-between px-7 py-16">

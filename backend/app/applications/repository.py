@@ -478,6 +478,22 @@ async def applicant_removed_by_staff(db: AsyncSession, agency_id: UUID, user_id:
     return banned is not None
 
 
+async def is_work_account(db: AsyncSession, user_id: UUID) -> bool:
+    """True for an active agency admin or staff member of any agency, and for a platform
+    operator: they use a personal account to apply or ask to view (spec 12, D96). Needs the
+    user scope set, which shows the person's own memberships everywhere."""
+    found = await db.execute(
+        text(
+            "SELECT 1 FROM memberships m JOIN roles r ON r.id = m.role_id "
+            "WHERE m.user_id = :u AND m.status = 'active' "
+            "AND r.key IN ('agency_admin', 'agency_staff') "
+            "UNION ALL SELECT 1 FROM platform_operators WHERE user_id = :u LIMIT 1"
+        ),
+        {"u": user_id},
+    )
+    return found.first() is not None
+
+
 async def manages_listing(
     db: AsyncSession, *, agency_id: UUID, property_id: UUID, user_id: UUID
 ) -> bool:

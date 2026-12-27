@@ -151,6 +151,19 @@ async def apply(request: Request, user: UserCtx, slug: str, body: ApplyIn) -> Ap
         )
         await db.commit()
         raise Forbidden("You manage this property, so you cannot apply for it")
+    if await repo.is_work_account(db, user.user_id):
+        await audit(
+            db,
+            agency_id=agency_id,
+            actor_user_id=user.user_id,
+            action="application.submit",
+            outcome="denied",
+            target_type="listing",
+            target_id=str(listing.id),
+            metadata={"reason": "work_account"},
+        )
+        await db.commit()
+        raise Forbidden("You are signed in with a work account. Use a personal account to apply")
     if await repo.has_open_application(db, listing.id, user.user_id):
         raise Conflict("You already have an open application for this listing")
     account = await repo.get_user_for_apply(db, user.user_id)
