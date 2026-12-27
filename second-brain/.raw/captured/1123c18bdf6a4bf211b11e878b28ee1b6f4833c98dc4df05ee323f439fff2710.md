@@ -1,0 +1,634 @@
+# Dev environment: first-time setup and operations
+
+Everything in sections 0 to 8 runs from your own machine with an AWS session for the **dev account**.
+It is done by a human operator; no agent or pipeline performs the first install.
+After this one-time setup, every change reaches dev only through GitHub Actions (`Deploy dev`, `.github/workflows/deploy-dev.yml`).
+
+Local development (Docker Compose) is a separate procedure: see [local-dev.md](local-dev.md).
+
+## 0. Prerequisites
+
+- An AWS account for dev (ideally inside an AWS Organization, with a separate management account) and an AWS CLI
+  profile for it, for example from IAM Identity Center.
+  Region is `eu-west-2`; the CloudFront certificate stack (`PpEdgeCert-dev`) lives in `us-east-1`.
+- A Route 53 **public hosted zone in the dev account** whose zone name is exactly `PP_DOMAIN_NAME` (the stacks look the
+  zone up by id and name; a delegated subdomain zone works if the zone name is that subdomain).
+- A private GitHub repository for this code.
+- Tools: Docker with buildx, Node 20, `uv`, `jq`, AWS CLI v2, `curl`. The image is `linux/arm64` (the ECS task definitions
+  in `app_service.py` use `CpuArchitecture.ARM64`). On Apple Silicon buildx builds it natively; on an x86 machine buildx
+  needs QEMU/binfmt emulation (for example `docker run --privileged --rm tonistiigi/binfmt --install arm64`) and is slow.
+- **An admin-equivalent session in the dev account.** The first install creates IAM roles, networking, RDS, CloudFront and
+  more, so use an administrator role. Besides what CDK needs, the later manual steps call `ecs:RunTask`,
+  `ecs:RegisterTaskDefinition`, `iam:PassRole` on the `PpApp-dev-*` task roles, `logs:GetLogEvents`, S3 writes to the web
+  bucket, `cloudfront:CreateInvalidation`, `ssm:PutParameter` and (for the E2E run) `cognito-idp:Admin*` on the user pool.
+- **The GitHub OIDC provider must not already exist.** `PpCicd-dev` creates the provider for
+  `token.actions.githubusercontent.com` (`cicd.py`); if the account already has one, step 3a fails with
+  `EntityAlreadyExists`. Check first:
+  ```bash
+  aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[].Arn" --output text | tr '\t' '\n' | grep token.actions.githubusercontent.com
+  ```
+  No output means you can proceed. If it prints an ARN, this stack expects to own it: use a fresh dev account, or delete
+  the old provider only if nothing else in the account uses it.
+
+## 1. Operator variables
+
+```bash
+export AWS_PROFILE=pp-dev
+export AWS_REGION=eu-west-2
+export PP_ENV=dev
+export PP_AWS_ACCOUNT=123456789012          # 12 digits
+export PP_DOMAIN_NAME=example.com           # web host becomes dev.example.com
+export PP_HOSTED_ZONE_ID=Z0123456789ABC
+export PP_ALARM_EMAIL=alerts@example.com    # an inbox you can read
+export PP_GITHUB_REPO=owner/property-platform
+```
+
+These are read by `infra/pp_infra/config.py`; CDK refuses to synth if any is missing.
+
+- `PP_GITHUB_REPO` must match the repository name **with exactly the same letter case** as GitHub shows. The deploy
+  role trusts the OIDC subject `repo:<PP_GITHUB_REPO>:ref:refs/heads/main` (`infra/pp_infra/cicd.py`) and that
+  comparison is case-sensitive. In CI the value is `github.repository`, so a mismatch here means the workflow cannot
+  assume the role.
+- The same account id, domain, hosted zone id and alarm email are later stored as GitHub repository variables (section 5)
+  and must equal what you use here, or the pipeline will try to change the stacks.
+
+## 2. Bootstrap CDK (once per account, in two regions)
+
+`PpEdgeCert-dev` is in `us-east-1`, so that region needs the bootstrap stack as well as `eu-west-2`.
+
+```bash
+cd infra
+npm ci && uv sync --frozen
+npx cdk bootstrap "aws://$PP_AWS_ACCOUNT/eu-west-2" "aws://$PP_AWS_ACCOUNT/us-east-1"
+```
+
+Keep the default bootstrap qualifier: the deploy role is allowed to assume `cdk-hnb659fds-*` roles only.
+
+## 3. First install: order matters
+
+Why the order is not just "deploy everything, then migrate":
+
+- The API image does not exist until the registry stack exists, and `PpApp-dev` reads the image tag from the SSM
+  parameter `/pp/dev/image-tag` while CloudFormation deploys it, so that parameter (and an image with that tag) must exist
+  **before** `PpApp-dev` is deployed.
+- `PpApp-dev` creates the migration task, which is how the schema is built and how the runtime database login is enabled.
+  So migrations can only run **after** `PpApp-dev` exists.
+- The `app_user` database role is created `NOLOGIN` by the first migration and only gets a password and `LOGIN` when the
+  migrate task runs `app.cli set-app-user-password`. `GET /api/health/ready` runs `SELECT 1` as `app_user` (plus a Redis
+  ping), so it **fails until that task has run once**. The ALB target group health-checks `/api/health/ready` and the ECS
+  deployment circuit breaker rolls back, so a service started before the migration never becomes healthy.
+- Therefore: deploy with the service at zero tasks (`-c apiDesiredCount=0`, read in `app_service.py`), migrate, then
+  deploy normally (default desired count 1).
+
+All `cdk` commands run from `infra/` with the section 1 variables exported.
+
+### 3a. Registry and CI role
+
+```bash
+npx cdk deploy PpRegistry-dev PpCicd-dev --require-approval broadening
+```
+
+Record the outputs:
+
+- `PpCicd-dev.DeployRoleArn` (GitHub variable `PP_DEPLOY_ROLE_ARN`, section 5).
+
+### 3b. Build and push the first image, then record its tag
+
+The repository `pp-dev-api` has immutable tags and is ARM64-only.
+
+```bash
+cd ..    # repo root
+REGISTRY="$PP_AWS_ACCOUNT.dkr.ecr.$AWS_REGION.amazonaws.com"
+TAG="$(git rev-parse HEAD)"    # REGISTRY and TAG are used again in 3d
+# The subshell stops at the first failure without closing your terminal.
+(
+  set -euo pipefail
+  test -z "$(git status --porcelain)" || { echo "commit or stash your changes first" >&2; exit 1; }
+  aws ecr get-login-password | docker login --username AWS --password-stdin "$REGISTRY"
+  docker buildx build --platform linux/arm64 -t "$REGISTRY/pp-dev-api:$TAG" --push backend
+  aws ssm put-parameter --name /pp/dev/image-tag --type String --value "$TAG"
+)
+```
+
+Build from a **clean checkout**: the tag is the commit SHA, tags are immutable, and `Deploy dev` skips rebuilding a tag that
+already exists, so an image built from uncommitted changes would be reused as that commit's image.
+
+If you re-run this step for the same commit, the push fails because the tag exists; skip the build and just make sure
+the parameter exists (`aws ssm get-parameter --name /pp/dev/image-tag`; add `--overwrite` to `put-parameter` to replace it).
+
+### 3c. Deploy every stack with zero API tasks
+
+```bash
+cd infra
+npx cdk deploy 'Pp*-dev' -c apiDesiredCount=0 --require-approval broadening
+cd ..
+```
+
+This takes a while (RDS, ElastiCache, CloudFront, certificate validation through your hosted zone). The pattern
+`'Pp*-dev'` also covers `PpEdgeCert-dev` in `us-east-1`.
+
+Right after this deploy:
+
+1. **Confirm the SNS email subscription.** `PpMonitoring-dev` sends "AWS Notification - Subscription Confirmation" to
+   `PP_ALARM_EMAIL`. Confirm it now, before anything else.
+2. **Expect one alarm email.** The `pp-dev-api-no-tasks` alarm treats missing data as breaching and fires about three
+   minutes after the service is created with zero tasks. This is expected during first install. It returns to `OK` (and
+   emails again) once the service runs a task in step 3e. An unconfirmed subscription would silently drop it.
+3. **Check the migrator secret has connection details.** The RDS secret must be attached to the instance so it contains
+   `host`, `port` and `dbname` as well as `username` and `password` (the migrate task builds its URL from them). List the
+   keys only; never print the values:
+   ```bash
+   aws secretsmanager get-secret-value --secret-id pp-dev/db/migrator --query SecretString --output text | jq -r 'keys[]'
+   ```
+   Expect `dbInstanceIdentifier`, `dbname`, `engine`, `host`, `password`, `port`, `username` (a subset including
+   `host`, `port` and `dbname` is the point). Do not paste this command's output with the `jq` stage removed, and do not
+   copy secret values into tickets, chat or shell history.
+4. **Check the web bucket name.** The deploy role can only write S3 buckets whose name starts with `ppweb-dev-site`:
+   ```bash
+   aws cloudformation describe-stacks --stack-name PpWeb-dev \
+     --query "Stacks[0].Outputs[?OutputKey=='BucketName'].OutputValue" --output text
+   ```
+   The result must start with `ppweb-dev-site`. If it does not, stop: the pipeline's web publish step would be denied.
+
+### 3d. Run the first migration
+
+`scripts/run-migrations.sh` registers a new revision of the `pp-dev-migrate` task definition with the image you give it,
+runs it as a one-off Fargate task, prints its log and fails on a non-zero exit code. It needs `PP_ENV`, the AWS CLI and `jq`.
+
+```bash
+PP_ENV=dev scripts/run-migrations.sh "$REGISTRY/pp-dev-api:$TAG"
+```
+
+The task runs `alembic upgrade head && python -m app.cli set-app-user-password` as the master login `app_migrator`.
+Success ends with `Migrations applied.`. Logs are in the `/pp-dev/api` log group, stream `migrate/migrate/<task-id>`.
+
+Database safety notes:
+
+- The RDS master login **is** `app_migrator` (secret `pp-dev/db/migrator`). The row-level-security policies are written
+  `TO app_migrator`, and that role has `CREATEROLE`, which is how it sets the `app_user` password.
+- **Never set `log_statement` to `ddl` or `all` on the DB parameter group (`DbParams` in `data.py`).** The password is set
+  with `ALTER ROLE app_user ... PASSWORD '...'`; those settings would write the password into the Postgres log, which is
+  exported to CloudWatch (`cloudwatch_logs_exports=["postgresql"]`). The CLI already hides the password from its own
+  errors; the server log is the remaining exposure.
+
+### 3e. Normal deploy (desired count 1)
+
+```bash
+cd infra
+npx cdk deploy 'Pp*-dev' --require-approval broadening
+cd ..
+```
+
+Do not pass `apiDesiredCount` this time. The service starts one task; `/api/health/ready` now passes because `app_user`
+can log in. The `api-no-tasks` alarm should return to `OK`.
+
+### 3f. Publish the web app (manual, first time only)
+
+The site bucket is empty after the deploy: `PpWeb-dev` has no bucket deployment, and the single-page app is normally uploaded
+by `Deploy dev`. Until you do this, `https://dev.<domain>` shows nothing useful and you cannot log in. These commands mirror
+the "Build and publish the web app" step of `deploy-dev.yml`, using your own session:
+
+```bash
+# The subshell stops at the first failure without closing your terminal (run from the repo root).
+(
+  set -euo pipefail
+  out() { aws cloudformation describe-stacks --stack-name PpWeb-dev \
+    --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+  BUCKET="$(out BucketName)"
+  DIST="$(out DistributionId)"
+  case "$BUCKET" in ppweb-dev-site*) ;; *) echo "unexpected bucket $BUCKET" >&2; exit 1;; esac
+  cd frontend
+  npm ci
+  npm run build
+  aws s3 sync dist "s3://$BUCKET" --delete --exclude index.html --exclude "*.map" \
+    --cache-control "public,max-age=31536000,immutable"
+  aws s3 cp dist/index.html "s3://$BUCKET/index.html" --cache-control "no-cache"
+  aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
+)
+```
+
+### 3g. Check the origin is protected
+
+Check the origin is not reachable around CloudFront (the ALB only admits CloudFront's address ranges and requires the
+`X-Origin-Verify` header). This prints `403` or `000`, never `200`:
+
+```bash
+curl -s -o /dev/null --max-time 10 -w '%{http_code}\n' "https://origin.dev.$PP_DOMAIN_NAME/api/health/ready"
+```
+
+## 4. Seed the first agency admin
+
+The migrate task definition is the only place with migrator database access, and its role can create Cognito users
+(`AdminCreateUser`, `AdminGetUser`). Run the CLI there (`backend/app/cli.py`, subcommand `seed-agency`, all three options
+required):
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name PpApp-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+CLUSTER="$(out ClusterName)"; FAMILY="$(out MigrateTaskFamily)"
+SG="$(out MigrateSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
+
+AGENCY_NAME="Demo Agency"; ADMIN_EMAIL="you@example.com"; ADMIN_NAME="Your Name"
+OVERRIDES="$(jq -n --arg n "$AGENCY_NAME" --arg e "$ADMIN_EMAIL" --arg a "$ADMIN_NAME" \
+  '{containerOverrides:[{name:"migrate",command:["python","-m","app.cli","seed-agency","--name",$n,"--admin-email",$e,"--admin-name",$a]}]}')"
+TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type FARGATE \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
+  --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text)"
+aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN"
+aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+  --query "tasks[0].containers[?name=='migrate'] | [0].exitCode" --output text   # expect 0
+aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "migrate/migrate/${TASK_ARN##*/}" \
+  --query 'events[].message' --output text
+```
+
+On success the log shows `{"agency_id": "...", "membership_id": "..."}`. The command is idempotent for the same agency name
+and email. Cognito emails a temporary password to `ADMIN_EMAIL` (the email address is also stored lowercased).
+
+If a Cognito user for that email already exists but its email is unverified or differs from `ADMIN_EMAIL`, the command prints
+`error: refusing to seed: ...` to stderr, exits 1 and creates no database rows; fix the user in Cognito first.
+
+The temporary password is valid for **7 days** (`temp_password_validity=Duration.days(7)` in `auth.py`). If it expires or the
+email is lost, re-running `seed-agency` does not resend it for an existing user (`idp.py` returns the existing user without
+sending anything). Resend it with:
+
+```bash
+aws cognito-idp admin-create-user --user-pool-id "$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)" \
+  --username "$ADMIN_EMAIL" --message-action RESEND
+```
+
+Then, in a browser (the web app must already be published, step 3f):
+
+1. Open `https://dev.<your domain>` and log in with the emailed temporary password; choose a new password.
+2. The agency admin role requires two-factor sign-in: complete the **TOTP setup** on first login (scan the QR code or
+   copy the secret key shown by the app's own MFA setup page). **Save the TOTP secret key in your password manager now.** It cannot be
+   shown again, and the E2E run needs it as `E2E_ADMIN_TOTP_SECRET`.
+3. Log in again with a code to confirm MFA works.
+
+## 5. Connect GitHub
+
+1. Repository **variables** (Settings, Secrets and variables, Actions, Variables). No repository secrets are needed.
+
+   | Variable | Value |
+   |---|---|
+   | `PP_AWS_ACCOUNT` | the dev account id |
+   | `PP_DOMAIN_NAME` | same as section 1 |
+   | `PP_HOSTED_ZONE_ID` | same as section 1 |
+   | `PP_ALARM_EMAIL` | same as section 1 |
+   | `PP_DEPLOY_ROLE_ARN` | `PpCicd-dev.DeployRoleArn` from step 3a |
+
+   `PP_GITHUB_REPO` is not a variable; the workflow uses `github.repository`.
+2. **Protect `main` before the first merge** (Settings, Branches, or a ruleset):
+   - require a pull request before merging;
+   - require status checks `backend`, `frontend`, `infra` and `security` (the jobs in `ci.yml`) to pass;
+   - block force pushes and deletions.
+
+   This is a security control, not tidiness. The deploy role (`pp-dev-github-deploy`) may assume the CDK roles and so can
+   change any `Pp*-dev` stack, including `PpCicd-dev` (its own trust policy). Anything that reaches `main` can deploy, so
+   `main` must only change through reviewed, CI-checked pull requests.
+3. The role trusts only the exact subject `repo:<owner/repo>:ref:refs/heads/main`. **Do not add `environment: dev` to the
+   deploy job** (or any GitHub environment) without also changing the `sub` condition in `infra/pp_infra/cicd.py`,
+   because the subject then becomes `repo:<owner/repo>:environment:dev` and the role would reject the workflow.
+4. Merge a pull request. `Deploy dev` runs CI, then builds and pushes the image, runs migrations, records the image tag,
+   runs `cdk deploy`, publishes the web app and runs smoke tests.
+
+## 6. Verify the Definition of Done
+
+1. `https://dev.<domain>` loads, and the last deployment came from GitHub Actions (the `Deploy dev` run for `main` is green).
+2. Run the end-to-end suites (section 8), including `tests/lettings.spec.ts` once the properties release is deployed and
+   `tests/self-managed.spec.ts` once the self-managing landlords release is deployed.
+3. The tenant-isolation matrix passes in CI (`backend` job, `tests/isolation`).
+4. CloudWatch Logs Insights on `/pp-dev/api`:
+   `fields @timestamp, request_id, status, duration_ms, path | sort @timestamp desc | limit 20` shows JSON fields, and no
+   email addresses in clear.
+5. CloudWatch alarms `pp-dev-*` exist and are `OK`; RDS shows a recent automated backup.
+
+## 7. Rules for ongoing work
+
+- **Migrations are expand-then-contract.** `Deploy dev` runs migrations **before** the new code is live, and the old tasks
+  keep serving while the new ones roll out. So every migration must work with both the old and the new code: add tables,
+  nullable columns and indexes in one release; remove or rename only in a later release, after no deployed code uses
+  them.
+- **New config for migrations or the CLI needs its own earlier deploy.** `scripts/run-migrations.sh` copies the latest
+  existing migrate task definition and only swaps the image, and it runs **before** `cdk deploy`. So a commit that adds
+  an environment variable or secret needed by the migrations or by `app.cli` runs once with the old config. Add such
+  config in an earlier deploy (expand), then use it from code in a later one. If it must ship in a single change, run
+  `cdk deploy PpApp-dev` first and migrate afterwards.
+- **Dev holds synthetic data only.** Never put real tenant or landlord personal data in dev.
+- **Photos are written only by the API.** The media bucket has no human or pipeline write path; do not add one to the deploy role. Hand-run jobs use section 10.3.
+- **Secrets live in Secrets Manager only:** `pp-dev/db/migrator`, `pp-dev/db/app-user`, `pp-dev/origin-verify`. Never
+  print secret values or commit them.
+- **Rotating the app user password:** put a new `password` into `pp-dev/db/app-user` (keep the other JSON keys), then run
+  a deploy (the migrate task re-applies it with `set-app-user-password`). Running tasks keep the old value until restarted,
+  so follow with
+  `aws ecs update-service --cluster pp-dev --service pp-dev-api --force-new-deployment`.
+- **Rotating the origin secret** (`pp-dev/origin-verify`) needs a coordinated deploy. The CloudFront origin header
+  (`PpWeb-dev`) and the ALB listener rule (`PpApp-dev`) both read the value **at CloudFormation deploy time**, so changing
+  the secret alone breaks nothing until the next deploy, and a partial deploy would make the API return 403 through
+  CloudFront. Rotate the value, then deploy both stacks in the same `cdk deploy 'Pp*-dev'` run, and verify the smoke checks
+  afterwards.
+- **Never** set `log_statement` to `ddl` or `all` on the RDS parameter group (see step 3d).
+
+## 8. Running the end-to-end tests (operator only, not in CI)
+
+The Playwright project lives in `e2e/` in this repository. It is not part of CI. It has three suites, run in file order:
+
+- `tests/foundation.spec.ts`: admin login with MFA, invites, role switching and removal.
+- `tests/lettings.spec.ts`: the applicant-to-tenant journey. The admin adds a property (inviting a landlord), creates a
+  listing with a generated photo and publishes it, and checks the photo is served through `/media/`; an applicant signs up
+  through the Cognito page from the apply link and applies; the admin records Right to Rent, approves, and activates the
+  tenancy; the applicant, now a tenant, sees **My tenancy**. It then ends the tenancy and archives the property.
+- `tests/self-managed.spec.ts`: a self-managing landlord. A new user signs up through the Cognito page, chooses
+  **Manage my own properties**, keeps the defaults (`My properties`, `Private landlord`), creates the workspace and is sent
+  to two-factor setup; the suite reads the secret from the page, turns TOTP on and logs in again with a code. The owner then
+  adds a property (no landlord or approval step), publishes a listing with a generated photo, checks the public listing shows
+  `Private landlord` and not the owner, closes the listing and archives the property.
+
+All three **create real Cognito users and send real email** to `E2E_INBOX` (invitations, and Cognito's sign-up code for the
+applicant, which the suite does not need to read). They use AWS credentials (default credential chain, region `eu-west-2`)
+to manage those test users, so the session needs these actions on the dev user pool:
+`cognito-idp:AdminSetUserPassword`, `cognito-idp:AdminDeleteUser`, `cognito-idp:AdminConfirmSignUp` and
+`cognito-idp:AdminUpdateUserAttributes`. Use an inbox that supports `+` addressing; test addresses are
+`local+e2e-<run>-<label>@domain` (labels `landlord`, `tenant`, `lettings-landlord`, `applicant`, `owner`).
+
+```bash
+export E2E_BASE_URL="https://dev.$PP_DOMAIN_NAME"
+export E2E_ADMIN_EMAIL=you@example.com              # the seeded admin
+read -rs E2E_ADMIN_PASSWORD; export E2E_ADMIN_PASSWORD         # admin permanent password (no echo)
+read -rs E2E_ADMIN_TOTP_SECRET; export E2E_ADMIN_TOTP_SECRET   # TOTP secret saved in step 4 (no echo)
+export E2E_INBOX=you@example.com
+export E2E_USER_POOL_ID="$(aws cloudformation describe-stacks --stack-name PpAuth-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='UserPoolId'].OutputValue" --output text)"
+
+cd e2e
+npm ci
+npx playwright install chromium     # Playwright 1.66 needs its own Chromium download
+npm run test:headed                 # or: npm test; one suite only: npx playwright test tests/lettings.spec.ts
+```
+
+The first two suites sign the admin in with a TOTP code, and Cognito refuses a code that was already used. If the second
+suite's admin sign-in fails at the code step, wait 30 seconds and run that suite on its own. The self-managed suite does not
+sign the admin in; it enrols a new TOTP secret for its own user, so it needs no extra variables.
+
+Cleanup: each suite deletes the Cognito users it created in `afterAll`. The foundation suite removes its memberships in its
+last test; the lettings suite ends its tenancy (reason "Created in error"), which removes the tenant membership, and then
+archives its property. Its property, listing, application and tenancy rows stay in the dev database as synthetic history
+(address `<run id> E2E Street`). Two leftovers also stay after every lettings run: the invited landlord (`lettings-landlord`,
+shown as invited on the Team page, with its Cognito user deleted) and the applicant's user row and `applicant` membership.
+Remove the invited landlord on the Team page now and then, so real members stay easy to tell apart. If a run is aborted, delete leftover users with
+`aws cognito-idp admin-delete-user --user-pool-id "$E2E_USER_POOL_ID" --username <email>`, remove remaining members on the
+Team page, and end or archive leftover `E2E Street` tenancies and properties in the app. Test results and traces
+(`e2e/test-results`, `e2e/playwright-report`) can contain emails and screenshots, so do not share them.
+
+The self-managed suite deletes its Cognito user in `afterAll` and archives its property. Its workspace (`My properties`,
+owned by the deleted user), the `owner_landlord` membership, the user row, and the archived property and closed listing
+(address `<run id> E2E Owner Street`) stay in the dev database: closing a workspace is not built yet. They are invisible to
+every other workspace. If a run is aborted before the last test, sign in is no longer possible (the Cognito user is gone),
+so the listing may stay published until someone with database access closes it; delete the Cognito user as above.
+
+## 9. Local development
+
+`AWS_PROFILE` is not forwarded into Docker Compose and `~/.aws` is not mounted. To run `seed-agency` locally, export
+temporary credentials into the shell as described in [local-dev.md](local-dev.md) (`aws configure export-credentials`).
+Do not duplicate those steps here; use that file as the source of truth.
+
+## 10. Listings, applications and scheduled jobs
+
+The properties and tenancies release adds these resources. They arrive through `Deploy dev` like any other change; nothing
+here needs a manual deploy.
+
+| Stack | What is new |
+|---|---|
+| `PpData-dev` | Media bucket for listing photos (output `MediaBucketName`): private, all public access blocked, SSE-S3, TLS only, no versioning. `uploads/` objects expire after a day. CORS allows `POST` from `https://dev.<domain>` and, in dev, the local app origin (`http://localhost:5173`) only. Its bucket policy lets CloudFront read `public/*` and nothing else |
+| `PpWeb-dev` | `/media/*` CloudFront behaviour reading the media bucket's `public/` prefix through origin access control (1-hour cache). The content security policy also allows the media bucket's own address, for photo uploads and staff previews |
+| `PpApp-dev` | API settings `PP_MEDIA_BUCKET`, `PP_MEDIA_PUBLIC_BASE_URL`, `PP_APPLICATION_RETENTION_DAYS` (180). The API task role can read, write and delete objects under `uploads/`, `private/` and `public/` only, and can disable Cognito users (erasure). Schedule group `pp-dev-jobs` with schedule `pp-dev-purge-applications`, which runs the API task definition with `python -m app.cli purge-applications` every day at 03:00 UK time, in security group `JobsSg` (the only group besides the API and migration ones allowed into Postgres; outbound is open because the task needs AWS APIs) |
+| `PpMonitoring-dev` | Alarm `pp-dev-purge-schedule-dropped` and EventBridge rule `pp-dev-purge-task-failed` (emails the alarm topic) |
+| `PpAuth-dev` | Cognito self sign-up, with an emailed verification code. In dev it also has the app client `LocalClient` (callback `http://localhost:5173/api/v1/auth/callback`, output `LocalClientId`) for the laptop app |
+
+### 10.0 Deploy order (operator only)
+
+`Deploy dev` normally does all of this. If you deploy by hand (operator only; agents and CI never run these commands), use
+this order from `infra/` with the section 1 variables exported, because later stacks read values from earlier ones:
+
+1. `PpData-dev` (media bucket and its policy).
+2. `PpAuth-dev` (self sign-up). `PpApp-dev` reads the user pool from it, so it must come before `PpApp-dev`.
+3. `PpApp-dev` (settings, task role permissions, schedule group and the purge schedule).
+4. `PpWeb-dev` (the `/media/*` behaviour and the content security policy).
+5. `PpMonitoring-dev` (the purge alarm and failure rule).
+
+```bash
+npx cdk deploy PpData-dev PpAuth-dev PpApp-dev PpWeb-dev PpMonitoring-dev --require-approval broadening
+```
+
+Run database migrations before the API code that needs them (section 7, expand then contract). The bucket policy lives in
+`PpData-dev` on purpose, so `PpData-dev` never depends on `PpWeb-dev` or `PpApp-dev`.
+
+The GitHub deploy role (`pp-dev-github-deploy`) needs no new permissions: CloudFormation creates these resources through
+the CDK roles, and the workflow never reads or writes photos.
+
+### 10.1 Checks after the first deploy that includes this release
+
+Run from the repo root with the section 1 variables exported.
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name "$1" \
+  --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
+MEDIA="$(out PpData-dev MediaBucketName)"
+
+# All four settings must be true.
+aws s3api get-public-access-block --bucket "$MEDIA" --query PublicAccessBlockConfiguration
+# One rule expiring uploads/ after 1 day, one aborting incomplete multipart uploads.
+aws s3api get-bucket-lifecycle-configuration --bucket "$MEDIA" --query 'Rules[].{id:ID,prefix:Prefix,days:Expiration.Days}'
+# POST from https://dev.<domain> only.
+aws s3api get-bucket-cors --bucket "$MEDIA"
+
+# CloudFront reaches the bucket but there is nothing to read yet: expect 403 (not 200, not 502).
+curl -s -o /dev/null -w '%{http_code}\n' "https://dev.$PP_DOMAIN_NAME/media/none/none/large.webp"
+
+# The schedule exists, is enabled and runs at 03:00 Europe/London.
+aws scheduler get-schedule --group-name pp-dev-jobs --name pp-dev-purge-applications \
+  --query '{state:State,expression:ScheduleExpression,timezone:ScheduleExpressionTimezone}'
+```
+
+Then open `https://dev.<domain>`, choose **Log in**, and check the Cognito page shows a **Sign up** link.
+
+**Check the browser content security policy on the first real photo upload.** On a listing page, add a photo with the
+browser's developer tools open (Console and Network). The upload request must go to
+`https://<MediaBucketName>.s3.eu-west-2.amazonaws.com/` and succeed, and the staff preview must load from the same host.
+A "Refused to connect" or "Refused to load the image" CSP error means the API signed a different S3 address than the one
+`PpWeb-dev` allows in `connect-src` and `img-src`; fix the address (do not widen the policy) and redeploy. The e2e suite
+exercises the same path, but this one-time manual look shows the exact violation if there is one.
+
+### 10.2 Laptop app with the dev bucket
+
+The laptop app can use the dev pool (client `LocalClient`, output `PpAuth-dev.LocalClientId`) and the dev media bucket
+(its CORS allows the local origin). The database stays local; dev RDS stays private and is changed only by the deploy
+pipeline. There is no separate local pool stack. Steps are in
+[local-dev.md](local-dev.md#using-the-dev-s3-bucket-from-your-laptop).
+
+### 10.3 Running a job by hand (purge now, or retry an erasure)
+
+Both commands run on the API task definition in the jobs security group. `purge-applications` is safe to repeat: it only
+erases applications that were rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` days ago.
+`retry-erasure-disable <user_id>` is the follow-up when an erasure could not disable the person's Cognito user (an audit
+row `person.erase.idp_disable` with outcome `denied` records it, and the API logs an error).
+
+```bash
+out() { aws cloudformation describe-stacks --stack-name PpApp-dev \
+  --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+CLUSTER="$(out ClusterName)"; FAMILY="$(out ApiTaskFamily)"
+SG="$(out JobsSecurityGroupId)"; SUBNETS="$(out PrivateSubnetIds)"
+
+COMMAND='["python","-m","app.cli","purge-applications"]'
+# or: COMMAND='["python","-m","app.cli","retry-erasure-disable","<user id>"]'
+OVERRIDES="$(jq -n --argjson c "$COMMAND" '{containerOverrides:[{name:"api",command:$c}]}')"
+TASK_ARN="$(aws ecs run-task --cluster "$CLUSTER" --task-definition "$FAMILY" --launch-type FARGATE \
+  --group manual-job \
+  --network-configuration "awsvpcConfiguration={subnets=[$SUBNETS],securityGroups=[$SG],assignPublicIp=DISABLED}" \
+  --overrides "$OVERRIDES" --query 'tasks[0].taskArn' --output text)"
+for i in 1 2 3 4 5 6; do   # each wait polls for up to 10 minutes; stop after about an hour
+  aws ecs wait tasks-stopped --cluster "$CLUSTER" --tasks "$TASK_ARN" && break
+  [ "$i" = 6 ] && { echo "Task $TASK_ARN is still running after an hour; check it in the console" >&2; exit 1; }
+done
+aws ecs describe-tasks --cluster "$CLUSTER" --tasks "$TASK_ARN" \
+  --query "tasks[0].containers[?name=='api'] | [0].exitCode" --output text   # expect 0
+aws logs get-log-events --log-group-name /pp-dev/api --log-stream-name "api/api/${TASK_ARN##*/}" \
+  --query 'events[].message' --output text
+```
+
+`--group manual-job` keeps hand-run tasks out of the `purge-applications` failure rule, so a failed manual run does not
+email the alarm topic; read its exit code instead. The task definition's health check expects the web server and reports
+the job container as unhealthy after about two minutes; ECS ignores that for one-off tasks and the job carries on.
+
+### 10.4 The daily purge and its alerts
+
+The purge runs every day at **03:00 Europe/London** (the schedule `pp-dev-purge-applications` in group `pp-dev-jobs`). It
+runs the command `python -m app.cli purge-applications` on the API task definition and erases applications that were
+rejected or withdrawn more than `PP_APPLICATION_RETENTION_DAYS` (180) days ago. The command has an overall time limit, so
+a hang exits non-zero instead of running on; a non-zero exit is what the failure alarm below reports. The purge also
+removes the `applicant` membership of a lead who has no unerased application left, so that person disappears from the
+Team page.
+
+Two alerts cover failed runs, and both reach the alarm email:
+
+- **`pp-dev-purge-schedule-dropped` alarm:** EventBridge Scheduler could not start the task after three attempts (for
+  example the task definition or roles were changed by hand, or Fargate capacity was unavailable). Check
+  `aws scheduler get-schedule ...` (10.1) and the most recent `Deploy dev` run, then run the purge by hand (10.3).
+- **"pp-dev purge-applications task failed" email:** the task started and exited non-zero, or failed to start. The email
+  gives the task ARN and stop code only. Read the log stream `api/api/<task id>` in `/pp-dev/api`, fix the cause, then run
+  the purge by hand (10.3). A missed day is harmless: the next run erases everything that is due.
+
+### 10.5 Cognito self sign-up
+
+Anyone with the link to the Cognito page can now create an account. An account on its own gives no access to any agency
+data: the API grants an `applicant` membership only when the person submits an application to a published listing.
+
+- Cognito's built-in email sender is limited to **50 emails a day** per account, shared by sign-up codes, invites and
+  password resets. Dev usage stays well under that; if it is ever reached, invites stop arriving until the next day.
+  Moving to SES is a later change.
+- Outsiders can also use that quota, because the web client is public. If invites stop arriving, check the email limit
+  first. If an invite answers "This email can't be invited right now", look for an unconfirmed self sign-up with that
+  address (`aws cognito-idp admin-get-user --user-pool-id <id> --username <email>`, status UNCONFIRMED) and delete it
+  with `admin-delete-user`.
+- Before any environment other than dev enables self sign-up, put SES and Cognito threat protection or a WAF in front of it.
+- Watch the user count (`aws cognito-idp describe-user-pool --user-pool-id <id> --query UserPool.EstimatedNumberOfUsers`).
+  To switch self sign-up off, set `self_sign_up_enabled=False` in `infra/pp_infra/auth.py` and merge it; a console change
+  is drift that the next deploy reverts.
+
+**Pool protection and token rotation.** The user pool has deletion protection on (and a Retain removal policy), so
+`DeleteUserPool`, and a stack delete that reaches it, fail. To delete it on purpose, first set `deletion_protection=False`
+in `infra/pp_infra/auth.py` and deploy, then delete. Both app clients rotate refresh tokens (feature plan Essentials): every
+refresh returns a new refresh token and the old one stops working after a 10 second grace period. The API stores the new
+one in the session and refreshes each session under a Redis lock, so parallel requests do not invalidate each other.
+
+### 10.6 Creating a listing and sharing the apply link
+
+The public listings pages are not built yet (blocked on a business decision), so the apply page is the only public page and
+staff share its link directly.
+
+1. Sign in as agency staff or admin. **Properties**, **Add property**: enter the address, choose who decides applications
+   (the landlord, or the agency where the landlord has delegated it) and add the landlord (an existing landlord member, or
+   invite one).
+2. Open the property and go to its **listing** page: fill in the headline, description, area, rent, frequency and
+   available-from date, tick **Accepting applications**, and save.
+3. Add photos (JPEG, PNG or WebP, up to 10 MB each, up to 20). Each is checked and resized by the API; a photo that is not
+   a real image is rejected.
+4. **Publish.** This needs at least one ready photo and the property must be vacant on the available-from date.
+5. **Copy apply link** gives `https://dev.<domain>/apply/<12 characters>`. Send that link to applicants. They create an
+   account (or sign in) from that page and come straight back to the form.
+6. Closing the listing (or activating a tenancy on the property) stops new applications and removes the public photo
+   copies; CloudFront may keep serving a removed photo for up to an hour.
+
+### 10.7 Photos and personal data
+
+- Dev holds synthetic data only (section 7). Do not upload photos showing people, documents or house numbers.
+- Published photos (`public/` in the media bucket) are on the open internet through `https://dev.<domain>/media/...`;
+  unpublished ones (`private/`) are only reachable through 5-minute links the API signs for staff.
+- The media bucket is emptied and deleted if `PpData-dev` is destroyed.
+
+## 11. Self-managed workspaces
+
+The self-managing landlords release lets a landlord manage their own properties without an agency. It changes no AWS
+resources: it arrives through `Deploy dev` with migration `0011` (run by the normal migration step), and Cognito self
+sign-up (10.5) is already on.
+
+### 11.1 What a workspace is
+
+- A signed-in user with no workspace of their own can choose **Manage my own properties** (on the "Welcome to Property Platform"
+  screen, or in **Profile**, **Settings**). They confirm a workspace name (default `My properties`) and the name shown on
+  listings (default `Private landlord`). Each person can own one workspace; a second attempt is refused with 409 `workspace-exists`.
+- The owner's role is **Owner** (`owner_landlord`). It must use two-factor sign-in, like agency admins and staff, because
+  owners record Right to Rent results and incomes and can erase personal data. If the user has not enrolled an
+  authenticator app yet, creating the workspace sends them straight to two-factor setup, and they log in again afterwards.
+- Switching into the owner role needs TOTP to be enrolled already (it asks for no code at that moment); cookie and bearer
+  sessions alike. A session that a switch made MFA-restricted stays restricted, even if the user switches back to a
+  non-elevated membership, until TOTP is enrolled or the user signs out.
+- Owners see Dashboard, Properties, Listings, Applications, Tenancies, People (coming soon) and Profile. There is no Team
+  page: a co-owner is invited from a property's **Landlords** card (**Invite co-owner**, by name and email) and gets the
+  landlord role for that property. Invitations use Cognito's email quota (10.5).
+- Every property the owner adds has the owner as primary landlord, and the owner always decides applications.
+  The owner cannot be removed as a landlord, and no other landlord can be made primary (409 "You manage this property, so
+  you stay its main landlord").
+- Public listings show the workspace's "name shown on listings", never the owner's name or email.
+- Workspaces are isolated exactly like agencies: agency staff never see a self-managed workspace's records, and the owner
+  never sees an agency's.
+
+### 11.2 Landlords under an agency
+
+A landlord in an agency workspace sees a **Who can access this property** card on each property: the agency name, when they
+became a landlord of the property, and the names and roles of the agency's active admins and staff (no emails). Opening it
+is audited as `property.access_view`.
+
+### 11.3 Support notes
+
+- **Audit actions:** `workspace.create`, `workspace.update` and `property.access_view` (ids only in metadata).
+- **Lost authenticator (owner):** the same as for agency admins. Operator only: switch off the user's TOTP preference so the
+  next sign-in starts setup again:
+  `aws cognito-idp admin-set-user-mfa-preference --user-pool-id <id> --username <email> --software-token-mfa-settings Enabled=false,PreferredMfa=false`.
+  Confirm the person's identity through a channel you already trust before doing this.
+- **Erasing an owner** is refused only while their workspace has any property, archived or not. The person page says "They
+  manage their own properties. Archive or hand over the properties first." With no property left, the owner can be erased. Closing or deleting a workspace, and moving a
+  property to an agency, are not built yet (sub-project 10); leave such workspaces in place.
+- **Renaming:** only the owner can change the workspace name or the name shown on listings (`PATCH
+  /api/v1/workspaces/current`); agencies cannot rename themselves in this release.
+
+## Cost control (dev)
+
+Roughly USD 90-130 per month, mostly NAT gateway, ALB and RDS. Out of hours:
+
+```bash
+aws ecs update-service --cluster pp-dev --service pp-dev-api --desired-count 0
+aws rds stop-db-instance --db-instance-identifier "$(aws rds describe-db-instances \
+  --query "DBInstances[?DBName=='pp'].DBInstanceIdentifier" --output text)"
+```
+
+Expect the `api-no-tasks` alarm email while stopped. RDS restarts by itself after 7 days. To resume, start RDS first
+(`aws rds start-db-instance ...`), wait until it is available, then run
+`aws ecs update-service --cluster pp-dev --service pp-dev-api --desired-count 1`. Do not rely on a deploy to reset the count:
+CloudFormation only changes `DesiredCount` when the service resource itself is updated.
+
+## Later: adding prod
+
+Add a prod account, a `PP_ENV=prod` configuration with production sizing (Multi-AZ RDS, 2 tasks, deletion protection,
+longer log retention), a `PpCicd-prod` role trusted for a GitHub `production` environment with required reviewers, and a
+`deploy-prod.yml` job that promotes the **same image tag** already running in dev.

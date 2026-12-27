@@ -1,0 +1,131 @@
+{
+  "address_map": {
+    "wiki/concepts/Access enforcement and data isolation.md": "c-000001",
+    "wiki/concepts/Agreement workflow.md": "c-000002",
+    "wiki/concepts/Environments and deployment.md": "c-000003",
+    "wiki/concepts/Product as built.md": "c-000018",
+    "wiki/concepts/Product roadmap.md": "c-000004",
+    "wiki/concepts/Rental lifecycle.md": "c-000005",
+    "wiki/concepts/Roles and permissions.md": "c-000006",
+    "wiki/concepts/Self-managed landlord workspace.md": "c-000007",
+    "wiki/questions/Open questions.md": "c-000008",
+    "wiki/sources/Agreements design.md": "c-000009",
+    "wiki/sources/Dev environment runbook.md": "c-000010",
+    "wiki/sources/Foundation design.md": "c-000011",
+    "wiki/sources/Landlord own properties design.md": "c-000012",
+    "wiki/sources/Local development runbook.md": "c-000013",
+    "wiki/sources/Product blueprint.md": "c-000014",
+    "wiki/sources/Product guide.md": "c-000019",
+    "wiki/sources/Product roadmap design.md": "c-000015",
+    "wiki/sources/Properties and tenancies design.md": "c-000016",
+    "wiki/sources/Public marketplace design.md": "c-000021",
+    "wiki/sources/Self-managing landlords design.md": "c-000017",
+    "wiki/sources/Technical walkthrough.md": "c-000020"
+  },
+  "description": "Ingest delta tracker. Source payloads are create-only.",
+  "sources": {
+    ".raw/captured/10efac6e94d5d410e964c7a83c1542a3a625e3125b3ea32ed3f6a9533fc6053c.md": {
+      "hash": "10efac6e94d5d410e964c7a83c1542a3a625e3125b3ea32ed3f6a9533fc6053c",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Product roadmap design.md"
+      ]
+    },
+    ".raw/captured/1123c18bdf6a4bf211b11e878b28ee1b6f4833c98dc4df05ee323f439fff2710.md": {
+      "hash": "1123c18bdf6a4bf211b11e878b28ee1b6f4833c98dc4df05ee323f439fff2710",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Dev environment runbook.md"
+      ]
+    },
+    ".raw/captured/23098a342c5ac243b6b4e1fba6e2f5ada6a8610ae44e9bb34bc9dbe3e4d8ec8c.md": {
+      "hash": "23098a342c5ac243b6b4e1fba6e2f5ada6a8610ae44e9bb34bc9dbe3e4d8ec8c",
+      "ingested_at": "2026-12-27",
+      "pages_created": []
+    },
+    ".raw/captured/3513a18776144b9b8af682a982b4627ecfb54d440390d223c0f4d8719834c1d6.md": {
+      "hash": "3513a18776144b9b8af682a982b4627ecfb54d440390d223c0f4d8719834c1d6",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Landlord own properties design.md"
+      ]
+    },
+    ".raw/captured/38e11950b97273bf502cb5e048a0e454aea8dc6b0ec32f8d61a919a31bb15b6b.md": {
+      "hash": "38e11950b97273bf502cb5e048a0e454aea8dc6b0ec32f8d61a919a31bb15b6b",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Properties and tenancies design.md"
+      ]
+    },
+    ".raw/captured/4b56fc6d97925f4022241ab3c2291d485838abfce2c95eeae3e9e098ddd5ed49.txt": {
+      "hash": "4b56fc6d97925f4022241ab3c2291d485838abfce2c95eeae3e9e098ddd5ed49",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Product blueprint.md"
+      ]
+    },
+    ".raw/captured/4f39a0837737e4aebeea895beb9ecf9d1ca417465c24553597506fcb6ea9b0a1.md": {
+      "hash": "4f39a0837737e4aebeea895beb9ecf9d1ca417465c24553597506fcb6ea9b0a1",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Foundation design.md"
+      ]
+    },
+    ".raw/captured/59339fd52e45856f4368e969d21e521d78f11e128118f3da911ad8a2aabbcadf.html": {
+      "hash": "59339fd52e45856f4368e969d21e521d78f11e128118f3da911ad8a2aabbcadf",
+      "ingested_at": "2026-12-27",
+      "pages_created": [
+        "wiki/sources/Product guide.md",
+        "wiki/concepts/Product as built.md"
+      ]
+    },
+    ".raw/captured/5f93e2f95e174e1e58ee7c015b1d8aa330a93e9dc75ba70bb8340ee30ab095bf.pdf": {
+      "hash": "5f93e2f95e174e1e58ee7c015b1d8aa330a93e9dc75ba70bb8340ee30ab095bf",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Product blueprint.md"
+      ]
+    },
+    ".raw/captured/69e1e2111e356605d8cfb6c47d9c7f18f594edb0d6a25ef76146ec8b692d6028.md": {
+      "hash": "69e1e2111e356605d8cfb6c47d9c7f18f594edb0d6a25ef76146ec8b692d6028",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Agreements design.md"
+      ]
+    },
+    ".raw/captured/79e1fc3e1b03e4fa83cfe4468a7c2f918a95e0e11e268877d092e7d8ea6b94d6.md": {
+      "hash": "79e1fc3e1b03e4fa83cfe4468a7c2f918a95e0e11e268877d092e7d8ea6b94d6",
+      "ingested_at": "2026-12-27",
+      "pages_created": []
+    },
+    ".raw/captured/b3b3ae9639c4eeb71f0aab0ddc276201f9c293540e9c0627ccd60ee7bd684793.md": {
+      "hash": "b3b3ae9639c4eeb71f0aab0ddc276201f9c293540e9c0627ccd60ee7bd684793",
+      "ingested_at": "2026-12-27",
+      "pages_created": [
+        "wiki/sources/Public marketplace design.md"
+      ]
+    },
+    ".raw/captured/c0d33515c067eef846aa17eddbda2283c9873b48503bda1296421b66c05938b9.md": {
+      "hash": "c0d33515c067eef846aa17eddbda2283c9873b48503bda1296421b66c05938b9",
+      "ingested_at": "2026-12-27",
+      "pages_created": [
+        "wiki/sources/Technical walkthrough.md"
+      ]
+    },
+    ".raw/captured/e259ec0297d490306c05cfe91d0bb57fae48d38b692a05850ca39396f56c5ad3.md": {
+      "hash": "e259ec0297d490306c05cfe91d0bb57fae48d38b692a05850ca39396f56c5ad3",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Local development runbook.md"
+      ]
+    },
+    ".raw/captured/fbba8b847d1c4587b1aafdb458cdd06fc646d621ece4c103e4a4513ac076a553.md": {
+      "hash": "fbba8b847d1c4587b1aafdb458cdd06fc646d621ece4c103e4a4513ac076a553",
+      "ingested_at": "2026-12-15",
+      "pages_created": [
+        "wiki/sources/Self-managing landlords design.md"
+      ]
+    }
+  },
+  "version": 1
+}

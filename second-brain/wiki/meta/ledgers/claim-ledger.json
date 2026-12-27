@@ -1,0 +1,2000 @@
+{
+  "schema": "claude-obsidian.claim-ledger.v1",
+  "generated_at": "2026-12-27T12:00:00Z",
+  "claims": {
+    "clm-bp-three-roles": {
+      "text": "The blueprint confirms three customer roles: landlord, tenant and agency.",
+      "location": {
+        "path": "wiki/sources/Product blueprint.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-bp-no-agreement-library": {
+      "text": "The blueprint states the platform does not supply pre-uploaded country-specific tenancy agreement templates; agencies upload their own.",
+      "location": {
+        "path": "wiki/sources/Product blueprint.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-bp-no-technician-marketplace": {
+      "text": "The blueprint excludes technician or contractor accounts, directories, marketplaces, dispatch and contractor payments.",
+      "location": {
+        "path": "wiki/sources/Product blueprint.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-bp-not-legal-advice": {
+      "text": "The blueprint describes itself as a product concept, not legal advice or a final technical specification.",
+      "location": {
+        "path": "wiki/sources/Product blueprint.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-fd-stack": {
+      "text": "The Foundation spec chooses a Python FastAPI backend, React (Vite) frontend and PostgreSQL, hosted on AWS eu-west-2 with ECS Fargate.",
+      "location": {
+        "path": "wiki/sources/Foundation design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-fd-mfa-elevated": {
+      "text": "TOTP MFA is required for agency_admin and agency_staff and optional for landlord and tenant, enforced by the backend at session creation.",
+      "location": {
+        "path": "wiki/sources/Foundation design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "deprecated",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-fd-rls-forced": {
+      "text": "Postgres row-level security is enabled and forced on every agency-owned table, in addition to application-layer filtering by agency_id.",
+      "location": {
+        "path": "wiki/sources/Foundation design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-fd-session-timeouts": {
+      "text": "Sessions have an idle timeout of 8 hours and an absolute lifetime of 12 hours.",
+      "location": {
+        "path": "wiki/sources/Foundation design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pt-approval-authority": {
+      "text": "Who decides applications is set per property by approval_authority, defaulting to landlord, with the agency deciding only where delegated.",
+      "location": {
+        "path": "wiki/sources/Properties and tenancies design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pt-frozen-fields": {
+      "text": "Once a tenancy is active, its rent, rent frequency, start date and end date are frozen.",
+      "location": {
+        "path": "wiki/sources/Properties and tenancies design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pt-public-listing-payload": {
+      "text": "The public listing payload never includes street address, landlord, tenants or internal references; only the outward postcode is shown.",
+      "location": {
+        "path": "wiki/sources/Properties and tenancies design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pt-retention-180": {
+      "text": "Rejected or withdrawn applications have their personal fields erased after a default of 180 days by a daily job.",
+      "location": {
+        "path": "wiki/sources/Properties and tenancies design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ag-activation-requires-completed": {
+      "text": "A draft tenancy can be activated only when its agreement is completed; tenancies already active before sub-project 4 are not affected.",
+      "location": {
+        "path": "wiki/sources/Agreements design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-ag-immutable-files": {
+      "text": "Agreement files are immutable: app_user may insert and select, update only scan_status, and never delete.",
+      "location": {
+        "path": "wiki/sources/Agreements design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ag-malware-scan": {
+      "text": "Every uploaded agreement file is malware-scanned with GuardDuty Malware Protection for S3 and can be downloaded only when clean.",
+      "location": {
+        "path": "wiki/sources/Agreements design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ag-retention-proposal": {
+      "text": "Completed agreements are proposed to be kept until 6 years after the tenancy ends, subject to legal advice.",
+      "location": {
+        "path": "wiki/sources/Agreements design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rm-supersedes-foundation-list": {
+      "text": "The roadmap spec supersedes the sub-project table in the Foundation spec while keeping its other product decisions.",
+      "location": {
+        "path": "wiki/sources/Product roadmap design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-rm-selfmanaged-before-agreements": {
+      "text": "Self-managing landlords (3) come before Agreements (4) so agreements are built once for both agency-managed and self-managed properties.",
+      "location": {
+        "path": "wiki/sources/Product roadmap design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-rm-keep-stack": {
+      "text": "The roadmap keeps the built FastAPI, React with Vite, PostgreSQL and AWS stack, treating the blueprint's Next.js, NestJS and React Native as suggestions.",
+      "location": {
+        "path": "wiki/sources/Product roadmap design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-sm-workspace-as-agency-row": {
+      "text": "A self-managing landlord's workspace is modelled as an agencies row with kind self_managed so existing RLS and isolation work unchanged.",
+      "location": {
+        "path": "wiki/sources/Self-managing landlords design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sm-superseded-in-part": {
+      "text": "The self-managing landlords spec is superseded in part by a plan overview: owners have no staff permissions and no Team page.",
+      "location": {
+        "path": "wiki/sources/Self-managing landlords design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sm-owner-mfa": {
+      "text": "TOTP is required for the owner_landlord role, as for agency admins and staff.",
+      "location": {
+        "path": "wiki/sources/Self-managing landlords design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "deprecated",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-sm-access-transparency": {
+      "text": "A landlord under an agency can see, per property, the agency and its active admins and staff by name and role with no emails, and the view is audited.",
+      "location": {
+        "path": "wiki/sources/Self-managing landlords design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-lo-own-permissions": {
+      "text": "Migration 0012 adds properties.manage_own and listings.manage_own, granted to landlord, which only reach properties the caller is a landlord of.",
+      "location": {
+        "path": "wiki/sources/Landlord own properties design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-lo-listing-live-immediately": {
+      "text": "A landlord's listing goes live straight away with no agency approval step.",
+      "location": {
+        "path": "wiki/sources/Landlord own properties design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-lo-agency-retains": {
+      "text": "Archiving, landlord management, setting the primary landlord, tenancies and the team stay with the agency.",
+      "location": {
+        "path": "wiki/sources/Landlord own properties design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ld-shared-dev-pool": {
+      "text": "Local development uses the dev Cognito pool through a LocalClient app client, and that pool is shared with the deployed dev site.",
+      "location": {
+        "path": "wiki/sources/Local development runbook.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "contested",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-c4ad22224c22ba04768b",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ld-moto-fake-s3": {
+      "text": "Locally, photos are stored in a moto fake S3 on port 5050, which keeps nothing when its container is removed.",
+      "location": {
+        "path": "wiki/sources/Local development runbook.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-c4ad22224c22ba04768b",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ld-db-stays-local": {
+      "text": "The database always stays local; the dev database is never reachable from a laptop and migrations reach dev only through the deploy pipeline.",
+      "location": {
+        "path": "wiki/sources/Local development runbook.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-c4ad22224c22ba04768b",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-dr-first-install-order": {
+      "text": "First install deploys all stacks with zero API tasks, runs the first migration, then deploys normally, because the readiness check fails until app_user can log in.",
+      "location": {
+        "path": "wiki/sources/Dev environment runbook.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-dr-expand-contract": {
+      "text": "Migrations must be expand-then-contract because Deploy dev runs them before the new code is live.",
+      "location": {
+        "path": "wiki/sources/Dev environment runbook.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-dr-protect-main": {
+      "text": "main must be protected because the deploy role can change any dev stack, including its own trust policy.",
+      "location": {
+        "path": "wiki/sources/Dev environment runbook.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-dr-cognito-email-quota": {
+      "text": "Cognito's built-in email sender is limited to 50 emails a day per account, shared by sign-up codes, invites and password resets.",
+      "location": {
+        "path": "wiki/sources/Dev environment runbook.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-dr-e2e-operator-only": {
+      "text": "The Playwright end-to-end suites are run by an operator, not in CI, and create real Cognito users.",
+      "location": {
+        "path": "wiki/sources/Dev environment runbook.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rp-permissions-not-roles": {
+      "text": "Code checks permissions, never role names, and reads permissions from the database on every request so revocation takes effect on the next request.",
+      "location": {
+        "path": "wiki/concepts/Roles and permissions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rp-preset-roles": {
+      "text": "The built model has six preset roles: agency_admin, agency_staff, landlord, tenant, applicant and owner_landlord.",
+      "location": {
+        "path": "wiki/concepts/Roles and permissions.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rp-decide-rule": {
+      "text": "A landlord may decide an application only when approval_authority is landlord, and agency roles only when it is agency; other attempts return 403 and are audited.",
+      "location": {
+        "path": "wiki/concepts/Roles and permissions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rp-landlord-granted-deferred": {
+      "text": "The blueprint's landlord-granted agency permissions and withdrawal are not built and are deferred to sub-project 10.",
+      "location": {
+        "path": "wiki/concepts/Roles and permissions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "contested",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-rp-mfa-roles": {
+      "text": "TOTP is required for agency_admin, agency_staff and owner_landlord and optional for landlords and tenants.",
+      "location": {
+        "path": "wiki/concepts/Roles and permissions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "deprecated",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        },
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-rl-ten-steps": {
+      "text": "The blueprint describes a 10-step tenancy lifecycle from listing through agreement, occupation and renewal or move-out.",
+      "location": {
+        "path": "wiki/concepts/Rental lifecycle.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rl-approve-creates-draft": {
+      "text": "Approving an application creates a draft tenancy from the listing's rent and the applicant's move-in date.",
+      "location": {
+        "path": "wiki/concepts/Rental lifecycle.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rl-no-overlap": {
+      "text": "No two active tenancies on one property may have overlapping dates, enforced by a database exclusion constraint.",
+      "location": {
+        "path": "wiki/concepts/Rental lifecycle.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-rl-viewings-later": {
+      "text": "Viewing requests and viewing outcomes on applications are not built and are planned for sub-project 5.",
+      "location": {
+        "path": "wiki/concepts/Rental lifecycle.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "deprecated",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-6f1350a331a0c2ee33f9",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-rl-listing-review-step": {
+      "text": "The blueprint says a listing is reviewed and published, while landlord listings in an agency go live with no agency approval.",
+      "location": {
+        "path": "wiki/concepts/Rental lifecycle.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-aw-no-certification": {
+      "text": "The platform stores and routes agreement files and never certifies that an agreement is legally suitable or compliant.",
+      "location": {
+        "path": "wiki/concepts/Agreement workflow.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-aw-status-model": {
+      "text": "The agreement status model uses the blueprint's eight statuses plus cancelled.",
+      "location": {
+        "path": "wiki/concepts/Agreement workflow.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-aw-landlord-approval-interpretation": {
+      "text": "Landlord approval before release is required when the property's approval_authority is landlord in an agency workspace, which interprets the blueprint's where required.",
+      "location": {
+        "path": "wiki/concepts/Agreement workflow.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-aw-new-version-resets": {
+      "text": "Uploading a new unsigned version resets every signer and returns the agreement to agency_draft_uploaded, with earlier versions kept in history.",
+      "location": {
+        "path": "wiki/concepts/Agreement workflow.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-aw-esign-optional": {
+      "text": "E-signature is an optional later route that must not replace the upload, download and re-upload process.",
+      "location": {
+        "path": "wiki/concepts/Agreement workflow.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-ai-server-enforced": {
+      "text": "Access is enforced on the server; the UI uses permissions from /me only for display and the backend re-checks every request.",
+      "location": {
+        "path": "wiki/concepts/Access enforcement and data isolation.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ai-rls-unset-zero-rows": {
+      "text": "If app.agency_id is unset, RLS queries return zero rows, and the app role has no BYPASSRLS.",
+      "location": {
+        "path": "wiki/concepts/Access enforcement and data isolation.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ai-404-for-others": {
+      "text": "Unknown ids and other people's ids both return 404 under per-record access.",
+      "location": {
+        "path": "wiki/concepts/Access enforcement and data isolation.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ai-user-only-session": {
+      "text": "A user-only session with no membership is accepted only by /me, logout and the apply endpoint and cannot read agency data.",
+      "location": {
+        "path": "wiki/concepts/Access enforcement and data isolation.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ai-isolation-matrix": {
+      "text": "An isolation matrix tests every endpoint against every role and own versus other agency, and any cross-agency access fails the build.",
+      "location": {
+        "path": "wiki/concepts/Access enforcement and data isolation.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ai-require-resource-built-later": {
+      "text": "The Foundation spec presents require_resource as a Foundation extension point, but the Properties spec says it was not built until sub-project 2.",
+      "location": {
+        "path": "wiki/concepts/Access enforcement and data isolation.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "context",
+          "locator": null
+        },
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sw-one-per-user": {
+      "text": "Each user can own one self-managed workspace; a second attempt returns 409.",
+      "location": {
+        "path": "wiki/concepts/Self-managed landlord workspace.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sw-private-landlord-label": {
+      "text": "Public listings from a self-managed workspace show a public label defaulting to Private landlord, never the owner's name or email.",
+      "location": {
+        "path": "wiki/concepts/Self-managed landlord workspace.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-c4ad22224c22ba04768b",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sw-no-team-page": {
+      "text": "Owners have no Team page; co-owners are invited from a property's Landlords card and get the landlord role for that property.",
+      "location": {
+        "path": "wiki/concepts/Self-managed landlord workspace.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sw-owner-uploads-agreements": {
+      "text": "In a self-managed workspace the owner_landlord uploads agreements and no landlord approval step is needed.",
+      "location": {
+        "path": "wiki/concepts/Self-managed landlord workspace.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-sw-erase-owner-refused": {
+      "text": "Erasing an owner is refused while their workspace has any property, archived or not.",
+      "location": {
+        "path": "wiki/concepts/Self-managed landlord workspace.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pr-blueprint-seven-phases": {
+      "text": "The blueprint proposes seven MVP phases from Foundation to Expansion.",
+      "location": {
+        "path": "wiki/concepts/Product roadmap.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pr-viewings-after-agreements": {
+      "text": "The project places viewings and listing search in sub-project 5, after Agreements, whereas the blueprint puts lettings and viewings in phase 2 before Agreements.",
+      "location": {
+        "path": "wiki/concepts/Product roadmap.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "deprecated",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-pr-foundation-list-superseded": {
+      "text": "The Foundation spec's original six sub-project list was replaced by the 11-item roadmap, renumbering Agreements to 4.",
+      "location": {
+        "path": "wiki/concepts/Product roadmap.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-pr-stack-differs": {
+      "text": "The project's stack differs from the blueprint's suggested Next.js, NestJS and React Native.",
+      "location": {
+        "path": "wiki/concepts/Product roadmap.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        },
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-ed-dev-only": {
+      "text": "Only a dev environment exists, in its own AWS account; prod is to be added later as a separate account promoting the same image.",
+      "location": {
+        "path": "wiki/concepts/Environments and deployment.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ed-local-pool-conflict": {
+      "text": "The Foundation spec says local development uses a dedicated local-dev Cognito pool, but the local runbook says local work uses the shared dev pool.",
+      "location": {
+        "path": "wiki/concepts/Environments and deployment.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-c4ad22224c22ba04768b",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ed-pipeline-steps": {
+      "text": "Deploy dev runs CI, builds and pushes the image, runs migrations, records the image tag, runs cdk deploy, publishes the web app and runs smoke tests.",
+      "location": {
+        "path": "wiki/concepts/Environments and deployment.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ed-migrations-before-code": {
+      "text": "Migrations run as a one-off ECS task before new code is live, so they must be backward compatible.",
+      "location": {
+        "path": "wiki/concepts/Environments and deployment.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-ed-synthetic-data": {
+      "text": "Dev holds only synthetic or test data, never real tenant or landlord personal data.",
+      "location": {
+        "path": "wiki/concepts/Environments and deployment.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-oq-public-listings-delivery": {
+      "text": "How public listings are delivered is an open business decision, moved into sub-project 5.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "deprecated",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-276068803b71fd9b072f",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-bbadc48b4fb168dc99e5",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-502859fa99548142d4df",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "contradicts",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-oq-landlord-granted-permissions": {
+      "text": "Landlord-granted agency permissions required by the blueprint are deferred by the specs.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "contested",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-6de12e49bca6d111a113",
+          "relation": "supports",
+          "locator": null
+        },
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-oq-listing-review": {
+      "text": "The sources do not say who reviews a landlord listing before it goes live, although the blueprint says listings are reviewed and published.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "medium",
+      "evidence": [
+        {
+          "source_id": "src-aee15ac416fbad433479",
+          "relation": "context",
+          "locator": null
+        },
+        {
+          "source_id": "src-cb41c46619baced4f058",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "context",
+          "locator": "section 2"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-oq-retention-legal": {
+      "text": "Agreement retention periods remain subject to legal advice before go-live.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-oq-guardduty-check": {
+      "text": "GuardDuty Malware Protection details must be checked against AWS documentation during planning.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-ff9d79da0e5ec9f53982",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-oq-local-pool": {
+      "text": "The Foundation spec and the local runbook disagree on whether local development has its own Cognito pool.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "contested",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a57b7646c5bedcc9b914",
+          "relation": "contradicts",
+          "locator": null
+        },
+        {
+          "source_id": "src-c4ad22224c22ba04768b",
+          "relation": "supports",
+          "locator": null
+        }
+      ],
+      "reviewed_at": "2026-12-15"
+    },
+    "clm-pb-record-only": {
+      "text": "The platform records rent, payments and deposits and does not collect or hold money.",
+      "location": {
+        "path": "wiki/concepts/Product as built.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6f1350a331a0c2ee33f9",
+          "relation": "supports",
+          "locator": "Rules people ask about"
+        },
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": "sub-project 6"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-pb-draft-to-tenant": {
+      "text": "Approving an application creates a draft tenancy, and activating it after the agreement is completed makes the applicant a tenant.",
+      "location": {
+        "path": "wiki/concepts/Product as built.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6f1350a331a0c2ee33f9",
+          "relation": "supports",
+          "locator": "Parts 4 to 6"
+        },
+        {
+          "source_id": "src-5042cc190de2f252df1b",
+          "relation": "supports",
+          "locator": "section 6"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-pb-operator-limits": {
+      "text": "A platform operator cannot open tenancies, rent, messages or agreements.",
+      "location": {
+        "path": "wiki/concepts/Product as built.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "section 7.5"
+        },
+        {
+          "source_id": "src-6f1350a331a0c2ee33f9",
+          "relation": "supports",
+          "locator": "Operator"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-pg-story-untested": {
+      "text": "The product guide describes a 44-step story across all roles.",
+      "location": {
+        "path": "wiki/sources/Product guide.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-6f1350a331a0c2ee33f9",
+          "relation": "supports",
+          "locator": "The full story"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-tw-rls-forced": {
+      "text": "PostgreSQL uses forced row-level security so the database refuses rows from another agency.",
+      "location": {
+        "path": "wiki/sources/Technical walkthrough.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-5042cc190de2f252df1b",
+          "relation": "supports",
+          "locator": "sections 1 and 3"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-tw-public-site-next": {
+      "text": "The public site is a server-rendered Next.js site, separate from the React app.",
+      "location": {
+        "path": "wiki/sources/Technical walkthrough.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-5042cc190de2f252df1b",
+          "relation": "supports",
+          "locator": "section 1"
+        },
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "section 6.2"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-mk-uk-first": {
+      "text": "The owner decided on 2026-12-16 to launch in the UK first.",
+      "location": {
+        "path": "wiki/sources/Public marketplace design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "section 2"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-mk-server-rendered": {
+      "text": "Public listings are delivered by a separate server-rendered site so that search engines can index them.",
+      "location": {
+        "path": "wiki/sources/Public marketplace design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "sections 2 and 6.2"
+        }
+      ],
+      "reviewed_at": "2026-12-27",
+      "supersedes": "clm-oq-public-listings-delivery"
+    },
+    "clm-mk-review-on-report": {
+      "text": "Listings are reviewed after publication, when reported, with no approval before publication.",
+      "location": {
+        "path": "wiki/sources/Public marketplace design.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "section 2"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    },
+    "clm-mk-no-two-factor": {
+      "text": "Two-factor sign-in is not required for anyone, operators included, by owner decision.",
+      "location": {
+        "path": "wiki/sources/Public marketplace design.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "sections 2 and 7.6"
+        }
+      ],
+      "reviewed_at": "2026-12-27",
+      "supersedes": "clm-rp-mfa-roles"
+    },
+    "clm-pr-status-dec-2026": {
+      "text": "By 2026-12-24 sub-projects 3 to 6, 8, 9 and 12 were built, with push and SMS in 7 and billing in 11 not started.",
+      "location": {
+        "path": "wiki/concepts/Product roadmap.md",
+        "anchor": null
+      },
+      "risk": "normal",
+      "assessment": "accepted",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-a1345eec686fee584fb1",
+          "relation": "supports",
+          "locator": "sub-project table"
+        }
+      ],
+      "reviewed_at": "2026-12-27",
+      "supersedes": "clm-rl-viewings-later"
+    },
+    "clm-oq-devolved-deposits": {
+      "text": "Deposit rules for Scotland, Wales and Northern Ireland need legal confirmation before launch.",
+      "location": {
+        "path": "wiki/questions/Open questions.md",
+        "anchor": null
+      },
+      "risk": "high",
+      "assessment": "provisional",
+      "confidence": "high",
+      "evidence": [
+        {
+          "source_id": "src-674570fa16b01d89c831",
+          "relation": "supports",
+          "locator": "section 13"
+        }
+      ],
+      "reviewed_at": "2026-12-27"
+    }
+  }
+}

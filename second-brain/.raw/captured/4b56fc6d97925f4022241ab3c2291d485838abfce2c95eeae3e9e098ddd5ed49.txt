@@ -1,0 +1,915 @@
+            PROPERTY MANAGEMENT
+                 PLATFORM
+                        Updated product concept and functional blueprint
+
+
+
+
+               ONE PROPERTY. ONE PLATFORM. COMPLETE CONTROL.
+
+           A connected digital platform for landlords, tenants and letting agencies.
+
+
+
+
+IMPORTANT AGREEMENT WORKFLOW UPDATE
+The platform does not provide pre-uploaded country-specific tenancy agreements. Each agency uploads
+the agreement it uses for the relevant country or jurisdiction. The tenant downloads that document, signs
+it, and uploads the signed copy back into the platform.
+
+
+
+
+          Product concept and planning document • Version 2.0 • November 2026
+PROPERTY MANAGEMENT PLATFORM                                                                                UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    DOCUMENT CHANGE SUMMARY
+    This is an updated version of the property-management platform concept. The principal change is the agreement
+    process: agencies supply and upload their own agreement documents; the platform does not pre-load or generate
+    country-specific legal agreements. Tenants re-upload the document after signing.
+
+    Confirmed scope boundaries
+●      Three customer roles: landlord, tenant and agency.
+●      Agency-supplied agreements: the agency uploads the agreement document appropriate to its country or jurisdiction
+       and its own operating process.
+●      Tenant re-upload: the tenant downloads the document, signs it, and uploads the signed copy back to the same
+       tenancy record.
+●      No agreement library: the platform does not supply pre-uploaded country-specific templates or claim that an
+       uploaded agreement is legally compliant.
+●      No technician marketplace: landlords/agencies arrange their own external technicians. The app only records issues,
+       updates, evidence and status.
+
+    Contents
+●      1. Executive summary and product vision
+●      2. Product principles and scope
+●      3. Roles, permissions and portal navigation
+●      4. Landlord portal
+●      5. Tenant portal
+●      6. Agency portal
+●      7. Listings, viewings and applications
+●      8. Agency-uploaded agreement workflow (updated in detail)
+●      9. Rent and financial management
+●      10. Inspections and property condition history
+●      11. Issue tracking and complaints
+●      12. Communications, renewals and move-out
+●      13. Security, privacy and international readiness
+●      14. Data model and technical architecture
+●      15. Suggested technology stack
+●      16. MVP roadmap, testing and launch plan
+●      17. Business model, KPIs and decisions
+    This document is a product concept, not legal advice or a final technical specification. Legal, data-protection, security and payment requirements
+    must be validated in each launch jurisdiction.
+
+
+
+
+Product concept and functional blueprint                                                                                                         Page 2
+PROPERTY MANAGEMENT PLATFORM                                                                  UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    1. EXECUTIVE SUMMARY AND PRODUCT VISION
+    The proposed platform brings landlords, tenants and letting agencies into one connected digital workspace. Each role
+    has a dedicated dashboard and permissions, while property, tenancy, payment, inspection, issue and document records
+    remain linked.
+
+    The platform supports the rental lifecycle from property listing and application through agreement administration,
+    occupation, rent tracking, inspections, issue reporting, renewal and move-out.
+
+    Core tenancy lifecycle
+1      A landlord or authorised agency creates a property profile and publishes a listing.
+
+2      A prospective tenant requests a viewing and submits an application.
+
+3      The agency reviews the application and obtains landlord approval where required.
+
+4      The parties agree the commercial tenancy terms.
+
+5      The agency uploads its own unsigned agreement document for the relevant country or jurisdiction. The platform does not
+       provide a pre-uploaded legal template.
+
+6      The tenant downloads the agreement, signs it and re-uploads the signed document to the tenancy record.
+
+7      The agency checks the returned file, requests corrections if needed, and coordinates any remaining signatures.
+
+8      The final executed agreement is made available to the authorised landlord, tenant and agency users.
+
+9      During the tenancy, rent records, inspections, issues, complaints and communications are managed in the platform.
+
+10     At renewal or move-out, updated documents and records are added to the tenancy history.
+
+    Product promise
+●     Landlords: visibility and control over properties, agreements, rent and tenancy activity.
+●     Tenants: a clear place to access documents, return signed agreements, view rent records and raise issues.
+●     Agencies: an organised workspace for managing multiple landlords, properties, applications and tenancy records.
+
+
+
+
+Product concept and functional blueprint                                                                                   Page 3
+PROPERTY MANAGEMENT PLATFORM                                                               UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    2. PRODUCT PRINCIPLES AND CONFIRMED SCOPE
+    Included capabilities
+●     Separate landlord, tenant and agency accounts and dashboards.
+●     Property listings, viewing requests and tenant applications.
+●     Agency-uploaded agreement documents, tenant download and signed-document re-upload.
+●     Document versioning, review status, audit history and controlled access.
+●     Rent schedules, payment records, receipts and arrears visibility.
+●     Configurable inspection scheduling, reports, dated photographs and history.
+●     Tenant issue reporting, complaint handling and status updates.
+●     Property-specific messaging, notifications and activity timelines.
+●     Renewal, notice, check-out and tenancy archiving.
+
+    Explicitly excluded
+●     No pre-uploaded country-specific tenancy agreement templates supplied by the platform.
+●     No platform-generated legal agreement that claims to be valid for a particular country.
+●     No technician, electrician, plumber, builder or contractor accounts.
+●     No contractor directory, marketplace, booking, dispatch or contractor payments.
+●     No platform-supplied maintenance workforce.
+
+    Agreement responsibility principle
+    The agency is responsible for selecting and uploading the agreement document it intends to use for the
+    relevant jurisdiction and tenancy. The platform provides secure document handling and workflow
+    tracking; it does not certify the agreement's legal suitability. Agencies should obtain appropriate local
+    legal advice and maintain their own approved documents.
+
+    Issue management boundary
+    The tenant reports an issue. The landlord or agency reviews it, arranges its own external solution and updates the issue
+    status. The platform records the description, evidence, management notes, progress and completion evidence only.
+
+
+
+
+Product concept and functional blueprint                                                                                 Page 4
+PROPERTY MANAGEMENT PLATFORM                                                                            UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    3. ROLES, PERMISSIONS AND PORTAL NAVIGATION
+     Capability                            Landlord                       Tenant                 Agency
+
+     Create property listing               Yes                            No                     Yes, if authorised
+
+     Submit application                    No                             Yes                    No
+
+     Review application                    Yes                            No                     Yes, if authorised
+
+     Approve tenant                        Yes                            No                     Only if delegated
+
+     Upload unsigned agreement             Yes / agency                   No                     Yes, if authorised
+
+     Download agreement                    Own property                   Own tenancy            Managed tenancy
+
+     Upload signed agreement               If signing party               Yes                    If authorised / final copy
+
+     View rent records                     Own properties                 Own tenancy            Managed properties
+
+     Schedule inspections                  Yes                            View/respond           Yes, if authorised
+
+     Submit issue                          Normally manage                Yes                    Yes, for managed property
+
+     Update issue status                   Yes                            No                     Yes, if authorised
+
+     Manage agency staff                   No                             No                     Yes
+
+
+    Permission model
+●     Agency access must be based on a documented management relationship and landlord-granted permissions.
+●     Landlords can see which agency and staff members have access and can review or withdraw permissions.
+●     Agency staff permissions can be divided into applications, agreements, finance, inspections, complaints and reporting.
+●     Tenants can access only their own tenancy and documents shared with them.
+●     Sensitive actions—such as changing agreed terms, approving an agreement or closing a tenancy—must require the
+      correct authority.
+
+    Portal navigation
+     Landlord portal                                      Tenant portal                        Agency portal
+
+     Dashboard; My Properties; Tenants; Tenancy           Home; Find Properties; My Tenancy;   Dashboard; Landlords; Properties;
+     & Agreements; Rent & Finance; Inspections;           Agreement; Payments; Inspections;    Applications; Tenants; Agreements;
+     Issues; Complaints; Documents; Messages;             Report an Issue; Complaints;         Finance; Inspections; Issues;
+     Settings                                             Documents; Messages; Profile         Complaints; Documents; Reports; Staff;
+                                                                                               Settings
+
+
+
+
+Product concept and functional blueprint                                                                                                Page 5
+PROPERTY MANAGEMENT PLATFORM                                                             UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    4. LANDLORD PORTAL
+    The landlord portal answers: “What is happening with each of my properties?” It should give an owner oversight without
+    exposing confidential information belonging to other landlords or tenants.
+
+    Dashboard
+●     Total, occupied and vacant properties.
+●     Expected rent, received rent and outstanding rent.
+●     Applications, agreements and renewals awaiting attention.
+●     Upcoming and overdue inspections.
+●     Open issues by status and priority; open complaints.
+●     Recent activity and documents requiring approval.
+
+    Property and tenancy profile
+●     Property address, photographs, features, ownership and availability.
+●     Current and historic tenants, tenancy dates and agreed terms.
+●     Agreement file status, uploaded versions and signed copy.
+●     Rent schedule, payment history and receipts.
+●     Inspection reports, photographs and issue history.
+●     Agency relationship, delegated permissions and access history.
+
+    Landlord actions
+●     Create or approve a listing and review tenant applications.
+●     Review the agreement uploaded by the agency and approve it where required.
+●     See whether the tenant has downloaded and re-uploaded the signed agreement.
+●     Review monthly inspection reports and acknowledge observations.
+●     Review complaints and issue updates; arrange external technicians independently.
+●     Download property and tenancy records.
+
+
+
+
+Product concept and functional blueprint                                                                               Page 6
+PROPERTY MANAGEMENT PLATFORM                                                            UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    5. TENANT PORTAL
+    The tenant portal should make the tenancy understandable and transparent. It should be mobile-friendly and show the
+    tenant what action is required and what has happened.
+
+    Tenant dashboard
+●     Current property, tenancy dates and key contacts.
+●     Agreement status and clear instructions when a document needs signing and re-uploading.
+●     Upcoming rent dates, payment records and receipts.
+●     Inspection notifications and reports shared with the tenant.
+●     Issue and complaint status, messages and outstanding requests.
+●     Renewal and move-out information when relevant.
+
+    Tenant agreement actions
+●     Receive a notification that the agency has uploaded an agreement.
+●     Open or download the unsigned agreement file.
+●     Review the document and sign it using the method instructed by the agency.
+●     Upload the signed document back to the same tenancy record.
+●     See whether the upload is received, under agency review, accepted or requires correction.
+●     Download the final executed copy once the required parties have completed signing.
+
+    Other tenant actions
+●     View rent records and download receipts.
+●     Submit issues with photographs or other evidence.
+●     Raise a complaint and follow its status.
+●     Read inspection reports and submit comments where enabled.
+●     Access tenancy documents and communications.
+●     Review renewal or move-out instructions.
+
+
+
+
+Product concept and functional blueprint                                                                             Page 7
+PROPERTY MANAGEMENT PLATFORM                                                             UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    6. AGENCY PORTAL
+    The agency portal is the operational workspace for managing multiple landlords, properties and tenancies. It should
+    support teams while keeping each agency's records separate from other agencies.
+
+    Agency dashboard
+●     Managed properties, vacant properties and active tenancies.
+●     Applications awaiting review and decisions.
+●     Agreements awaiting upload, tenant re-upload, review or completion.
+●     Rent records and arrears visibility.
+●     Inspections due, overdue or awaiting report review.
+●     Open issues, complaints and tasks requiring action.
+●     Staff workload and portfolio reporting.
+
+    Agency capabilities
+●     Create property listings and manage landlord relationships.
+●     Review applications and record approval decisions.
+●     Upload the agency's own agreement document for the relevant country or jurisdiction.
+●     Send the agreement to the tenant with instructions and a due date.
+●     Review the signed document re-uploaded by the tenant and accept it or request a corrected file.
+●     Coordinate landlord and other required signatures, then publish the final executed copy.
+●     Manage rent records, inspections, issues, complaints and communications.
+●     Control staff permissions and produce portfolio reports.
+
+
+
+
+Product concept and functional blueprint                                                                                  Page 8
+PROPERTY MANAGEMENT PLATFORM                                                                    UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    7. PROPERTY LISTINGS, VIEWINGS AND APPLICATIONS
+    Listing workflow
+1     Landlord or authorised agency creates a property profile.
+
+2     The listing includes address, rent, deposit information where applicable, availability, photographs and property details.
+
+3     The listing is reviewed and published.
+
+4     Prospective tenants browse and request a viewing.
+
+5     The agency coordinates viewing arrangements and records attendance or outcome.
+
+6     Interested tenants submit an application and supporting information.
+
+7     The agency reviews the application and requests landlord approval where required.
+
+8     The decision is recorded and the applicant receives an update.
+
+    Application record
+●     Applicant details and contact preferences.
+●     Application date and status.
+●     Viewing date and outcome.
+●     Checks or references completed through approved processes.
+●     Decision, decision-maker and date.
+●     Information shared with the landlord and retention controls.
+
+    After approval
+    The platform creates or activates the tenancy record, records the agreed commercial terms and opens the
+    agency-uploaded agreement workflow. The platform should not automatically select or generate a legal
+    agreement based only on the property's country.
+
+
+
+
+Product concept and functional blueprint                                                                                          Page 9
+PROPERTY MANAGEMENT PLATFORM                                                                          UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    8. AGENCY-UPLOADED AGREEMENT WORKFLOW
+    This is the key updated requirement and must be reflected consistently in product design, development and user
+    journeys.
+
+    Core rule
+    The platform does not come with pre-uploaded tenancy agreements organised by country. The agency
+    uploads the agreement document it chooses to use for the relevant country or jurisdiction. The tenant
+    downloads that document, signs it and re-uploads the signed version to the platform.
+
+    End-to-end workflow
+     Step              Responsible user           Platform behaviour
+
+     1. Terms          Agency + landlord +        Record agreed rent, dates, deposit and other commercial terms. These details do
+     agreed            tenant                     not automatically generate a legal contract.
+
+     2. Agreement      Agency                     Agency selects and uploads its own unsigned agreement file to the correct property
+     uploaded                                     and tenancy. It identifies the jurisdiction and document type.
+
+     3. Review and     Agency / landlord          Agency checks the correct file and obtains landlord approval if required. The
+     release                                      document is then released to the tenant.
+
+     4. Tenant         Platform                   Tenant receives a notification with a secure link, document name, version and
+     notified                                     instructions.
+
+     5. Download       Tenant                     Tenant downloads the agreement, reviews it and signs using the method specified
+     and sign                                     by the agency.
+
+     6. Signed file    Tenant                     Tenant uploads the signed document back to the same tenancy record. The
+     re-uploaded                                  platform records uploader, timestamp, file and version.
+
+     7. Agency         Agency                     Agency checks that the returned document is readable and appears complete. It can
+     review                                       accept it or request a corrected upload with a reason.
+
+     8. Other          Landlord / other parties   If further signatures are required, the agency coordinates them and uploads or
+     signatures                                   records the fully executed version.
+
+     9. Final copy     Agency / platform          The final executed copy is marked complete and made available to authorised
+     shared                                       parties. The original upload and signed versions remain in history.
+
+
+    What the platform must not do
+●     Do not pre-load country-specific agreement templates.
+●     Do not choose a contract for the agency based on country selection.
+●     Do not create legal clauses or represent that an uploaded agreement complies with local law.
+●     Do not silently replace the agency's original upload or the tenant's signed re-upload.
+●     Do not mark an agreement legally valid merely because a file was uploaded.
+
+
+
+
+Product concept and functional blueprint                                                                                               Page 10
+PROPERTY MANAGEMENT PLATFORM                                                                        UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    8.1 AGREEMENT UPLOAD, REVIEW AND VERSION
+    CONTROLS
+    Agency upload screen
+●     Select the property and tenancy.
+●     Choose the country and jurisdiction as metadata for record-keeping and reporting only.
+●     Enter a document title, document type, version label and optional signing deadline.
+●     Upload the agency's own document file (for example PDF or an approved office document format).
+●     Confirm that the agency is responsible for selecting the appropriate agreement.
+●     Preview the uploaded file before sending it to the tenant.
+
+    Tenant re-upload screen
+●     Show the agreement name, upload date, version and agency instructions.
+●     Provide a clear download action.
+●     Provide a separate upload control for the signed document.
+●     Accept configured file types and enforce file-size limits.
+●     Show upload progress and a receipt confirmation.
+●     Allow the tenant to replace a file only by creating a new version; never erase the prior upload.
+
+    Agreement status model
+     Status                                 Meaning
+
+     Awaiting agency upload                 No agreement file has been supplied for this tenancy.
+
+     Agency draft uploaded                  Agency has uploaded a document but has not released it to the tenant.
+
+     Awaiting tenant signature              Tenant can download and sign the released agreement.
+
+     Signed document received               Tenant has re-uploaded a signed copy.
+
+     Under agency review                    Agency is checking the returned document.
+
+     Correction requested                   Agency has explained what needs to be corrected or re-uploaded.
+
+     Awaiting other signature               One or more other parties still need to sign.
+
+     Completed / executed copy available    Agency has confirmed the final document is available to authorised parties.
+
+
+    File integrity and audit
+●     Store each version as a separate immutable file record.
+●     Record upload/download events, uploader identity, timestamps and status changes.
+●     Use malware scanning, secure storage, encryption in transit and at rest.
+●     Preserve the original agency upload and every tenant re-upload.
+●     Record who accepted a document or requested a correction and why.
+●     Keep the final executed agreement clearly distinguished from drafts and incomplete copies.
+
+
+
+
+Product concept and functional blueprint                                                                                       Page 11
+PROPERTY MANAGEMENT PLATFORM                                                               UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    8.2 AGREEMENT RESPONSIBILITIES AND EDGE CASES
+    Agency responsibility
+    The agency chooses the agreement document and is responsible for checking that it is suitable for the property, parties
+    and jurisdiction. The agency should maintain its own approved document library outside the platform or upload the
+    relevant file when each tenancy is ready. The platform stores and routes the file; it does not act as the agency's legal
+    adviser.
+
+    Tenant responsibility
+    The tenant is responsible for reviewing the document, signing it as instructed and re-uploading the correct signed copy.
+    The interface should explain that uploading a file is not the same as the agency confirming that the agreement is
+    complete.
+
+    Common edge cases to support
+●     Tenant uploads the wrong or unreadable file: agency requests a replacement and records the reason.
+●     Tenant uploads an unsigned or partially signed copy: agency can mark it incomplete and request action.
+●     Multiple tenants must sign: platform tracks each tenant's status and the document version they signed.
+●     Landlord must also sign: agency records the outstanding signature and final document.
+●     Agreement terms change: agency uploads a new version and records that it supersedes the previous draft; prior
+      versions remain accessible to authorised users.
+●     Tenancy cancelled before completion: agreement workflow is closed with a cancellation reason and retained according
+      to policy.
+●     Tenant cannot upload: provide an agency-assisted alternative, with a record of who uploaded the file and on whose
+      behalf.
+
+    Optional future enhancement
+    An e-signature integration may be offered later as an optional route. It should not replace the core agency-upload /
+    tenant-download / tenant-re-upload process unless the business deliberately changes that requirement. Any
+    electronic-signature route must preserve evidence and meet applicable local rules.
+
+
+
+
+Product concept and functional blueprint                                                                                   Page 12
+PROPERTY MANAGEMENT PLATFORM                                                            UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    9. RENT AND FINANCIAL MANAGEMENT
+    The finance module should provide visibility and accurate records without assuming the platform must hold customer
+    money.
+
+    Core features
+●     Rent amount, frequency, due date and tenancy start/end dates.
+●     Expected rent schedule and payment status.
+●     Payment records, receipts and reconciliation notes.
+●     Overdue and arrears indicators with reminder history.
+●     Deposit amount and relevant protection or return records where applicable.
+●     Landlord statements and agency portfolio summaries.
+●     Exportable records for accounting.
+
+    Payment approach
+    For the initial product, integrate an established payment provider where online collection is required, or
+    allow authorised users to record payments made through external channels. Avoid holding customer
+    funds or offering regulated payment services without specialist advice and appropriate permissions.
+
+
+
+
+Product concept and functional blueprint                                                                             Page 13
+PROPERTY MANAGEMENT PLATFORM                                                              UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    10. INSPECTIONS AND PROPERTY CONDITION HISTORY
+    Inspection management creates a dated record of property condition and agreed follow-up actions. The platform can
+    support monthly inspection workflows, but timing and access must remain configurable and lawful.
+
+    Features
+●     Create inspection schedule and notify relevant parties.
+●     Record inspection date, attendees and purpose.
+●     Capture room-by-room observations and photographs.
+●     Record meter readings or inventory changes where relevant.
+●     Generate a dated report and share it with authorised users.
+●     Allow tenant acknowledgement or comments where enabled.
+●     Keep historic report versions; do not overwrite prior reports.
+
+    Monthly reporting
+    The landlord or agency can receive a monthly summary showing inspections completed, observations raised,
+    outstanding follow-up actions and changes since the previous report. The product must not imply a right to enter a
+    property without the notice, consent or other legal basis required in the relevant jurisdiction.
+
+
+
+
+Product concept and functional blueprint                                                                                 Page 14
+PROPERTY MANAGEMENT PLATFORM                                                                          UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    11. ISSUE TRACKING AND COMPLAINTS
+    Issue reporting is a communication and record-keeping workflow. It is not a repair marketplace or
+    technician dispatch system.
+
+    Tenant issue journey
+1     Tenant selects the property and issue category.
+
+2     Tenant describes the problem and uploads photographs or evidence.
+
+3     The system creates a reference number and confirms receipt.
+
+4     Landlord or agency reviews the issue and may ask for more information.
+
+5     Landlord or agency arranges its own external technician or other solution outside the platform.
+
+6     Landlord or agency updates the status and adds a management note or evidence.
+
+7     Tenant receives relevant updates and can see the issue timeline.
+
+8     Issue is marked resolved when the responsible landlord/agency confirms completion.
+
+    Suggested status values
+     Status                                Meaning
+
+     Submitted                             Issue received and awaiting review.
+
+     Under review                          Landlord or agency is assessing the report.
+
+     Action being arranged                 Landlord or agency is arranging its own response externally.
+
+     In progress                           Work or other action is reported as underway.
+
+     Awaiting completion                   Follow-up or confirmation remains outstanding.
+
+     Resolved                              Landlord or agency has recorded the issue as resolved.
+
+     Reopened                              Tenant or manager has reported that the issue remains unresolved.
+
+
+    Complaints
+●     Separate formal complaint submission from routine issue reporting.
+●     Record complaint category, date, handler and response deadline where applicable.
+●     Keep internal notes separate from information visible to the tenant.
+●     Record responses, escalation, outcome and closure.
+●     Apply confidentiality and retention controls.
+
+
+
+
+Product concept and functional blueprint                                                                                         Page 15
+PROPERTY MANAGEMENT PLATFORM                                                             UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    12. COMMUNICATIONS, RENEWALS AND MOVE-OUT
+    Communications
+●    Property- and tenancy-linked messaging.
+●    Email, push and optional SMS notifications.
+●    Notifications for agreement upload, tenant re-upload, corrections and final completion.
+●    Rent reminders, inspection notices and issue updates.
+●    Message history with timestamps and attachments.
+●    User notification preferences and delivery status.
+
+    Renewal workflow
+1    Notify the agency and landlord of the approaching tenancy end or review date.
+
+2    Record whether renewal or a new agreement is proposed.
+
+3    If a new agreement is needed, agency uploads its own updated document.
+
+4    Tenant downloads, signs and re-uploads the document.
+
+5    Agency reviews and records completion; prior agreements remain in history.
+
+    Move-out workflow
+●    Record notice and key dates.
+●    Schedule check-out inspection where appropriate.
+●    Capture final condition, photographs, meter readings and keys returned.
+●    Record deposit reconciliation and relevant communications.
+●    Close the active tenancy and archive the record while preserving authorised property history.
+
+
+
+
+Product concept and functional blueprint                                                                            Page 16
+PROPERTY MANAGEMENT PLATFORM                                                              UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    13. SECURITY, PRIVACY AND INTERNATIONAL
+    READINESS
+    The platform will hold identity details, tenancy documents, financial records, photographs and communications. Security
+    and privacy must be designed into the product.
+
+    Security controls
+●     Role-based and property-level access enforced on the server.
+●     Multi-factor authentication for privileged users and agency staff.
+●     Encryption in transit and at rest.
+●     Secure document storage, malware scanning and signed download links.
+●     Audit logs for document access, uploads, downloads, approvals and status changes.
+●     Backups, disaster recovery and incident response.
+●     Session management, rate limiting and secure account recovery.
+
+    Privacy and identity
+●     Collect only information needed for a clear purpose.
+●     Set retention schedules by data type and jurisdiction.
+●     Use an established identity-verification provider where required.
+●     Do not make facial recognition compulsory by default; biometric identification can involve special-category data and
+      additional safeguards.
+●     Offer an alternative verification route where appropriate.
+●     Complete privacy and security assessments before launch.
+
+    International configuration
+●     Country, region and jurisdiction metadata for each property and tenancy.
+●     Local currencies, date formats, languages and time zones.
+●     Local payment and identity-provider integrations.
+●     Configurable document types and workflows.
+●     Agency-uploaded legal documents; no platform-supplied country agreement library.
+●     Country-specific privacy, tenancy and operational rules reviewed before launch.
+
+    UK legal considerations
+    The UK is not a single uniform rental-law jurisdiction. England, Wales, Scotland and Northern Ireland have
+    distinct legal frameworks and requirements. Before launch, obtain local advice on tenancy agreements,
+    deposits, notices, inspections, right-to-rent checks where applicable, licensing, safety records, data
+    protection and electronic signatures. This product concept does not determine whether any specific
+    agreement is legally valid.
+
+
+
+
+Product concept and functional blueprint                                                                                Page 17
+PROPERTY MANAGEMENT PLATFORM                                                                                   UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    14. DATA MODEL AND TECHNICAL ARCHITECTURE
+    Core data entities
+     Entity                                Purpose
+
+     User / Organisation                   Identity, role, agency profile and access status.
+
+     Landlord / Agency relationship        Management authority, scope, permissions and dates.
+
+     Property                              Address, ownership, attributes, listing and property history.
+
+     Application                           Applicant, viewing, checks, decision and timestamps.
+
+     Tenancy                               Parties, dates, agreed commercial terms, status and jurisdiction metadata.
+
+     Agreement Document                    Agency-uploaded file, version, document type, jurisdiction metadata and access permissions.
+
+     Agreement Event                       Download, tenant re-upload, review, correction request, approval and completion events.
+
+     Payment Record                        Rent schedule, payment event, receipt and reconciliation.
+
+     Inspection                            Date, report version, observations and photographs.
+
+     Issue / Complaint                     Description, priority, attachments, status, handler and timeline.
+
+     Message / Notification                Participants, delivery status, content reference and timestamps.
+
+     Audit Event                           Actor, action, target record, timestamp and change metadata.
+
+
+    Agreement data model requirements
+●     Store the agency's original upload as a distinct document version.
+●     Store each tenant re-upload as a separate version linked to the original.
+●     Track who uploaded each file and whether they acted for themselves or on behalf of another party.
+●     Store jurisdiction as metadata supplied/confirmed by the agency; do not use it to select or generate a contract.
+●     Track review status, correction reasons, signature parties and final executed-copy status.
+●     Keep document content separate from workflow metadata and audit events.
+
+    Architecture layers
+1     Client applications: responsive web platform and mobile applications.
+
+2     Authentication and authorisation: roles, organisation membership and property-level permissions.
+
+3     Application services: property, listing, application, tenancy, agreement-document, finance, inspection, issue and complaint
+      workflows.
+
+4     Data layer: relational database plus secure object storage for documents and media.
+
+5     Integration layer: optional e-signature, identity, payment, email and push providers.
+
+6     Monitoring and audit: security events, operational logs, backups and alerts.
+
+
+
+
+Product concept and functional blueprint                                                                                                  Page 18
+PROPERTY MANAGEMENT PLATFORM                                                                      UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    15. SUGGESTED TECHNOLOGY STACK
+     Layer                        Suggested option                 Reason
+
+     Web application              React / Next.js                  Responsive role-specific portals.
+
+     Mobile application           React Native                     Shared iOS and Android codebase.
+
+     Backend                      Node.js / NestJS                 Structured APIs and workflow services.
+
+     Database                     PostgreSQL                       Reliable relational property and tenancy records.
+
+     File storage                 Encrypted cloud object storage   Agreement versions, reports and photo evidence.
+
+     Authentication               Established identity provider    MFA, recovery and secure sessions.
+
+     E-signature                  Optional external provider       Future optional workflow; not required for tenant re-upload
+                                                                   model.
+
+     Identity checks              External provider                Risk-based checks and alternative routes.
+
+     Payments                     Local payment providers          Regional payment methods and reconciliation.
+
+     Notifications                Email / push / optional SMS      Workflow notifications and reminders.
+
+
+    Integration principles
+●     Use providers with documented APIs, security controls and service commitments.
+●     Keep provider-specific integrations behind internal service interfaces.
+●     Verify webhooks and make event handling idempotent.
+●     Plan for outages, retries, duplicate events and manual review.
+●     Do not retain unnecessary identity or biometric data.
+●     Keep the agreement upload/download/re-upload process usable even if an optional e-signature provider is not
+      connected.
+
+
+
+
+Product concept and functional blueprint                                                                                         Page 19
+PROPERTY MANAGEMENT PLATFORM                                                                             UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    16. MVP ROADMAP, TESTING AND LAUNCH PLAN
+     Phase                  Scope                                                            Outcome
+
+     1. Foundation          Accounts, roles, agencies, landlords, properties and listings.   Users manage authorised property records.
+
+     2. Lettings            Search, viewing requests, applications and decisions.            Applications can be processed.
+
+     3. Agreements          Agency upload, tenant download, signed re-upload, agency         Tenancy documents can be handled using
+                            review, version history and audit.                               the required process.
+
+     4. Tenancy             Tenant dashboard, rent schedules, payment records and            Active tenancies can be administered.
+     operations             notifications.
+
+     5. Property            Inspections, reports, issues and complaints.                     Property condition and issues can be
+     oversight                                                                               tracked.
+
+     6. Tenancy closure     Renewals, notices, check-out and archive.                        Full tenancy lifecycle is supported.
+
+     7. Expansion           Local configuration, currencies, language and integrations.      Platform can be adapted for additional
+                                                                                             jurisdictions.
+
+
+    MVP must-have features
+●     Three role-specific portals and secure permissions.
+●     Landlord/agency property setup and listings.
+●     Tenant applications and application decisions.
+●     Agency agreement upload and tenant signed-document re-upload.
+●     Document versioning, status tracking and audit history.
+●     Basic tenancy records and rent tracking.
+●     Issue reporting and landlord/agency status updates.
+●     Responsive design and core security controls.
+
+    Testing checklist
+●     Role and property-level permission tests.
+●     Cross-tenant and cross-agency data isolation tests.
+●     Agency upload, tenant download and signed re-upload tests.
+●     Wrong file, corrupted file, oversized file and malware handling tests.
+●     Version history and no-silent-overwrite tests.
+●     Multiple tenants and additional signature scenarios.
+●     Audit trail, notifications and access revocation tests.
+●     Accessibility, mobile usability, backups and incident response.
+
+
+
+
+Product concept and functional blueprint                                                                                                 Page 20
+PROPERTY MANAGEMENT PLATFORM                                                                      UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+    17. BUSINESS MODEL, KPIs AND IMPLEMENTATION
+    DECISIONS
+    Revenue model
+●     Individual landlord subscription based on number of properties and feature tier.
+●     Agency subscription based on managed property count, staff seats or portfolio tier.
+●     Larger enterprise plans with custom permissions, reporting and integrations.
+●     Optional premium analytics or document storage where appropriate.
+●     Tenant access to essential tenancy documents and issue reporting should remain free.
+
+    Indicative pricing hypotheses
+     Customer                              Illustrative starting range   Pricing basis
+
+     Individual landlord                   £5–£15 per month              Property allowance and feature tier.
+
+     Agency                                £79–£249+ per month           Base plan plus managed-property or staff tiers.
+
+     Tenant                                Free                          Access through the landlord or agency tenancy.
+
+
+    Key performance indicators
+●     Customer acquisition: qualified agency leads, pilot conversion and cost to acquire.
+●     Activation: time to create property, invite tenant and complete onboarding.
+●     Agreement workflow: time from agency upload to tenant re-upload and final completion; correction rate.
+●     Engagement: monthly active landlords, tenants and agency staff.
+●     Operations: inspection completion, issue first-response time and complaint closure.
+●     Revenue: monthly recurring revenue, churn, average revenue per account and expansion revenue.
+●     Reliability: uptime, upload failure rate, security incidents and support volume.
+
+    Decisions to confirm before development
+●     Initial launch jurisdiction and first pilot customer segment.
+●     Final product name, brand identity and domain availability.
+●     Agency authority and landlord permission model.
+●     Supported file formats, size limits and document retention policy.
+●     Whether landlords must approve every agreement before tenant release.
+●     How many tenant and landlord signatures can be tracked in the first release.
+●     Whether optional e-signature integration is deferred or offered alongside re-upload.
+●     Payment provider, identity provider and cloud hosting selection.
+●     Pricing and support model.
+
+    Final product statement
+    A connected property lifecycle platform for landlords, tenants and agencies. Agencies upload the
+    agreement documents they choose for each tenancy; tenants download, sign and re-upload those
+    documents; the platform securely manages versions, review status, final copies and audit history
+    alongside rent, inspections, issues, complaints and tenancy records.
+
+
+
+
+Product concept and functional blueprint                                                                                     Page 21
+PROPERTY MANAGEMENT PLATFORM                                                                              UPDATED AGREEMENT WORKFLOW • V2.0
+
+
+
+
+ Document status: Updated product concept and functional blueprint • Version 2.0 • November 2026
+
+ Prepared for discussion, prototyping and software-development planning. All legal, regulatory, security and technical details require validation
+ before implementation.
+
+
+
+
+Product concept and functional blueprint                                                                                                      Page 22
+

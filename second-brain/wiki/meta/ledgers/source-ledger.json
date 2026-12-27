@@ -1,0 +1,367 @@
+{
+  "schema": "claude-obsidian.source-ledger.v1",
+  "generated_at": "2026-12-27T12:00:00Z",
+  "sources": {
+    "src-aee15ac416fbad433479": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/4b56fc6d97925f4022241ab3c2291d485838abfce2c95eeae3e9e098ddd5ed49.txt"
+      },
+      "content_kind": "document",
+      "title": "Product blueprint (text extracted from the PDF)",
+      "authority": "primary",
+      "content_sha256": "4b56fc6d97925f4022241ab3c2291d485838abfce2c95eeae3e9e098ddd5ed49",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": "blueprint",
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Agreement workflow.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Agreements design.md",
+        "wiki/sources/Landlord own properties design.md",
+        "wiki/sources/Product blueprint.md",
+        "wiki/sources/Product roadmap design.md",
+        "wiki/sources/Properties and tenancies design.md"
+      ],
+      "supersedes": null
+    },
+    "src-f5ba1a5f65964035528c": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/5f93e2f95e174e1e58ee7c015b1d8aa330a93e9dc75ba70bb8340ee30ab095bf.pdf"
+      },
+      "content_kind": "document",
+      "title": "Product blueprint (PDF)",
+      "authority": "primary",
+      "content_sha256": "5f93e2f95e174e1e58ee7c015b1d8aa330a93e9dc75ba70bb8340ee30ab095bf",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": "blueprint",
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Agreement workflow.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Agreements design.md",
+        "wiki/sources/Landlord own properties design.md",
+        "wiki/sources/Product blueprint.md",
+        "wiki/sources/Product roadmap design.md",
+        "wiki/sources/Properties and tenancies design.md"
+      ],
+      "supersedes": null
+    },
+    "src-a57b7646c5bedcc9b914": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/4f39a0837737e4aebeea895beb9ecf9d1ca417465c24553597506fcb6ea9b0a1.md"
+      },
+      "content_kind": "document",
+      "title": "Foundation design",
+      "authority": "primary",
+      "content_sha256": "4f39a0837737e4aebeea895beb9ecf9d1ca417465c24553597506fcb6ea9b0a1",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Environments and deployment.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Dev environment runbook.md",
+        "wiki/sources/Foundation design.md",
+        "wiki/sources/Local development runbook.md",
+        "wiki/sources/Product roadmap design.md"
+      ],
+      "supersedes": null
+    },
+    "src-276068803b71fd9b072f": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/38e11950b97273bf502cb5e048a0e454aea8dc6b0ec32f8d61a919a31bb15b6b.md"
+      },
+      "content_kind": "document",
+      "title": "Properties and tenancies design",
+      "authority": "primary",
+      "content_sha256": "38e11950b97273bf502cb5e048a0e454aea8dc6b0ec32f8d61a919a31bb15b6b",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Properties and tenancies design.md"
+      ],
+      "supersedes": null
+    },
+    "src-ff9d79da0e5ec9f53982": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/69e1e2111e356605d8cfb6c47d9c7f18f594edb0d6a25ef76146ec8b692d6028.md"
+      },
+      "content_kind": "document",
+      "title": "Agreements design",
+      "authority": "primary",
+      "content_sha256": "69e1e2111e356605d8cfb6c47d9c7f18f594edb0d6a25ef76146ec8b692d6028",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Agreement workflow.md",
+        "wiki/concepts/Self-managed landlord workspace.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Agreements design.md"
+      ],
+      "supersedes": null
+    },
+    "src-bbadc48b4fb168dc99e5": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/10efac6e94d5d410e964c7a83c1542a3a625e3125b3ea32ed3f6a9533fc6053c.md"
+      },
+      "content_kind": "document",
+      "title": "Product roadmap design",
+      "authority": "primary",
+      "content_sha256": "10efac6e94d5d410e964c7a83c1542a3a625e3125b3ea32ed3f6a9533fc6053c",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "superseded",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Agreement workflow.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Agreements design.md",
+        "wiki/sources/Foundation design.md",
+        "wiki/sources/Product roadmap design.md"
+      ],
+      "supersedes": null
+    },
+    "src-6de12e49bca6d111a113": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/fbba8b847d1c4587b1aafdb458cdd06fc646d621ece4c103e4a4513ac076a553.md"
+      },
+      "content_kind": "document",
+      "title": "Self-managing landlords design",
+      "authority": "primary",
+      "content_sha256": "fbba8b847d1c4587b1aafdb458cdd06fc646d621ece4c103e4a4513ac076a553",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/concepts/Self-managed landlord workspace.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Self-managing landlords design.md"
+      ],
+      "supersedes": null
+    },
+    "src-cb41c46619baced4f058": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/3513a18776144b9b8af682a982b4627ecfb54d440390d223c0f4d8719834c1d6.md"
+      },
+      "content_kind": "document",
+      "title": "Landlord own properties design",
+      "authority": "primary",
+      "content_sha256": "3513a18776144b9b8af682a982b4627ecfb54d440390d223c0f4d8719834c1d6",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Landlord own properties design.md"
+      ],
+      "supersedes": null
+    },
+    "src-c4ad22224c22ba04768b": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/e259ec0297d490306c05cfe91d0bb57fae48d38b692a05850ca39396f56c5ad3.md"
+      },
+      "content_kind": "document",
+      "title": "Local development runbook",
+      "authority": "primary",
+      "content_sha256": "e259ec0297d490306c05cfe91d0bb57fae48d38b692a05850ca39396f56c5ad3",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Environments and deployment.md",
+        "wiki/concepts/Self-managed landlord workspace.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Local development runbook.md"
+      ],
+      "supersedes": null
+    },
+    "src-502859fa99548142d4df": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/1123c18bdf6a4bf211b11e878b28ee1b6f4833c98dc4df05ee323f439fff2710.md"
+      },
+      "content_kind": "document",
+      "title": "Dev environment runbook",
+      "authority": "primary",
+      "content_sha256": "1123c18bdf6a4bf211b11e878b28ee1b6f4833c98dc4df05ee323f439fff2710",
+      "ingested_at": "2026-12-15",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-15",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Access enforcement and data isolation.md",
+        "wiki/concepts/Environments and deployment.md",
+        "wiki/concepts/Self-managed landlord workspace.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Dev environment runbook.md",
+        "wiki/sources/Local development runbook.md",
+        "wiki/sources/Properties and tenancies design.md",
+        "wiki/sources/Self-managing landlords design.md"
+      ],
+      "supersedes": null
+    },
+    "src-6f1350a331a0c2ee33f9": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/59339fd52e45856f4368e969d21e521d78f11e128118f3da911ad8a2aabbcadf.html"
+      },
+      "content_kind": "document",
+      "title": "Product guide (2026-12-27)",
+      "authority": "primary",
+      "content_sha256": "59339fd52e45856f4368e969d21e521d78f11e128118f3da911ad8a2aabbcadf",
+      "ingested_at": "2026-12-27",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-27",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Product as built.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Product guide.md"
+      ],
+      "supersedes": null
+    },
+    "src-5042cc190de2f252df1b": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/c0d33515c067eef846aa17eddbda2283c9873b48503bda1296421b66c05938b9.md"
+      },
+      "content_kind": "document",
+      "title": "Technical walkthrough (2026-12-23)",
+      "authority": "primary",
+      "content_sha256": "c0d33515c067eef846aa17eddbda2283c9873b48503bda1296421b66c05938b9",
+      "ingested_at": "2026-12-27",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-27",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Product as built.md",
+        "wiki/sources/Technical walkthrough.md"
+      ],
+      "supersedes": null
+    },
+    "src-7e58718fbb9586d3fa07": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/79e1fc3e1b03e4fa83cfe4468a7c2f918a95e0e11e268877d092e7d8ea6b94d6.md"
+      },
+      "content_kind": "document",
+      "title": "Product backlog (2026-12-27)",
+      "authority": "primary",
+      "content_sha256": "79e1fc3e1b03e4fa83cfe4468a7c2f918a95e0e11e268877d092e7d8ea6b94d6",
+      "ingested_at": "2026-12-27",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-27",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Product as built.md"
+      ],
+      "supersedes": null
+    },
+    "src-a1345eec686fee584fb1": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/23098a342c5ac243b6b4e1fba6e2f5ada6a8610ae44e9bb34bc9dbe3e4d8ec8c.md"
+      },
+      "content_kind": "document",
+      "title": "Product roadmap design (statuses of 2026-12-24)",
+      "authority": "primary",
+      "content_sha256": "23098a342c5ac243b6b4e1fba6e2f5ada6a8610ae44e9bb34bc9dbe3e4d8ec8c",
+      "ingested_at": "2026-12-27",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-27",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Product as built.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/questions/Open questions.md",
+        "wiki/sources/Product roadmap design.md"
+      ],
+      "supersedes": "src-bbadc48b4fb168dc99e5"
+    },
+    "src-674570fa16b01d89c831": {
+      "origin": {
+        "kind": "file",
+        "locator": ".raw/captured/b3b3ae9639c4eeb71f0aab0ddc276201f9c293540e9c0627ccd60ee7bd684793.md"
+      },
+      "content_kind": "document",
+      "title": "Public marketplace design",
+      "authority": "primary",
+      "content_sha256": "b3b3ae9639c4eeb71f0aab0ddc276201f9c293540e9c0627ccd60ee7bd684793",
+      "ingested_at": "2026-12-27",
+      "retrieved_at": null,
+      "refresh_due": "2027-06-27",
+      "review_status": "active",
+      "independence_key": null,
+      "pages": [
+        "wiki/concepts/Product as built.md",
+        "wiki/concepts/Product roadmap.md",
+        "wiki/concepts/Rental lifecycle.md",
+        "wiki/concepts/Roles and permissions.md",
+        "wiki/concepts/Self-managed landlord workspace.md",
+        "wiki/questions/Open questions.md",
+        "wiki/questions/Public listings marketplace decisions.md",
+        "wiki/sources/Public marketplace design.md"
+      ],
+      "supersedes": null
+    }
+  }
+}
