@@ -37,7 +37,7 @@ export function AppLayout() {
         <div className="mb-3 flex items-center gap-3 px-2">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary"><Icon name="home" /></div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{activeMembership?.agency_name}</p>
+            <p className="line-clamp-3 text-sm font-semibold leading-snug [overflow-wrap:anywhere]" title={activeMembership?.agency_name}>{activeMembership?.agency_name}</p>
             <p className="text-xs text-white/70">{ROLE_LABELS[role ?? ""] ?? ""}</p>
           </div>
         </div>
