@@ -8,6 +8,7 @@ from app.applications.schemas import (
     ApplicationListItem,
     ApplicationOut,
     ApplicationStatus,
+    ApplyCheckOut,
     ApplyIn,
     ApproveOut,
     CheckIn,
@@ -30,6 +31,15 @@ async def _commit_and_deliver(request: Request, ctx: Ctx, pending: list[PendingE
     await ctx.db.commit()
     settings = request.app.state.settings
     await deliver(ctx, request.app.state.email, settings.app_base_url, pending)
+
+
+@router.get("/apply/{slug}", response_model=ApplyCheckOut)
+async def check_apply(slug: str, user: UserCtx = Depends(require_user)) -> ApplyCheckOut:
+    """Tells someone who runs the listing so before they fill in the form; sending it is refused
+    anyway."""
+    if not SLUG.fullmatch(slug):
+        raise NotFound("listing not found")
+    return ApplyCheckOut(own_listing=await service.is_own_listing(user, slug))
 
 
 @router.post(

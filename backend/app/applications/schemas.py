@@ -191,5 +191,11 @@ class RejectIn(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class ApplyCheckOut(BaseModel):
+    """What the apply page needs to know about the signed-in person before the form."""
+
+    own_listing: bool
+
+
 class ApproveOut(BaseModel):
     tenancy_id: UUID

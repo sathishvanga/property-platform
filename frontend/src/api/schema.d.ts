@@ -419,7 +419,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Check Apply
+         * @description Tells someone who runs the listing so before they fill in the form; sending it is refused
+         *     anyway.
+         */
+        get: operations["check_apply_api_v1_apply__slug__get"];
         put?: never;
         /**
          * Apply
@@ -4071,6 +4076,14 @@ export interface components {
              * @enum {string}
              */
             status: "requested" | "scheduled" | "attended" | "no_show";
+        };
+        /**
+         * ApplyCheckOut
+         * @description What the apply page needs to know about the signed-in person before the form.
+         */
+        ApplyCheckOut: {
+            /** Own Listing */
+            own_listing: boolean;
         };
         /** ApplyIn */
         ApplyIn: {
@@ -10062,6 +10075,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_apply_api_v1_apply__slug__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyCheckOut"];
                 };
             };
             /** @description Validation Error */

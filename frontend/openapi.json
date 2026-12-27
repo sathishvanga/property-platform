@@ -1818,6 +1818,20 @@
         "title": "ApplicationViewingOut",
         "type": "object"
       },
+      "ApplyCheckOut": {
+        "description": "What the apply page needs to know about the signed-in person before the form.",
+        "properties": {
+          "own_listing": {
+            "title": "Own Listing",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "own_listing"
+        ],
+        "title": "ApplyCheckOut",
+        "type": "object"
+      },
       "ApplyIn": {
         "properties": {
           "children_count": {
@@ -17503,6 +17517,47 @@
       }
     },
     "/api/v1/apply/{slug}": {
+      "get": {
+        "description": "Tells someone who runs the listing so before they fill in the form; sending it is refused\nanyway.",
+        "operationId": "check_apply_api_v1_apply__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Apply",
+        "tags": [
+          "applications"
+        ]
+      },
       "post": {
         "description": "Works for a user-only session (no membership yet): the applicant membership is created\nhere, in the listing's agency.",
         "operationId": "apply_api_v1_apply__slug__post",

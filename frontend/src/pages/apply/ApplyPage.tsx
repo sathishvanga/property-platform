@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { api } from "@/api/client";
 import type { components } from "@/api/schema";
 import { errorText, isNotFound, unwrap } from "@/api/errors";
@@ -58,10 +58,20 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
   const { me, refresh } = useAuth();
   const workAccount = useIsWorkAccount();
   const [submitted, setSubmitted] = useState(false);
+  const signedIn = !!me && !workAccount && listing.accepting_applications;
+  // Asked before the form: someone who lets this home cannot apply for it. If it cannot be
+  // answered the form is shown, and the API refuses by itself.
+  const check = useQuery({
+    queryKey: ["apply-check", slug, me?.user.id],
+    enabled: signedIn,
+    retry: false,
+    queryFn: async () => unwrap(await api.GET("/api/v1/apply/{slug}", { params: { path: { slug } } })),
+  });
+  const own = check.data?.own_listing === true;
   return (
     <>
       <ListingSummary listing={listing} />
-      {listing.accepting_applications && !workAccount && <ViewingRequestCard slug={slug} agencyName={listing.agency.name} />}
+      {listing.accepting_applications && !workAccount && !own && <ViewingRequestCard slug={slug} agencyName={listing.agency.name} />}
       {submitted ? (
         <Submitted listing={listing} />
       ) : !listing.accepting_applications ? (
@@ -75,6 +85,13 @@ function ApplyContent({ listing, slug }: { listing: PublicListingOut; slug: stri
         </Card>
       ) : workAccount ? (
         <WorkAccountCard slug={slug} />
+      ) : check.isLoading ? (
+        <Spinner />
+      ) : own ? (
+        <Card title="This is your property">
+          <p className="text-sm text-body">You let this home, so you cannot apply for it or ask to view it. Its applications and viewings are in your workspace.</p>
+          <Link to="/applications" className="mt-3 inline-flex h-11 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary-dark">See applications</Link>
+        </Card>
       ) : (
         <ApplyForm
           slug={slug}

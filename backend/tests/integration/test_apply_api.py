@@ -578,6 +578,9 @@ async def _assert_refused_as_manager(
         action = "viewing.request"
         detail = "You manage this property, so you cannot request a viewing of it"
     h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    # The page knows before the form is filled in.
+    check = await client.get(f"/api/v1/apply/{world['slug']}", headers=h)
+    assert (check.status_code, check.json()) == (200, {"own_listing": True})
     r = await client.post(f"/api/v1/{path}/{world['slug']}", headers=h, json=body)
     assert (r.status_code, r.json()["detail"]) == (403, detail)
     assert await _memberships(engine, world["agency"], sub) == [(role, "active")]
@@ -595,6 +598,10 @@ async def test_a_landlord_may_apply_for_another_landlords_property_in_the_same_a
     own = await create_property(migrator_engine, world["agency"])
     await create_landlord_link(migrator_engine, world["agency"], own, user)
     h = {"Authorization": f"Bearer {issuer.access_token(sub)}"}
+    check = await client.get(f"/api/v1/apply/{world['slug']}", headers=h)
+    assert (check.status_code, check.json()) == (200, {"own_listing": False})
+    assert (await client.get("/api/v1/apply/AAAAAAAAAAAA", headers=h)).status_code == 404
+    assert (await client.get(f"/api/v1/apply/{world['slug']}")).status_code == 401
     r = await client.post(f"/api/v1/apply/{world['slug']}", headers=h, json=_form())
     assert r.status_code == 201, r.text
 

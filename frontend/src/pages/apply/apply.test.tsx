@@ -162,3 +162,16 @@ test("the deposit is shown when the listing has one", async () => {
   expect(await screen.findByText("Deposit")).toBeInTheDocument();
   expect(screen.getByText("£1,500")).toBeInTheDocument();
 });
+
+test("a landlord is told at once that the home is theirs, with no form to fill in", async () => {
+  server.use(
+    http.get("*/api/v1/auth/me", () => HttpResponse.json(meFixture("landlord"))),
+    http.get("*/api/v1/apply/k3J9xQ2mP0aZ", () => HttpResponse.json({ own_listing: true })),
+  );
+  listing();
+  renderWithProviders(<AppRoutes />, { route: ROUTE });
+  const card = await screen.findByRole("region", { name: "This is your property" });
+  expect(within(card).getByRole("link", { name: "See applications" })).toHaveAttribute("href", "/applications");
+  expect(screen.queryByRole("button", { name: "Send application" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /viewing/i })).toBeNull();
+});

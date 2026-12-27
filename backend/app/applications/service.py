@@ -119,6 +119,20 @@ async def count_apply(request: Request, user_id: UUID) -> None:
         await pipe.execute()
 
 
+async def is_own_listing(user: UserCtx, slug: str) -> bool:
+    db = user.db
+    agency_id = await listings_repo.published_listing_agency(db, slug)
+    if agency_id is None:
+        raise NotFound("listing not found")
+    await set_db_scope(db, agency_id=agency_id)
+    listing = await repo.get_listing_for_apply(db, slug, for_update=False)
+    if listing is None:  # pragma: no cover - just checked
+        raise NotFound("listing not found")
+    return await repo.manages_listing(
+        db, agency_id=agency_id, property_id=listing.property_id, user_id=user.user_id
+    )
+
+
 async def apply(
     request: Request, user: UserCtx, slug: str, body: ApplyIn
 ) -> tuple[ApplicationOut, UUID, list[PendingEmail]]:
