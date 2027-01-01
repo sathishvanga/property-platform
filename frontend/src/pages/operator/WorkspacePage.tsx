@@ -7,7 +7,7 @@ import { initials, ROLE_LABELS } from "@/layout/nav";
 import { formatDate } from "@/lib/format";
 import { useFocusFallback } from "@/lib/useFocusFallback";
 import { Badge, Button, KeyValue, LoadError, PageHeader, Spinner } from "@/ui";
-import { CMP_SCHEME_OPTIONS, isDefaultLabel, optionLabel, REDRESS_OPTIONS } from "../agency/agencyForm";
+import { CMP_SCHEME_OPTIONS, optionLabel, REDRESS_OPTIONS } from "../agency/agencyForm";
 import { NotFound } from "../NotFound";
 import { STATE_LABELS, STATE_TONES } from "../people/labels";
 import { ADVERTISING_LABELS, countParts, HISTORY_ACTION_LABELS, signInLine, STATUS_LABELS } from "./labels";
@@ -37,7 +37,7 @@ function Panel({ title, action, className = "", children }: { title: string; act
 }
 
 /** One of the two states an operator decides, with the buttons that change it. */
-function Decision({ name, badge, note, hint, children }: { name: string; badge: ReactNode; note?: string; hint?: string; children?: ReactNode }) {
+function Decision({ name, badge, note, children }: { name: string; badge: ReactNode; note?: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 md:flex-row md:items-center md:justify-between">
       <div className="min-w-0 [overflow-wrap:anywhere]">
@@ -46,7 +46,6 @@ function Decision({ name, badge, note, hint, children }: { name: string; badge: 
           {badge}
         </p>
         {note && <p className="mt-1 text-sm text-body">{`Reason its admins read: ${note}`}</p>}
-        {hint && <p className="mt-1 text-sm text-body">{hint}</p>}
       </div>
       {children && <div className="flex shrink-0 flex-wrap gap-2">{children}</div>}
     </div>
@@ -91,9 +90,6 @@ export function WorkspacePage() {
   const [status, statusTone] = STATUS_LABELS[w.status] ?? [w.status, "gray"];
   const [advertising, advertisingTone] = ADVERTISING_LABELS[w.advertising_status] ?? [w.advertising_status, "gray"];
   const seeListings = canOperate("marketplace.listings.view");
-  // A private landlord on the default name was never reviewed, so there is no approval to
-  // withdraw: the API refuses it (spec D46). The button is not offered and a line says what to do.
-  const noReview = !agency && isDefaultLabel(w.public_label);
   const fees = /^https:\/\//i.test(w.fees_url ?? "") ? w.fees_url : null;
 
   return (
@@ -110,7 +106,6 @@ export function WorkspacePage() {
           name="Advertising"
           badge={<Badge tone={advertisingTone}>{advertising}</Badge>}
           note={w.advertising_status === "refused" ? w.advertising_note : undefined}
-          hint={manage && noReview && w.advertising_status === "approved" ? "This name needs no review. Suspend the workspace if it must stop advertising." : undefined}
         >
           {manage && w.advertising_status !== "approved" && <Button onClick={() => setDialog("approve")}>Approve advertising</Button>}
           {manage && w.advertising_status === "waiting" && (
@@ -118,7 +113,7 @@ export function WorkspacePage() {
               Refuse
             </Button>
           )}
-          {manage && w.advertising_status === "approved" && !noReview && (
+          {manage && w.advertising_status === "approved" && (
             <Button variant="destructive" onClick={() => setDialog("withdraw")}>
               Withdraw approval
             </Button>

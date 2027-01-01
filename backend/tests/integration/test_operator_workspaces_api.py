@@ -9,7 +9,6 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.platform.service import PRIVATE_LANDLORD_MESSAGE
 from tests.auth_helpers import login_as_operator
 from tests.factories import (
     create_membership,
@@ -56,7 +55,9 @@ async def _owner_workspace(engine: AsyncEngine, label: str) -> tuple[UUID, str]:
     """(workspace, owner's email) of a self-managed workspace with this name on listings."""
     email = f"owner-{uuid.uuid4().hex[:8]}@example.test"
     owner = await create_user(engine, email=email, full_name="Olga Owner")
-    workspace, _ = await create_self_managed_workspace(engine, owner, public_label=label)
+    workspace, _ = await create_self_managed_workspace(
+        engine, owner, public_label=label, approved=False
+    )
     return workspace, email
 
 
@@ -265,56 +266,44 @@ async def test_refusing_shows_the_reason_to_the_workspace(
     assert missing.status_code == 404
 
 
-async def test_a_private_landlord_cannot_be_refused(
+async def test_a_landlord_is_reviewed_once_like_an_agency(
     client: AsyncClient, cognito: FakeCognito, outbox: FakeEmailSender, migrator_engine: AsyncEngine
 ) -> None:
-    """D46: "Private landlord" needs no look, so there is nothing to refuse. Any other name on
-    a self-managed workspace is reviewed like an agency's."""
     operator = await login_as_operator(client, cognito, migrator_engine)
     h = {"X-CSRF-Token": operator["csrf"]}
-    refuse = {"decision": "refuse", "reason": "This name is not allowed here"}
-    private, _ = await _owner_workspace(migrator_engine, "Private landlord")
-    url = f"{BASE}/workspaces/{private}/advertising"
-    r = await client.post(url, json=refuse, headers=h)
-    assert (r.status_code, r.json()["detail"]) == (409, PRIVATE_LANDLORD_MESSAGE)
-    page = (await client.get(f"{BASE}/workspaces/{private}")).json()
-    assert (page["advertising_status"], page["advertising_note"]) == ("approved", "")
-    assert (page["history"], page["owner_name"]) == ([], "Olga Owner")
-    assert outbox.sent == [] and await _actions(migrator_engine, operator["user"]) == []
-    approve = await client.post(
+    workspace, owner_email = await _owner_workspace(migrator_engine, "Private landlord")
+    url = f"{BASE}/workspaces/{workspace}/advertising"
+    page = (await client.get(f"{BASE}/workspaces/{workspace}")).json()
+    assert (page["advertising_status"], page["owner_name"]) == ("waiting", "Olga Owner")
+    queue = await client.get(f"{BASE}/workspaces", params={"advertising": "waiting"})
+    assert str(workspace) in queue.text
+    approved = await client.post(
         url,
         json={"decision": "approve", "reason": REASON, "public_label": "Private landlord"},
         headers=h,
     )
-    assert (approve.status_code, approve.json()["type"]) == (409, "no-change")
-    # Suspension is the tool, and it works.
-    held = await client.post(
-        f"{BASE}/workspaces/{private}/suspend", json={"reason": REASON}, headers=h
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["workspace"]["advertising_status"] == "approved"
+    assert [e.to for e in outbox.of_type("advertising.approved")] == [owner_email]
+    # The approval can be withdrawn, with a reason the landlord reads.
+    refuse = {"decision": "refuse", "reason": "Reports about these adverts"}
+    refused = (await client.post(url, json=refuse, headers=h)).json()["workspace"]
+    assert (refused["advertising_status"], refused["advertising_note"]) == (
+        "refused",
+        refuse["reason"],
     )
-    assert held.status_code == 200 and held.json()["workspace"]["status"] == "suspended"
-
-    branded, owner_email = await _owner_workspace(migrator_engine, "Rose Lettings")
-    url = f"{BASE}/workspaces/{branded}/advertising"
-    assert (await client.get(f"{BASE}/workspaces/{branded}")).json()[
-        "advertising_status"
-    ] == "waiting"
-    refused = await client.post(url, json=refuse, headers=h)
-    assert refused.status_code == 200, refused.text
-    assert refused.json()["workspace"]["advertising_status"] == "refused"
     assert [e.to for e in outbox.of_type("advertising.refused")] == [owner_email]
-    # Back to the plain name: approved at once, and from then on it cannot be refused,
-    # however the name is typed.
-    await set_public_label(migrator_engine, branded, "  private LANDLORD ")
-    page = (await client.get(f"{BASE}/workspaces/{branded}")).json()
-    assert (page["advertising_status"], page["advertising_note"]) == ("approved", "")
-    again = await client.post(url, json=refuse, headers=h)
-    assert (again.status_code, again.json()["detail"]) == (409, PRIVATE_LANDLORD_MESSAGE)
+    # A new name is no way round a refusal: it waits for another look.
+    await set_public_label(migrator_engine, workspace, "Rose Lettings")
+    await set_public_label(migrator_engine, workspace, "Private landlord")
+    page = (await client.get(f"{BASE}/workspaces/{workspace}")).json()
+    assert (page["advertising_status"], page["advertising_note"]) == ("waiting", "")
 
 
 async def test_an_agency_named_private_landlord_is_reviewed_like_any_other(
     client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
 ) -> None:
-    """D46 is about self-managed workspaces only (D9): an agency never skips the review."""
+    """The name decides nothing: an agency never skips the review."""
     operator = await login_as_operator(client, cognito, migrator_engine)
     agency, _, _ = await _waiting_agency(migrator_engine)
     await set_public_label(migrator_engine, agency, "Private landlord")

@@ -6,7 +6,7 @@ import {
   signUpOnHostedUi,
   TEST_PASSWORD,
 } from "../support/cognito";
-import { env, testEmail } from "../support/env";
+import { testEmail } from "../support/env";
 import { tinyPng } from "../support/image";
 
 /**
@@ -141,7 +141,7 @@ test("the owner adds a property with no landlord or approval step", async () => 
   await expect(landlords.getByRole("button", { name: /^Remove / })).toHaveCount(0);
 });
 
-test("the owner publishes a listing that shows the public label, not their name", async ({ request }) => {
+test("the owner's listing stays a draft until an operator approves the workspace", async () => {
   await page.goto(`${propertyPath}/listing`);
   await expect(page.getByText(/agency/i)).toHaveCount(0);
   await page.getByLabel(UI.headline).fill(headline);
@@ -160,17 +160,10 @@ test("the owner publishes a listing that shows the public label, not their name"
 
   const status = page.getByRole("region", { name: UI.statusRegion });
   await status.getByRole("button", { name: UI.publish }).click();
-  await expect(status.getByText(UI.published, { exact: true })).toBeVisible();
-  const applyLink = await status.getByLabel(UI.applyLink).inputValue();
-  const slug = new URL(applyLink).pathname.split("/").pop()!;
-
-  // Clarification 2: the public agency name is the workspace's public label.
-  const listing = await request.get(`${env.baseUrl}/api/v1/public/listings/${slug}`);
-  expect(listing.status()).toBe(200);
-  const body = (await listing.json()) as { headline: string; agency: { name: string } };
-  expect(body.headline).toBe(headline);
-  expect(body.agency.name).toBe("Private landlord");
-  expect(JSON.stringify(body)).not.toContain(owner);
+  // No operator signs in during this run, so the new workspace is still waiting to advertise.
+  await expect(page.getByText("Your workspace is waiting for review before it can advertise.")).toBeVisible();
+  await expect(status.getByText(UI.published, { exact: true })).toHaveCount(0);
+  await expect(status.getByLabel(UI.applyLink)).toHaveCount(0);
 });
 
 test("the owner closes the listing and archives the property", async () => {

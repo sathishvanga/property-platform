@@ -12,7 +12,7 @@ export const DEFAULT_WORKSPACE_NAME = "My properties";
 export const DEFAULT_PUBLIC_LABEL = "Private landlord";
 
 /** Said before the name is chosen, not found out on Home afterwards (spec D9, D86). */
-const LABEL_HINT = "Applicants see this instead of your name. Private landlord can be used straight away. We look at any other name, such as a business name, before your adverts are shown.";
+const LABEL_HINT = "Applicants see this instead of your name. We look at every new landlord once before their adverts are shown, and again if this name changes.";
 
 type Values = { name: string; public_label: string };
 

@@ -4,6 +4,9 @@
 
 **Builds on:** `2026-12-11-foundation-design.md` (accounts, memberships, roles, audit), `2026-12-13-self-managing-landlords-design.md` (workspaces, `owner_landlord`), `2026-12-16-public-marketplace-design.md` (public copy of listings, the platform operator, section 7.5 "What the operator never sees"), `2026-12-17-notifications-design.md` (email sender) and `2026-12-22-renewals-move-out-design.md` (house style of this document).
 
+> **Changed 2027-01-01 (owner's decision).** A landlord's own workspace is approved once by an operator, like an agency,
+> under any name. This replaces what D9, D11, D46 and D67 say about "Private landlord" needing no review (migration 0027).
+
 ## 1. Purpose and core rules
 
 Today an agency exists only after someone with AWS credentials runs `python -m app.cli seed-agency`. Staff are invited from a Team page, landlords from the property form, tenants from a tenancy, and nobody can see all of them in one place. The operator can moderate listings and nothing else.

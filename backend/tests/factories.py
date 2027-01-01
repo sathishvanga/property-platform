@@ -33,9 +33,11 @@ async def create_self_managed_workspace(
     *,
     name: str = "My properties",
     public_label: str = "Private landlord",
+    approved: bool = True,
 ) -> tuple[UUID, UUID]:
     """(agency_id, membership_id) of a new self-managed workspace, made the way the API makes
-    it: through the SECURITY DEFINER function, with the transaction scoped to the owner."""
+    it: through the SECURITY DEFINER function, with the transaction scoped to the owner. It may
+    advertise already unless `approved` is false, which leaves it waiting as a new one is."""
     async with engine.begin() as conn:
         await conn.execute(
             text("SELECT set_config('app.user_id', :u, true)"), {"u": str(owner_user_id)}
@@ -49,7 +51,9 @@ async def create_self_managed_workspace(
                 {"o": owner_user_id, "n": name, "l": public_label},
             )
         ).one()
-        return row[0], row[1]
+    if approved:
+        await set_workspace_state(engine, row[0], advertising_status="approved")
+    return row[0], row[1]
 
 
 async def workspace_owner(engine: AsyncEngine, agency_id: UUID) -> tuple[UUID, UUID, str]:

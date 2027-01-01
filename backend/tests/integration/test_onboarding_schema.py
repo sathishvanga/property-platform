@@ -165,33 +165,30 @@ async def test_renaming_after_approval_goes_back_to_waiting(
     assert (await _agency(migrator_engine, agency))["advertising_status"] == "approved"
 
 
-async def test_private_landlord_needs_no_look_and_a_custom_name_waits(
-    app_engine: AsyncEngine, migrator_engine: AsyncEngine
+@pytest.mark.parametrize("label", ["Private landlord", "Rivergate Homes"])
+async def test_a_landlord_waits_for_approval_whatever_the_name(
+    label: str, app_engine: AsyncEngine, migrator_engine: AsyncEngine
 ) -> None:
-    plain_owner = await create_user(migrator_engine)
-    plain, _ = await create_self_managed_workspace(migrator_engine, plain_owner)
-    assert (await _agency(migrator_engine, plain))["advertising_status"] == "approved"
-    custom_owner = await create_user(migrator_engine)
-    custom, _ = await create_self_managed_workspace(
-        migrator_engine, custom_owner, public_label="Rivergate Homes"
+    owner = await create_user(migrator_engine)
+    workspace, _ = await create_self_managed_workspace(
+        migrator_engine, owner, public_label=label, approved=False
     )
-    assert (await _agency(migrator_engine, custom))["advertising_status"] == "waiting"
-    await _scoped_exec(
-        app_engine,
-        custom,
-        custom_owner,
-        "UPDATE agencies SET public_label = 'private landlord ' WHERE id = :a",
-        a=custom,
-    )
-    assert (await _agency(migrator_engine, custom))["advertising_status"] == "approved"
-    await _scoped_exec(
-        app_engine,
-        plain,
-        plain_owner,
-        "UPDATE agencies SET public_label = 'Rivergate Homes' WHERE id = :a",
-        a=plain,
-    )
-    assert (await _agency(migrator_engine, plain))["advertising_status"] == "waiting"
+    assert (await _agency(migrator_engine, workspace))["advertising_status"] == "waiting"
+    assert (await _advertiser(migrator_engine, workspace))["live"] is False
+    # A new name is looked at again, "Private landlord" like any other.
+    for new in ("Carter Lets", "private landlord "):
+        await set_workspace_state(migrator_engine, workspace, advertising_status="approved")
+        assert (await _advertiser(migrator_engine, workspace))["live"] is True
+        await _scoped_exec(
+            app_engine,
+            workspace,
+            owner,
+            "UPDATE agencies SET public_label = :l WHERE id = :a",
+            a=workspace,
+            l=new,
+        )
+        assert (await _agency(migrator_engine, workspace))["advertising_status"] == "waiting"
+        assert (await _advertiser(migrator_engine, workspace))["live"] is False
 
 
 async def test_the_advertiser_row_follows_suspension_and_stated_details(

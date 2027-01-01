@@ -7,7 +7,7 @@ import { useSendOnce } from "@/lib/useSendOnce";
 import { Badge, type BadgeTone, Button, Card, Dialog, FormError, LeaveGuard, LoadError, PageHeader, Spinner, TextField, useToast } from "@/ui";
 import { Forbidden } from "../Forbidden";
 import { AgencyFields } from "./AgencyFields";
-import { isDefaultLabel, validateAgency, validateNames, valuesFromWorkspace, workspaceChanges, type AgencyValues, type WorkspaceChanges } from "./agencyForm";
+import { validateAgency, validateNames, valuesFromWorkspace, workspaceChanges, type AgencyValues, type WorkspaceChanges } from "./agencyForm";
 import { useAskForReview, useSaveWorkspace, useWorkspace } from "./queries";
 
 /** The advertising state in words (spec 5.2, 9.6). The colour only supports the words. */
@@ -25,7 +25,7 @@ function meaning(workspace: Workspace): string | null {
   if (state === "waiting") {
     return workspace.kind === "agency"
       ? "Listings can be published once we have looked at your agency. We will email you."
-      : "The name shown on your listings is being looked at. Your listings are off the public site until then.";
+      : "Your workspace can be used now. Your listings are off the public site until we have looked at it. We will email you.";
   }
   if (state === "refused") return "When you have put it right, ask for another review.";
   return "Published listings are shown on the public site.";
@@ -132,10 +132,9 @@ function SettingsForm({ workspace }: { workspace: Workspace }) {
       toast.show("Nothing has changed");
       return;
     }
-    // A new name on live listings is looked at again (spec D11); an owner going back to the
-    // default name is not, and a workspace that is not advertising has nothing to lose.
-    const label = changes.public_label;
-    if (label != null && workspace.advertising_status === "approved" && (agency || !isDefaultLabel(label))) {
+    // A new name on live listings is looked at again (spec D11), an agency's and a landlord's
+    // alike. A workspace that is not advertising has nothing to lose.
+    if (changes.public_label != null && workspace.advertising_status === "approved") {
       setConfirming(changes);
       return;
     }
@@ -197,10 +196,7 @@ function SettingsForm({ workspace }: { workspace: Workspace }) {
             </>
           }
         >
-          <div className="space-y-2">
-            <p>Your listings will come off the public site until we have looked at the new name.</p>
-            {!agency && <p>Changing it back to Private landlord puts your listings back at once.</p>}
-          </div>
+          <p>Your listings will come off the public site until we have looked at the new name.</p>
         </Dialog>
       )}
     </>

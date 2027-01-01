@@ -63,7 +63,7 @@ describe("the words of the public pages", () => {
   test("what is said about reviews is only what happens: letting agents, once, before their first advert", () => {
     const about = strings(CONTENT).filter((text) => /review/i.test(text));
     expect(about.length).toBeGreaterThan(3);
-    // A private landlord's first advert is not reviewed, so no sentence may say landlords are.
+    // The words speak of letting agents only: a look at a landlord does not show they own the home.
     for (const text of about) expect(text).not.toMatch(/review(ed|s)? (this|every|each|a) landlord|landlords? (is|are) reviewed/i);
   });
 

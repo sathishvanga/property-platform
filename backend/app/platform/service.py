@@ -37,12 +37,6 @@ from app.platform.schemas import (
 )
 
 PAGE_SIZE = 25
-PRIVATE_LANDLORD_MESSAGE = (
-    "This workspace advertises as Private landlord, which needs no review, so there is "
-    "nothing to refuse. Suspend the workspace if it must stop advertising."
-)
-
-
 CANNOT_INVITE = "This email can't be invited right now"
 ADMIN_INVITE_GAP_MINUTES = 10  # the same wait as operator_resend_invite and every resend
 ACTIVITY_PAGE = 50
@@ -90,7 +84,6 @@ REFUSALS: dict[str, tuple[type[ProblemError], str]] = {
         OutOfDate,
         "The name shown on listings changed while you were reading. Reload and look again.",
     ),
-    "private_landlord": (Conflict, PRIVATE_LANDLORD_MESSAGE),
     "not_agency": (Conflict, "Only an agency can be given an admin."),
     "already_admin": (Conflict, "This person is already an admin of this agency."),
     "operator_target": (Conflict, OPERATOR_TARGET_MESSAGE),

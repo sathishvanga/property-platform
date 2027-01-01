@@ -333,8 +333,8 @@ The Playwright project lives in `e2e/` in this repository. It is not part of CI.
   tenancy; the applicant, now a tenant, sees **My tenancy**. It then ends the tenancy and archives the property.
 - `tests/self-managed.spec.ts`: a self-managing landlord. A new user signs up through the Cognito page, chooses
   **Manage my own properties**, keeps the defaults (`My properties`, `Private landlord`), creates the workspace and lands
-  on the owner dashboard. The owner then adds a property (no landlord or approval step), publishes a listing with a generated photo, checks the public listing shows
-  `Private landlord` and not the owner, closes the listing and archives the property.
+  on the owner dashboard. The owner then adds a property (no landlord or approval step), creates a listing with a generated photo and checks that it
+  stays a draft because no operator has approved the workspace, closes the listing and archives the property.
 
 All three **create real Cognito users and send real email** to `E2E_INBOX` (invitations, and Cognito's sign-up code for the
 applicant, which the suite does not need to read). They use AWS credentials (default credential chain, region `eu-west-2`)
@@ -602,8 +602,8 @@ sign-up (10.5) is already on.
 - Every property the owner adds has the owner as primary landlord, and the owner always decides applications.
   The owner cannot be removed as a landlord, and no other landlord can be made primary (409 "You manage this property, so
   you stay its main landlord").
-- Public listings show the workspace's "name shown on listings", never the owner's name or email. A workspace that
-  keeps the name `Private landlord` can advertise at once. Under any other name it waits for an operator (section 22).
+- Public listings show the workspace's "name shown on listings", never the owner's name or email. A new
+  workspace waits for an operator to approve it once before its listings can be published (section 22).
 - Workspaces are isolated exactly like agencies: agency staff never see a self-managed workspace's records, and the owner
   never sees an agency's.
 
@@ -621,8 +621,7 @@ is audited as `property.access_view`.
   property to an agency, are not built yet (sub-project 10); leave such workspaces in place.
 - **Renaming:** a workspace's owner, and since sub-project 12 an agency's admin, can change the workspace name and the
   name shown on listings (**Workspace settings** or **Agency settings**, `PATCH /api/v1/workspaces/current`). A new
-  name on listings takes the listings off the public site until an operator has looked at it; a landlord's own
-  workspace that goes back to exactly `Private landlord` advertises again at once (section 22).
+  name on listings takes the listings off the public site until an operator has looked at it (section 22).
 
 ## 12. Public marketplace and platform operators (sub-project 5a)
 
@@ -1204,8 +1203,11 @@ Rules worth knowing when somebody asks for help:
 - Sign-ups are limited to 5 a minute from one IP address (`PP_RATE_LIMIT_AGENCY_CREATE_PER_MINUTE`).
 - A name uses the letters A to Z, numbers, spaces and `& ' . , ( ) / + -` only. It cannot be a web address and cannot
   include the platform's name.
-- A landlord's own workspace follows the same rule for advertising: under the name `Private landlord` it can advertise
-  at once, and under any other name it waits for an operator.
+- A landlord's own workspace follows the same rule for advertising: it waits for an operator to approve it once, under
+  any name, `Private landlord` included. After that its listings need no approval of their own.
+- Migration `0027` brought landlords under this rule. Landlords who were advertising without ever having been approved
+  went back to waiting: their listings left the public site and return when an operator approves the workspace. After
+  the deploy, open **Waiting to advertise** and go through them.
 - Changing the name shown on listings after approval sends the workspace back to waiting, and its listings leave the
   public site until an operator approves the new name. The app asks the person to confirm first.
 
@@ -1264,9 +1266,8 @@ Every decision needs a reason of 10 to 500 characters. After each one a message 
 
 **Refuse or Suspend?** **Refuse** is a decision about the name a workspace wants to show on its listings, not about
 the people behind it. The listings stay off the public site until an operator approves; the workspace can ask for
-another review, or change the name, which puts it back in the queue. A landlord's own workspace has one more way out:
-when a business-style name is refused, the landlord can change it back to `Private landlord`, which needs no review,
-and advertise at once. That is as designed, and it is why `Private landlord` itself cannot be refused. To stop a
+another review, or change the name, which puts it back in the queue. A landlord's own workspace
+works the same way, under the name `Private landlord` too. To stop a
 workspace from using the platform, use **Suspend**: its listings leave the public site and every change is refused,
 whatever name it uses, until you choose **Reinstate**. Suspend acts on one workspace, not on a person's account. Its
 people can still sign in and read their records, they keep any other workspace they belong to, and the same person
@@ -1290,7 +1291,6 @@ the console blocks an account, so read **People who run it** before you approve 
 
 | Message | What to do |
 |---|---|
-| "This workspace advertises as Private landlord, which needs no review, so there is nothing to refuse. Suspend the workspace if it must stop advertising." | A landlord's own workspace under the name `Private landlord` is never reviewed, so a refusal would not hold. Suspend it instead. |
 | "A platform operator cannot be made an admin of an agency from the console. The agency's own admin can invite them." | You cannot put yourself or another operator into an agency. |
 | "This workspace is suspended, so nobody can be invited into it. Reinstate it first." | Reinstate it, invite the admin, and suspend it again if you must. |
 | "An invite was sent to this person in the last 10 minutes." | Wait ten minutes before you send it again. |

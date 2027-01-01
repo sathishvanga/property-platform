@@ -5,8 +5,8 @@ import { SITE_NAME } from "./site";
  * `views/home.ts`.
  *
  * What is said about review is what the platform does: a letting agency is looked at once
- * before its first advert goes live. A landlord letting their own home under the name
- * "Private landlord" is not looked at, so nothing here says that every landlord is.
+ * before its first advert goes live. A landlord managing their own homes is looked at once too;
+ * the words here speak of letting agents only, and do not say that a landlord owns the home.
  *
  * Nothing here says more than that. The platform shows who advertises a home; it does not know
  * who a private landlord is. It gives renters ways to deal with a fake advertiser or a hurried

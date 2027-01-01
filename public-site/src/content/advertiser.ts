@@ -6,8 +6,8 @@ import { SITE_NAME } from "./site";
  *
  * The block shows what the agent states about itself. The platform does not look into any of
  * it, so no word here may suggest that it did, and an empty item reads "Not recorded". What the
- * platform does do is look at each letting agency once before its first advert goes live; a
- * landlord letting under the name "Private landlord" is not looked at, so nothing says so.
+ * platform does do is look at each agency and each landlord's own workspace once before the first
+ * advert goes live. That look does not show that a landlord owns the home, so nothing says so.
  * That a private landlord is the landlord is what they say when they set up their workspace,
  * not something the platform knows, so the block says who says it.
  */

@@ -10,12 +10,13 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.workspaces.advertising import REFUSED, WAITING_AGENCY
+from app.workspaces.advertising import REFUSED, WAITING_AGENCY, WAITING_LANDLORD
 from tests.auth_helpers import login_as, me
 from tests.factories import (
     create_listing,
     create_postcode_sector,
     create_property,
+    create_self_managed_workspace,
     create_signed_up_agency,
     create_user,
     new_sector,
@@ -128,3 +129,28 @@ async def test_publish_is_refused_until_the_workspace_can_advertise(
     await set_workspace_state(migrator_engine, agency, advertising_status="approved")
     r = await client.post(f"/api/v1/listings/{listing}/publish", headers=h)
     assert (r.status_code, r.json()["detail"]) == (409, "Add at least one photo before publishing")
+
+
+async def test_a_landlord_publishes_only_after_one_approval(
+    client: AsyncClient, cognito: FakeCognito, migrator_engine: AsyncEngine
+) -> None:
+    """One approval covers every later listing; before it a listing stays a draft."""
+    sub, email = f"sub-{uuid.uuid4()}", f"owner-{uuid.uuid4().hex[:8]}@example.test"
+    owner = await create_user(migrator_engine, sub=sub, email=email)
+    workspace, _ = await create_self_managed_workspace(migrator_engine, owner, approved=False)
+    assert (await login_as(client, cognito, sub=sub, email=email)).status_code == 302
+    h = {"X-CSRF-Token": (await me(client))["csrf_token"]}
+    listings = [
+        await create_listing(
+            migrator_engine, workspace, await create_property(migrator_engine, workspace)
+        )
+        for _ in range(2)
+    ]
+    for listing in listings:
+        r = await client.post(f"/api/v1/listings/{listing}/publish", headers=h)
+        assert (r.status_code, r.json()["detail"]) == (409, WAITING_LANDLORD)
+        assert (await client.get(f"/api/v1/listings/{listing}")).json()["status"] == "draft"
+    await set_workspace_state(migrator_engine, workspace, advertising_status="approved")
+    for listing in listings:  # past the gate: what is left is the ordinary check for a photo
+        r = await client.post(f"/api/v1/listings/{listing}/publish", headers=h)
+        assert r.json()["detail"] == "Add at least one photo before publishing"

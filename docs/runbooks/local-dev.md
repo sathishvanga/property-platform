@@ -52,8 +52,9 @@
    inbox (Cognito emails the verification code). After signing in you see "Welcome to Property Platform".
 2. Choose **Manage my own properties**, keep or change the two names, and choose **Create workspace**. You land on the
    owner dashboard straight away.
-3. As the owner, add a property: there is no landlord or "who decides" step. Create and publish a listing as in the apply
-   flow above; the apply page shows `Private landlord` (or the name you chose) instead of an agency.
+3. As the owner, add a property: there is no landlord or "who decides" step. Create a listing with a photo. Publishing is
+   refused until an operator opens **Agencies**, then **Waiting to advertise**, and approves the workspace (see "Trying
+   agency sign-up, People and the operator console locally" for the first operator). Then publish as in the apply flow above; the apply page shows `Private landlord` (or the name you chose) instead of an agency.
 4. A user can own one workspace. To try again from scratch, delete only a throwaway test user you created in the dev pool
    (never one used on the deployed dev site) and reset the
    database (`docker compose down -v`, then `docker compose up --build`), which also removes every other local record.

@@ -158,26 +158,20 @@ def test_the_activity_list_matches_the_migration() -> None:
     assert tuple(migration.ACTIVITY_ACTIONS) == ACTIVITY_ACTIONS
 
 
-async def test_a_private_landlord_workspace_cannot_be_refused(
+async def test_a_landlord_is_approved_and_refused_like_an_agency(
     app_engine: AsyncEngine, migrator_engine: AsyncEngine, operator: UUID
 ) -> None:
-    """D46: the rule is in the function, so no caller of it can get round it."""
     owner = await create_user(migrator_engine)
-    workspace, _ = await create_self_managed_workspace(migrator_engine, owner)
-    action = "SELECT operator_workspace_action(:a, 'refuse', :r, NULL)"
-    with pytest.raises(DBAPIError, match="private_landlord"):
-        await call_as(app_engine, operator, action, a=workspace, r=REASON)
-    detail = await call_as(app_engine, operator, "SELECT operator_workspace(:a)", a=workspace)
-    assert (detail["advertising_status"], detail["history"]) == ("approved", [])
-    # With a name of its own the workspace is reviewed, and can be refused.
-    async with migrator_engine.begin() as conn:
-        await conn.execute(
-            text("UPDATE agencies SET public_label = 'Rose Lettings' WHERE id = :a"),
-            {"a": workspace},
-        )
-    await call_as(app_engine, operator, action, a=workspace, r=REASON)
-    detail = await call_as(app_engine, operator, "SELECT operator_workspace(:a)", a=workspace)
-    assert detail["advertising_status"] == "refused"
+    workspace, _ = await create_self_managed_workspace(migrator_engine, owner, approved=False)
+    action = "SELECT operator_workspace_action(:a, :d, :r, 'Private landlord')"
+    for decision, status in (("approve", "approved"), ("refuse", "refused")):
+        await call_as(app_engine, operator, action, a=workspace, d=decision, r=REASON)
+        detail = await call_as(app_engine, operator, "SELECT operator_workspace(:a)", a=workspace)
+        assert detail["advertising_status"] == status
+    assert [row["action"] for row in detail["history"]] == [
+        "advertising.refuse",
+        "advertising.approve",
+    ]
 
 
 async def test_request_review_is_only_for_the_scoped_refused_workspace(

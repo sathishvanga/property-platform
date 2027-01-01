@@ -11,8 +11,8 @@ WAITING_AGENCY = (
     "Your listing is saved as a draft."
 )
 WAITING_LANDLORD = (
-    "The name shown on your listings is waiting for review. Your listing is saved as a draft. "
-    "To publish now, change the name back to Private landlord."
+    "Your workspace is waiting for review before it can advertise. "
+    "Your listing is saved as a draft."
 )
 REFUSED = "This workspace cannot advertise at the moment. Open settings to see why."
 

@@ -223,6 +223,43 @@ async def test_chain_with_data_as_non_superuser_owner(owner_url: str) -> None:
         operator = await create_user(engine, full_name="Olive Operator")
         await make_operator(engine, operator)
         reason = "Looked at the agency's details"
+
+        # Migration 0027: a landlord nobody looked at goes back to waiting and off the public
+        # site. An operator's approval and an operator's refusal both stand.
+        landlords = {}
+        decide = "SELECT operator_workspace_action(:a, :d, :r, :l)"
+        for label, decision in (
+            ("Private landlord", None),
+            ("private landlord", "approve"),
+            ("Rose Homes", "refuse"),
+        ):
+            landlord, _ = await create_self_managed_workspace(
+                engine, await create_user(engine), public_label=label, approved=False
+            )
+            if decision:
+                await call_as(engine, operator, decide, a=landlord, d=decision, r=reason, l=label)
+            landlords[decision] = landlord
+
+        async def decisions() -> dict[str | None, tuple[str, bool]]:
+            async with engine.connect() as conn:
+                rows = await conn.execute(
+                    text(
+                        "SELECT a.id, a.advertising_status, m.live FROM agencies a "
+                        "JOIN marketplace_advertisers m ON m.agency_id = a.id"
+                    )
+                )
+                found = {row[0]: (row[1], row[2]) for row in rows}
+            return {decision: found[landlord] for decision, landlord in landlords.items()}
+
+        kept = {"approve": ("approved", True), "refuse": ("refused", False)}
+        await asyncio.to_thread(command.downgrade, cfg, "0026")
+        assert await decisions() == {None: ("approved", True), **kept}
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        assert await decisions() == {None: ("waiting", False), **kept}
+        assert await _scalar(
+            engine, "SELECT live FROM marketplace_advertisers WHERE agency_id = :i", i=agency
+        )
+
         listed = await call_as(
             engine,
             operator,

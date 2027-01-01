@@ -177,7 +177,7 @@ test("the form has a way back and says beforehand which names are looked at", as
   renderWithProviders(<AppRoutes />, { route: "/start-workspace" });
   expect(await screen.findByRole("link", { name: "Back" })).toHaveAttribute("href", "/");
   expect(screen.getByLabelText("Name shown on listings")).toHaveAccessibleDescription(
-    "Applicants see this instead of your name. Private landlord can be used straight away. We look at any other name, such as a business name, before your adverts are shown.",
+    "Applicants see this instead of your name. We look at every new landlord once before their adverts are shown, and again if this name changes.",
   );
 });
 

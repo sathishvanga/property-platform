@@ -410,24 +410,21 @@ test("a private landlord's page has the two names, the owner and no agency detai
   expect(within(people).getByText("Jane Carter")).toBeInTheDocument();
   expect(within(people).getByText("Owner")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Invite an admin" })).toBeNull();
-  // "Private landlord" was never reviewed, so there is no approval to withdraw (spec D46): the
-  // button is not offered, and a line says what to do instead.
+  // A landlord is approved like an agency, so the approval can be withdrawn.
   const decisions = screen.getByRole("region", { name: "Decisions" });
-  expect(within(decisions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Suspend"]);
-  expect(within(decisions).getByText("This name needs no review. Suspend the workspace if it must stop advertising.")).toBeInTheDocument();
+  expect(within(decisions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Withdraw approval", "Suspend"]);
   // Without the right to open a listing, its row is words only.
   const listings = screen.getByRole("region", { name: "Public listings" });
   expect(within(listings).getByText("Bright flat")).toBeInTheDocument();
   expect(within(listings).queryByRole("link")).toBeNull();
 });
 
-test("a private landlord with a name of their own can have its approval withdrawn", async () => {
-  server.use(http.get(`*${API}/ws-carter`, () => HttpResponse.json(operatorLandlordWorkspace({ public_label: "Carter Homes" }))));
+test("a private landlord who is waiting can be approved or refused", async () => {
+  server.use(http.get(`*${API}/ws-carter`, () => HttpResponse.json(operatorLandlordWorkspace({ advertising_status: "waiting" }))));
   consoleApi();
   renderWithProviders(<AppRoutes />, { route: "/operator/workspaces/ws-carter" });
   const decisions = await screen.findByRole("region", { name: "Decisions" });
-  expect(within(decisions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Withdraw approval", "Suspend"]);
-  expect(within(decisions).queryByText(/needs no review/)).toBeNull();
+  expect(within(decisions).getAllByRole("button").map((b) => b.textContent)).toEqual(["Approve advertising", "Refuse", "Suspend"]);
 });
 
 test("approving needs a reason and sends the name the operator was shown", async () => {
@@ -525,13 +522,13 @@ test("refusing and withdrawing approval are the same decision in their own words
 });
 
 test("a refusal by the API is shown in the open dialog, whatever the action", async () => {
-  const D46 = "This workspace advertises as Private landlord, which needs no review, so there is nothing to refuse. Suspend the workspace if it must stop advertising.";
+  const REFUSAL = "This workspace cannot be changed at the moment.";
   consoleApi(operatorWorkspace({ advertising_status: "approved" }));
   let asked = 0;
   server.use(
     http.post(`*${API}/ws-prime/advertising`, () => {
       asked += 1;
-      return refusal(D46);
+      return refusal(REFUSAL);
     }),
     http.post(`*${API}/ws-prime/suspend`, () => refusal("Nothing to change: the workspace is already in that state.", "no-change")),
   );
@@ -540,7 +537,7 @@ test("a refusal by the API is shown in the open dialog, whatever the action", as
   let dialog = await screen.findByRole("dialog");
   await userEvent.type(within(dialog).getByLabelText("Reason"), "Reports about this advert");
   await userEvent.click(within(dialog).getByRole("button", { name: "Withdraw approval" }));
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent(D46);
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(REFUSAL);
   expect(asked).toBe(1);
   expect(screen.queryByText(/^Done\./)).toBeNull();
   await userEvent.keyboard("{Escape}");

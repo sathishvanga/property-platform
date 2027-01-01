@@ -35,7 +35,7 @@ export function AdvertisingNotice() {
       >
         {selfManaged ? (
           <p>
-            <strong className={LEAD}>Waiting for review.</strong> The name shown on your listings is being looked at. Your listings are off the public site until then.
+            <strong className={LEAD}>Waiting for review.</strong> Your workspace can be used now. Your listings are off the public site until we have looked at it. We will email you.
           </p>
         ) : (
           <p>

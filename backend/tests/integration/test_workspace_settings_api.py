@@ -145,7 +145,7 @@ async def test_an_owner_edits_names_only(
     custom = await client.patch(URL, json={"public_label": "Rivergate Homes"}, headers=h)
     assert custom.json()["advertising_status"] == "waiting"
     back = await client.patch(URL, json={"public_label": "Private landlord"}, headers=h)
-    assert back.json()["advertising_status"] == "approved"
+    assert back.json()["advertising_status"] == "waiting"
 
 
 async def test_asking_for_another_review(

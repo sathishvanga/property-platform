@@ -246,7 +246,7 @@ test("a refused agency reads the reason here and can ask for another review", as
   expect(within(advertising).queryByText(/^Reason:/)).toBeNull();
 });
 
-test("an owner has the two names only, is asked before a new name, and is told the way back", async () => {
+test("an owner has the two names only, and is asked before a new name", async () => {
   const sent = settingsApi(workspaceFixture({ kind: "self_managed", name: "My properties", public_label: "Private landlord", details: workspaceDetails({ contact_email: "", contact_phone: "", office_address: "", office_postcode: "", redress_scheme: null, redress_number: "", cmp_state: "not_recorded", cmp_scheme: null, cmp_number: "", fees_url: "", terms_accepted_at: null }) }), "owner_landlord");
   renderWithProviders(<AppRoutes />, { route: "/settings/agency" });
   expect(await screen.findByRole("heading", { name: "Workspace settings", level: 1 })).toBeInTheDocument();
@@ -262,31 +262,24 @@ test("an owner has the two names only, is asked before a new name, and is told t
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
   const dialog = await screen.findByRole("dialog", { name: "Change the name on your listings?" });
   expect(within(dialog).getByText("Your listings will come off the public site until we have looked at the new name.")).toBeInTheDocument();
-  expect(within(dialog).getByText("Changing it back to Private landlord puts your listings back at once.")).toBeInTheDocument();
   await userEvent.click(within(dialog).getByRole("button", { name: "Change name" }));
   expect(await screen.findByText("Saved")).toBeInTheDocument();
   expect(sent).toEqual([{ public_label: "Carter Lets" }]);
-  expect(within(screen.getByRole("region", { name: "Advertising" })).getByText("The name shown on your listings is being looked at. Your listings are off the public site until then.")).toBeInTheDocument();
+  expect(within(screen.getByRole("region", { name: "Advertising" })).getByText("Your workspace can be used now. Your listings are off the public site until we have looked at it. We will email you.")).toBeInTheDocument();
 });
 
-test("an owner who goes back to Private landlord is not asked", async () => {
-  // The API puts the default name straight back on the site (spec D9); this one says so.
-  const custom = workspaceFixture({ kind: "self_managed", name: "My properties", public_label: "Carter Lets" });
-  const sent = settingsApi(custom, "owner_landlord");
-  server.use(
-    http.patch("*/api/v1/workspaces/current", async ({ request }) => {
-      sent.push((await request.json()) as Record<string, unknown>);
-      return HttpResponse.json({ ...custom, public_label: "Private landlord" });
-    }),
-  );
+test("an owner who goes back to Private landlord is asked too: every new name is looked at", async () => {
+  const sent = settingsApi(workspaceFixture({ kind: "self_managed", name: "My properties", public_label: "Carter Lets" }), "owner_landlord");
   renderWithProviders(<AppRoutes />, { route: "/settings/agency" });
   const label = await screen.findByLabelText("Name shown on listings");
   await userEvent.clear(label);
-  await userEvent.type(label, "private landlord");
+  await userEvent.type(label, "Private landlord");
   await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  const dialog = await screen.findByRole("dialog", { name: "Change the name on your listings?" });
+  expect(sent).toEqual([]);
+  await userEvent.click(within(dialog).getByRole("button", { name: "Change name" }));
   expect(await screen.findByText("Saved")).toBeInTheDocument();
-  expect(sent).toEqual([{ public_label: "private landlord" }]);
-  expect(label).toHaveValue("Private landlord");
+  expect(sent).toEqual([{ public_label: "Private landlord" }]);
 });
 
 test("staff and landlords cannot open the settings, and have no menu item for them", async () => {
